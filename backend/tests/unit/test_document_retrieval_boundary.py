@@ -167,6 +167,8 @@ _ALLOWED_LOW_LEVEL = {
 # The only user-query SQL remains inside the authorized gateway; removing an
 # owner requires removing its tuple so the test also detects stale exceptions.
 _ALLOWED_DIRECT_SQL = {
+    ("app/services/document_retrieval_gateway.py", "discover_canonical_documents_literal", "kb_chunks"),
+    ("app/services/document_source_reading_service.py", "read_bound_parent_siblings", "kb_chunks"),
     ("app/core/database_pg.py", "<module>", "kb_chunks"),
     ("app/kb_worker.py", "_execute_sync", "kb_chunks"),
     ("app/retrieval/linearrag/passage_retrieval.py", "retrieve_passages", "kb_chunks"),
@@ -238,6 +240,8 @@ _EXACT_BROWSE_REQUIREMENTS = {
         "_canonical_source_chunk",
         "get_retrieval_chunks_table",
     ): frozenset({"doc_id", "run_id", "projection_id", "chunk_id"}),
+    ("app/services/document_retrieval_gateway.py", "discover_canonical_documents_literal", "kb_chunks"): frozenset({"resolved_scope._seal", "exact_scopes", "active_parse_run_id", "active_projection_id"}),
+    ("app/services/document_source_reading_service.py", "read_bound_parent_siblings", "kb_chunks"): frozenset({"_resolve_bound_canonical_scope", "exact.doc_id", "exact.active_parse_run_id", "exact.active_projection_id", "check_execution", "semantic_parent_id"}),
     (
         "app/services/document_retrieval_gateway.py",
         "browse_canonical_children",

@@ -54,6 +54,7 @@ class TestSkillPackageReadPath(unittest.TestCase):
                     "rn_pub": 1,
                 }
             ],
+            [],  # skill_market_listings tags
         ]
 
         items = list_skills(MagicMock(), user_id="user-1", role="admin")

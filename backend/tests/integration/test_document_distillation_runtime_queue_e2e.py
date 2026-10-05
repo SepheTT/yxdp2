@@ -275,6 +275,9 @@ class DocumentDistillationRuntimeQueueE2ETests(unittest.TestCase):
     # ── tests ────────────────────────────────────────────────────────────
     def test_two_worktrees_resolve_disjoint_worker_settings_and_live_receipts(self) -> None:
         """Import-time resolution, proven per process, with a live receipt."""
+        from app.services.document_distillation_process_identity import process_started_at
+        if not process_started_at(os.getpid()):
+            self.skipTest("OS ps lstart is unavailable; live cross-process receipt binding requires host process metadata")
         procs = {}
         try:
             for label, runtime_id, worktree, receipts in (

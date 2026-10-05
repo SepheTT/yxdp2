@@ -373,6 +373,7 @@ class ChartStudioPhase5Tests(unittest.TestCase):
             "skill-1",
             "ver-1",
             "chart_studio_publish",
+            user_id="u-1", is_admin=True,
             caller="chart_studio_publish",
         )
         self.assertFalse(mock_execute.called)

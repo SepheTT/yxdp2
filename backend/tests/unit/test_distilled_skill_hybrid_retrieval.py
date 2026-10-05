@@ -309,7 +309,7 @@ class DistilledHybridRoutingTest(unittest.TestCase):
         self.assertEqual(fallback, hits)
         self.assertEqual("strict_filter_empty", meta["fallback_reason"])
         enrich.assert_called_once()
-        hybrid.assert_called_once()
+        self.assertEqual([False, True], [call.kwargs["semantic_enabled"] for call in hybrid.call_args_list])
 
     @patch("app.core.database.fetch_all", return_value=[])
     def test_v2_hit_without_projection_asset_fails_closed_but_legacy_survives(self, _fetch_all) -> None:

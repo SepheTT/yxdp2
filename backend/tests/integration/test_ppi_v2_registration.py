@@ -18,8 +18,8 @@ import tempfile
 import unittest
 import uuid
 
-V1 = pathlib.Path("storage/skill-templates/ppi-single-agentic")
-V2 = pathlib.Path("storage/skill-templates/ppi-single-agentic-v2")
+V1 = (pathlib.Path(__file__).resolve().parents[3] / "storage/skill-templates/ppi-single-agentic")
+V2 = (pathlib.Path(__file__).resolve().parents[3] / "storage/skill-templates/ppi-single-agentic-v2")
 
 # Files A3 intentionally diverges from v1 (LIKE search keeps the KB + build script byte-identical).
 DIVERGED = {
@@ -69,8 +69,11 @@ class TestPpiV2BundleClone(unittest.TestCase):
 
         kb = V2 / "references" / "ppi_distilled_kb.sqlite"
         self.assertTrue(kb.is_file(), "v2 KB sqlite missing from working tree")
+        root = pathlib.Path(__file__).resolve().parents[3]
+        if not (root / ".git").exists():
+            self.skipTest("git archive has no index; KB file presence checked, Git tracking requires a checkout")
         tracked = subprocess.run(
-            ["git", "ls-files", "--", kb.as_posix()],
+            ["git", "-C", str(root), "ls-files", "--", kb.relative_to(root).as_posix()],
             capture_output=True,
             text=True,
         ).stdout.strip()
@@ -105,7 +108,7 @@ class TestPpiV2Registration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.script = _load_publish_script()
-        cls.V2_BUNDLE = pathlib.Path("storage/skill-templates/ppi-single-agentic-v2")
+        cls.V2_BUNDLE = (pathlib.Path(__file__).resolve().parents[3] / "storage/skill-templates/ppi-single-agentic-v2")
 
     def setUp(self):
         from app.core.database import get_conn

@@ -1,5 +1,6 @@
 """Actual selected M2 units and frozen offline outputs, without patient identity fixtures."""
 from tests.support.patient_record_real_fixture import resolve_real_fixture, LazyRealJSON
+from tests.support.real_recording import require_real_recording
 from tests.support import test_env  # noqa: F401
 import json
 import unittest
@@ -27,7 +28,7 @@ class FactReplayTests(unittest.TestCase):
         cls.samples={}; cls.snapshots={}
         with patch('httpx.Client.post',side_effect=AssertionError('network forbidden')):
             for n in (1,2,3):
-                with patch.object(pages,'parse_ocr_batch',side_effect=pages.ReplayOCR(FIXTURES/f's{n}_mineru_table_first.json')):
+                with patch.object(pages,'parse_ocr_batch',side_effect=pages.ReplayOCR(require_real_recording(FIXTURES / f's{n}_mineru_table_first.json'))):
                     result=pages.parse_patient_record(sample(n),policy=policy())
                 cls.samples[n]=result
                 raw=[(asdict(p),content_units(p)) for p in result.pages]

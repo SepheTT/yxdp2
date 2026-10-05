@@ -25,7 +25,10 @@ class TestLoadSkillRouteMetaNoDraftFallback(unittest.TestCase):
 
         result = _load_skill_route_meta(object(), "skill-1")
 
-        self.assertIsNone(result)
+        self.assertEqual(result["skill_id"], "skill-1")
+        self.assertIsNone(result["runtime_mode"])
+        self.assertNotIn("skill_version_id", result)
+        self.assertEqual(result["_launch_contract"]["mode"], "job")
         self.assertIn("AND is_published = 1", mock_fetch_one.call_args.args[1])
 
 

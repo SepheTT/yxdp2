@@ -12,6 +12,9 @@ import json
 import os
 import sys
 import unittest
+from pathlib import Path
+
+from tests.support.pg_temp_schema import set_up_temp_pg_schema, tear_down_temp_pg_schema
 
 # Add backend to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -24,10 +27,17 @@ class TestPlatformSkillRunReadiness(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from app.core.database import init_pool, init_db, get_conn, fetch_all
-        init_pool()
-        init_db()
+        from app.core.database import get_conn, fetch_all, utc_now_iso
+        from app.services.bootstrap import PLATFORM_DEMO_SKILL_FILES, _ensure_platform_demo_skill
+
+        # Readiness must cover the delivered demos, independent of other tests' seed data.
+        set_up_temp_pg_schema(cls, prefix="platform_readiness")
+        cls.addClassCleanup(tear_down_temp_pg_schema, cls)
+        demo_root = Path(__file__).resolve().parents[2] / "app/chart_platform/demo_skills"
         with get_conn() as conn:
+            for filename in PLATFORM_DEMO_SKILL_FILES:
+                skill_def = json.loads((demo_root / filename).read_text(encoding="utf-8"))
+                _ensure_platform_demo_skill(conn, now=utc_now_iso(), skill_def=skill_def)
             cls.skills = fetch_all(conn, """
                 SELECT s.skill_id, s.skill_name, s.skill_scope, s.capability_type,
                        s.execution_profile, s.status,
@@ -44,10 +54,6 @@ class TestPlatformSkillRunReadiness(unittest.TestCase):
                 ORDER BY s.skill_name
             """)
         cls.platform_skills = [s for s in cls.skills if s.get("section_schema_json")]
-        if not cls.platform_skills:
-            raise unittest.SkipTest(
-                "requires published platform-skill fixture; isolated test DB has no copied business data"
-            )
 
     def test_at_least_one_platform_skill_exists(self):
         self.assertGreater(len(self.platform_skills), 0,

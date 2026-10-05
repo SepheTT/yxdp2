@@ -2,7 +2,7 @@ import sys, json
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _base import SkillTestCase
+from ._base import SkillTestCase
 
 class TestAssemble(SkillTestCase):
     def _setup_result(self, valid=True):

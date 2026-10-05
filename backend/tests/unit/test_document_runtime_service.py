@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import re
 import unittest
 from pathlib import Path
 from typing import Any
@@ -89,7 +90,6 @@ def _sanitize_section_files(sections: list[dict[str, Any]]) -> list[dict[str, An
             "section_type": item.get("section_type"),
             "instance_name": item.get("instance_name"),
             "pages": item.get("pages"),
-            "char_count": item.get("char_count"),
             "checklist_items": len((item.get("checklist") or {}).get("items", [])),
         }
         for item in sections
@@ -112,6 +112,10 @@ class DocumentRuntimeServiceTests(unittest.TestCase):
             self.legacy.split_sections(text, legacy_titles, legacy_page_map),
             self.checklists,
         )
+        # Platform section extraction strips boundary whitespace (56f8b1410).
+        for section in legacy_sections:
+            section["text"] = section["text"].strip()
+            section["char_count"] = len(section["text"])
         legacy_missing = self.legacy.find_not_identified(legacy_sections)
         legacy_batches = _legacy_batches(legacy_sections, self.checklists)
 
@@ -127,7 +131,20 @@ class DocumentRuntimeServiceTests(unittest.TestCase):
         self.assertEqual(bundle["scan_summary"]["source_file"], "sample_inpatient_record_a.parsed.txt")
         self.assertEqual(bundle["scan_summary"]["sections_found"], len(legacy_sections))
         self.assertEqual(bundle["scan_summary"]["not_identified_in_file"], legacy_missing)
-        self.assertEqual(bundle["scan_summary"]["batches"], legacy_batches)
+        self.assertEqual(
+            [{k: v for k, v in batch.items() if k != "total_chars"} for batch in bundle["scan_summary"]["batches"]],
+            [{k: v for k, v in batch.items() if k != "total_chars"} for batch in legacy_batches],
+        )
+        # Title-boundary hardening may remove a redundant newline (72f88d508,
+        # 2a2183885); preserve every non-whitespace character, not legacy offsets.
+        self.assertEqual(
+            [re.sub(r"\s+", "", item["text"]) for item in bundle["section_files"]],
+            [re.sub(r"\s+", "", item["text"]) for item in legacy_sections],
+        )
+        for item in bundle["section_files"]:
+            self.assertEqual(item["char_count"], len(item["text"]))
+        self.assertEqual(sum(item["total_chars"] for item in bundle["scan_summary"]["batches"]),
+                         sum(item["char_count"] for item in bundle["section_files"] if item["checklist"]))
         self.assertEqual(bundle["contract_summary"]["contract_id"], "chart_qc_inpatient_v1")
         self.assertGreater(len(bundle["contract_summary"]["expected_result_files"]), 0)
         self.assertGreater(len(bundle["result_template_files"]), 0)

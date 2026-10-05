@@ -43,7 +43,7 @@ class TestCancelChatRun(unittest.TestCase):
     def test_403_when_other_user(self):
         conn = self._fake_conn()
         run = self._chat_run(user_id="other")
-        with patch.object(self.chat_mod, "fetch_one", return_value=run):
+        with patch.object(self.chat_mod, "fetch_one", side_effect=[None, run]):
             with self.assertRaises(HTTPException) as ctx:
                 self.endpoint("r1", conn=conn, user_id="me")
         self.assertEqual(ctx.exception.status_code, 403)
@@ -52,7 +52,7 @@ class TestCancelChatRun(unittest.TestCase):
         """Non-chat run (no chat_session_id in options_json) is rejected."""
         conn = self._fake_conn()
         run = self._chat_run(options_json='{"_source": "sandbox"}')
-        with patch.object(self.chat_mod, "fetch_one", return_value=run):
+        with patch.object(self.chat_mod, "fetch_one", side_effect=[None, run]):
             with self.assertRaises(HTTPException) as ctx:
                 self.endpoint("r1", conn=conn, user_id="me")
         self.assertEqual(ctx.exception.status_code, 400)
@@ -61,7 +61,7 @@ class TestCancelChatRun(unittest.TestCase):
         """Empty / NULL options_json is treated as non-chat-scoped."""
         conn = self._fake_conn()
         run = self._chat_run(options_json=None)
-        with patch.object(self.chat_mod, "fetch_one", return_value=run):
+        with patch.object(self.chat_mod, "fetch_one", side_effect=[None, run]):
             with self.assertRaises(HTTPException) as ctx:
                 self.endpoint("r1", conn=conn, user_id="me")
         self.assertEqual(ctx.exception.status_code, 400)
@@ -71,7 +71,7 @@ class TestCancelChatRun(unittest.TestCase):
         run = self._chat_run()
         order = []
         conn.commit.side_effect = lambda: order.append("commit")
-        with patch.object(self.chat_mod, "fetch_one", return_value=run), \
+        with patch.object(self.chat_mod, "fetch_one", side_effect=[None, run]), \
              patch.object(
                  self.chat_mod,
                  "request_cancel_cascade",
@@ -95,7 +95,7 @@ class TestCancelChatRun(unittest.TestCase):
         """Idempotent: cancelling a run that already finished is a success no-op."""
         conn = self._fake_conn()
         run = self._chat_run(status="success")
-        with patch.object(self.chat_mod, "fetch_one", return_value=run), \
+        with patch.object(self.chat_mod, "fetch_one", side_effect=[None, run]), \
              patch.object(
                  self.chat_mod,
                  "request_cancel_cascade",
