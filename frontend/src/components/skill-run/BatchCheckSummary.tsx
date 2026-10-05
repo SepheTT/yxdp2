@@ -33,7 +33,8 @@ export function BatchCheckSummary({ runId }: { runId: string }) {
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {!summary && !error ? <p role="status">正在读取批次…</p> : null}
     {summary ? <>
-      <p className="text-sm">共 {summary.counts.total} 份 · {Object.entries(batchStatusLabel).map(([key, label]) => `${label} ${summary.counts[key]}`).join(' · ')}</p>
+      <p className="text-sm">共 {summary.counts.total} 份 · {Object.entries(batchStatusLabel).map(([key, label]) => `${label} ${summary.counts[key] ?? 0}`).join(' · ')}</p>
+      <p className="text-sm text-muted-foreground">无相关用药/不适用：用药范围已确定、材料全部交付、台账全部不适用且无问题，检查已完成，无需继续检查。未完成检查：材料未交付或未形成检查结论。执行成功仅表示报告已保存。</p>
       <p className="text-sm">问题提示 {summary.counts.issue_count} · 已阻断 {summary.counts.blocked_issue_count} · 已知未检查条目 {summary.counts.not_checked_count} · 台账不适用 {summary.counts.ledger_not_applicable} 份 · 问题数未知 {summary.counts.counts_unknown} 份</p>
       <p className="text-sm text-muted-foreground">{summary.unfinished ? '批次尚未完成，可刷新复看已保存报告。' : '报告已保存。'}继续仅处理失败或未运行项，已成功保存的部分完成、未完成检查报告也不会重跑。临床结论待药师审核。</p>
       {summary.items.map((item) => <article key={item.item_index} className="space-y-3 rounded-md border border-border p-4">

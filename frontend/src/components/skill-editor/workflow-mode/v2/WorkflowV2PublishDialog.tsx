@@ -105,7 +105,7 @@ export function WorkflowV2PublishDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>取消</Button>
-          <Button disabled={!gate.canPublish || busy} onClick={() => onPublish(releaseNote)}>
+          <Button disabled={!gate.canPublish || loading || busy} onClick={() => onPublish(releaseNote)}>
             {busy ? <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" /> : null}确认发布
           </Button>
         </DialogFooter>

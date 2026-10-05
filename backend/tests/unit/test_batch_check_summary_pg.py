@@ -1,6 +1,7 @@
 """S5 ACL/projection contracts in the guarded random *_test schema only."""
 from tests.support import test_env  # noqa: F401
 import json
+import copy
 import unittest
 from io import BytesIO
 from unittest.mock import patch
@@ -60,6 +61,50 @@ class BatchSummaryPG(unittest.TestCase):
             with patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
                 detail = get_skill_run_detail(conn, self.parent, user_id=self.owner, role='member', department=None, is_department_head=False)
             self.assertEqual(detail['analysis_result']['batch_check_summary'], projection)
+
+    def test_historical_na_report_counts_separately_from_real_unchecked_report(self):
+        rows = self.save_reports()
+        with self.connection() as conn:
+            for row, verdict, count in [(rows[0], 'not_applicable', 21), (rows[2], 'not_checked', 16)]:
+                saved = report('not_completed')
+                saved.update(encounter_ref={k: row[k] for k in ('encounter_id', 'version_id')}, issues=[],
+                    ledger=[dict(entry_id=str(i), verdict=verdict) for i in range(count)], ledger_missing_entries=[],
+                    material_coverage=dict(expected_count=count, delivered_count=count if verdict == 'not_applicable' else 0,
+                        pending_count=0 if verdict == 'not_applicable' else count, expected_complete=verdict == 'not_applicable'))
+                conn.execute('UPDATE general_runs SET output_object_json=%s WHERE run_id=%s', (json.dumps(saved), row['child_run_id']))
+            result = batch.summary(conn, self.parent, user_id=self.owner)
+            self.assertEqual([r['status'] for r in result['items']], ['not_applicable', 'partial', 'not_completed'])
+            self.assertEqual((result['counts']['not_applicable'], result['counts']['not_completed'], result['counts']['success']), (1, 1, 0))
+            self.assertEqual(sum(result['counts'][key] for key in ('success', 'not_applicable', 'partial', 'not_completed', 'failed', 'not_run')), 3)
+            excel = load_workbook(BytesIO(export_batch(conn, self.parent, user_id=self.owner)))
+            self.assertEqual(excel['逐份汇总']['E2'].value, '无相关用药/不适用（检查已完成）')
+            self.assertEqual(excel['逐份汇总']['E4'].value, '未完成检查')
+            self.assertEqual(excel['逐份汇总']['J4'].value, 16)
+
+    def test_missing_kb_warning_excludes_only_exact_fixed_wrapper_and_publish_requires_admin(self):
+        from app.services import skill_service as skills
+        from app.services.general_workflow_v2_studio_projection import build_workflow_v2_publish_readiness
+        with self.connection() as conn:
+            self.assertFalse(skills._should_warn_missing_kb_bindings(self.skill, self.wrapper, conn=conn))
+            changed = copy.deepcopy(self.definition)
+            changed['nodes'][1]['config']['max_concurrency'] = 2
+            self.assertTrue(skills._should_warn_missing_kb_bindings(self.skill,
+                {**self.wrapper, 'compiled_dsl_json': json.dumps(changed)}, conn=conn))
+            self.assertTrue(skills._should_warn_missing_kb_bindings(self.skill,
+                {**self.wrapper, 'compiled_dsl_json': '{}'}, conn=conn))
+            self.assertTrue(skills._should_warn_missing_kb_bindings(self.skill,
+                {**self.version, 'runtime_mode': 'deep_agent', 'tool_runtime_tools_json': json.dumps({'enabled_tools': ['search_skill_kb']})}, conn=conn))
+            with self.assertRaisesRegex(ValueError, 'batch_admin_publish_required'):
+                skills.publish_version(conn, self.sid, self.wrapper_id, None, user_id=self.owner, is_admin=False)
+            from app.services import general_workflow_v2_service as v2
+            with patch.object(v2, 'require_workflow_v2_enabled'), patch.object(v2, 'assert_workflow_v2_publish_proof'):
+                conn.execute('UPDATE skill_versions SET is_published=0 WHERE skill_version_id=%s', (self.wrapper_id,))
+                member = build_workflow_v2_publish_readiness(conn, skill_id=self.sid, version_id=self.wrapper_id, user_id=self.owner, is_admin=False)
+                admin = build_workflow_v2_publish_readiness(conn, skill_id=self.sid, version_id=self.wrapper_id, user_id=self.owner, is_admin=True)
+            self.assertFalse(member['publishable'])
+            self.assertIn({'code': 'batch_admin_publish_required'}, member['blocking'])
+            self.assertTrue(admin['publishable'], admin)
+
 
     def test_revoked_one_record_blocks_summary_export_parent_and_child_detail(self):
         rows = self.save_reports()

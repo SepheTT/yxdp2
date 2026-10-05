@@ -3310,13 +3310,20 @@ def revalidate_version(conn, skill_id: str, version_id: str) -> dict:
     return {"runtime_status": status, "runtime_error_text": error_text}
 
 
-def _should_warn_missing_kb_bindings(skill_row: dict | None, version: dict | None) -> bool:
+def _should_warn_missing_kb_bindings(skill_row: dict | None, version: dict | None, *, conn=None) -> bool:
     """Return whether publish should warn about missing reference KB bindings."""
 
     skill_row = skill_row or {}
     version = version or {}
     if (skill_row.get("execution_profile") or "") != "general_flexible":
         return True
+    if conn is not None and version.get("runtime_mode") == "workflow":
+        from app.services.batch_check_service import fixed_batch_child
+        definition = loads_json(version.get("compiled_dsl_json"), {})
+        if isinstance(definition, dict) and fixed_batch_child(conn, definition) is not None:
+            # Only the exact frozen encounter wrapper delegates all reasoning
+            # and evidence to its child. Other workflows retain the warning.
+            return False
     if (version.get("runtime_mode") or "default") != "deep_agent":
         return True
     if (version.get("execution_protocol") or "code_block_v1") != "tool_runtime_v1":
@@ -3396,6 +3403,12 @@ def publish_version(
     )
     if not version:
         raise ValueError("version not found")
+
+    if version.get("runtime_mode") == "workflow":
+        from app.services.batch_check_service import fixed_batch_child
+        definition = loads_json(version.get("compiled_dsl_json"), {})
+        if isinstance(definition, dict) and fixed_batch_child(conn, definition) is not None and not actor_is_admin:
+            raise ValueError("batch_admin_publish_required")
 
     # Imported bundles must be published via publish_listing()
     if version.get("origin_listing_id"):
@@ -3637,7 +3650,7 @@ def publish_version(
     )
     if (
         (not binding_count or int(binding_count.get("cnt", 0)) == 0)
-        and _should_warn_missing_kb_bindings(skill_row, version)
+        and _should_warn_missing_kb_bindings(skill_row, version, conn=conn)
     ):
         warnings.append("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持")
     if preflight_error:

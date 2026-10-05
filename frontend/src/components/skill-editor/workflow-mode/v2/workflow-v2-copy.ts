@@ -115,6 +115,7 @@ const REASON_MESSAGES: Record<string, string> = {
 
   // -- publish gate ----------------------------------------------------------
   workflow_v2_proof_required: "当前草稿还没有完整测试通过，请先测试整个流程。",
+  batch_admin_publish_required: "固定批量流程发布仅限管理员。",
   workflow_v2_dependencies_not_frozen: "当前草稿还没有完成配置检查，请先修正配置问题。",
   workflow_v2_write_step_untested: "有写入外部系统的步骤还没有真正执行过，请先完整测试一次。",
   workflow_v2_proof_owner_unknown: "这个流程没有可归属的所有者，无法确认测试记录。",

@@ -87,6 +87,7 @@ require.cache[apiPath] = {
       { run_id: "failed", skill_name: "用药点评", version_label: "v0.3", upload_sequence: 1, status: "failed", report_status: "failed", created_at: "2026-10-01", record_evidence_status: "blocked", basis_status: "not_found" },
       { run_id: "partial", skill_name: "用药点评", version_label: "v0.3", upload_sequence: 1, status: "success", report_status: "partial", created_at: "2026-10-01", record_evidence_status: "partial", basis_status: "unverified", record_version_status: "voided" },
     ], total: 2 }),
+    getBatchCheckReadiness: async (...args: unknown[]) => { calls.push({name:"batch-readiness",args}); return {ready:true}; },
     getSkillRunsMaintenanceStatus: async () => null,
     getFeatureFlagsResult: async () => ({ flags: { chat: false } }),
   },
@@ -178,6 +179,13 @@ async function run() {
   assert.deepEqual(secondary, primary);
   assert.equal(screen.queryByLabelText("附加文件"), null);
   cleanup(); calls.length = 0;
+
+  query = new URLSearchParams("skill_version_id=sv1&batch=1");
+  render(React.createElement(SkillRunEntryPage, {params:{skillId:"skill_1"}}));
+  await waitFor(() => assert.ok(screen.getByLabelText("搜索批量病历")));
+  await waitFor(() => assert.deepEqual(calls.find((c) => c.name === "batch-readiness")!.args,["skill_1","sv1",false]));
+  assert.ok(screen.getByLabelText("批量关注范围"));
+  cleanup(); calls.length=0; query = new URLSearchParams();
 
   runConfig = { ...base, runtime_mode: "default", input_schema: { fields: [{ key: "focus", label: "关注范围", type: "text" }] } };
   render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1" }));

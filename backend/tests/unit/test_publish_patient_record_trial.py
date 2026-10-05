@@ -136,6 +136,28 @@ class TrialGatePG(unittest.TestCase):
             conn.execute('UPDATE general_runs SET output_object_json=%s WHERE run_id=%s',(json.dumps(value),self.run_id))
             self.assertEqual(self.ready(conn).reason,'encounter_trial_approval_invalid')
 
+    def test_optional_note_persists_in_approval_audit_and_readiness_without_changing_gate(self):
+        with self.connection() as conn:
+            self.valid_report(conn); self.remote_fixture(conn)
+        path = f'/api/v1/skills/{self.sid}/versions/{self.svid}/encounter-trial-approval'
+        with self.client(self.other, 'admin') as client:
+            self.assertEqual(client.post(path, json={'run_id': self.run_id, 'note': '字' * 2001}).status_code, 422)
+            response = client.post(path, json={'run_id': self.run_id, 'note': '  代核：逐项核对事实与原文出处。\n说明已记录  '})
+            self.assertEqual(response.status_code, 200, response.text)
+            approval = response.json()['data']
+            self.assertEqual(approval['note'], '代核：逐项核对事实与原文出处。\n说明已记录')
+            receipt = client.get(path.replace('encounter-trial-approval', 'encounter-trial-readiness')).json()['data']
+            self.assertTrue(receipt['approved'])
+            self.assertEqual(receipt['approval']['note'], approval['note'])
+        with self.connection() as conn:
+            self.assertTrue(self.ready(conn).approved)
+            audit = fetch_one(conn, 'SELECT payload_json FROM nl_authoring_events WHERE event_id=%s', (approval['audit_event_id'],))
+            self.assertEqual(json.loads(audit['payload_json']), approval)
+            meta = json.loads(fetch_one(conn, 'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s', (self.svid,))['authoring_meta_json'])
+            meta[gate.APPROVAL_KEY]['note'] = '改写备注但未写审计'
+            conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s', (dumps_json(meta), self.svid))
+            self.assertEqual(self.ready(conn).reason, 'encounter_trial_approval_audit_required')
+
     def test_listing_rollback_alert_and_verified_import_promotion_share_gate(self):
         with self.connection() as conn:
             listing=uuid.uuid4().hex

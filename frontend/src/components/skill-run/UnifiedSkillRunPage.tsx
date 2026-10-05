@@ -440,6 +440,7 @@ export function UnifiedSkillRunPage({
   versionId = null,
   fixedEncounter = null,
   batchSelectionKey = null,
+  batchInitiallyOpen = false,
 }: {
   skillId: string;
   /**
@@ -450,6 +451,7 @@ export function UnifiedSkillRunPage({
   versionId?: string | null;
   fixedEncounter?: EncounterInput | null;
   batchSelectionKey?: string | null;
+  batchInitiallyOpen?: boolean;
 }): JSX.Element {
   const router = useRouter();
   const { user } = useAuth();
@@ -1766,7 +1768,7 @@ export function UnifiedSkillRunPage({
         <div className="space-y-6" data-testid="unified-skill-run-page">
           <SkillRunsMaintenanceNotice status={maintenanceStatus} />
           {hasEncounterInput ? <BatchCheckLauncher skillId={skillId}
-            versionId={config.selected_version_id || null} selectionKey={batchSelectionKey} /> : null}
+            versionId={config.selected_version_id || null} selectionKey={batchSelectionKey} initiallyOpen={batchInitiallyOpen} /> : null}
           <section className="rounded-md border border-faint bg-surface px-6 py-6">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="space-y-3">

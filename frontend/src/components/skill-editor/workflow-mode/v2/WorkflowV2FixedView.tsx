@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Background, Controls, MarkerType, ReactFlow, type Edge, type Node } from "@xyflow/react";
 import { Button } from "@/components/ui/button";
 import type { WorkflowV2Catalog } from "./workflow-v2-definition";
@@ -19,13 +19,15 @@ function object(value: unknown): Record<string, unknown> {
  * It deliberately has no onChange/save API and never uses the editor's
  * normalizer (which only accepts types that have editable inspectors).
  */
-export function WorkflowV2FixedView({ definition, catalog, name, versionLabel, runHref, readOnlyReason }: {
+export function WorkflowV2FixedView({ definition, catalog, name, versionLabel, runHref, runLabel, readOnlyReason, children }: {
   definition: unknown;
   catalog: WorkflowV2Catalog;
   name: string;
   versionLabel: string;
   runHref: string;
+  runLabel?: string;
   readOnlyReason?: string;
+  children?: ReactNode;
 }) {
   return (
     <div className="space-y-4" data-testid="workflow-v2-fixed-view">
@@ -33,11 +35,12 @@ export function WorkflowV2FixedView({ definition, catalog, name, versionLabel, r
         <Button variant="ghost" asChild><Link href="/my-skills">返回能力中心</Link></Button>
         <h1 className="text-base font-semibold">{name}</h1>
         <span className="text-sm text-muted-foreground">{versionLabel}</span>
-        <Button asChild className="ml-auto"><Link href={runHref}>前往运行页</Link></Button>
+        <Button asChild className="ml-auto"><Link href={runHref}>{runLabel ?? "前往运行页"}</Link></Button>
       </div>
       <div role="status" className="rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
         {readOnlyReason ?? "这是固定流程，只能查看，不能修改"}
       </div>
+      {children}
       <ReadOnlyGraph definition={definition} catalog={catalog} title="流程图" />
     </div>
   );

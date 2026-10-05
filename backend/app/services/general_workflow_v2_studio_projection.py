@@ -262,6 +262,10 @@ def build_workflow_v2_publish_readiness(
         }
 
     blocking: list[dict[str, Any]] = []
+    from app.services.batch_check_service import fixed_batch_child
+    admin_required = fixed_batch_child(conn, stored) is not None and not is_admin
+    if admin_required:
+        blocking.append({"code": "batch_admin_publish_required"})
     dependencies: dict[str, Any] = {}
     frozen: dict[str, Any] = {}
     try:
@@ -313,7 +317,7 @@ def build_workflow_v2_publish_readiness(
         "is_published": bool(row.get("is_published")),
         "definition_valid": status != "error",
         "tested": proof_ok,
-        "publishable": bool(status != "error" and proof_ok and not row.get("is_published")),
+        "publishable": bool(status != "error" and proof_ok and not row.get("is_published") and not admin_required),
         "dependencies": dependencies,
         "blocking": blocking[:20],
     }

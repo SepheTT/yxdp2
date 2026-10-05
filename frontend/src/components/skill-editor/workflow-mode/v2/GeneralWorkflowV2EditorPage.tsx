@@ -41,6 +41,7 @@ import WorkflowV2PublishDialog from "./WorkflowV2PublishDialog";
 import WorkflowV2PublishSuccess from "./WorkflowV2PublishSuccess";
 import WorkflowV2TestWorkbench, { type TestScope } from "./WorkflowV2TestWorkbench";
 import { LIFECYCLE_COPY, stablePublishCode, workflowV2ReasonMessage } from "./workflow-v2-copy";
+import { buildPublishGate, fixedBatchRunHref } from "./workflow-v2-publish";
 import {
   autosaveReducer,
   hasUnsavedWork,
@@ -505,7 +506,7 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
   }
 
   async function publish(note: string) {
-    if (fixedView || !skillId || !versionId) return;
+    if (!skillId || !versionId || (fixedView && (user?.role !== "admin" || !fixedBatchRunHref(version?.compiled_dsl)))) return;
     setPublishing(true);
     try {
       await publishSkillVersion(skillId, versionId, note || "流程发布");
@@ -538,6 +539,8 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
   }
 
   if (fixedView || viewOnly) {
+    const batchHref = fixedView ? fixedBatchRunHref(version.compiled_dsl) : null;
+    const gate = buildPublishGate({ readiness, hasUnsavedChanges: false, hasPendingSuggestion: false, externalWriteTestMode: null });
     return (
       <Main className="px-4 py-4">
         <WorkflowV2FixedView
@@ -546,8 +549,29 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
           catalog={catalog}
           name={skill?.skill_name ?? "流程"}
           versionLabel={version.version_label}
-          runHref={`/skills/${encodeURIComponent(skillId)}/run?version_id=${encodeURIComponent(versionId)}`}
-        />
+          runHref={batchHref ?? `/skills/${encodeURIComponent(skillId)}/run?skill_version_id=${encodeURIComponent(versionId)}`}
+          runLabel={batchHref ? "前往批量检查" : undefined}
+        >
+          <section className="space-y-3 rounded-lg border p-4" aria-label="流程发布状态">
+            <p>发布状态：{version.is_published ? "已发布" : "未发布"}</p>
+            {batchHref && user?.role === "admin" && !version.is_published ? <>
+              {readinessLoading ? <p role="status">正在确认发布条件…</p> : null}
+              {!readinessLoading && !readiness ? <p role="status">无法读取发布条件，请刷新后重试。</p> : null}
+              {readiness ? <ul className="space-y-1 text-sm">{gate.items.map((item) =>
+                <li key={item.key}>{item.label}：{item.detail}</li>)}</ul> : null}
+              <Button variant="outline" disabled={readinessLoading || publishing} onClick={loadReadiness}>刷新发布条件</Button>
+              <Button disabled={!gate.canPublish || readinessLoading || publishing}
+                onClick={() => { loadReadiness(); setPublishOpen(true); }}>发布</Button>
+            </> : null}
+            {batchHref && user?.role !== "admin" ? <p className="text-sm">固定批量流程发布仅限管理员。</p> : null}
+            {notice ? <p role="alert">{notice}</p> : null}
+          </section>
+        </WorkflowV2FixedView>
+        {batchHref && user?.role === "admin" ? <WorkflowV2PublishDialog open={publishOpen}
+          versionLabel={version.version_label} readiness={readiness} loading={readinessLoading}
+          hasUnsavedChanges={false} hasPendingSuggestion={false} externalWriteTestMode={null}
+          hasExternalWrites={false} busy={publishing} onClose={() => setPublishOpen(false)}
+          onPublish={(note) => void publish(note)} /> : null}
       </Main>
     );
   }
