@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import json
 from jsonschema import Draft202012Validator
 
-from app.services.ppi_review_content import load_content
+from app.services.ppi_review_content import load_content, prescription_partner_presence
 
 VERDICTS = frozenset({"合理", "不合理", "需人工"})
 ASSESSABILITIES = frozenset({"checked", "missing", "not_applicable", "not_checked"})
@@ -19,7 +19,7 @@ DRUG_FIELDS = frozenset({"raw_name", "specification", "quantity", "packaging", "
                          "frequency", "route", "duration", "diluent", "infusion_minutes",
                          "reconstitution_elapsed_hours"})
 ALL_DRUG_CHECKS = frozenset({"duplicate", "ddi_clopidogrel", "ddi_other", "diluent_admin"})
-ALWAYS_APPLICABLE = frozenset({"indication", "drug_choice", "dose", "frequency", "route", "duration", "duplicate"})
+ALWAYS_APPLICABLE = frozenset({"indication", "drug_choice", "dose", "frequency", "route", "duration"})
 CHECK_FIELDS = frozenset({"check_key", "issue_type", "assessability", "verdict", "reason",
                           "recommendation", "medication_ids", "fact_refs", "basis", "gap_reason",
                           "conflict"})
@@ -32,13 +32,13 @@ RESULT_SCHEMA = {'type': 'object', 'properties': {
 MAX_CHECKS_JSON_CHARS = 120000
 
 
-def _claim_schema(reference):
+def _claim_schema(reference, *, compact=False):
     return {'type': 'object', 'additionalProperties': False,
-            'required': [reference, 'quote'], 'properties': {
+            'required': [reference] if compact else [reference, 'quote'], 'properties': {
                 reference: {'type': 'string'}, 'quote': {'type': 'string', 'minLength': 1}}}
 
 
-def model_result_schema():
+def model_result_schema(*, legacy=False):
     """One syntax owner for the host prompt and validation; no clinical truth."""
     properties = {
         'check_key': {'type': 'string', 'enum': [c['check_key'] for c in load_content()['checks']]},
@@ -50,36 +50,48 @@ def model_result_schema():
         'medication_ids': {'type': 'array', 'maxItems': 100, 'items': {'type': 'string'}},
         # Claim shapes are checked separately: bad evidence downgrades a check
         # rather than converting the entire prescription into protocol failure.
-        'fact_refs': {'type': 'array', 'maxItems': 100, 'items': _claim_schema('ref_id'),
+        'fact_refs': {'type': 'array', 'maxItems': 100, 'items': _claim_schema('ref_id', compact=True),
                       'description': 'quote是本处方单元格值的原文子串；引用无效则本检查降为需人工'},
         'basis': {'type': 'array', 'maxItems': 100, 'items': _claim_schema('source_ref'),
                   'description': 'quote来自本项实际交付原文；引用无效则本检查降为需人工'},
         'gap_reason': {'type': 'string'}, 'conflict': {'type': 'boolean'},
     }
+    check = {'type': 'object', 'additionalProperties': False,
+             'required': sorted(REQUIRED_CHECK_FIELDS - {'medication_ids'}), 'properties': properties}
+    envelope = {'checks': {'type': 'array', 'maxItems': 20, 'items': check}}
+    if legacy:
+        # Read frozen responses unchanged; explicit legacy locators/quotes still
+        # undergo identity and coverage checks. New generation never emits them.
+        envelope['item_key'] = {'type': 'string'}
+    else:
+        for name in ('issue_type', 'medication_ids'):
+            properties.pop(name)
+        properties['fact_refs']['items']['properties'].pop('quote')
+        properties['fact_refs']['description'] = '仅引用本处方[F编号]；宿主绑定原单元格，编号无效降为需人工'
+        check['allOf'] = [{'if': {'anyOf': [
+            {'properties': {'verdict': {'const': '合理'}}, 'required': ['verdict']},
+            {'properties': {'assessability': {'const': 'not_applicable'}}, 'required': ['assessability']}]},
+            'then': {'properties': {'reason': {'maxLength': 30},
+                                    'recommendation': {'maxLength': 0}}}}]
     return {'type': 'object', 'additionalProperties': False,
-            'required': ['item_key', 'checks'], 'properties': {
-                'item_key': {'type': 'string'},
-                'checks': {'type': 'array', 'maxItems': 20, 'items': {
-                    'type': 'object', 'additionalProperties': False,
-                    'required': sorted(REQUIRED_CHECK_FIELDS), 'properties': properties}}}}
+            'required': ['checks'], 'properties': envelope}
 
 
 def table_review_result_prompt():
     """Generated at the host boundary, without changing frozen skill hashes."""
     return '\n[处方初评宿主契约]\n' + json.dumps(model_result_schema(), ensure_ascii=False) + (
-        '\n直接返回上述item_key和checks数组对象，不用checks_json字符串、不嵌套JSON字符串、不写代码围栏。'
-        '此宿主契约优先于旧模板的checks_json传输说明。item_key必须与本处方相同，check_key不得重复。'
+        '\n直接返回checks数组对象，不用checks_json字符串、不嵌套JSON字符串、不写代码围栏。'
+        '此宿主契约优先于旧模板的checks_json传输说明。check_key不得重复；不输出item_key、issue_type、medication_ids。'
         '仅使用结构中的字段，gap_reason可省略或写字符串，conflict可省略或写布尔值，不写null。'
-        'reason不超过60字；recommendation不超过40字，合理时recommendation可为空字符串。'
-        '无异常和not_applicable用最短reason，省略issue_type及无内容的recommendation、basis、gap_reason、conflict；'
-        '空数组允许，必要事实绑定仍不可省略。issue_type由check_key确定。'
+        '需人工或不合理的reason不超过60字，recommendation不超过40字；合理及not_applicable的reason不超过30字且省略recommendation。'
+        '无异常和not_applicable用最短reason，省略无内容的basis、gap_reason、conflict；'
+        '空数组允许，必要事实绑定仍不可省略。'
         'fact_refs只选本维度必要单元格，不复制全部处方事实；无异常不重复引用同一指南。'
         'quote仅取支撑本项判断的最短必要原文子串，不摘录整段；不得在reason或recommendation中复述处方事实。'
-        '必须覆盖check_key枚举的全部维度，漏项由宿主标为未检查、需人工。'
-        '每项必须含全部PPI的medication_ids；重复、相互作用、溶媒检查须覆盖同处方全部药品及药名单元格。'
-        'duplicate、ddi_clopidogrel、ddi_other、diluent_admin的fact_refs须逐药复制'
-        '{"ref_id":该药cell_refs.raw_name.ref_id,"quote":该药fields.raw_name}，包括非PPI和溶媒；'
-        'medication_ids不能替代这些药名事实引用，not_applicable也不能省略。'
+        '必须覆盖宿主未标记不适用的全部维度，漏项由宿主标为未检查、需人工。'
+        '药品覆盖由宿主确定：单PPI检查只需PPI行；重复、DDI、溶媒须用fact_refs覆盖同处方全部药名单元格。'
+        'fact_refs仅返回{ref_id:本处方[F编号]}，不要重复quote；宿主按ref_id绑定原单元格。'
+        '宿主标记不适用的维度省略，由宿主按药品列表补齐；不得推测院外或其他处方药物。'
         '每项须绑定本处方fact_refs；适应证checked须绑定诊断；剂量、频次、途径、药物选择checked须绑定对应药品字段；儿童检查checked须绑定年龄。'
         '疗程checked须绑定supply_days.input_refs全部输入；供药天数不等于实际服药或总疗程。'
         '只有不合理必须有本项已交付且原文匹配的basis；查不到写依据未核实并需人工。'
@@ -89,7 +101,7 @@ def table_review_result_prompt():
         '指南按[G1]、[G2]编号；basis使用{"source_ref":"[G1]","quote":"该编号原文的最短子串"}，'
         '宿主将本项编号映射到真实receipt；也可复制同段source_ref。编号只在本处方有效；'
         '不得引用其他编号、目录、模型记忆或未交付原文。不要返回used_source_refs外层包装。'
-        '适应证、药物选择、剂量、频次、途径、疗程、重复用药不得用not_applicable跳过。'
+        '适应证、药物选择、剂量、频次、途径、疗程不得用not_applicable跳过。'
         '其他维度not_applicable须有非空reason及事实绑定，verdict为合理；missing/not_checked或指南冲突需人工。'
         '宿主校验只证明格式与引用，不代表临床判断已被药师批准。')
 
@@ -126,7 +138,7 @@ def _syntax_diagnostics(value, schema, *, downgrade_claims=False):
 def decode_table_review_result(result):
     if isinstance(result, dict) and 'checks' in result:
         schema = {'type': 'object', 'additionalProperties': False,
-                  'required': ['item_key', 'checks'], 'properties': {
+                  'required': ['checks'], 'properties': {
                       'item_key': {'type': 'string'}, 'checks': {'type': 'array', 'maxItems': 20}}}
         diagnostics = _syntax_diagnostics(result, schema)
         if diagnostics:
@@ -221,6 +233,19 @@ def build_judgement_material(prescription: dict) -> dict:
             "ppi_medication_ids": list(prescription["ppi_medication_ids"])}
 
 
+def compact_judgement_material(prescription):
+    """Short per-item fact locators; host alone retains source coordinates/IDs."""
+    material = build_judgement_material(prescription)
+    aliases = {ref['ref_id']: f'[F{i}]' for i, ref in enumerate(material['cell_refs'].values(), 1)}
+    material['cell_refs'] = {aliases[ref['ref_id']]: {'ref_id': aliases[ref['ref_id']],
+        'field': ref['field'], 'value': ref['value']} for ref in material['cell_refs'].values()}
+    for drug in material['medications']:
+        drug['cell_refs'] = {field: {'ref_id': aliases[ref['ref_id']], 'field': ref['field'],
+                                    'value': ref['value']} for field, ref in drug['cell_refs'].items()}
+        drug['supply_days']['input_refs'] = [aliases[ref] for ref in drug['supply_days']['input_refs']]
+    return material
+
+
 def validate_table_review_result(prescription: dict, model_result: dict, *, run_id: str,
                                  registry, deliveries: tuple[GuidelineDelivery, ...],
                                  allowed_document_ids: frozenset[str]) -> dict:
@@ -235,10 +260,13 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
     if not prescription["ppi_medication_ids"]:
         output["execution_status"] = "skipped_no_ppi"
         return output
-    diagnostics = _syntax_diagnostics(model_result, model_result_schema(), downgrade_claims=True)
+    legacy = isinstance(model_result, dict) and ('item_key' in model_result or (
+        isinstance(model_result.get('checks'), list) and any(
+            'medication_ids' in c or 'issue_type' in c for c in model_result['checks'] if isinstance(c, dict))))
+    diagnostics = _syntax_diagnostics(model_result, model_result_schema(legacy=legacy), downgrade_claims=True)
     if diagnostics:
         raise TableReviewProtocolError("result_protocol_invalid", diagnostics=diagnostics)
-    if model_result["item_key"] != prescription["item_key"]:
+    if model_result.get("item_key", prescription["item_key"]) != prescription["item_key"]:
         raise TableReviewProtocolError("item_key_mismatch", path="/item_key")
     content = load_content()
     by_key = {}
@@ -253,6 +281,7 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
         raise TableReviewProtocolError("check_protocol_invalid", diagnostics=diagnostics)
     material = build_judgement_material(prescription)
     facts = material["cell_refs"]
+    fact_aliases = {f"[F{i}]": ref for i, ref in enumerate(facts.values(), 1)}
     med_ids = {d["medication_id"] for d in prescription["medications"]}
     ppi_ids = set(prescription["ppi_medication_ids"])
     served = {}
@@ -272,9 +301,19 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
             served.setdefault(delivery.source_ref, []).append(delivery.text)
             if delivery.citation_id:
                 citation_refs.setdefault(delivery.citation_id, set()).add(delivery.source_ref)
+    partner_presence = prescription_partner_presence(prescription)
     for specification in content["checks"]:
         key = specification["check_key"]
         candidate = by_key.get(key)
+        if partner_presence.get(key) is False:
+            output['checks'].append({'check_key': key, 'issue_type': key,
+                'assessability': 'not_applicable', 'verdict': '合理',
+                'reason': '本处方未开具相关药物（院外/其他处方用药未知）',
+                'recommendation': '', 'medication_ids': sorted(med_ids),
+                'fact_refs': [deepcopy(d['cell_refs']['raw_name']) for d in prescription['medications']],
+                'basis': [], 'basis_status': '未引用指南', 'gap_reasons': [],
+                'determination_source': 'host_prescription_drug_list'})
+            continue
         if candidate is None:
             output["checks"].append({"check_key": key, "issue_type": key,
                 "assessability": "not_checked", "verdict": "需人工", "reason": "必要维度未检查",
@@ -284,18 +323,19 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
         reasons = []
         if not candidate["reason"].strip():
             reasons.append("reason_missing")
-        ids = set(candidate["medication_ids"])
+        candidate.setdefault('medication_ids', sorted(med_ids if key in ALL_DRUG_CHECKS else ppi_ids))
+        ids = set(candidate['medication_ids'])
         if not ids <= med_ids or not ppi_ids <= ids:
             reasons.append("medication_membership_or_coverage_invalid")
         if key in ALL_DRUG_CHECKS and ids != med_ids:
             reasons.append("same_prescription_drugs_not_covered")
         fact_bindings = []
         for claim in candidate["fact_refs"]:
-            if not Draft202012Validator(_claim_schema('ref_id')).is_valid(claim):
+            if not Draft202012Validator(_claim_schema('ref_id', compact=True)).is_valid(claim):
                 reasons.append("fact_claim_invalid")
                 continue
-            ref = facts.get(claim["ref_id"]) if isinstance(claim["ref_id"], str) else None
-            quote = claim["quote"]
+            ref = (facts.get(claim["ref_id"]) or fact_aliases.get(claim["ref_id"])) if isinstance(claim["ref_id"], str) else None
+            quote = claim.get("quote", ref["value"] if ref else "")
             if (ref is None or not isinstance(quote, str) or not quote.strip()
                     or quote not in ref["value"]):
                 reasons.append("fact_not_in_prescription")
@@ -348,7 +388,7 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
                           "parse_run_id": receipt.parse_run_id, "projection_id": receipt.projection_id,
                           "origin_run_id": receipt.origin_run_id})
         assessment = candidate["assessability"]
-        if key in ALWAYS_APPLICABLE and assessment == "not_applicable":
+        if (key in ALWAYS_APPLICABLE or (key == 'duplicate' and partner_presence[key])) and assessment == "not_applicable":
             reasons.append("required_dimension_not_applicable_invalid")
         if candidate["verdict"] == "不合理" and not basis:
             reasons.append("依据未核实")
@@ -376,6 +416,9 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
             checked.update(verdict="需人工", assessability="missing")
             if any(r.startswith("basis_") or r == "依据未核实" for r in reasons):
                 checked["reason"] = "依据未核实；" + checked["reason"]
+        if checked['verdict'] == '合理' or checked['assessability'] == 'not_applicable':
+            checked['recommendation'] = ''
+            checked['reason'] = checked['reason'][:30]
         output["checks"].append(checked)
     verdict = aggregate_prescription_verdict(output["checks"])
     output.update(execution_status="succeeded",

@@ -49,7 +49,7 @@ class VerdictRulesTests(unittest.TestCase):
                 original = deepcopy(self.f.model)
                 self.f.model['checks'][0].update(changes)
                 self.assertEqual(self.f.run_contract()['verdict'], '需人工')
-                self.f.model['checks'][1]['verdict'] = '不合理'
+                self.f.model['checks'][2]['verdict'] = '不合理'
                 self.assertEqual(self.f.run_contract()['verdict'], '不合理')
                 self.f.model = original
 
@@ -98,7 +98,7 @@ class VerdictRulesTests(unittest.TestCase):
             decoded = contract.decode_table_review_result(result.outputs['object'].value)
             self.assertEqual(decoded, self.f.model)
             prompt = invoke.call_args.kwargs['user_message']
-            self.assertIn('直接返回上述item_key和checks数组对象', prompt)
+            self.assertIn('直接返回checks数组对象', prompt)
             self.assertIn('此宿主契约优先于旧模板', prompt)
 
     def test_double_json_delimiter_failure_is_diagnosed_without_repair_or_content(self):

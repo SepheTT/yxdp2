@@ -74,14 +74,24 @@ def qualified_definition(definition):
 
 
 def clinical_item(prescription):
-    from app.services.table_review_result_contract import build_judgement_material
+    from app.services.table_review_result_contract import build_judgement_material, compact_judgement_material
     safe = build_judgement_material(prescription)
     safe.update(status=prescription['status'], gaps=deepcopy(prescription['gaps']))
     names = list(dict.fromkeys(m['drug_identity'].get('canonical_name') or m['fields'].get('raw_name', '')
                               for m in safe['medications'] if m['medication_id'] in safe['ppi_medication_ids']))
     query = ' '.join([safe['fields'].get('diagnoses', '')] + names + ['PPI 适应证 用法用量 疗程'])
     return {'item_key': safe['item_key'], 'prescription': safe,
-            'judgement': json.dumps(build_judgement_material(safe), ensure_ascii=False), 'query': query}
+            'judgement': json.dumps(compact_judgement_material(safe), ensure_ascii=False), 'query': query}
+
+
+def diagnosis_query(prescription):
+    """Diagnosis recall only, never changes the clinical diagnosis/uncertainty."""
+    diagnosis = prescription.get('fields', {}).get('diagnoses', '').strip()
+    if not diagnosis:
+        return ''
+    synonyms = ' 咽喉反流 喉咽反流 咽喉反流性疾病' if any(
+        term in diagnosis for term in ('咽喉反流', '喉咽反流')) else ''
+    return diagnosis + synonyms + ' 诊断 治疗 共识'
 
 
 def supplementary_queries(prescription):
@@ -95,6 +105,15 @@ def supplementary_queries(prescription):
                               for m in safe['medications']))
     return [' '.join(names + ['PPI 相互作用 重复用药 溶媒 配伍 特殊人群']),
             '处方一般不得超过七日用量 急诊处方一般不得超过三日用量']
+
+
+def retrieval_query_groups(prescription, core_query):
+    """Reserve diagnosis consensus passages within the existing twelve slots."""
+    safety, dispensing = supplementary_queries(prescription)
+    diagnosis = diagnosis_query(prescription)
+    if diagnosis:
+        return [(diagnosis, 2), (core_query, 3), (safety, 4), (dispensing, 3)]
+    return [(core_query, 5), (safety, 4), (dispensing, 3)]
 
 
 def compile_fixed_ppi(conn, *, parent_skill, doc_ids, user_id):
