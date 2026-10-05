@@ -17,6 +17,7 @@ from app.services import patient_record_facts as facts
 from app.services.patient_record_models import MODEL, call_model
 from app.services.patient_record_reading import page_reading_view
 from app.services.patient_record_fact_schema import DIMENSIONS
+from app.services import terminology_store as vocabulary, patient_record_terminology as terms
 
 
 WORK_ATTEMPTS = 3
@@ -25,12 +26,23 @@ QUEUE = 'arq:patient_record_facts'
 JOB_SECONDS = parsing.JOB_SECONDS
 
 
-def manifest(conn,version):
+def manifest(conn,version,*,pinned=None):
     run=parsing.bound_run(conn,version)
     row=structures.current_row(conn,version['version_id'],run['parse_run_id'])
     if not row or row['status']!='complete': return None,None,None
     structures.read_artifact(row)
-    snapshot=load_input(conn,version,row)
+    snapshot=dict(load_input(conn,version,row))
+    if pinned is None:
+        selected=vocabulary.select_for_version(conn,version['version_id'])
+        snapshot['terminology_context']=terms.freeze(selected['snapshot'],selected['identity'])
+    elif pinned.get('terminology_context') is not None:
+        context=pinned['terminology_context']
+        vocabulary.resolve_snapshot(conn,context['ref'])
+        terms.restore(context)
+        snapshot['terminology_context']=context
+    else:
+        # Historical generations keep their pre-S3 input and lexical behaviour.
+        snapshot.pop('terminology_context',None)
     return row,facts.digest({'snapshot_hash':facts.digest(snapshot),'version':version['version_id'],'run':run['parse_run_id'],
         'structure':row['structure_id'],'structure_input':row['input_hash'],'result':json.loads(row['result_json']),
         'ruleset':facts.RULESET,'model':MODEL}),snapshot
@@ -128,7 +140,7 @@ def publish(job,work_results=None,cache=None,*,finalize=True):
             if current['lease_until']<=time.time():
                 conn.rollback(); return False
             conn.commit(); return True
-        _,digest,_=manifest(conn,version)
+        _,digest,_=manifest(conn,version,pinned=json.loads(job['snapshot_json']))
         if digest!=job['input_hash']:
             execute(conn,"UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL WHERE generation_id=%s",(job['generation_id'],))
             commit_if_leased(); return False
@@ -192,7 +204,7 @@ def process_step(gid):
     try:
         with get_conn() as conn:
             version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s',(job['version_id'],))
-            _,digest,_=manifest(conn,version)
+            _,digest,_=manifest(conn,version,pinned=json.loads(job['snapshot_json']))
             if digest!=job['input_hash']:
                 execute(conn,"UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL WHERE generation_id=%s AND lease_token=%s",(gid,job['lease_token']))
                 schedule(conn,version); conn.commit(); return

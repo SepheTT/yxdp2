@@ -5,6 +5,7 @@ wrong (66 h written as 42 h) and mg/kg sums are the same kind of risk. Only plai
 arithmetic over the record's own values; no clinical thresholds or judgements.
 """
 import re
+from app.services.terminology_vocabulary import project_per_day
 from datetime import datetime
 
 FREQ_PER_DAY = {'qd': 1, 'bid': 2, 'tid': 3, 'qid': 4, 'q12h': 2, 'q8h': 3, 'q6h': 4, 'q4h': 6, 'qn': 1}
@@ -74,7 +75,16 @@ def add_computations(materials):
         if weight and dose and unit in MASS_TO_MG:
             per_kg = dose * MASS_TO_MG[unit] / weight
             computed['dose_per_kg'] = f'单次 {per_kg:.2f} mg/kg（体重 {weight:g} kg）'
-            per_day = FREQ_PER_DAY.get(str(item.get('frequency') or '').strip().lower())
+            if (item.get('terminology_ref') or {}).get('mode', 'legacy') == 'legacy':
+                per_day = FREQ_PER_DAY.get(str(item.get('frequency') or '').strip().lower())
+            else:
+                match = (item.get('terminology') or {}).get('frequency')
+                timing = (match or {}).get('timing') or {}
+                # Retain this consumer's nightly support; morning/bedtime are
+                # recognized vocabulary events, not newly supported arithmetic.
+                supported_event = timing.get('kind') != 'daily_event' or timing.get('event') == 'night'
+                projection = project_per_day(match) if match and supported_event else {}
+                per_day = float(projection['doses_per_day']) if projection.get('status') == 'computed' else None
             if per_day:
                 computed['daily_per_kg'] = f'每日 {per_kg * per_day:.2f} mg/kg'
         if computed:

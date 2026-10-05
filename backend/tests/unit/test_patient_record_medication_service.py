@@ -514,3 +514,59 @@ class CompleteScorerTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class VocabularyS3AllSource(unittest.TestCase):
+    def test_narrative_timing_and_route_raw_source_policy_and_coverage(self):
+        from tests.support.vocabulary_s3 import context
+        s=snapshot([unit(0,'给予甲药20 mg 每日2次 ivgtt。')])
+        s['terminology_context']=context(); result=compute_medication_list(s,CATALOG,computed_at='fixed')
+        item=result['items'][0]
+        self.assertEqual(item['dose'],'20')
+        self.assertEqual(item['frequency_raw'],'每日2次')
+        self.assertEqual(item['terminology']['frequency']['timing']['count'],'2')
+        self.assertEqual(item['terminology']['route']['concept_id'],'iv_drip')
+        self.assertTrue(item['reference_only']);self.assertFalse(result['source_policy']['narrative_mention']['gates_acceptance'])
+        self.assertEqual(result['coverage']['silent_dropping'],0)
+        self.assertFalse(item['sources'][0]['citation_eligible'])
+        source=item['sources'][0]
+        self.assertEqual(s['units'][0]['full_text'][source['char_start']:source['char_end']],source['excerpt'])
+
+    def test_discharge_route_before_name_and_anaesthesia_never_merge_assertions(self):
+        from tests.support.vocabulary_s3 import context
+        for kind,text in [('出院记录','出院医嘱：继续静脉滴注甲药20 mg 每日两次。'),
+                          ('麻醉记录','给予甲药20 mg ivgtt 术中。')]:
+            with self.subTest(kind=kind):
+                s=snapshot([unit(0,text)],kind);s['terminology_context']=context()
+                result=compute_medication_list(s,CATALOG);item=result['items'][0]
+                self.assertEqual(item['terminology']['route']['concept_id'],'iv_drip')
+                self.assertEqual(item['assertion'],'recommended' if kind=='出院记录' else 'recorded')
+                self.assertEqual(item['source_role'],'discharge_medication' if kind=='出院记录' else 'administration_record')
+
+    def test_pinned_payload_ref_fail_closed_and_hash_depends_on_it(self):
+        from tests.support.vocabulary_s3 import context
+        s=snapshot([unit(0,'给予甲药20 mg bid。')]); legacy=compute_medication_list(s,CATALOG,computed_at='fixed')
+        s['terminology_context']=context(); pinned=compute_medication_list(s,CATALOG,computed_at='fixed')
+        self.assertNotEqual(pinned['list_id'],legacy['list_id'])
+        self.assertEqual(compute_medication_list(s,CATALOG,computed_at='fixed')['list_id'],pinned['list_id'])
+        bad=copy.deepcopy(s);bad['terminology_context']['payload']['aliases'][0]['text']='被改写'
+        with self.assertRaises(ValueError):compute_medication_list(bad,CATALOG)
+        self.assertNotIn('terminology',legacy['items'][0])
+
+    def test_unparsed_narrative_condition_does_not_publish_naked_timing(self):
+        from tests.support.vocabulary_s3 import context
+        for text in ('给予甲药20 mg qd 疼痛时。','给予甲药20 mg bid prn。'):
+            s=snapshot([unit(0,text)]);s['terminology_context']=context()
+            item=compute_medication_list(s,CATALOG)['items'][0]
+            self.assertNotEqual(item['terminology']['frequency']['status'],'matched')
+            self.assertIn('20 mg',item['frequency_raw'])
+
+    def test_unmarked_consumer_uses_legacy_even_with_retained_new_generation(self):
+        from unittest.mock import patch
+        from app.services import patient_record_medication_service as service
+        from tests.support.vocabulary_s3 import context
+        s=snapshot([unit(0,'给予甲药20 mg 每日两次 ivgtt。')]);s['terminology_context']=context()
+        with patch.object(service,'load_medication_snapshot',return_value=copy.deepcopy(s)):
+            old=service.medication_list_for_scope(None,None,CATALOG,legacy=True)
+        self.assertEqual(old['terminology_ref']['mode'],'legacy')
+        self.assertNotIn('terminology',old['items'][0])

@@ -38,7 +38,11 @@ def load_medication_snapshot(conn, scope: MedicationScope):
     if 'units' not in frozen or 'documents' not in frozen:
         raise ValueError('medication_frozen_transcription_unavailable')
     facts = []
-    if g['status'] == 'published':
+    # A pinned published generation remains the same input after a new pointer
+    # supersedes it. Pending/failed superseded jobs have no publication coverage.
+    published = g['status'] == 'published' or (frozen.get('terminology_context') is not None
+        and g['status'] == 'superseded' and 'units' in _decode(g['coverage_json'], {}))
+    if published:
         for f in conn.execute("SELECT * FROM encounter_facts WHERE generation_id=%s AND dimension='medication_order' ORDER BY occurrence_id", (scope.generation_id,)):
             f = dict(f); f['payload'] = _decode(f.pop('payload_json'), {})
             f['sources'] = []
@@ -48,14 +52,19 @@ def load_medication_snapshot(conn, scope: MedicationScope):
             facts.append(f)
     return {**{k: getattr(scope, k) for k in IDENTITY_FIELDS}, 'input_hash': g['input_hash'],
             'documents': frozen['documents'], 'units': frozen['units'], 'facts': facts,
-            'facts_status': 'published' if g['status'] == 'published' else 'unavailable',
+            **({'terminology_context': frozen['terminology_context']} if frozen.get('terminology_context') is not None else {}),
+            'facts_status': 'published' if published else 'unavailable',
             'failed_pages': frozen.get('failed_pages', []), 'page_count': scope.expected_page_count,
             'fact_coverage': _decode(g['coverage_json'], {}), 'fact_failures': _decode(g['failures_json'], []),
             'page_statuses': list(conn.execute('SELECT page_no,status,artifact_sha256 FROM document_parse_pages WHERE parse_run_id=%s ORDER BY page_no', (scope.parse_run_id,)))}
 
 
-def medication_list_for_scope(conn, scope, catalog, *, computed_at=None):
-    return compute_medication_list(load_medication_snapshot(conn, scope), catalog, computed_at=computed_at)
+def medication_list_for_scope(conn, scope, catalog, *, computed_at=None, legacy=False):
+    snapshot = load_medication_snapshot(conn, scope)
+    if legacy:
+        # Old consumer contexts cannot acquire new terminology at read time.
+        snapshot.pop('terminology_context', None)
+    return compute_medication_list(snapshot, catalog, computed_at=computed_at)
 
 
 def _coverage(snapshot, projection):
@@ -148,6 +157,8 @@ def compute_medication_list(snapshot, catalog, *, computed_at=None):
                   status='partial', next_cursor=None)
     stable = {k: frozen.get(k) for k in (*IDENTITY_FIELDS, 'input_hash', 'units', 'documents', 'rows', 'facts',
                                        'page_count', 'page_statuses', 'failed_pages', 'fact_coverage', 'fact_failures')}
+    if frozen.get('terminology_context') is not None:
+        stable['terminology_context'] = frozen['terminology_context']
     result['list_id'] = identity([stable, COMPLETE_PROJECTION_VERSION, catalog['ref']])
     # Normalize optional fields without filling clinical values. Source identity
     # from the known snapshot is added only where the existing fact locator omits it.

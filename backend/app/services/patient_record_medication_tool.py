@@ -16,7 +16,7 @@ REFERENCE_PARTITIONS = frozenset(PARTITIONS[2:])
 ENTRY_FIELDS = tuple(dict.fromkeys((*SEMANTIC_FIELDS, 'canonical_name', 'drug_code', 'dose_kind',
     'dose_raw', 'unit_raw', 'route_raw', 'frequency_raw', 'start_time_raw', 'stop_time_raw',
     'start_time_precision', 'stop_time_precision', 'name_notes', 'quality', 'issues', 'field_quality',
-    'classification', 'classification_reason', 'catalog_gap', 'catalog_gap_note')))
+    'classification', 'classification_reason', 'catalog_gap', 'catalog_gap_note', 'terminology', 'terminology_ref', 'name_raw')))
 
 
 class MedicationInput(BaseModel):
@@ -46,7 +46,10 @@ def load_list(context):
         scope = MedicationScope(**{k: context[k] for k in
             ('encounter_id', 'version_id', 'parse_run_id', 'structure_id', 'generation_id', 'file_sha256')},
             expected_page_count=parse['total_pages'])
-        return medication_list_for_scope(snapshot_conn, scope, catalog)
+        result = medication_list_for_scope(snapshot_conn, scope, catalog, legacy='terminology_ref' not in context)
+        if context.get('terminology_ref') is not None and context['terminology_ref'] != result['terminology_ref']:
+            raise HTTPException(409, 'PATIENT_RECORD_TERMINOLOGY_CHANGED')
+        return result
 
 
 def navigation(source):
@@ -67,6 +70,9 @@ def slim_list(result, args):
         if item['item_id'] not in selected_ids:
             continue
         fields = {k: item.get(k) for k in ENTRY_FIELDS}
+        if fields.get('terminology'):
+            from app.services.patient_record_terminology import compact_matches
+            fields['terminology'] = compact_matches(fields['terminology'])
         if item['classification'] != 'drug':
             fields['name_raw'] = item.get('name_raw')
         key = identity([result['list_id'], fields])
@@ -109,7 +115,7 @@ def slim_list(result, args):
         examples = [x for x in result['limitations'] if x['code'] == code]
         limitations.append(dict(code=code, count=count,
             examples=[{k: v for k, v in x.items() if k not in ('item_ids', 'excerpt', 'text')} for x in examples[:3]]))
-    return dict(list_id=result['list_id'], status=result['status'], partition=args.partition,
+    return dict(list_id=result['list_id'], terminology_ref=result.get('terminology_ref'), status=result['status'], partition=args.partition,
         items=page, total=len(entries), next_cursor=args.cursor + len(page) if args.cursor + len(page) < len(entries) else None,
         partitions=summaries, undetermined=short_list(result['unresolved_items']),
         catalog_gaps=short_list([i for i in result['unresolved_items'] if i.get('catalog_gap')]),
@@ -133,7 +139,8 @@ def bounded_list(result, args, *, material_sources=False):
             continue
         occurrences = entry['occurrences']
         items.append({**{k: entry.get(k) for k in ('entry_id', 'name', 'dose', 'unit', 'route', 'frequency',
-            'start_time', 'stop_time', 'order_type', 'source_role', 'quality', 'issues', 'classification', 'catalog_gap')},
+            'start_time', 'stop_time', 'order_type', 'source_role', 'quality', 'issues', 'classification', 'catalog_gap',
+            'name_raw', 'route_raw', 'frequency_raw', 'terminology', 'terminology_ref')},
             'groups': sorted({o['group_id'] for o in occurrences if o.get('group_id')}),
             'occurrences': {'count': len(occurrences),
                             'pages': sorted({s['page_no'] for o in occurrences for s in o['sources']})},
@@ -152,7 +159,7 @@ def bounded_list(result, args, *, material_sources=False):
             item['source_locations_pending'] = max(0,len(locations)-8)
     coverage = full['coverage']
     return paginate('patient_record_medication_list', items,
-        dict(list_id=full['list_id'], status=full['status'], partition=args.partition, total=full['total'],
+        dict(list_id=full['list_id'], terminology_ref=full.get('terminology_ref'), status=full['status'], partition=args.partition, total=full['total'],
             partitions={k: {field: value for field, value in v.items() if field.endswith('count')}
                         for k, v in full['partitions'].items()},
             undetermined={'count': full['undetermined']['count']}, catalog_gaps={'count': full['catalog_gaps']['count']},
