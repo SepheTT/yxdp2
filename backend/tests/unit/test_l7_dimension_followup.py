@@ -101,7 +101,7 @@ class DimensionFollowupTests(unittest.TestCase):
         from app.services.portable_method_package_contract import compute_package_hash, build_checksums_manifest
         root=Path(__file__).resolve().parents[3]/'tasks/patient-record-platform/skills/inpatient-medication-review'
         files={p.relative_to(root).as_posix():p.read_bytes() for p in root.rglob('*') if p.is_file()}
-        manifest=json.loads(files['skill.pkg.json']); self.assertEqual(manifest['version'],'0.3.9')
+        manifest=json.loads(files['skill.pkg.json']); self.assertEqual(manifest['version'],'0.3.10')
         self.assertEqual(manifest['package_hash'],compute_package_hash(files))
         self.assertEqual(json.loads(files['checksums.json']),build_checksums_manifest(files))
         schema=json.loads(files['references/output_contract.schema.json'])
