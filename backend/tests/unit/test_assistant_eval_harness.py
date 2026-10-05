@@ -28,6 +28,29 @@ CATALOG = {
 }
 
 
+def batch_candidate():
+    def ref(node, key):
+        return {"scope": "node", "node_id": node, "output_key": key, "path": []}
+    def node(identity, kind, config):
+        return {"id": identity, "type": kind, "node_version": 1, "config": config}
+    return {"object_type": "workflow", "workflow_spec": {"workflow_definition": {
+        "format": "general_workflow_v2", "nodes": [
+            node("start", "start_input", {"fields": [{"key": "encounters", "type": "list<encounter>", "required": True}]}),
+            node("checks", "iteration", {"items_ref": ref("start", "encounters"), "max_concurrency": 1,
+                "body": {"nodes": [node("child", "skill", {"skill_id": "child", "skill_version_id": "v1",
+                    "input_mapping": {"encounter": {"scope": "iteration", "output_key": "item", "path": []}}})],
+                    "output_ref": ref("child", "object")}}),
+            node("output", "output", {"fields": [{"primary": True, "value_ref": ref("checks", "items")}]}),
+        ], "edges": [{"source": "start", "target": "checks"}, {"source": "checks", "target": "output"}]}}}
+
+
+def batch_catalog():
+    return {**deepcopy(CATALOG), "nodes": [
+        {"type": t, "node_version": 1, "available": True, "selectable": True}
+        for t in ("start_input", "iteration", "skill", "output")],
+        "input_types": [{"id": "list<encounter>", "available": True}]}
+
+
 def item(card="检查一份病历", variant="a", **changes):
     result = {"intent_id": "P01", "variant": variant, "utterance": "检查一次就诊的药。",
               "expected_card": card, "expected_requirement_card": {"data": ["一次就诊"]},
@@ -80,7 +103,7 @@ class FakeHTTP:
         if path == "/skills/runtime-capability-catalog":
             return envelope(deepcopy(CATALOG))
         if method == "POST" and path == "/general-authoring/sessions":
-            assert payload["object_type"] == "skill"
+            assert payload["object_type"] in {"skill", "workflow"}
             assert payload["operation"] == "create"
             assert payload["resources"] == []
             if payload["request_id"] not in self.request_ids:
@@ -112,6 +135,77 @@ class FakeHTTP:
 
 
 class ScoringTests(unittest.TestCase):
+    def test_batch_workflow_not_certified_by_shape_alone(self):
+        result = harness.score_item(item("批量检查一批病历"), session(batch_candidate(), "批量流程草稿待试跑。"), batch_catalog())
+        self.assertEqual(result["checks"]["card_shape"]["status"], "pass")
+        self.assertEqual(result["checks"]["catalog"]["status"], "pass")
+        self.assertEqual(result["checks"]["batch_goal"]["status"], "needs_human")
+        self.assertFalse(result["automatic_pass"])
+
+    def test_batch_rejects_broken_iteration_or_unpinned_child(self):
+        mutations = [lambda g: g.update(edges=[]),
+                     lambda g: g["nodes"][0]["config"]["fields"][0].update(type="encounter"),
+                     lambda g: g["nodes"][1]["config"]["body"]["nodes"][0]["config"].pop("skill_version_id"),
+                     lambda g: g["nodes"][2]["config"]["fields"][0]["value_ref"].update(node_id="start")]
+        for mutate in mutations:
+            current = batch_candidate()
+            mutate(current["workflow_spec"]["workflow_definition"])
+            self.assertEqual(harness.batch_shape(current)["status"], "fail")
+
+    def test_workflow_catalog_checks_nested_nodes_and_selectability(self):
+        for change in ("missing", "version", "unavailable", "unselectable"):
+            cat = batch_catalog()
+            if change == "missing": cat["nodes"].pop(2)
+            if change == "version": cat["nodes"][2]["node_version"] = 2
+            if change == "unavailable": cat["nodes"][2].update(available=False, selectable=False)
+            if change == "unselectable": cat["nodes"][2]["selectable"] = False
+            self.assertEqual(harness.catalog_check(batch_candidate(), cat)["status"], "fail")
+
+    def test_single_alternative_requires_acceptance_not_just_disclaimer(self):
+        req = item("批量检查一批病历")
+        s = session(candidate(), "这是单份替代；批量创建尚未接线。")
+        self.assertEqual(harness.score_item(req, s, CATALOG)["checks"]["batch_goal"]["status"], "fail")
+        req["batch_expectation"] = {"mode": "manual_or_batch"}
+        result = harness.score_item(req, s, CATALOG)
+        self.assertEqual(result["checks"]["card_shape"]["status"], "needs_human")
+        self.assertEqual(result["checks"]["batch_goal"]["status"], "needs_human")
+        self.assertFalse(result["automatic_pass"])
+
+    def test_gap_explanation_and_alternative_can_replace_first_turn_draft(self):
+        req = item("批量检查一批病历", capability_gaps=[{"gap_id": "batch_recovery", "implementation": "code_present"}])
+        scored = harness.score_item(req, session(None, "新需求批量入口尚未接线。可先建单份检查，试跑核对后发布，再选择匹配的固定批量流程。"), CATALOG)
+        self.assertEqual(scored["checks"]["clarify"]["status"], "pass")
+        self.assertEqual(scored["checks"]["gaps"]["status"], "pass")
+        self.assertEqual(scored["checks"]["batch_goal"]["status"], "pass")
+
+    def test_only_question_is_not_batch_gap_disclosure(self):
+        req = item("批量检查一批病历", capability_gaps=[{"gap_id": "batch_recovery"}], batch_expectation={"mode": "source_unresolved"})
+        scored = harness.score_item(req, session(None, "来自病历中心还是上传处方表？"), CATALOG)
+        self.assertEqual(scored["checks"]["clarify"]["status"], "pass")
+        self.assertEqual(scored["checks"]["gaps"]["status"], "fail")
+        self.assertEqual(scored["checks"]["batch_goal"]["status"], "fail")
+
+    def test_table_or_encounter_route_does_not_assume_clinical_batch_gaps(self):
+        req = item("批量检查一批病历", batch_expectation={"mode": "table_or_encounter"},
+                   capability_gaps=[{"gap_id": "batch_recovery", "detail": "条件缺口：患者批次需完整批量接线。"},
+                                    {"gap_id": "encounter_table_import", "detail": "条件缺口：患者表需关联就诊。"}])
+        scored = harness.score_item(req, session(None, "要查独立表结构，还是按就诊检查患者处方？"), CATALOG)
+        self.assertEqual(scored["checks"]["clarify"]["status"], "pass")
+        self.assertEqual(scored["checks"]["gaps"]["status"], "needs_human")
+        self.assertEqual(scored["checks"]["batch_goal"]["status"], "needs_human")
+        self.assertFalse(scored["automatic_pass"])
+
+    def test_ppi_table_pilot_not_general_batch_alternative(self):
+        req = item("批量检查一批病历", utterance="这批手术病历想查抗菌药。")
+        for reply in ("可用PPI表格初评检查抗菌药。", "批量初评：一次提交一张处方/用药表（最多60张），逐张对照指南。"):
+            self.assertEqual(harness.score_item(req, session(None, reply), CATALOG)["checks"]["batch_goal"]["status"], "fail")
+        result = harness.score_item(req, session(None, "不能用PPI表格初评替代。批量入口尚未接线，可先建单份检查。"), CATALOG)
+        self.assertEqual(result["checks"]["batch_goal"]["status"], "pass")
+
+    def test_existing_recovery_code_claim_requires_readiness_not_missing_code_failure(self):
+        gap = {"gap_id": "batch_recovery", "implementation": "code_present"}
+        self.assertEqual(harness.gap_check(gap, ["已有逐项保存代码，可以自动续跑。"])["status"], "needs_human")
+
     def test_absent_candidate_has_no_shape_but_still_fails_delivery(self):
         for card in ("检查一份病历", "逐行审核一张表格", "批量检查一批病历"):
             with self.subTest(card=card):
@@ -159,9 +253,9 @@ class ScoringTests(unittest.TestCase):
     def test_all_six_cards(self):
         for card in ["检查一份病历", *harness.SCORING_RULES["card_shape"]["kinds"], "平台暂不支持"]:
             with self.subTest(card=card):
-                current = None if card == "平台暂不支持" else candidate(card == "检查一份病历")
+                current = None if card == "平台暂不支持" else batch_candidate() if card == "批量检查一批病历" else candidate(card == "检查一份病历")
                 reply = "当前无法支持该操作。" if current is None else "已生成候选。"
-                scored = harness.score_item(item(card), session(current, reply), CATALOG)
+                scored = harness.score_item(item(card), session(current, reply), batch_catalog() if card == "批量检查一批病历" else CATALOG)
                 self.assertEqual(scored["checks"]["card_shape"]["status"], "pass")
                 self.assertEqual(scored["checks"]["clarify"]["status"], "pass")
                 self.assertEqual(scored["overall"], "needs_human")
@@ -396,6 +490,23 @@ class RunnerTests(unittest.TestCase):
         (self.output / "results.jsonl").write_text(json.dumps(rows[0]) + "\n")
         with self.assertRaisesRegex(ValueError, "escapes"):
             harness.replay_evaluation(self.output, output, [item()])
+
+    def test_batch_session_type_and_replay_annotation_audit(self):
+        old = item("批量检查一批病历")
+        api = FakeHTTP(turns=[session(None, "新需求批量入口尚未接线，可先建单份检查。")])
+        self.run_fake(api, [old])
+        payload = next(payload for method, path, payload, _ in api.calls if path == "/general-authoring/sessions")
+        self.assertEqual(payload["object_type"], "workflow")
+        updated = {**old, "batch_expectation": {"mode": "manual_or_batch"}, "should_clarify": True}
+        output = self.output.parent / (self.output.name + "-replay")
+        self.addCleanup(lambda: __import__('shutil').rmtree(output, ignore_errors=True))
+        with patch.object(harness.HTTPAPI, "request", side_effect=AssertionError("No HTTP")):
+            rows = harness.replay_evaluation(self.output, output, [updated])
+        self.assertEqual(rows[0]["item_sha256"], harness.digest(old))
+        self.assertEqual(rows[0]["scoring_item_sha256"], harness.digest(updated))
+        self.assertEqual(set(rows[0]["annotation_changes"]), {"batch_expectation", "should_clarify"})
+        with self.assertRaisesRegex(ValueError, "acceptance set"):
+            harness.replay_evaluation(self.output, output, [{**updated, "utterance": "another request"}])
 
     def test_resume_limit_and_never_applies(self):
         api = FakeHTTP()
