@@ -349,7 +349,8 @@ def persist_model_response(ctx, item, content):
 def invoke_model(ctx, invoke):
     saved = dict(ctx.table_item)
     cost = ctx.table_cost  # capture; later items cannot receive this call's cost
-    cost.update(logical_calls=1, http_attempts=None, prompt_tokens=None, completion_tokens=None,
+    previous = {k: cost.get(k, 0) for k in ('http_attempts', 'prompt_tokens', 'completion_tokens', 'model_duration_ms')}
+    cost.update(logical_calls=cost.get('logical_calls', 0) + 1, http_attempts=None, prompt_tokens=None, completion_tokens=None,
                 inflight=True, host_id=HOST_ID)
     key = call_key(saved)
     with _ACTIVE_LOCK:
@@ -363,11 +364,13 @@ def invoke_model(ctx, invoke):
             raise NodeFailure('workflow_table_store_failed', '费用保存失败，已停止派发')
         data = invoke()
         usage = data.get('usage') or {}
-        cost.update(http_attempts=1, prompt_tokens=usage.get('prompt_tokens'), completion_tokens=usage.get('completion_tokens'))
+        for field, value in {'http_attempts': 1, 'prompt_tokens': usage.get('prompt_tokens'),
+                             'completion_tokens': usage.get('completion_tokens')}.items():
+            cost[field] = previous[field] + value if previous[field] is not None and value is not None else None
         persist_model_response(ctx, saved, data['choices'][0]['message'].get('content'))
         return data
     finally:
-        cost.update(inflight=False, model_duration_ms=int((time.monotonic() - started) * 1000))
+        cost.update(inflight=False, model_duration_ms=(previous['model_duration_ms'] or 0) + int((time.monotonic() - started) * 1000))
         try:
             try:
                 persist_cost(ctx, saved, cost)

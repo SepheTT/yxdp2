@@ -308,6 +308,29 @@ class TableLedgerPG(unittest.TestCase):
         self.assertNotIn(raw, json.dumps(projection))
         self.assertNotIn('model_response', json.dumps(projection))
 
+    def test_format_reask_accumulates_cost_and_preserves_both_private_responses(self):
+        def run(index):
+            for raw, prompt, completion in [('synthetic-original-invalid', 2, 1),
+                                             ('synthetic-format-repaired', 3, 4)]:
+                table.invoke_model(self.ctx, lambda: {'choices': [{'message': {'content': raw}}],
+                    'usage': {'prompt_tokens': prompt, 'completion_tokens': completion}})
+            return index, {'item_key': self.material['prescriptions'][index]['item_key'],
+                           'run_id': self.parent, 'verdict': '需人工'}, frozenset(), {}
+        projection = table.execute_items(self.ctx, run)
+        for row in self.rows():
+            history = loads_json(row['attempts_json'], [])[-1]
+            self.assertEqual(history['model_response']['content'], 'synthetic-original-invalid')
+            self.assertEqual(history['format_repair_response']['content'], 'synthetic-format-repaired')
+            self.assertEqual(row['attempt'], 1)
+            cost = loads_json(row['cost_json'], {})
+            for field in ('logical_calls', 'http_attempts', 'prompt_tokens', 'completion_tokens'):
+                self.assertEqual(cost[field], {'logical_calls': 2, 'http_attempts': 2,
+                                              'prompt_tokens': 5, 'completion_tokens': 5}[field])
+        serialized = json.dumps(projection)
+        self.assertNotIn('synthetic-original-invalid', serialized)
+        self.assertNotIn('synthetic-format-repaired', serialized)
+        self.assertNotIn('format_repair_response', serialized)
+
     def test_response_trim_stale_scheduler_success_and_new_attempt_cas(self):
         with self.connection() as conn:
             saved = store.update_table(conn, store.items(conn, self.parent)[0], status='running', retry=True)

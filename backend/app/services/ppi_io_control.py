@@ -435,8 +435,7 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
     """v3 has no cell binding gates. Only current delivery and host truth gate."""
     from app.services.ppi_review_content import load_content, clinical_policy_facts, host_not_applicable_checks
     from app.services.table_review_result_contract import (GuidelineDelivery, bind_guideline_delivery,
-        TableReviewProtocolError, required_medication_ids, aggregate_prescription_verdict,
-        TEXT_RUNAWAY_GUARD_CHARS, TEXT_TRUNCATION_MARKER)
+        TableReviewProtocolError, required_medication_ids, aggregate_prescription_verdict)
     content = load_content(content_version)
     model_result = repair_result_structure(model_result, prescription)
     if not isinstance(model_result, dict) or not isinstance(model_result.get('checks'), list):
@@ -552,10 +551,6 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
         checked['assessability'] = 'missing' if reasons else 'checked'
         if reasons: checked['verdict'] = '需人工'
         if '依据未核实' in reasons: checked['reason'] = '依据未核实；' + checked['reason']
-        for field in ('reason', 'recommendation'):
-            if len(checked[field]) > TEXT_RUNAWAY_GUARD_CHARS:
-                checked[field] = checked[field][:TEXT_RUNAWAY_GUARD_CHARS-len(TEXT_TRUNCATION_MARKER)] + TEXT_TRUNCATION_MARKER
-                checked[field + '_truncated'] = True
         output['checks'].append(checked)
     if content_version == 'v4':
         inherit_duration_without_indication(output, policy)

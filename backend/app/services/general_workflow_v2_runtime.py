@@ -1556,7 +1556,8 @@ def _make_llm_invoke(target: Any, run_id: str, *, table_ctx=None) -> Callable[..
         if target is None:
             # Mock / disabled LLM: the existing helper owns that contract.
             if table_ctx is not None:
-                table_ctx.table_cost.update(logical_calls=1, http_attempts=0, prompt_tokens=None, completion_tokens=None)
+                table_ctx.table_cost.update(logical_calls=table_ctx.table_cost.get('logical_calls', 0) + 1,
+                                            http_attempts=0, prompt_tokens=None, completion_tokens=None)
             text = _call_llm_raw(
                 system_prompt,
                 user_message,

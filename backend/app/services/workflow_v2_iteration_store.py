@@ -25,7 +25,10 @@ def save_table_model_response(conn, item, content):
     history = loads_json(row['attempts_json'], [])
     if not history or history[-1]['attempt'] != item['attempt']:
         raise RuntimeError('workflow_table_attempt_conflict')
-    history[-1]['model_response'] = response
+    # Keep the original failed JSON. A syntax-only second call belongs to the
+    # same item attempt, never overwrites the judgement response.
+    field = 'format_repair_response' if 'model_response' in history[-1] else 'model_response'
+    history[-1][field] = response
     execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
         WHERE parent_run_id=%s AND iteration_node_id='review_prescriptions' AND item_index=%s AND attempt=%s''',
         (dumps_json(history), item['parent_run_id'], item['item_index'], item['attempt']))
@@ -158,7 +161,7 @@ def table_projection(conn, parent_run_id):
 def _without_model_response(value):
     # This projection flows into general_runs outputs, checkpoints and traces.
     # Full responses belong exclusively to the run's private iteration ledger.
-    return {k: v for k, v in value.items() if k != 'model_response'} if isinstance(value, dict) else value
+    return {k: v for k, v in value.items() if k not in {'model_response', 'format_repair_response'}} if isinstance(value, dict) else value
 
 
 def table_cost_total(row):
