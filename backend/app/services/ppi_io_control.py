@@ -9,6 +9,9 @@ import unicodedata
 # small OCR/format variations without accepting a generic drug/disease name.
 COMMON_QUOTE_MIN_CHARS = 24
 COMMON_QUOTE_MIN_RATIO = .8
+# Abbreviated table/list quotes may omit source words, but must not add any:
+# require full quote coverage by substantial, ordered exact fragments.
+ORDERED_QUOTE_MIN_FRAGMENT_CHARS = 12
 
 
 def normalized_quote(text):
@@ -25,10 +28,21 @@ def match_delivered_quote(quote, text):
     size = len(q)
     mode = 'normalized'
     if start < 0:
-        match = SequenceMatcher(None, q, t, autojunk=False).find_longest_match()
-        if match.size < COMMON_QUOTE_MIN_CHARS or match.size / len(q) < COMMON_QUOTE_MIN_RATIO:
-            return None
-        start, size, mode = match.b, match.size, 'common_fragment'
+        matcher = SequenceMatcher(None, q, t, autojunk=False)
+        blocks = [m for m in matcher.get_matching_blocks() if m.size]
+        if (len(q) >= COMMON_QUOTE_MIN_CHARS and len(blocks) > 1
+                and sum(m.size for m in blocks) == len(q)
+                and all(m.size >= ORDERED_QUOTE_MIN_FRAGMENT_CHARS for m in blocks)):
+            # Return the entire delivered span, restoring omitted qualifiers
+            # and list entries instead of publishing the model's abbreviation.
+            start = blocks[0].b
+            size = blocks[-1].b + blocks[-1].size - start
+            mode = 'ordered_fragments'
+        else:
+            match = matcher.find_longest_match()
+            if match.size < COMMON_QUOTE_MIN_CHARS or match.size / len(q) < COMMON_QUOTE_MIN_RATIO:
+                return None
+            start, size, mode = match.b, match.size, 'common_fragment'
     # Map normalized offsets back to the original delivery, keeping punctuation.
     offsets = []
     for i, c in enumerate(text):
