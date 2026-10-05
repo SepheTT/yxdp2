@@ -151,11 +151,14 @@ def update_table(conn, item, *, status, retry=False, quota_pause=False, result=N
 
 
 def table_projection(conn, parent_run_id):
-    return [{'item_index': r['item_index'], 'item_key': r['item_key'], 'status': r['status'],
+    rows = items(conn, parent_run_id)
+    values = [{'item_index': r['item_index'], 'item_key': r['item_key'], 'status': r['status'],
              'attempt': r['attempt'], 'result': _without_model_response(loads_json(r['result_json'], None)),
              'cost': loads_json(r['cost_json'], {}), 'total_cost': table_cost_total(r),
              'attempts': [_without_model_response(h) for h in loads_json(r['attempts_json'], [])], 'error_code': r['error_code']}
-            for r in items(conn, parent_run_id) if r['profile'] == 'ppi_table_review/v1']
+            for r in rows if r['profile'] == 'ppi_table_review/v1']
+    from app.services.evidence_miss_guards import annotate_projection
+    return annotate_projection(rows, values)[0]
 
 
 def _without_model_response(value):

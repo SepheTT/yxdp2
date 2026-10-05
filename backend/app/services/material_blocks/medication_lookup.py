@@ -37,17 +37,21 @@ def lookup(materials, tool_set, budget, cancelled=lambda: False, label_reader=No
             if name:
                 grouped.setdefault((name, str(row.get('route') or row.get('route_raw') or ''), str(row.get('dosage_form') or '')), []).append(row)
     packets = []
+    stop_reason = 'lookup_not_completed'
     for (name, _, _), rows in grouped.items():
         ids = [r["entry_id"] for r in rows]
         if cancelled():
+            stop_reason = 'lookup_cancelled'
             break
         try:
             budget.remaining()
         except BudgetExceeded:
+            stop_reason = 'lookup_budget_exceeded'
             break
         # Reuse the existing supplement stop budget to leave the report its
         # final 180 seconds; cardinality is deterministic, time is not.
         if budget.clock() - budget.started >= budget.limits['stop_supplement_seconds']:
+            stop_reason = 'lookup_budget_exceeded'
             break
         before = budget.clock()
         labels = label_reader(rows[0]) if label_reader else dict(results=[], matched_doc_ids=[], reason_codes=['label_reader_unavailable'])
@@ -82,7 +86,7 @@ def lookup(materials, tool_set, budget, cancelled=lambda: False, label_reader=No
         ids = [r["entry_id"] for r in rows]
         if not set(ids) <= searched:
             packets.append(dict(tool='search_skill_kb', entry_ids=ids,
-                payload=dict(ok=False, error_code='lookup_not_completed', results=[]), elapsed_seconds=0))
+                payload=dict(ok=False, error_code=stop_reason, results=[]), elapsed_seconds=0))
     return packets
 
 

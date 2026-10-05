@@ -416,17 +416,21 @@ class PacketTests(unittest.TestCase):
         # logical string remains unchanged and must never become a formula.
         self.assertEqual(sheet["E2"].value, "=SYNTHETIC()")
         self.assertEqual(sheet["E2"].data_type, "s")
-        self.assertIsNone(sheet["M2"].value)  # 药师意见 starts blank
-        self.assertEqual(sheet.auto_filter.ref, "A1:N61")
+        self.assertEqual(sheet['M1'].value, '关键依据缺失')
+        self.assertEqual(sheet['N1'].value, '同类处方结论不一致')
+        self.assertIsNone(sheet["O2"].value)  # 药师意见 starts blank
+        self.assertEqual(sheet.auto_filter.ref, "A1:P61")
         for row in sheet:
             for cell in row:
                 self.assertNotEqual(cell.data_type, "f")
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         book.close()
 
-    def test_long_excel_text_fails_without_truncation(self):
-        with self.assertRaisesRegex(packet.PacketError, "excel_cell_too_long"):
-            packet.excel_text("synthetic" * 5000)
+    def test_long_excel_text_soft_truncates_and_links_full_html(self):
+        value = packet.excel_text("synthetic" * 5000)
+        self.assertLessEqual(len(value), 32767)
+        self.assertTrue(value.endswith('（已截断；完整内容见HTML复核包）'))
+        self.assertLessEqual(len(packet.excel_text('=' + 'synthetic'*5000)),32767)
 
 
 if __name__ == "__main__":

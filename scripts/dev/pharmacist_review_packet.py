@@ -28,7 +28,7 @@ REVIEW_CHOICES = ["同意", "不同意", "部分同意"]
 L7_HEADERS = ["样本", "问题编号", "问题点", "结论", "药师意见", "备注"]
 PPI_HEADERS = ["序号", "处方编号", "比较", "Claude判定", "Claude理由", "工作流判定",
                "问题（不合理/需人工）", "指南依据", "已查无问题", "不适用", "工作流建议",
-               "13项完整明细", "药师意见", "备注"]
+               "13项完整明细", "关键依据缺失", "同类处方结论不一致", "药师意见", "备注"]
 CHECK_NAMES = {"indication": "适应证", "conditional_indication": "条件/预防适应证", "drug_choice": "药物选择",
                "dose": "剂量", "frequency": "频次", "route": "途径", "duration": "疗程/供药天数",
                "diluent_admin": "溶媒", "duplicate": "重复用药", "ddi_clopidogrel": "与氯吡格雷相互作用",
@@ -178,12 +178,18 @@ def load_l7(conn, path):
         sample = re.sub(r"-r[12]$", "", run_label)
         require(run_id not in seen, "duplicate_run_id")
         seen.add(run_id)
-        row = conn.execute("SELECT output_object_json FROM general_runs WHERE run_id=%s",
+        row = conn.execute("SELECT output_object_json,trace_json FROM general_runs WHERE run_id=%s",
                            (run_id,)).fetchone()
         require(row is not None, "l7_run_missing")
         obj = parse_json(row["output_object_json"])
         require(isinstance(obj, dict) and all(isinstance(obj.get(k), list)
                 for k in ("issues", "facts", "ledger", "gaps")), "l7_output_shape")
+        if 'label_coverage_summary' not in obj:
+            trace = parse_json(row.get('trace_json')) or {}
+            steps = trace.get('steps', trace.get('agent_trace', {}).get('steps', []))
+            summary = next((s for s in steps if s.get('step') == 'material_label_coverage'), None)
+            if summary:
+                obj['label_coverage_summary'] = {k:v for k,v in summary.items() if k != 'step'}
         grouped.setdefault(sample, []).append({"run_id": run_id, "run_label": run_label, "report": obj})
     require(bool(grouped), "run_list_empty")
     require(all(len(runs) == 2 for runs in grouped.values()), "two_runs_per_sample_required")
@@ -384,6 +390,7 @@ def l7_html(sample, primary, secondary):
     report = primary["report"]
     facts = {f["fact_id"]: f for f in report["facts"]}
     body = f'<p>样本：{h(sample)}；问题数：{len(report["issues"])}</p>'
+    body += '<h2>说明书覆盖统计</h2>' + label_coverage_html(report)
     body += f'<p class="status">{h(status_line(report))}</p><h2>问题逐项复核</h2>'
     rows, fact_links = [], {}
     for index, issue in enumerate(report["issues"], 1):
@@ -470,7 +477,28 @@ def serial_number(value):
     raise PacketError("ppi_serial_invalid")
 
 
+def label_coverage_html(report):
+    summary = report.get('label_coverage_summary')
+    if not summary:
+        return '<p>未检查（历史运行未记录说明书覆盖统计）</p>'
+    labels = [('drug_total','药物总数'), ('matched_label','匹配到说明书'),
+        ('dosage_delivered','交付了剂量小节'), ('no_label','无说明书'),
+        ('budget_not_delivered','因预算未交付'), ('lookup_unknown','匹配未完成/未知'),
+        ('dosage_partial','剂量小节部分交付')]
+    body = table(['统计项','数量'], [[name,summary.get(key,'未检查')] for key,name in labels])
+    body += '<p>按药物条目计数；同药多个条目分别统计。部分交付须核对完整性；只提示，不改变结论。</p>'
+    if summary.get('expected_complete') is False:
+        body += '<p>药物枚举不完整，药物总数为已识别条目数。</p>'
+    return body
+
+
 def compare_ppi(labels, ledger, expected_count=60):
+    # Pure host advisory helpers; no app config or .env is loaded.
+    import sys
+    backend = str(Path(__file__).resolve().parents[2] / 'backend')
+    if backend not in sys.path:
+        sys.path.insert(0, backend)
+    from app.services.evidence_miss_guards import run_annotations, basis_map
     require(isinstance(labels, dict) and isinstance(labels.get("items"), list), "ppi_labels_shape")
     provisional = {}
     for item in labels["items"]:
@@ -492,6 +520,12 @@ def compare_ppi(labels, ledger, expected_count=60):
                 "ppi_item_key_mismatch")
         keys.add(row["item_key"])
         workflow[seq] = row, prescription
+    records = [(p, (parse_json(r.get('result_json')) or {}).get('result')) for r,p in workflow.values()]
+    advisory_summary, inconsistencies = run_annotations(records)
+    try:
+        categories = {e['id']: e['category'] for e in basis_map()['entries']}
+    except Exception:
+        categories = {}
     compared = []
     for seq, label in provisional.items():
         row, prescription = workflow.get(seq, ({}, {}))
@@ -550,7 +584,13 @@ def compare_ppi(labels, ledger, expected_count=60):
                     ("、".join(ok) + f"（共{len(ok)}项）") if ok else "无",
                     "、".join(na) or "无",
                     "\n".join(recommendations) or "无",
-                    "\n".join(reasons) or "未提供工作流明细", "", ""]})
+                    "\n".join(reasons) or "未提供工作流明细",
+                    ('、'.join(categories.get(k,k) for k in result.get('key_basis_missing', [])) or '无')
+                        if result and result.get('key_basis_coverage', {}).get('status') == 'checked' else '未检查',
+                    '\n'.join('序号' + '、'.join(map(str,a['serials'])) + '：' + '、'.join(
+                        '总结论' if d=='overall' else CHECK_NAMES.get(d,d) for d in a['dimensions'])
+                        for a in inconsistencies.get(row.get('item_key'), [])) or
+                        ('无' if advisory_summary['consistency_status']=='checked' else '未检查'), "", ""]})
     return sorted(compared, key=lambda item: ({"分歧": 0, "待比较": 1, "一致": 2}[item["row"][2]], item["serial"]))
 
 
@@ -573,6 +613,8 @@ def ppi_html(compared, run_id, synthetic=False):
         body += table(["来源", "判定", "问题 / 理由"], [["Claude（暂定）", row[3], row[4]], ["工作流", row[5], row[6]]])
         body += (f'<h3>指南依据</h3><p>{h(row[7])}</p><p>已查无问题：{h(row[8])}</p><p>不适用：{h(row[9])}</p>'
                  f'<h3>工作流建议</h3><p>{h(row[10])}</p><details><summary>13项完整明细</summary><p>{h(row[11])}</p></details>')
+        body += f'<h3>关键依据缺失</h3><p>{h(row[12])}</p><h3>同类处方结论不一致</h3><p>{h(row[13])}</p>'
+        body += '<p>提示需药师核对，剂量、疗程等差异可能解释分歧；不改变结论。</p>'
         body += review_box() + '</section>'
     return page("PPI 处方药师比较" + ("（合成测试）" if synthetic else ""), body)
 
@@ -673,8 +715,11 @@ def patch_workbook(path, row_count, col_count):
 def excel_text(value):
     if not isinstance(value, str):
         return value
-    # Excel cell limits must not silently truncate the clinical source.
-    require(len(value) <= 32767, "excel_cell_too_long")
+    # Excel's format limit is presentation-only: keep full text in HTML and
+    # visibly shorten this cell, rather than failing the whole review packet.
+    marker = '（已截断；完整内容见HTML复核包）'
+    if len(value) > 32766:
+        value = value[:32766-len(marker)] + marker
     if value and (value.lstrip().startswith(("=", "+", "-", "@")) or value[0] in "\t\r\n"):
         return "'" + value
     return value
@@ -688,7 +733,7 @@ def write_workbook(path, headers, rows, sheet, preview=False):
             "rows": [[excel_text(c) for c in row] for row in rows], "output": str(path),
             "reviewColumn": len(headers) - 2,
             "widths": [12, 18, 42, 56, 18, 48] if headers == L7_HEADERS else
-                      [9, 18, 10, 12, 40, 12, 60, 50, 30, 24, 36, 70, 18, 30],
+                      [9, 18, 10, 12, 40, 12, 60, 50, 30, 24, 36, 70, 40, 40, 18, 30],
             "preview": str(path.with_suffix(".preview.png")) if preview else None}
     # Builder and dependencies link contain no patient data. No temp material
     # escapes the output root, and no library output is relayed to the terminal.

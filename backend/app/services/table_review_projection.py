@@ -10,6 +10,7 @@ COUNT_LABELS = {'total': '处方总数', 'drug_lines': '药品行数', 'ppi_line
 
 
 def project(rows):
+    rows = list(rows)
     counts = dict.fromkeys(COUNT_LABELS, 0)
     items, departments, doctors, issues = [], {}, {}, Counter()
     unsaved = False
@@ -48,8 +49,12 @@ def project(rows):
             'fields': fields, 'medications': prescription['medications'], 'status': status,
             'execution_status': row['status'], 'checks': [{**c, 'title': labels.get(c['check_key'], c['check_key'])} for c in checks], 'gaps': prescription['gaps'],
             'error_code': row['error_code'], 'attempt': row['attempt'], 'cost': table_cost_total(row),
-            'pharmacist_review_status': 'pending'})
-    return {'counts': counts, 'items': items, 'unfinished': unsaved,
+            'pharmacist_review_status': 'pending',
+            'key_basis_missing': (result or {}).get('key_basis_missing', []),
+            'key_basis_coverage': (result or {}).get('key_basis_coverage', {'status': 'not_checked'})})
+    from app.services.evidence_miss_guards import annotate_projection
+    items, warnings = annotate_projection(rows, items)
+    return {'counts': counts, 'items': items, 'unfinished': unsaved, 'evidence_miss_summary': warnings,
         'by_department': [{'label': k, **v} for k, v in sorted(departments.items())],
         'by_doctor': [{'label': k, **v} for k, v in sorted(doctors.items())],
         'by_issue_type': [{'key': k, 'label': labels.get(k, k), 'prescriptions': v} for k, v in sorted(issues.items())]}

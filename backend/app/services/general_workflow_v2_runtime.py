@@ -1107,9 +1107,17 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
         if state.ctx.table_definition is not None and node_id == 'review_prescriptions':
             from app.services.table_review_service import execute_items
             values = execute_items(state.ctx, run_item)
+            try:
+                from app.services import workflow_v2_iteration_store as iteration_store
+                with state.ctx.conn_factory() as conn:
+                    rows = iteration_store.items(conn, state.ctx.parent_run_id)
+                from app.services.evidence_miss_guards import annotate_projection
+                _, miss_summary = annotate_projection(rows, [])
+            except Exception:
+                miss_summary = {'consistency_status':'unavailable', 'warning':'run_advisory_unavailable'}
             return NodeResult(outputs={'items': RuntimeValue(values),
                 'item_statuses': RuntimeValue([{'index': i, 'status': v['status']} for i, v in enumerate(values)]),
-                'count': RuntimeValue(len(values))}, trace={'item_count': len(values), 'max_concurrency': concurrency})
+                'count': RuntimeValue(len(values))}, trace={'item_count': len(values), 'max_concurrency': concurrency, 'evidence_miss_summary': miss_summary})
 
         results: list[tuple[int, Any, frozenset[str], dict[str, Any]]] = []
         if concurrency == 1 or len(items) <= 1:

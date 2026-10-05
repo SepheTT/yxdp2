@@ -1,0 +1,231 @@
+{
+  "version": "ppi-key-basis/v1",
+  "source": "用户2026-10-05防漏看任务；content.v6.json公开指南定位；ppi-clinical-policy-r2.report.md canonical页核验",
+  "maintenance": "药学负责人复核触发情形与doc_id、页、表题或首句；来源变化时新建地图版本并更新loader和合成/真实检索回归。不得生成证据或改变结论。",
+  "semantics": "每张PPI处方需治疗适应证两表作鉴别；有SRMD相关诊断或慢性肾病时读表4-4；仅提醒阅读，不判定风险成立。诊断触发按对应content版本事实。",
+  "trigger_definitions": {
+    "ppi": "存在PPI药品行；两张治疗适应证表供鉴别治疗与预防指征",
+    "gastritis": "确定诊断含非急性胃炎或功能性消化不良",
+    "acute_long": "对应content分类识别到急性诊断，且任一PPI实际计算供药天数>7（含混合急慢性，仅提示）",
+    "antithrombotic": "现有drug_classes/master识别抗凝或抗血小板药",
+    "nsaid": "现有drug_classes/master识别NSAID",
+    "renal": "确定慢性肾功能不全或慢性肾脏病",
+    "srmd": "确定诊断含srmd_terms或触发renal；不是预防指征判定"
+  },
+  "partner_classes": [
+    "NSAID",
+    "antiplatelet",
+    "anticoagulant",
+    "glucocorticoid",
+    "H2RA",
+    "P-CAB"
+  ],
+  "srmd_terms": [
+    "应激",
+    "重症",
+    "ICU",
+    "机械通气",
+    "凝血障碍",
+    "烧伤",
+    "严重创伤",
+    "急性肾功能衰竭",
+    "急性肾衰竭",
+    "肾脏替代",
+    "透析",
+    "休克",
+    "败血症",
+    "肝衰竭"
+  ],
+  "entries": [
+    {
+      "id": "gastritis_indication",
+      "trigger": "gastritis",
+      "category": "慢性胃炎/消化不良表16序号1",
+      "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+      "pages": [
+        8
+      ],
+      "fragment_alternatives": [
+        [
+          "表16",
+          "序号1",
+          "慢性胃炎"
+        ],
+        [
+          "表16",
+          "慢性胃炎或功能性消化不良患者只有"
+        ]
+      ]
+    },
+    {
+      "id": "gastritis_course",
+      "trigger": "gastritis",
+      "category": "慢性胃炎/消化不良表17",
+      "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+      "pages": [
+        10
+      ],
+      "fragment_alternatives": [
+        [
+          "表17",
+          "慢性胃炎"
+        ],
+        [
+          "表17",
+          "功能性消化不良"
+        ]
+      ]
+    },
+    {
+      "id": "article19",
+      "trigger": "acute_long",
+      "category": "处方管理办法第十九条",
+      "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+      "pages": [
+        8
+      ],
+      "fragment_alternatives": [
+        [
+          "第十九条",
+          "7日"
+        ],
+        [
+          "第十九条",
+          "七日"
+        ]
+      ]
+    },
+    {
+      "id": "antithrombotic_risks",
+      "trigger": "antithrombotic",
+      "category": "抗栓风险清单",
+      "document_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+      "pages": [
+        2
+      ],
+      "fragment_alternatives": [
+        [
+          "服用抗栓药物发生消化道损伤和出血的危险因素包括"
+        ]
+      ]
+    },
+    {
+      "id": "antithrombotic_ppi",
+      "trigger": "antithrombotic",
+      "category": "抗栓PPI推荐",
+      "document_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+      "pages": [
+        3
+      ],
+      "fragment_alternatives": [
+        [
+          "建议消化道损伤高风险患者联用",
+          "PPI"
+        ]
+      ]
+    },
+    {
+      "id": "nsaid_risks",
+      "trigger": "nsaid",
+      "category": "NSAIDs风险段",
+      "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "pages": [
+        6
+      ],
+      "fragment_alternatives": [
+        [
+          "危险因素",
+          "65",
+          "抗凝",
+          "糖皮质激素"
+        ]
+      ]
+    },
+    {
+      "id": "nsaid_low_risk",
+      "trigger": "nsaid",
+      "category": "NSAIDs低风险段",
+      "document_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+      "pages": [
+        4
+      ],
+      "fragment_alternatives": [
+        [
+          "没有危险因素的低风险患者",
+          "不需要预防性用药"
+        ]
+      ]
+    },
+    {
+      "id": "treatment_oral",
+      "trigger": "ppi",
+      "category": "治疗适应证表1-1",
+      "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "pages": [
+        2
+      ],
+      "fragment_alternatives": [
+        [
+          "表1-1",
+          "适应证"
+        ]
+      ]
+    },
+    {
+      "id": "treatment_injection",
+      "trigger": "ppi",
+      "category": "治疗适应证表1-2",
+      "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "pages": [
+        2
+      ],
+      "fragment_alternatives": [
+        [
+          "表1-2",
+          "适应证"
+        ]
+      ]
+    },
+    {
+      "id": "srmd",
+      "trigger": "srmd",
+      "category": "预防SRMD表4-4",
+      "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "pages": [
+        9
+      ],
+      "fragment_alternatives": [
+        [
+          "表4-4",
+          "危险因素"
+        ]
+      ]
+    },
+    {
+      "id": "renal_sup",
+      "trigger": "renal",
+      "category": "肾衰原文",
+      "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "pages": [
+        9
+      ],
+      "fragment_alternatives": [
+        [
+          "急性肾功能衰竭或接受肾脏替代治疗"
+        ]
+      ]
+    }
+  ],
+  "supported_content_versions": [
+    "v6",
+    "v7",
+    "v8",
+    "v9"
+  ],
+  "version_semantics": {
+    "v6": "疑似/否定诊断不触发；按v6事实计算供药。",
+    "v7": "复用宿主disease_diagnoses：不确定疾病按确诊，症状不作疾病指征，明确否定排除。",
+    "v8": "沿用v7触发；表3-1反流/食管炎宿主剂量policy_basis是固化口径出处，不是本次检索交付，不纳入expected/delivered，也不能补足治疗适应证表。",
+    "v9": "沿用v8依据身份与v7诊断触发，按宿主v9事实计算供药；重放保留原冻结输入的术语匹配与供药事实，不重做冻结前匹配。"
+  }
+}
