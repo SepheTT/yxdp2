@@ -2,447 +2,152 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, BookOpen, Boxes, Check, CheckCircle2, FileText, GitBranch, Loader2, Paperclip, Server, Sparkles, Trash2 } from "lucide-react";
-import { toast } from "sonner";
-
+import { Check, FileText, Loader2, Paperclip } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import EnhancedFilePicker, { ROLE_LABELS, type SelectedFileWithRole } from "@/components/skill-editor/EnhancedFilePicker";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import EnhancedFilePicker, {
-  ROLE_LABELS,
-  type SelectedFileWithRole,
-} from "@/components/skill-editor/EnhancedFilePicker";
-import {
-  ApiRequestError,
-  cancelGeneralAuthoringTurn,
-  createGeneralAuthoringSession,
-  getFeatureFlagsResult,
-  getGeneralAuthoringReadiness,
-  getGeneralAuthoringSession,
-  runGeneralAuthoringTurn,
-  type GeneralAuthoringReadiness,
-  type GeneralAuthoringResource,
-  type GeneralAuthoringSession,
+  ApiRequestError, cancelGeneralAuthoringTurn, confirmSkillBrief, createGeneralAuthoringSession,
+  editSkillBrief, getFeatureFlagsResult, getGeneralAuthoringReadiness, getGeneralAuthoringSession,
+  getSkillBriefOptions, type GeneralAuthoringReadiness, type GeneralAuthoringResource,
+  type GeneralAuthoringSession, type SkillBriefOptions,
 } from "@/lib/api";
-import { GeneralWorkflowCanvas } from "@/components/skill-editor/workflow-mode/GeneralWorkflowCanvas";
-import { cn } from "@/lib/utils";
-import {
-  normalizeGeneralWorkflowDefinition,
-  orderedGeneralWorkflowNodes,
-  type GeneralWorkflowDefinition,
-} from "@/components/skill-editor/workflow-mode/general-workflow-definition";
 import { AuthoringSessionPanel } from "./AuthoringSessionPanel";
 import { AuthoringCandidateView } from "./AuthoringCandidateView";
 import { AuthoringCollectionPicker } from "./AuthoringCollectionPicker";
 import { authoringCollectionPayload } from "./authoring-collection-selection";
-import {
-  WORKFLOW_ENTRY_DISABLED_TEXT,
-  generalAuthoringReasonMessage,
-  parseStoredAuthoringSessionId,
-} from "./general-authoring-ui-state";
-
-type CapabilityAuthoringShellProps = { onChooseClinical?: () => void };
-
-function newRequestId(): string {
-  const random = typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID().replace(/-/g, "")
-    : Math.random().toString(36).slice(2).padEnd(16, "0");
-  return `gac_${random.slice(0, 24)}`;
-}
+import { WORKFLOW_ENTRY_DISABLED_TEXT, generalAuthoringReasonMessage, parseStoredAuthoringSessionId } from "./general-authoring-ui-state";
+import { SkillBriefEditor, initialBriefChoices } from "./SkillBriefEditor";
+import { SkillBriefReview } from "./SkillBriefReview";
+import { draftBriefExamples, loadBriefExamples, type BriefExamples } from "./skill-brief-examples";
 
 const SESSION_KEY = "general_authoring_session_v2";
-
-/** Only a session id is stored, and only to recover the same browser tab. */
-function writeSessionId(sessionId: string | null) {
-  try {
-    if (!sessionId) {
-      sessionStorage.removeItem(SESSION_KEY);
-      return;
-    }
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify({ sessionId }));
-  } catch {
-    // Session recovery is helpful but never required for authoring correctness.
-  }
+function newRequestId() { return `gac_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`; }
+function writeSessionId(id: string | null) {
+  try { if (id) sessionStorage.setItem(SESSION_KEY, JSON.stringify({ sessionId: id })); else sessionStorage.removeItem(SESSION_KEY); } catch { /* Recovery is optional. */ }
 }
+function readSessionId() { try { return parseStoredAuthoringSessionId(sessionStorage.getItem(SESSION_KEY)); } catch { return null; } }
 
-function readSessionId(): string | null {
-  try {
-    return parseStoredAuthoringSessionId(sessionStorage.getItem(SESSION_KEY));
-  } catch {
-    return null;
-  }
-}
-
-export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthoringShellProps) {
+export function CapabilityAuthoringShell({ onChooseClinical }: { onChooseClinical?: () => void }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const initialKind = searchParams.get("kind");
-  /**
-   * Whether the platform currently offers flow creation at all.
-   *
-   * `null` is "not answered yet" and is treated exactly like off: the entry
-   * starts hidden and only appears once the host has actually said the flag is
-   * on. A failed or slow flags read must not open a door the runtime will then
-   * refuse — that is what let a `?kind=workflow` link, and a restored draft,
-   * present an editable flow while the flag was off.
-   */
-  const [workflowEnabled, setWorkflowEnabled] = useState<boolean | null>(null);
-  const workflowAvailable = workflowEnabled === true;
-  const [objectType, setObjectType] = useState<"skill" | "workflow" | null>(
-    initialKind === "skill" ? "skill" : null,
-  );
-  const [step, setStep] = useState<1 | 2 | 3>(initialKind === "skill" ? 2 : 1);
+  const search = useSearchParams();
   const [description, setDescription] = useState("");
+  const [choices, setChoices] = useState({ ...initialBriefChoices, multiple_steps: search.get("kind") === "workflow" });
+  const [carriedResources, setCarriedResources] = useState<GeneralAuthoringResource[]>([]);
   const [files, setFiles] = useState<SelectedFileWithRole[]>([]);
   const [collectionIds, setCollectionIds] = useState<string[]>([]);
   const [filePickerOpen, setFilePickerOpen] = useState(false);
+  const [briefDirty, setBriefDirty] = useState(false);
   const [session, setSession] = useState<GeneralAuthoringSession | null>(null);
   const [readiness, setReadiness] = useState<GeneralAuthoringReadiness | null>(null);
-  const [busy, setBusy] = useState<"generate" | null>(null);
+  const [options, setOptions] = useState<SkillBriefOptions | null>(null);
+  const [examples, setExamples] = useState<BriefExamples>(draftBriefExamples);
+  const [examplesNotice, setExamplesNotice] = useState("正在读取管理员维护的范例；下方先显示原型中的写法草案，尚未经专业审核。");
+  const [workflowEnabled, setWorkflowEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState<"review" | "generate" | "edit" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-
-  const resources: GeneralAuthoringResource[] = useMemo(
-    () => files.map((item) => ({ file_id: item.file.file_id, role: item.role })),
-    [files],
-  );
-
-  /**
-   * Whether picking a whole 资料库 is offered at all.
-   *
-   * The host reports whether a Workflow created right now would be the format
-   * whose knowledge step accepts a folder scope; asking on object type alone
-   * would offer a choice the session then refuses.
-   */
-  const collectionsSupported =
-    objectType === "workflow" && readiness?.workflow_knowledge_scope_supported === true;
-
-  useEffect(() => {
-    void getGeneralAuthoringReadiness()
-      .then(setReadiness)
-      .catch(() => setReadiness({ authoring_ready: false, reason_code: "readiness_unavailable" }));
-  }, []);
+  const resources: GeneralAuthoringResource[] = useMemo(() => [...carriedResources.filter(r => !files.some(f => f.file.file_id === r.file_id)), ...files.map(f => ({ file_id: f.file.file_id, role: f.role }))], [files, carriedResources]);
+  const workflowAvailable = workflowEnabled === true && options?.workflow_available === true;
+  const collectionsSupported = choices.multiple_steps && workflowAvailable && readiness?.workflow_knowledge_scope_supported === true;
+  const selectedObject = options?.objects.find(o => o.id === choices.object);
 
   useEffect(() => {
     let alive = true;
-    void getFeatureFlagsResult()
-      .then((result) => {
-        if (!alive) return;
-        // An unknown answer is not a yes: only a fresh, available `true` opens
-        // the entry.
-        setWorkflowEnabled(
-          result.available && !result.statusUnknown && result.flags.general_workflow_v2 === true,
-        );
-      })
-      .catch(() => {
-        if (alive) setWorkflowEnabled(false);
-      });
-    return () => {
-      alive = false;
-    };
+    void getGeneralAuthoringReadiness().then(v => { if (alive) setReadiness(v); }).catch(() => { if (alive) setReadiness({ authoring_ready: false, reason_code: "readiness_unavailable" }); });
+    void getSkillBriefOptions().then(v => { if (alive) setOptions(v); }).catch(() => { if (alive) setError("暂时无法核对需求卡的可用路径。请稍后重试，或联系管理员检查创建服务是否已更新。"); });
+    void getFeatureFlagsResult().then(v => { if (alive) setWorkflowEnabled(v.available && !v.statusUnknown && v.flags.general_workflow_v2 === true); }).catch(() => { if (alive) setWorkflowEnabled(false); });
+    void loadBriefExamples().then(v => { if (alive) { setExamples(v); setExamplesNotice(`管理员维护的范例 · ${v.revision}`); } }).catch(() => { if (alive) setExamplesNotice("管理员维护的范例暂不可用。下方显示原型中的写法草案，尚未经专业审核；请自行核对、改写。"); });
+    return () => { alive = false; };
   }, []);
-
-  // A `?kind=workflow` deep link only takes effect once the host has said the
-  // flag is on; with it off the visitor lands on the ordinary type picker,
-  // which no longer offers a flow.
-  useEffect(() => {
-    if (initialKind !== "workflow" || !workflowAvailable) return;
-    setObjectType((current) => current ?? "workflow");
-    setStep((current) => (current === 1 ? 2 : current));
-  }, [initialKind, workflowAvailable]);
-
   const adoptSession = useCallback((next: GeneralAuthoringSession) => {
     setSession(next);
-    setObjectType(next.object_type);
-    setStep(3);
-    // A finished session must not be resurrected on the next page load.
-    writeSessionId(
-      next.state === "applied_unpublished" || next.state === "discarded" ? null : next.session_id,
-    );
+    writeSessionId(next.state === "applied_unpublished" || next.state === "discarded" ? null : next.session_id);
   }, []);
-
   useEffect(() => {
-    // Wait for the real answer before restoring anything: adopting first and
-    // checking later would flash an editable flow draft.
     if (workflowEnabled === null) return;
-    const storedId = readSessionId();
-    if (!storedId) return;
-    void getGeneralAuthoringSession(storedId)
-      .then((value) => {
-        if (value.state === "applied_unpublished" || value.state === "discarded") {
-          writeSessionId(null);
-          return;
-        }
-        // A draft of the format the platform has turned off is not recoverable
-        // while it is off. The tab's recovery key is dropped so the same draft
-        // cannot come back on the next load, and the visitor is told why
-        // instead of being handed 编辑 / 应用草稿 controls.
-        if (value.workflow_format === "general_workflow_v2" && !workflowAvailable) {
-          writeSessionId(null);
-          setError(WORKFLOW_ENTRY_DISABLED_TEXT);
-          return;
-        }
-        adoptSession(value);
-      })
-      .catch((caught) => {
-        writeSessionId(null);
-        if (caught instanceof ApiRequestError && caught.status === 404) {
-          setError("会话已过期，请重新开始。");
-        }
-      });
-  }, [adoptSession, workflowAvailable, workflowEnabled]);
-
-  async function generate() {
-    if (!objectType || !description.trim() || Array.from(description).length > 32000 || readiness?.authoring_ready !== true) return;
-    // Last gate before a session is created: nothing may start a flow draft
-    // while the platform has flows turned off.
-    if (objectType === "workflow" && !workflowAvailable) {
-      setError(WORKFLOW_ENTRY_DISABLED_TEXT);
-      return;
-    }
-    const requestId = newRequestId();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const turnId = `${requestId}_t1`;
-    setActiveTurnId(turnId);
-    setBusy("generate");
-    setError(null);
-    let created: GeneralAuthoringSession | null = null;
-    try {
-      // POST /sessions never calls the model: it starts at revision 0 with no
-      // candidate, and only the first successful turn produces revision 1.
-      created = await createGeneralAuthoringSession({
-        request_id: requestId,
-        object_type: objectType,
-        operation: "create",
-        description: description.trim(),
-        resources,
-        // Ids only, and only where the host said a folder scope is meaningful.
-        ...(collectionsSupported && collectionIds.length > 0
-          ? { collections: authoringCollectionPayload(collectionIds) }
-          : {}),
-      });
-      adoptSession(created);
-      const next = await runGeneralAuthoringTurn(
-        created.session_id,
-        { turn_id: turnId, expected_revision: 0, message: description.trim() },
-        controller.signal,
-      );
+    const id = readSessionId();
+    if (!id) return;
+    let alive = true;
+    void getGeneralAuthoringSession(id).then(next => {
+      if (!alive) return;
+      if (next.state === "applied_unpublished" || next.state === "discarded") { writeSessionId(null); return; }
+      if (next.workflow_format === "general_workflow_v2" && !workflowEnabled) { writeSessionId(null); setError(WORKFLOW_ENTRY_DISABLED_TEXT); return; }
+      if (next.brief) { setDescription(next.brief.raw_text); setChoices(next.brief.choices); }
       adoptSession(next);
-    } catch (caught) {
-      if ((caught as Error).name !== "AbortError") {
-        setError(
-          generalAuthoringReasonMessage(
-            caught instanceof Error ? caught.message : "generation_failed",
-          ),
-        );
-      }
-      // A failed or aborted first turn keeps the revision-0 session alive so the
-      // user can keep talking instead of losing the entry.
-      if (created) {
-        try {
-          adoptSession(await getGeneralAuthoringSession(created.session_id));
-        } catch {
-          // Keep the local session view if the refresh also fails.
-        }
-      }
-    } finally {
-      abortRef.current = null;
-      setActiveTurnId(null);
-      setBusy(null);
-    }
-  }
+    }).catch(e => { if (alive) { writeSessionId(null); if (e instanceof ApiRequestError && e.status === 404) setError("会话已过期，请重新开始。"); } });
+    return () => { alive = false; };
+  }, [adoptSession, workflowEnabled]);
 
+  async function review() {
+    if (!choices.object || !description.trim() || !options || !selectedObject?.available || readiness?.authoring_ready !== true || Array.from(description).length > 32000) return;
+    if (choices.multiple_steps && !workflowAvailable) { setError(WORKFLOW_ENTRY_DISABLED_TEXT); return; }
+    setBusy("review"); setError(null);
+    try {
+      const next = await createGeneralAuthoringSession({ request_id: newRequestId(), object_type: choices.multiple_steps ? "workflow" : "skill", operation: "create",
+        description, brief_choices: { ...choices, object: choices.object }, resources: choices.source === "bound" ? resources : [],
+        ...(choices.source === "bound" && collectionsSupported && collectionIds.length ? { collections: authoringCollectionPayload(collectionIds) } : {}),
+      });
+      adoptSession(next);
+    } catch (e) { setError(generalAuthoringReasonMessage(e instanceof Error ? e.message : "request_failed")); }
+    finally { setBusy(null); }
+  }
+  async function confirm() {
+    if (!session?.brief) return;
+    const turnId = `${newRequestId()}_t1`;
+    const controller = new AbortController(); abortRef.current = controller;
+    setActiveTurnId(turnId); setBusy("generate"); setError(null);
+    try {
+      adoptSession(await confirmSkillBrief(session.session_id, { expected_revision: session.revision, expected_brief_revision: session.brief.revision, content_hash: session.brief.content_hash, turn_id: turnId }, controller.signal));
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setError(generalAuthoringReasonMessage(e instanceof Error ? e.message : "generation_failed"));
+      try { adoptSession(await getGeneralAuthoringSession(session.session_id)); } catch { /* Keep current view. */ }
+    } finally { abortRef.current = null; setActiveTurnId(null); setBusy(null); }
+  }
+  async function saveBrief(text: string) {
+    if (!session?.brief) return;
+    setBusy("edit"); setError(null);
+    try { adoptSession(await editSkillBrief(session.session_id, { expected_revision: session.revision, expected_brief_revision: session.brief.revision, raw_text: text, choices: session.brief.choices })); setDescription(text); }
+    catch (e) { setError(generalAuthoringReasonMessage(e instanceof Error ? e.message : "request_failed")); }
+    finally { setBusy(null); }
+  }
   async function cancelGeneration() {
     abortRef.current?.abort();
     if (session && activeTurnId) {
-      try {
-        adoptSession(await cancelGeneralAuthoringTurn(session.session_id, activeTurnId));
-      } catch {
-        // The turn may have completed between abort and cancellation.
-      }
+      try { adoptSession(await cancelGeneralAuthoringTurn(session.session_id, activeTurnId)); } catch { /* A completed round may win the race. */ }
     }
-    setBusy(null);
-    setError("已取消生成。迟到的模型结果不会成为可用草稿。");
+    setError("已停止等待。请核对会话状态；被取消回合的迟到结果不会成为草稿。");
   }
-
+  const step = !session ? 1 : session.current && session.brief?.confirmation ? 3 : 2;
+  const shownOptions = options ? { ...options, workflow_available: workflowAvailable } : null;
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
-      <div>
-        <p className="text-sm text-muted-foreground">创作中心</p>
-        <h1 className="text-2xl font-semibold tracking-tight">{step === 1 ? "创建能力" : step === 2 ? `描述 ${objectType === "workflow" ? "Workflow" : "Skill"} 需求` : `构建与确认 ${objectType === "workflow" ? "Workflow" : "Skill"}`}</h1>
-      </div>
-      <div className="mx-auto flex w-full max-w-4xl items-center">
-        {[{ id: 1, label: "选择类型" }, { id: 2, label: "描述需求" }, { id: 3, label: "查看草稿" }].map((item, index) => (
-          <div key={item.id} className="flex flex-1 items-center last:flex-none">
-            <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold", step >= item.id ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")}>
-              {step > item.id ? <Check className="h-4 w-4" /> : item.id}
-            </span>
-            <span className={cn("ml-3 whitespace-nowrap text-sm font-medium", step >= item.id ? "text-primary" : "text-muted-foreground")}>{item.label}</span>
-            {index < 2 ? <span className={cn("mx-5 h-px min-w-10 flex-1", step > item.id ? "bg-primary" : "bg-border")} /> : null}
-          </div>
-        ))}
-      </div>
-
-      {step === 1 ? (
-        <div className="rounded-2xl border bg-card p-7 shadow-sm">
-          <p className="mb-6 text-sm text-muted-foreground">选择你要创建的能力类型。系统会一步步生成草稿，草稿不会自动发布。</p>
-          <div className="grid gap-4">
-            <button type="button" className={cn("flex items-center gap-6 rounded-xl border-2 p-6 text-left transition hover:border-primary/60", objectType === "skill" && "border-primary bg-primary/[0.025]")} onClick={() => setObjectType("skill")}>
-              <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-blue-50"><Sparkles className="h-9 w-9 text-blue-700" /></span>
-              <span className="min-w-0 flex-1"><span className="block text-xl font-semibold">创建 Skill</span><span className="mt-2 block text-sm text-muted-foreground">独立运行、可复用、可版本化</span><span className="mt-2 block text-sm text-muted-foreground">例如：员工手册问答、敏感信息检查</span></span>
-              <span className={cn("h-7 w-7 rounded-full border-2", objectType === "skill" ? "border-[8px] border-primary" : "border-slate-300")} />
-            </button>
-            {/* Hidden outright while流程 is off — a disabled-looking card would
-                still be an entry the runtime refuses. */}
-            {workflowAvailable ? (
-            <button type="button" data-testid="authoring-create-workflow-card" className={cn("flex items-center gap-6 rounded-xl border-2 p-6 text-left transition hover:border-primary/60", objectType === "workflow" && "border-primary bg-primary/[0.025]")} onClick={() => setObjectType("workflow")}>
-              <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-teal-50"><GitBranch className="h-9 w-9 text-teal-700" /></span>
-              <span className="min-w-0 flex-1"><span className="block text-xl font-semibold">创建 Workflow</span><span className="mt-2 block text-sm text-muted-foreground">围绕完整工作目标组织步骤，独立接收输入并产出结果</span><span className="mt-2 block text-sm text-muted-foreground">步骤既可使用基础能力，也可调用已发布 Skill</span></span>
-              <span className={cn("h-7 w-7 rounded-full border-2", objectType === "workflow" ? "border-[8px] border-primary" : "border-slate-300")} />
-            </button>
-            ) : (
-              <p data-testid="authoring-workflow-unavailable" className="rounded-xl border border-dashed px-6 py-4 text-sm text-muted-foreground">
-                {WORKFLOW_ENTRY_DISABLED_TEXT}
-              </p>
-            )}
-          </div>
-          <div className="mt-8 flex items-center justify-between">
-            {onChooseClinical ? <Button variant="link" className="px-0" onClick={onChooseClinical}>需要创建临床结构化 Method？</Button> : <span />}
-            <Button disabled={!objectType} onClick={() => setStep(2)}>下一步</Button>
-          </div>
+    <div className="mx-auto w-full max-w-6xl space-y-5">
+      <header className="space-y-1"><p className="text-xs text-muted-foreground">创作中心</p><h1 className="text-2xl font-semibold tracking-tight">把你的需求变成可复用的能力</h1><p className="text-sm text-muted-foreground">先写清要求，再核对；草稿由你决定是否应用。</p><p className="text-xs text-muted-foreground">草稿会暂时保留 24 小时。放弃后不会创建能力或版本。</p></header>
+      <ol aria-label="创建进度" className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-card p-3 sm:p-4">
+        {["写需求", "核对要求", "查看草稿"].map((label, i) => <li key={label} aria-current={step === i + 1 ? "step" : undefined} className="flex items-center gap-2 text-xs sm:text-sm"><span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${step >= i + 1 ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground"}`}>{step > i + 1 ? <Check aria-hidden="true" className="h-3 w-3" /> : i + 1}</span><span>{label}</span></li>)}
+      </ol>
+      {error ? <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</div> : null}
+      {!session && workflowEnabled === false ? <p data-testid="authoring-workflow-unavailable" className="text-xs text-muted-foreground">{WORKFLOW_ENTRY_DISABLED_TEXT}</p> : null}
+      {!session && choices.multiple_steps && workflowEnabled !== null && !workflowAvailable ? <div role="alert" className="space-y-2 rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning-fg"><p>你选择了多步骤处理，但当前账号还不能创建这类流程。请保留需求，等待路径可用；也可以自己决定改成独立处理。</p><Button type="button" variant="outline" size="sm" onClick={() => setChoices(c => ({ ...c, multiple_steps: false }))}>改为独立处理，重新核对</Button></div> : null}
+      {!session ? <SkillBriefEditor value={description} onChange={setDescription} choices={choices} onChoicesChange={setChoices} options={shownOptions} examples={examples} examplesNotice={examplesNotice} disabled={busy !== null}>
+        <div className="flex flex-wrap items-center gap-2">
+          {choices.source === "bound" ? carriedResources.filter(r => !files.some(f => f.file.file_id === r.file_id)).map(r => <Badge key={r.file_id} variant="secondary" className="max-w-full gap-2 py-1"><span className="min-w-0 break-all">{r.display_name || "已有资料"}</span><button type="button" aria-label={`移除${r.display_name || "已有资料"}`} onClick={() => setCarriedResources(current => current.filter(item => item.file_id !== r.file_id))}>×</button></Badge>) : null}
+          {choices.source === "bound" ? files.map(f => <Badge key={f.file.file_id} variant="secondary" className="max-w-full gap-2 py-1"><FileText aria-hidden="true" className="h-3.5 w-3.5" /><span className="min-w-0 break-all">{f.file.original_name} · {ROLE_LABELS[f.role]}</span><button type="button" aria-label={`移除${f.file.original_name}`} className="rounded focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setFiles(current => current.filter(entry => entry.file.file_id !== f.file.file_id))}>×</button></Badge>) : null}
+          <Button type="button" size="sm" variant="outline" disabled={busy !== null || choices.source !== "bound"} onClick={() => setFilePickerOpen(true)}><Paperclip aria-hidden="true" className="h-4 w-4" />绑定已有资料</Button>
         </div>
-      ) : null}
-
-      {step === 2 ? (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
-          <section className="space-y-5 rounded-2xl border bg-card p-6">
-            <div className="flex items-center gap-3">
-              <Button variant="ghost" size="icon" onClick={() => setStep(1)}><ArrowLeft className="h-4 w-4" /></Button>
-              <div>
-                <h2 className="text-lg font-semibold">描述 {objectType === "workflow" ? "Workflow" : "Skill"}</h2>
-                <p className="text-sm text-muted-foreground">说清目标、输入和希望得到的结果即可，系统会生成完整草稿。</p>
-              </div>
-            </div>
-            <Textarea
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              rows={10}
-              placeholder={objectType === "workflow" ? "例如：先从制度库检索相关条款，再由模型总结；如果风险等级高，就调用风险点评 Skill，否则直接输出建议。" : "例如：根据上传的会议记录整理决策、负责人和截止日期，并输出 JSON。"}
-            />
-            <p className="text-xs text-muted-foreground">{Array.from(description).length} / 32000 字{Array.from(description).length > 32000 ? "；请分段发送，输入内容未截断。" : "；长需求可在创建对话中继续补充。"}</p>
-            <div className="flex flex-wrap gap-2">
-              {files.map((item) => (
-                <Badge key={item.file.file_id} variant="secondary" className="gap-2 py-1">
-                  <FileText className="h-3.5 w-3.5" />{item.file.original_name}
-                  <span className="text-primary">{ROLE_LABELS[item.role]}</span>
-                  <button type="button" onClick={() => setFiles((current) => current.filter((entry) => entry.file.file_id !== item.file.file_id))}>×</button>
-                </Badge>
-              ))}
-              <Button variant="outline" onClick={() => setFilePickerOpen(true)}><Paperclip className="mr-2 h-4 w-4" />绑定资料</Button>
-            </div>
-            {collectionsSupported ? (
-              <AuthoringCollectionPicker
-                selected={collectionIds}
-                onChange={setCollectionIds}
-                disabled={busy === "generate"}
-              />
-            ) : null}
-            {error ?<div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</div> : null}
-            {readiness && !readiness.authoring_ready ? (
-              <div className="rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
-                {generalAuthoringReasonMessage(readiness.reason_code)}。不会自动降级到普通模型。
-              </div>
-            ) : null}
-            <div className="flex justify-end gap-2">
-              <Button disabled={!description.trim() || Array.from(description).length > 32000 || readiness?.authoring_ready !== true || busy === "generate"} onClick={() => void generate()}>
-                {busy === "generate" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                生成 {objectType === "workflow" ? "Workflow" : "Skill"} 草稿
-              </Button>
-            </div>
-          </section>
-          <aside className="rounded-2xl border bg-secondary/30 p-5 text-sm">
-            {/* Business copy: what this step does for the user, not where the
-                draft is stored or which tables it would touch. 「能力」 covers
-                both objects, because this shell builds either one. */}
-            <h3 className="font-medium">这一步还不会创建能力</h3>
-            <ul className="mt-3 space-y-2 text-muted-foreground">
-              <li>草稿会暂时保留 24 小时</li>
-              <li>放弃后不会创建能力或版本</li>
-              <li>应用后只创建一个未发布的版本</li>
-              <li>测试是真实运行，发布仍需你确认</li>
-            </ul>
-          </aside>
-        </div>
-      ) : null}
-
-      {step === 3 && session ? (
-        <div className="space-y-3">
-          {busy === "generate" ? (
-            <div
-              className="flex items-center justify-between gap-3 rounded-lg border border-info-border bg-info-bg px-4 py-3 text-sm"
-              data-testid="authoring-initial-turn-controls"
-            >
-              <span className="flex items-center gap-2 text-info-fg">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                正在生成第一版草稿，当前仍可安全取消。
-              </span>
-              <Button variant="outline" size="sm" onClick={() => void cancelGeneration()}>
-                取消生成
-              </Button>
-            </div>
-          ) : null}
-          <AuthoringSessionPanel
-            session={session}
-            onSessionChange={setSession}
-            onApplied={(applied) => {
-              writeSessionId(null);
-              const url = applied.apply_result?.editor_url;
-              if (url) router.push(url);
-            }}
-            onDiscarded={() => {
-              writeSessionId(null);
-              setSession(null);
-              setStep(1);
-            }}
-            renderCandidate={(active, api) => (
-              <AuthoringCandidateView
-                session={active}
-                onSessionChange={setSession}
-                onDirtyChange={api.onDirtyChange}
-                onApplyBlockerChange={api.onApplyBlockerChange}
-              />
-            )}
-          />
-        </div>
-      ) : null}
-
-      <EnhancedFilePicker
-        open={filePickerOpen}
-        onClose={() => setFilePickerOpen(false)}
-        onConfirm={(selections) => {
-          setFiles((current) => {
-            const ids = new Set(current.map((item) => item.file.file_id));
-            return [...current, ...selections.filter((item) => !ids.has(item.file.file_id))];
-          });
-          setFilePickerOpen(false);
-        }}
-        excludeFileIds={new Set(files.map((item) => item.file.file_id))}
-        maxFiles={8}
-      />
+        {collectionsSupported && choices.source === "bound" ? <AuthoringCollectionPicker selected={collectionIds} onChange={setCollectionIds} disabled={busy !== null} /> : null}
+        {readiness && !readiness.authoring_ready ? <p role="status" className="rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning-fg">{generalAuthoringReasonMessage(readiness.reason_code)}。</p> : null}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-xs text-muted-foreground">下一步只列出原文供你核对，不会调用生成模型。</p><Button type="button" onClick={() => void review()} disabled={busy !== null || !description.trim() || Array.from(description).length > 32000 || !selectedObject?.available || readiness?.authoring_ready !== true || (choices.multiple_steps && !workflowAvailable) || (choices.object === "single" && !choices.template_variant)}>{busy === "review" ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}整理需求，先核对</Button></div>
+        {onChooseClinical ? <Button type="button" variant="link" size="sm" className="px-0" onClick={onChooseClinical}>打开旧的临床结构化创建入口</Button> : null}
+      </SkillBriefEditor> : null}
+      {session?.brief ? <SkillBriefReview brief={session.brief} coverage={session.coverage} busy={busy !== null || session.state !== "ready"} onDirtyChange={setBriefDirty} onSave={saveBrief} onConfirm={() => void confirm()} onChangePath={text => { setDescription(text); setChoices(session.brief!.choices); setCarriedResources(session.available_resources); setCollectionIds((session.collections ?? []).map(c => c.collection_id)); setBriefDirty(false); setSession(null); writeSessionId(null); }} /> : null}
+      {busy === "generate" ? <div data-testid="authoring-initial-turn-controls"><Button variant="outline" onClick={() => void cancelGeneration()}>停止生成</Button></div> : null}
+      {session && (session.current || !session.brief) ? <>
+        {!session.brief ? <p className="text-xs text-muted-foreground">这是旧创建会话，没有生成前需求确认记录。新需求请重新开始。</p> : null}
+        <AuthoringSessionPanel briefDirty={briefDirty} session={session} onSessionChange={adoptSession} onApplied={next => { if (next.apply_result) router.push(next.apply_result.editor_url); }} onDiscarded={() => { setSession(null); writeSessionId(null); }} renderCandidate={(value, handlers) => <AuthoringCandidateView session={value} onSessionChange={adoptSession} onDirtyChange={handlers.onDirtyChange} onApplyBlockerChange={handlers.onApplyBlockerChange} />} />
+      </> : null}
+      <EnhancedFilePicker open={filePickerOpen} onClose={() => setFilePickerOpen(false)} onConfirm={selections => { setFiles(current => [...current, ...selections.filter(item => !current.some(f => f.file.file_id === item.file.file_id))]); setFilePickerOpen(false); }} excludeFileIds={new Set(resources.map(r => r.file_id).filter((id): id is string => !!id))} maxFiles={8} />
     </div>
   );
 }

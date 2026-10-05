@@ -65,6 +65,8 @@ require.cache[apiPath] = {
   loaded: true,
   exports: {
     ...realApi,
+    getSkillBriefOptions: async () => ({ catalog_revision: "test", workflow_available: true, templates: [], operations: [], objects: [{ id: "question", title: "资料问答", available: true }] }),
+    listLibraryFolders: async () => ({ folders: [] }),
     getFeatureFlagsResult: async () => flagResult,
     getGeneralAuthoringReadiness: async () => ({
       authoring_ready: true,
@@ -180,13 +182,13 @@ function test(name: string, fn: () => Promise<void>) {
   });
 }
 
-test("[off] the flow card is gone and the Skill card is untouched", async () => {
+test("[off] the multi-step entry is gone and the writing surface stays available", async () => {
   flagResult = FLAG_OFF;
   await mount();
   assert.equal(container.querySelector('[data-testid="authoring-create-workflow-card"]') === null, true, "the flow card must not render");
   assert.equal(text().includes("创建 Workflow"), false, "no flow entry, not even a disabled one");
-  assert.match(text(), /创建 Skill/, "the Skill entry is unaffected");
-  assert.match(text(), /需要创建临床结构化 Method/, "the clinical Method entry is unaffected");
+  assert.match(text(), /写下你的需求/, "the writing surface stays available");
+  assert.match(text(), /旧的临床结构化创建入口/, "the old admin entry is explicitly labelled");
   assert.equal(container.querySelector('[data-testid="authoring-workflow-unavailable"]') !== null, true, "the plain reason is shown instead");
   assert.match(text(), new RegExp(WORKFLOW_ENTRY_DISABLED_TEXT.slice(0, 12)));
 });
@@ -195,11 +197,13 @@ test("[off] ?kind=workflow does not reach the description step or start anything
   flagResult = FLAG_OFF;
   searchKind = "workflow";
   await mount();
-  assert.match(text(), /选择你要创建的能力类型/, "the deep link lands on the ordinary type picker");
+  assert.match(text(), /写下你的需求/, "the deep link lands on the writing surface");
   assert.equal(text().includes("描述 Workflow"), false);
   assert.equal(text().includes("构建与确认 Workflow"), false);
   assert.equal(container.querySelector('[data-testid="authoring-create-workflow-card"]') === null, true, "the flow card must not render");
   assert.equal(calls.some((call) => call.name === "create-session"), false, "nothing was created");
+  assert.match(text(), /你选择了多步骤处理/, "the explicit workflow intent is not silently downgraded");
+  assert.ok([...container.querySelectorAll("button")].some(button => button.textContent?.includes("改为独立处理，重新核对")));
 });
 
 test("[off] a stored V2 draft is not restored, and its recovery key is dropped", async () => {
@@ -238,14 +242,14 @@ test("[on] the flow card, the deep link and V2 restore all behave as before", as
   flagResult = FLAG_ON;
   searchKind = "workflow";
   await mount();
-  assert.match(text(), /描述 Workflow/, "the deep link still opens the description step");
+  assert.equal((container.querySelector('[data-testid="authoring-create-workflow-card"]') as HTMLInputElement).checked, true, "the explicit multi-step intent stays selected");
   cleanup();
 
   flagResult = FLAG_ON;
   storedSession = v2Session();
   store.set(SESSION_KEY, JSON.stringify({ sessionId: "gas_stored_v2" }));
   await mount();
-  assert.match(text(), /构建与确认 Workflow/, "the stored V2 draft is restored");
+  assert.match(text(), /当前流程草稿/, "the stored V2 draft is restored");
   assert.equal(store.get(SESSION_KEY), JSON.stringify({ sessionId: "gas_stored_v2" }), "key kept");
 });
 

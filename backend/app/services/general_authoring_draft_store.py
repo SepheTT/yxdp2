@@ -32,6 +32,13 @@ class DraftConflict(ValueError):
     pass
 
 
+def _brief_guard(check, *args):
+    try:
+        return check(*args)
+    except ValueError as exc:
+        raise DraftConflict(str(exc)) from exc
+
+
 def _now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -408,6 +415,8 @@ class GeneralAuthoringDraftStore:
                 "operation"
             ) != session.get("operation"):
                 raise DraftConflict("request_conflict")
+            if (existing.get("brief") or session.get("brief")) and existing.get("brief_input_hash") != session.get("brief_input_hash"):
+                raise DraftConflict("request_conflict")
             return existing
         payload = {**session, "owner_user_id": user_id, "created_at": _now_ms(), "updated_at": _now_ms()}
         try:
@@ -441,6 +450,26 @@ class GeneralAuthoringDraftStore:
         except DraftNotFound:
             raise DraftNotFound("session_expired") from None
 
+    def update_brief(self, *, user_id, session_id, expected_revision, expected_brief_revision, brief, confirm=False):
+        def mutate(current):
+            if current.get("state") != "ready":
+                raise DraftConflict("turn_in_progress")
+            previous = current.get("brief")
+            if not previous or int(current["revision"]) != expected_revision or previous["revision"] != expected_brief_revision:
+                raise DraftConflict("revision_conflict")
+            if brief["route"]["object_type"] != current["object_type"]:
+                raise DraftConflict("brief_route_changed")
+            if confirm:
+                if brief["content_hash"] != previous["content_hash"]:
+                    raise DraftConflict("brief_confirmation_required")
+                brief["confirmation"] = {"brief_revision": brief["revision"], "content_hash": brief["content_hash"],
+                                         "confirmed_by": user_id, "confirmed_at": _now_ms()}
+            current["brief"] = brief
+            current["brief_phase"] = "confirmed" if confirm else "review"
+            current["coverage"] = None
+            return current
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
     def begin_turn(
         self,
         *,
@@ -452,6 +481,8 @@ class GeneralAuthoringDraftStore:
         """Take the single turn lease.  Concurrent turns on one session get 409."""
 
         def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            if current.get("brief") and current.get("cancelled_brief_turn_id") == turn_id:
+                raise DraftConflict("cancelled_by_user")
             state = str(current.get("state") or "")
             active = current.get("active_turn") if isinstance(current.get("active_turn"), dict) else None
             if active and str(active.get("turn_id") or "") == turn_id and active.get("state") == "running":
@@ -464,6 +495,8 @@ class GeneralAuthoringDraftStore:
                 raise DraftConflict("request_conflict")
             if int(current.get("revision") or 0) != int(expected_revision):
                 raise DraftConflict("revision_conflict")
+            from app.services.skill_brief import assert_confirmed
+            _brief_guard(assert_confirmed, current)
             current["state"] = "modifying"
             current["active_turn"] = {
                 "turn_id": turn_id,
@@ -471,6 +504,7 @@ class GeneralAuthoringDraftStore:
                 "state": "running",
                 "reason_code": None,
                 "started_at": _now_ms(),
+                "brief_hash": (current.get("brief") or {}).get("content_hash"),
             }
             return current
 
@@ -499,6 +533,10 @@ class GeneralAuthoringDraftStore:
                 raise DraftConflict("cancelled_by_user")
             if int(current.get("revision") or 0) != int(expected_revision):
                 raise DraftConflict("revision_conflict")
+            from app.services.skill_brief import assert_coverage
+            if active.get("brief_hash") != (current.get("brief") or {}).get("content_hash"):
+                raise DraftConflict("brief_confirmation_required")
+            current["coverage"] = _brief_guard(assert_coverage, current, candidate)
             current["previous_valid_snapshot"] = current.get("current_valid_snapshot")
             current["current_valid_snapshot"] = candidate
             current["revision"] = int(expected_revision) + 1
@@ -581,9 +619,17 @@ class GeneralAuthoringDraftStore:
         def mutate(current: dict[str, Any]) -> dict[str, Any]:
             active = current.get("active_turn") if isinstance(current.get("active_turn"), dict) else {}
             if str(active.get("turn_id") or "") != turn_id:
+                # Confirm can still be checking routes/resources when the
+                # browser cancels. Remember this exact upcoming turn so it
+                # cannot acquire a lease later and call the model after stop.
+                if current.get("brief") and current.get("state") == "ready":
+                    current["cancelled_brief_turn_id"] = turn_id
+                    return current
                 raise DraftConflict("request_conflict")
             if active.get("state") != "running":
                 return current
+            if current.get("brief"):
+                current["cancelled_brief_turn_id"] = turn_id
             current["active_turn"] = {**active, "state": "cancelled", "reason_code": "cancelled_by_user"}
             current["state"] = "ready"
             return current
@@ -599,6 +645,8 @@ class GeneralAuthoringDraftStore:
             previous = current.get("previous_valid_snapshot")
             if previous is None:
                 raise DraftConflict("candidate_invalid")
+            from app.services.skill_brief import assert_coverage
+            current["coverage"] = _brief_guard(assert_coverage, current, previous)
             current["current_valid_snapshot"] = previous
             current["previous_valid_snapshot"] = None
             current["revision"] = int(expected_revision) + 1
@@ -627,6 +675,7 @@ class GeneralAuthoringDraftStore:
         session_id: str,
         expected_revision: int,
         apply_request_id: str,
+        brief_review_hash: str | None = None,
     ) -> dict[str, Any]:
         def mutate(current: dict[str, Any]) -> dict[str, Any]:
             state = str(current.get("state") or "")
@@ -643,6 +692,14 @@ class GeneralAuthoringDraftStore:
                 raise DraftConflict("revision_conflict")
             if current.get("current_valid_snapshot") is None:
                 raise DraftConflict("candidate_invalid")
+            from app.services.skill_brief import assert_coverage
+            current["coverage"] = _brief_guard(assert_coverage, current, current["current_valid_snapshot"])
+            if current.get("brief"):
+                if not current.get("coverage") or brief_review_hash != current["coverage"]["candidate_hash"]:
+                    raise DraftConflict("brief_review_required")
+                current["coverage"]["semantic_review_state"] = "user_reviewed"
+                current["coverage"]["reviewed_by"] = user_id
+                current["coverage"]["reviewed_at"] = _now_ms()
             current["state"] = "applying"
             current["apply_request_id"] = apply_request_id
             current["apply_lease_expires_at"] = _now_ms() + AUTHORING_APPLY_LEASE_SECONDS * 1000

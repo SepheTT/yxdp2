@@ -1225,6 +1225,9 @@ def _public_session(session: dict[str, Any]) -> dict[str, Any]:
         "resources": _selected_resources(session),
         "available_resources": session.get("resources") or [],
         "collections": session.get("collections") or [],
+        "brief": session.get("brief"),
+        "brief_phase": session.get("brief_phase"),
+        "coverage": session.get("coverage"),
         "resource_mode": "editable" if session.get("operation") == "create" else "inherited_readonly",
     }
 
@@ -1284,6 +1287,17 @@ def create_session(
         # UI must be able to block before the user builds a whole draft.
         "runtime_model_ready": _runtime_model_ready(conn),
     }
+
+    if payload.get("brief_choices"):
+        from app.services.skill_brief import make_brief, digest
+        from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
+        catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
+        session["brief"] = make_brief(session["initial_description"], payload["brief_choices"], catalog,
+                                     resources=payload.get("resources"), collections=payload.get("collections"))
+        if session["brief"]["route"]["object_type"] != object_type:
+            raise AuthoringError("candidate_invalid", "需求路径与会话不一致，请重新选择。")
+        session["brief_phase"] = "review"
+        session["brief_input_hash"] = digest({k: payload.get(k) for k in ("description", "brief_choices", "resources", "collections")})
 
     if operation == "create":
         from app.services.general_authoring_service import _resolve_collections, _resolve_resources
@@ -1559,6 +1573,22 @@ def validate_candidate_for_session(
     if refuse_unavailable:
         _refuse_unavailable_selection(candidate, catalog)
     selection_errors = validate_catalog_selection(candidate, catalog)
+    if session.get("brief"):
+        from app.services.skill_brief import assert_coverage, make_brief, choice_errors
+        try:
+            assert_coverage(session, candidate)
+            selection_errors.extend(choice_errors(session["brief"], candidate))
+            brief = session["brief"]
+            refreshed = make_brief(brief["raw_text"], brief["choices"], catalog, revision=brief["revision"],
+                resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"])
+            if refreshed["route"] != brief["route"] or refreshed["platform_gaps"]:
+                selection_errors.append("brief_route_changed")
+            spec = candidate.get("skill_spec") or {}
+            if brief["choices"]["object"] == "single" and (spec.get("template") or {}).get("variant") != brief["choices"].get("template_variant"):
+                selection_errors.append("brief_route_changed")
+        except ValueError as exc:
+            selection_errors.append(str(exc))
+
     if str(session.get("object_type") or "") == "skill":
         # Shape first (it is the same pure validator the model's own
         # `validate_skill_candidate` tool calls), then the live facts a pure
@@ -2156,6 +2186,59 @@ def _run_workflow_v2_turn(
     return candidate, _workflow_v2_turn_summary(trace=trace, definition=graph.definition), trace
 
 
+def brief_options(conn, *, user_id, is_admin):
+    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
+    from app.services.skill_brief import options_from_catalog
+    return options_from_catalog(build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member"))
+
+
+def edit_brief(conn, *, session_id, payload, user_id, is_admin, store=None):
+    from app.services.skill_brief import make_brief
+    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
+    session_store = store or GeneralAuthoringDraftStore()
+    session = session_store.get_session(user_id=user_id, session_id=session_id)
+    if not session.get("brief"):
+        raise AuthoringError("candidate_invalid", "旧会话没有需求确认流程，请新建。")
+    catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
+    brief = make_brief(payload["raw_text"], payload["choices"], catalog, revision=session["brief"]["revision"]+1,
+                       resources=session.get("resources"), collections=session.get("collections"), original_text=session["brief"]["original_text"])
+    updated = session_store.update_brief(user_id=user_id, session_id=session_id,
+        expected_revision=payload["expected_revision"], expected_brief_revision=payload["expected_brief_revision"], brief=brief)
+    return _public_session(updated)
+
+
+def confirm_brief(conn, *, session_id, payload, user_id, is_admin, store=None, llm_client=None):
+    from app.services.skill_brief import make_brief
+    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
+    session_store = store or GeneralAuthoringDraftStore()
+    session = session_store.get_session(user_id=user_id, session_id=session_id)
+    brief = session.get("brief")
+    if not brief or payload["content_hash"] != brief["content_hash"]:
+        raise AuthoringError("candidate_invalid", "需求已经变化，请重新核对确认。")
+    catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
+    refreshed = make_brief(brief["raw_text"], brief["choices"], catalog, revision=brief["revision"],
+                           resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"])
+    if refreshed["content_hash"] != brief["content_hash"]:
+        refreshed["revision"] += 1
+        refreshed = make_brief(brief["raw_text"], brief["choices"], catalog, revision=refreshed["revision"],
+            resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"])
+        return _public_session(session_store.update_brief(user_id=user_id, session_id=session_id,
+            expected_revision=payload["expected_revision"], expected_brief_revision=payload["expected_brief_revision"], brief=refreshed))
+    if brief["platform_gaps"]:
+        raise AuthoringError("candidate_invalid", "所选路径还有平台缺口，请先修改需求。")
+    # Re-resolve current bindings/ACL before giving the build permission.
+    from app.services.general_authoring_service import _resolve_resources, _resolve_collections
+    if session.get("resources"):
+        _resolve_resources(conn, resources=[{k: r[k] for k in ("file_id", "role")} for r in session["resources"]], user_id=user_id, is_admin=is_admin)
+    if session.get("collections"):
+        _resolve_collections(conn, collections=[{"collection_id": r["collection_id"]} for r in session["collections"]], user_id=user_id, is_admin=is_admin)
+    session_store.update_brief(user_id=user_id, session_id=session_id, expected_revision=payload["expected_revision"],
+        expected_brief_revision=payload["expected_brief_revision"], brief=deepcopy(brief), confirm=True)
+    return run_turn(conn, session_id=session_id, turn_id=payload["turn_id"], expected_revision=payload["expected_revision"],
+        message=brief["raw_text"], user_id=user_id, is_admin=is_admin, store=session_store, llm_client=llm_client,
+        confirmed_brief_hash=brief["content_hash"])
+
+
 def run_turn(
     conn,
     *,
@@ -2167,12 +2250,19 @@ def run_turn(
     is_admin: bool,
     store: GeneralAuthoringDraftStore | None = None,
     llm_client: LLMClient | None = None,
+    confirmed_brief_hash: str | None = None,
 ) -> dict[str, Any]:
     """One atomic authoring turn.  On any failure current/revision are untouched."""
     session_store = store or GeneralAuthoringDraftStore()
     if len(message) > AUTHORING_MAX_MESSAGE_CHARS:
         raise AuthoringError("candidate_invalid", AUTHORING_MESSAGE_TOO_LONG)
     session = session_store.get_session(user_id=user_id, session_id=session_id)
+    if session.get("brief"):
+        from app.services.skill_brief import assert_confirmed
+        assert_confirmed(session)
+        if confirmed_brief_hash != session["brief"]["content_hash"]:
+            raise AuthoringError("candidate_invalid", "请从需求卡编辑并确认要求，普通聊天不能代替确认。")
+        message = "专业内容只能忠实转录以下用户要求，不追问、不新增范围/标准/阈值。平台无法交付的内容逐项拒绝，不能生成替代完成草稿。\n平台选择（用户已确认）：" + json.dumps({"choices": session["brief"]["choices"], "route": session["brief"]["route"]}, ensure_ascii=False) + "\n" + message
     if session.get("object_type") == "workflow" and session_workflow_format(session) != GENERAL_WORKFLOW_V2_FORMAT:
         raise AuthoringError("workflow_v1_authoring_unsupported", LEGACY_WORKFLOW_MESSAGE)
     if len(session.get("conversation") or []) >= AUTHORING_MAX_TURNS * 2:
@@ -2212,6 +2302,9 @@ def run_turn(
         else:
             raise AuthoringError("workflow_v1_authoring_unsupported", LEGACY_WORKFLOW_MESSAGE)
         should_continue()
+        if session.get("brief"):
+            from app.services.skill_brief import bind_requirements
+            candidate = bind_requirements(candidate, session["brief"])
         blocking = validate_candidate_for_session(
             conn, session=session, candidate=candidate, user_id=user_id, is_admin=is_admin, refuse_unavailable=True,
         )
@@ -2221,6 +2314,9 @@ def run_turn(
             )
     except AuthoringReply as reply:
         should_continue()
+        if session.get("brief") and reply.turn_type == "ask":
+            reply.text = "草稿尚未生成。请在需求卡中自行补充或修改要求；平台不会替你补专业内容。"
+            reply.reason_code = "brief_requires_edit"
         updated = session_store.complete_reply_turn(
             user_id=user_id, session_id=session_id, turn_id=turn_id, turn_type=reply.turn_type,
             reason_code=reply.reason_code,
@@ -2545,6 +2641,7 @@ def apply_session(
     user_id: str,
     is_admin: bool,
     store: GeneralAuthoringDraftStore | None = None,
+    brief_review_hash: str | None = None,
 ) -> dict[str, Any]:
     """Create exactly one unpublished Version.  Never publishes, never updates a baseline."""
     from app.services.general_authoring_service import apply_session_candidate
@@ -2555,6 +2652,7 @@ def apply_session(
         session_id=session_id,
         expected_revision=expected_revision,
         apply_request_id=apply_request_id,
+        brief_review_hash=brief_review_hash,
     )
     if str(session.get("state")) == "applied_unpublished":
         return _public_session(session)

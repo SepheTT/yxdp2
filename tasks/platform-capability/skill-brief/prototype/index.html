@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>把你的要求写清楚 · Skill 创建演示</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到当前步骤</a>
+  <header class="topbar"><span class="brand">药师工作台 <span class="badge">静态原型</span></span><span>需求创建 · 试填版</span></header>
+  <main id="main">
+    <div class="intro">
+      <p class="eyebrow">把重复的工作，说明白</p>
+      <h1>先写清楚，你希望它做什么</h1>
+      <p>这里把你的工作要求称为 skill。先选工作，再写要求，最后核对理解。</p>
+      <p class="demo-notice">本页只演示填写过程。不会生成或运行 skill，也不会上传或保存资料。刷新或关闭页面后，填写内容会消失。</p>
+    </div>
+    <nav aria-label="填写进度"><ol class="steps">
+      <li><button type="button" data-step="1" aria-current="step"><span>1</span>选择工作</button></li>
+      <li><button type="button" data-step="2"><span>2</span>写下要求</button></li>
+      <li><button type="button" data-step="3"><span>3</span>核对理解</button></li>
+    </ol></nav>
+    <p id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></p>
+    <noscript><p class="warning">请在浏览器中允许本地页面使用 JavaScript，才能试填这三个步骤。</p></noscript>
+
+    <section id="step-1" class="step-panel" aria-labelledby="heading-1">
+      <h2 id="heading-1" tabindex="-1">第一步 · 你想做什么？</h2>
+      <p>只选工作方式。具体检查什么、按什么标准，下一步由你写。</p>
+      <fieldset><legend>处理对象</legend><div id="objects" class="choice-grid"></div></fieldset>
+      <details class="existing"><summary>也可以从相似的已有 skill 开始 <span class="badge">演示名单</span></summary>
+        <p>这些名称是虚构的。选一个只会帮你选工作方式；它的专业要求仍由你自己写。</p>
+        <div id="similar-skills" class="similar-list"></div><p id="similar-note"></p>
+      </details>
+      <div class="two-columns">
+        <fieldset><legend>数据从哪里来？</legend><div id="sources" class="choice-stack"></div></fieldset>
+        <fieldset><legend>结果怎样给你？</legend><div id="results" class="choice-stack"></div></fieldset>
+      </div>
+      <p class="muted">所有选项仅用于试填，实际可用范围需以后核实。这里不用提供文件、网址或账号。</p>
+      <div class="actions"><button type="button" class="primary" id="to-writing">下一步：写下要求 <span aria-hidden="true">→</span></button></div>
+    </section>
+
+    <section id="step-2" class="step-panel" aria-labelledby="heading-2" hidden>
+      <h2 id="heading-2" tabindex="-1">第二步 · 用自己的话写要求</h2>
+      <div class="warning"><strong>写得越具体，生成的 skill 越好用；写得太简单，平台只能按常识判断，结果不会好。</strong>
+        <p>常识不能当作已核实的专业依据。没有写明的标准和依据，需要你补充，不能直接得出专业结论。</p>
+      </div>
+      <p id="writing-summary" class="selection-summary"></p>
+      <div class="writing-layout">
+        <div><label class="field-label" for="requirements">你的要求</label>
+          <p id="requirements-help" class="muted">可以写一段话，也可以分条写。下方范例可以帮你找到写法。</p>
+          <textarea id="requirements" rows="16" aria-describedby="requirements-help writing-error" placeholder="比如：这次只查哪些药、逐条查什么、用哪份资料作依据、哪些情况例外、结果要给谁看……"></textarea>
+          <p id="writing-error" class="field-error" hidden>请先写一点你的要求，再查看演示复述。</p>
+        </div>
+        <aside class="hints" aria-labelledby="hints-heading"><h3 id="hints-heading">建议写到的方面</h3>
+          <p>只是提示，不是必填项。用得上的写，用不上的跳过。</p>
+          <ul><li>要查什么，哪些不查。</li><li>每一项具体怎么查。</li><li>按什么标准，用哪份资料。</li><li>有哪些例外，缺资料时怎么办。</li><li>结果给谁看，要包含什么。</li></ul>
+          <p>这里不会替你决定专业内容。</p>
+        </aside>
+      </div>
+      <section class="examples" aria-labelledby="examples-heading">
+        <div class="example-heading"><div><p class="eyebrow">看看“写具体”是什么样</p><h3 id="examples-heading">粗略写法 → 详细写法</h3></div>
+          <div><label for="example-select">切换范例</label><select id="example-select"></select></div>
+        </div>
+        <p>范例只为说明写到什么程度，请按你自己的需要写。</p>
+        <p class="muted">这些是待药师审核的写作范例，不是已核实的医学规则。</p>
+        <div class="example-pair"><div class="rough"><h4>粗略 · 要求不清楚</h4><p id="rough-text"></p></div>
+          <div class="detailed"><h4>详细 · 范围和要求说清楚</h4><p id="detailed-text" class="preserve-lines"></p></div>
+        </div>
+        <button type="button" id="use-example" class="secondary">用这个范例开头</button>
+        <div id="replace-question" class="inline-question" hidden>
+          <p>框里已经有文字。用范例替换后，你刚才写的内容会被替换。</p>
+          <button type="button" id="replace-example" class="secondary">替换为这个范例</button>
+          <button type="button" id="keep-text" class="quiet">保留我的文字</button>
+        </div>
+      </section>
+      <div class="actions"><button type="button" class="quiet" id="back-to-choice">上一步</button><button type="button" class="primary" id="to-review">下一步：核对理解 <span aria-hidden="true">→</span></button></div>
+    </section>
+
+    <section id="step-3" class="step-panel" aria-labelledby="heading-3" hidden>
+      <div class="review-heading"><h2 id="heading-3" tabindex="-1">第三步 · 我理解的是……</h2><span class="badge">演示示例</span></div>
+      <p id="simulation-note" class="warning"></p>
+      <p id="review-selection" class="selection-summary"></p>
+      <p>请逐条看看，可以直接修改、删除或增加。下列内容只演示核对过程。</p>
+      <p class="muted">本页的修改不会自动写回原文。返回改动原文或工作选项后，这里会重新展示演示复述，需要再核对一次。</p>
+      <details class="original"><summary>对照我写的原文</summary><p id="original-text" class="preserve-lines"></p></details>
+      <div class="review-form">
+        <label class="field-label" for="review-object">处理对象与范围</label><textarea id="review-object" rows="3"></textarea>
+        <h3 id="points-heading">逐条要做的事</h3><ol id="review-points" aria-labelledby="points-heading"></ol>
+        <button type="button" id="add-point" class="secondary">增加一条</button>
+        <label class="field-label" for="review-basis">按什么依据</label><textarea id="review-basis" rows="3"></textarea>
+        <label class="field-label" for="review-result">结果怎样呈现</label><textarea id="review-result" rows="3"></textarea>
+        <label class="field-label" for="review-reminders">尚缺的内容 · 提醒</label>
+        <p class="muted">这里只提醒已知未说明或未提供的内容，不替你补专业答案。现在不要求填满。</p>
+        <textarea id="review-reminders" rows="4"></textarea>
+      </div>
+      <div id="confirmed" class="confirmation" role="status" hidden><h3>本次演示已确认</h3><p id="confirmed-text"></p><p>没有生成、保存或运行 skill。若修改内容，需要重新确认。</p></div>
+      <div class="actions"><button type="button" class="quiet" id="back-to-writing">返回修改原文</button><button type="button" class="primary" id="confirm-review">确认这些要求（演示）</button></div>
+    </section>
+    <footer>试填时请使用虚构或脱敏内容，不要填写患者个人信息。<span>本页仅供讨论，未连接实际平台。</span></footer>
+  </main>
+  <!-- OFFLINE_DATA_START -->
+  <script id="offline-data" type="application/json">{
+  "version": 1,
+  "objects": [
+    {
+      "id": "single",
+      "title": "检查一份病历",
+      "description": "围绕一个患者的一次住院，逐项检查。",
+      "example": "例：检查这次住院的 PPI 用药。"
+    },
+    {
+      "id": "batch",
+      "title": "批量检查一批病历",
+      "description": "对多份病历按同一套要求逐份检查，再汇总。",
+      "example": "例：检查某科室上个月出院患者的用药。"
+    },
+    {
+      "id": "table",
+      "title": "逐行审核一张表格",
+      "description": "按表格里的每一行核对，也可以与另一张表比对。",
+      "example": "例：对比出院清单和病案归档清单。"
+    },
+    {
+      "id": "question",
+      "title": "回答资料里的问题",
+      "description": "从你指定的资料中找答案，并说明出处。",
+      "example": "例：在院内文件里查抗菌药分级要求。"
+    },
+    {
+      "id": "document",
+      "title": "整理一份文档",
+      "description": "按你写的要求，把文档整理成容易看的内容。",
+      "example": "例：把一份制度整理成要点清单。"
+    }
+  ],
+  "sources": [
+    {
+      "id": "record",
+      "title": "病历中心已有的病历",
+      "description": "以后运行时，从病历中心选择要检查的病历。",
+      "example": "例：选一个住院记录，或一批出院记录。",
+      "objects": [
+        "single",
+        "batch"
+      ]
+    },
+    {
+      "id": "later",
+      "title": "运行时再提供资料",
+      "description": "以后运行时由你提供病历、表格或文档。",
+      "example": "例：准备一份病历，或两张需要对账的表。",
+      "objects": [
+        "single",
+        "batch",
+        "table",
+        "question",
+        "document"
+      ]
+    },
+    {
+      "id": "existing",
+      "title": "使用已有资料",
+      "description": "以后从已有资料中选要处理的内容或参考依据。",
+      "example": "例：选院内制度作为问答资料，或选指南作检查依据。",
+      "objects": [
+        "single",
+        "batch",
+        "table",
+        "question",
+        "document"
+      ]
+    },
+    {
+      "id": "configured",
+      "title": "从已配置的系统取数",
+      "description": "以后选择信息科已经配置好的取数方式。",
+      "example": "例：使用已配置的“当月出院清单”取数操作。",
+      "objects": [
+        "single",
+        "batch",
+        "table"
+      ]
+    },
+    {
+      "id": "undecided",
+      "title": "还没决定",
+      "description": "先把工作要求写清楚，资料来源稍后再定。",
+      "example": "例：先写检查要求，再决定从哪里选病历。",
+      "objects": [
+        "single",
+        "batch",
+        "table",
+        "question",
+        "document"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "id": "report",
+      "title": "一份病历检查报告",
+      "description": "沿用病历报告形式，栏目要求在下一步写。",
+      "example": "例：逐药列出问题、病历原文、依据和建议。",
+      "objects": [
+        "single"
+      ]
+    },
+    {
+      "id": "batch-report",
+      "title": "逐份报告，加一份汇总",
+      "description": "每份病历分别给报告，再看这一批的整体情况。",
+      "example": "例：每位患者一份报告，另列问题数量汇总。",
+      "objects": [
+        "batch"
+      ]
+    },
+    {
+      "id": "text",
+      "title": "在页面上看文字",
+      "description": "在页面上阅读答案或整理好的文字。",
+      "example": "例：一段回答，附资料出处。",
+      "objects": [
+        "table",
+        "question",
+        "document"
+      ]
+    },
+    {
+      "id": "structured",
+      "title": "分项列出结果",
+      "description": "按项目或栏目排列，方便逐条核对。",
+      "example": "例：按表格行列出问题和对应的原始值。",
+      "objects": [
+        "table",
+        "question",
+        "document"
+      ]
+    },
+    {
+      "id": "file",
+      "title": "拿到一份文件",
+      "description": "把结果做成文件，具体格式在下一步写。",
+      "example": "例：希望得到一份分工作表的 Excel 对账结果。",
+      "objects": [
+        "table",
+        "question",
+        "document"
+      ]
+    }
+  ],
+  "skills": [
+    {
+      "id": "demo-ppi",
+      "title": "住院 PPI 用药复核",
+      "description": "面向一次住院，按药核对。",
+      "example": "例：另写你科室的检查要求。",
+      "object": "single",
+      "exampleId": "ppi"
+    },
+    {
+      "id": "demo-batch",
+      "title": "出院病历批量用药检查",
+      "description": "一批病历逐份检查并汇总。",
+      "example": "例：先借用批量工作方式，再写检查范围。",
+      "object": "batch",
+      "exampleId": "antibiotics"
+    },
+    {
+      "id": "demo-table",
+      "title": "出院与归档清单对账",
+      "description": "按住院号比对两张表。",
+      "example": "例：另写你需要核对的字段。",
+      "object": "table",
+      "exampleId": "reconciliation"
+    }
+  ],
+  "examples": [
+    {
+      "id": "ppi",
+      "title": "PPI 专项",
+      "object": "single",
+      "rough": "查一下这次住院的胃药。",
+      "detailed": "只查质子泵抑制剂（奥美拉唑、艾司奥美拉唑、泮托拉唑、雷贝拉唑、兰索拉唑、艾普拉唑），其他胃药不查。逐条核对：\n1. 有没有适应证：反流性食管炎/胃食管反流病、消化性溃疡、幽门螺杆菌根除、上消化道出血、应激性溃疡预防（需有高危因素，如机械通气、凝血障碍、大手术）、服抗血小板药或 NSAID 且有消化道出血高危因素。只写\"预防\"不写理由的，算适应证不明确。\n2. 剂量和频次是否符合说明书；静脉用药是否有不能口服的理由。\n3. 疗程：预防用药在危险因素消除后是否及时停用；出院带药是否有明确疗程。\n4. 是否两种 PPI 同时用。\n5. 服氯吡格雷时是否用了奥美拉唑或艾司奥美拉唑（相互作用）。\n依据以《质子泵抑制剂临床应用指导原则（2020 年版）》为准，其他共识作补充，冲突时列出来。结果按药列出：可疑问题、病历原文、指南出处、建议；没查的写原因。给药师复核，不直接下结论。",
+      "readback": {
+        "scope": "只查质子泵抑制剂（奥美拉唑、艾司奥美拉唑、泮托拉唑、雷贝拉唑、兰索拉唑、艾普拉唑），其他胃药不查。逐条核对：",
+        "points": [
+          "有没有适应证：反流性食管炎/胃食管反流病、消化性溃疡、幽门螺杆菌根除、上消化道出血、应激性溃疡预防（需有高危因素，如机械通气、凝血障碍、大手术）、服抗血小板药或 NSAID 且有消化道出血高危因素。只写\"预防\"不写理由的，算适应证不明确。",
+          "剂量和频次是否符合说明书；静脉用药是否有不能口服的理由。",
+          "疗程：预防用药在危险因素消除后是否及时停用；出院带药是否有明确疗程。",
+          "是否两种 PPI 同时用。",
+          "服氯吡格雷时是否用了奥美拉唑或艾司奥美拉唑（相互作用）。"
+        ],
+        "basis": "依据以《质子泵抑制剂临床应用指导原则（2020 年版）》为准，其他共识作补充，冲突时列出来。",
+        "result": "结果按药列出：可疑问题、病历原文、指南出处、建议；没查的写原因。给药师复核，不直接下结论。",
+        "reminders": [
+          "尚未提供指南和补充共识的原文。",
+          "未写明补充共识的名称与版本。"
+        ]
+      }
+    },
+    {
+      "id": "antibiotics",
+      "title": "抗菌药治疗 / 预防",
+      "object": "single",
+      "rough": "看看抗生素用得对不对。",
+      "detailed": "查本次住院全部抗菌药物（含围手术期预防）。\n1. 治疗用药：有无感染诊断或感染证据（体温、血象、降钙素原、影像、培养）；经验用药是否覆盖可能病原；有培养和药敏结果后是否调整。\n2. 预防用药：手术切口类别（Ⅰ类切口原则上不预防，特殊情况需写理由）；首剂是否在切皮前 0.5–1 小时（万古霉素、喹诺酮 1–2 小时）；手术超过 3 小时或出血超过 1500 ml 是否追加；预防用药是否在术后 24 小时内停（心脏手术可到 48 小时）。\n3. 品种和级别：是否超出科室分级权限；特殊使用级有无会诊记录。\n4. 剂量、频次、溶媒是否符合说明书；肾功能不全时是否调整剂量。\n依据：《抗菌药物临床应用指导原则（2015 年版）》和院内分级目录。结果按药列问题、原文、依据；证据不足的写\"需人工\"。",
+      "readback": {
+        "scope": "查本次住院全部抗菌药物（含围手术期预防）。",
+        "points": [
+          "治疗用药：有无感染诊断或感染证据（体温、血象、降钙素原、影像、培养）；经验用药是否覆盖可能病原；有培养和药敏结果后是否调整。",
+          "预防用药：手术切口类别（Ⅰ类切口原则上不预防，特殊情况需写理由）；首剂是否在切皮前 0.5–1 小时（万古霉素、喹诺酮 1–2 小时）；手术超过 3 小时或出血超过 1500 ml 是否追加；预防用药是否在术后 24 小时内停（心脏手术可到 48 小时）。",
+          "品种和级别：是否超出科室分级权限；特殊使用级有无会诊记录。",
+          "剂量、频次、溶媒是否符合说明书；肾功能不全时是否调整剂量。"
+        ],
+        "basis": "依据：《抗菌药物临床应用指导原则（2015 年版）》和院内分级目录。",
+        "result": "结果按药列问题、原文、依据；证据不足的写\"需人工\"。",
+        "reminders": [
+          "尚未提供指导原则、院内分级目录和相关药品说明书。",
+          "未写明院内分级目录的版本。"
+        ]
+      }
+    },
+    {
+      "id": "antithrombotics",
+      "title": "抗凝 / 抗血小板",
+      "object": "single",
+      "rough": "查一下抗凝药。",
+      "detailed": "查华法林、利伐沙班、达比加群、阿哌沙班、低分子肝素、普通肝素，以及阿司匹林、氯吡格雷、替格瑞洛。\n1. 适应证：房颤（看 CHA₂DS₂-VASc 评分）、静脉血栓、PCI 术后等；\n2. 剂量：新型口服抗凝药按肾功能（肌酐清除率）、年龄、体重调整；低分子肝素按体重；\n3. 监测：华法林有无 INR 记录、是否在目标范围；\n4. 出血风险：HAS-BLED 高危者是否有评估；三联抗栓（抗凝 + 双抗）疗程是否明确；\n5. 相互作用：与 NSAID、其他抗血小板药合用；是否同时有 PPI 保护（有高危因素时）。\n6. 围手术期桥接是否按要求停药、恢复。\n依据：说明书、相关指南。结果给药师复核。",
+      "readback": {
+        "scope": "查华法林、利伐沙班、达比加群、阿哌沙班、低分子肝素、普通肝素，以及阿司匹林、氯吡格雷、替格瑞洛。",
+        "points": [
+          "适应证：房颤（看 CHA₂DS₂-VASc 评分）、静脉血栓、PCI 术后等；",
+          "剂量：新型口服抗凝药按肾功能（肌酐清除率）、年龄、体重调整；低分子肝素按体重；",
+          "监测：华法林有无 INR 记录、是否在目标范围；",
+          "出血风险：HAS-BLED 高危者是否有评估；三联抗栓（抗凝 + 双抗）疗程是否明确；",
+          "相互作用：与 NSAID、其他抗血小板药合用；是否同时有 PPI 保护（有高危因素时）。",
+          "围手术期桥接是否按要求停药、恢复。"
+        ],
+        "basis": "依据：说明书、相关指南。",
+        "result": "结果给药师复核。",
+        "reminders": [
+          "未写明相关指南的名称与版本。",
+          "未写明围手术期桥接所指的具体要求。",
+          "未写明 INR 目标范围和出血高危因素的判定依据。"
+        ]
+      }
+    },
+    {
+      "id": "pediatrics",
+      "title": "儿科剂量",
+      "object": "single",
+      "rough": "看看小孩的药量对不对。",
+      "detailed": "患者是儿童（18 岁以下）。逐药核对按体重（mg/kg）或体表面积计算的剂量：\n1. 先找体重和年龄，病历里有多个体重时用最近的；没有体重就写\"缺体重无法核对\"，不要估算。\n2. 单次剂量和每日总量都要算，和说明书或儿科用药参考的范围比较，超出或低于都列出，写清计算过程。\n3. 新生儿、早产儿特别注意给药间隔。\n4. 说明书写\"儿童用药安全性未确定\"或禁用的药，要单独列出。\n5. 剂型是否适合儿童（如片剂是否需要掰开）。\n依据：药品说明书、《中国国家处方集·儿童版》或院内儿科剂量表。结果按药列出计算过程、参考范围、出处。",
+      "readback": {
+        "scope": "患者是儿童（18 岁以下）。逐药核对按体重（mg/kg）或体表面积计算的剂量：",
+        "points": [
+          "先找体重和年龄，病历里有多个体重时用最近的；没有体重就写\"缺体重无法核对\"，不要估算。",
+          "单次剂量和每日总量都要算，和说明书或儿科用药参考的范围比较，超出或低于都列出，写清计算过程。",
+          "新生儿、早产儿特别注意给药间隔。",
+          "说明书写\"儿童用药安全性未确定\"或禁用的药，要单独列出。",
+          "剂型是否适合儿童（如片剂是否需要掰开）。"
+        ],
+        "basis": "依据：药品说明书、《中国国家处方集·儿童版》或院内儿科剂量表。",
+        "result": "结果按药列出计算过程、参考范围、出处。",
+        "reminders": [
+          "尚未提供药品说明书和所选儿科用药参考资料。",
+          "未写明所用儿科参考或院内剂量表的版本。"
+        ]
+      }
+    },
+    {
+      "id": "reconciliation",
+      "title": "信息科：系统数据对账",
+      "object": "table",
+      "rough": "核对一下两个系统的数据。",
+      "detailed": "上传两张表：HIS 导出的当月出院患者清单（按住院号）和病案系统导出的归档清单。逐行比对：\n1. 住院号在 HIS 有、病案系统没有的（漏归档），列出住院号、出院日期、科室；\n2. 两边都有，但出院日期、科室或主要诊断不一致的，列出两边的值；\n3. 病案系统有、HIS 没有的（可能是导出范围不同），单独列出。\n住院号前后有空格、全角半角不同的，先统一再比较。出院超过 7 天仍未归档的标为\"超期\"。结果出一张 Excel：每类一页，带总数；不要修改任何原始数据。",
+      "readback": {
+        "scope": "上传两张表：HIS 导出的当月出院患者清单（按住院号）和病案系统导出的归档清单。逐行比对：",
+        "points": [
+          "住院号在 HIS 有、病案系统没有的（漏归档），列出住院号、出院日期、科室；",
+          "两边都有，但出院日期、科室或主要诊断不一致的，列出两边的值；",
+          "病案系统有、HIS 没有的（可能是导出范围不同），单独列出。",
+          "住院号前后有空格、全角半角不同的，先统一再比较。",
+          "出院超过 7 天仍未归档的标为\"超期\"。"
+        ],
+        "basis": "以 HIS 导出的当月出院患者清单和病案系统导出的归档清单互相比对；按原文所写的住院号整理方式和 7 天条件。",
+        "result": "结果出一张 Excel：每类一页，带总数；不要修改任何原始数据。",
+        "reminders": [
+          "尚未提供两张表，未写明对应的月份。",
+          "未写明两张表的列名对应关系，以及住院号重复或缺失时的处理要求。"
+        ]
+      }
+    }
+  ]
+}
+</script>
+  <!-- OFFLINE_DATA_END -->
+</body>
+</html>

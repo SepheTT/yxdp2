@@ -433,6 +433,38 @@ class AuthoringCollection(BaseModel):
     collection_id: str = Field(min_length=1, max_length=160)
 
 
+class SkillBriefOperation(BaseModel):
+    model_config = {"extra": "forbid"}
+    connection_id: str = Field(min_length=1, max_length=160)
+    operation_id: str = Field(min_length=1, max_length=160)
+
+
+class SkillBriefChoices(BaseModel):
+    model_config = {"extra": "forbid"}
+    object: Literal["single", "batch", "table", "question", "document"]
+    source: Literal["records", "runtime", "bound", "undecided", "operation"]
+    result: Literal["text", "json", "file", "report"]
+    multiple_steps: bool = Field(default=False, strict=True)
+    operation: SkillBriefOperation | None = None
+    template_variant: Literal["medication_review", "general_record_check"] | None = None
+
+
+class SkillBriefEditRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    expected_revision: int = Field(ge=0)
+    expected_brief_revision: int = Field(ge=1)
+    raw_text: AuthoringMessage = Field(min_length=1)
+    choices: SkillBriefChoices
+
+
+class SkillBriefConfirmRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    expected_revision: int = Field(ge=0)
+    expected_brief_revision: int = Field(ge=1)
+    content_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    turn_id: str = Field(min_length=8, max_length=96, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class CreateAuthoringSessionRequest(BaseModel):
     model_config = {"extra": "forbid"}
 
@@ -443,9 +475,12 @@ class CreateAuthoringSessionRequest(BaseModel):
     resources: list[AuthoringResource] = Field(default_factory=list, max_length=8)
     collections: list[AuthoringCollection] = Field(default_factory=list, max_length=8)
     base: AuthoringSessionBase | None = None
+    brief_choices: SkillBriefChoices | None = None
 
     @model_validator(mode="after")
     def validate_operation(self) -> "CreateAuthoringSessionRequest":
+        if self.operation == "revise" and self.brief_choices is not None:
+            raise ValueError("Brief is only available for new creation")
         if self.operation == "revise" and self.base is None:
             raise ValueError("revise sessions require a base version")
         if self.operation == "create" and self.base is not None:
@@ -522,4 +557,5 @@ class AuthoringApplyRequest(BaseModel):
     model_config = {"extra": "forbid"}
 
     expected_revision: int = Field(ge=0)
+    brief_review_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     apply_request_id: str = Field(min_length=8, max_length=96, pattern=r"^[A-Za-z0-9_-]+$")
