@@ -87,6 +87,12 @@ class Replay:
             # Strict Replay remains the default and still checks both hashes.
             matches=[k for k in self.records if k[:2]==(task,key['request_hash'])]
             original={**context}
+            if not matches and 'source_groups' in original:
+                # Diagnostic reuse only: the new views contain the same
+                # physical text/refs. This cannot validate new model behaviour.
+                original.pop('source_groups')
+                original_hash=sha({**original,'source_kind':'patient_record','source_id':version})
+                matches=[k for k in self.records if k[:2]==(task,original_hash)]
             if not matches and 'units' in original:
                 original['units']=[{k:v for k,v in u.items() if k!='source_items'} for u in original['units']]
                 original_hash=sha({**original,'source_kind':'patient_record','source_id':version})

@@ -12,7 +12,7 @@ from app.services.patient_record_fact_schema import SCHEMAS, FactCandidate, Extr
 from app.services.patient_record_models import validate_meta, FACT_MAP_TASK, FACT_EXTRACT_TASK, FACT_GROUPS
 from app.services.patient_record_search import _Cells
 
-RULESET = 'patient_record_facts/25'
+RULESET = 'patient_record_facts/26'
 TEXT_CHARS, ROW_WINDOW = 4000, 40
 TERMINAL = {'extracted','no_fact','needs_review','failed'}
 REASONS = {
@@ -553,6 +553,8 @@ def validate_fact(candidate,atom,lookup=None):
     from app.services.patient_record_fact_aggregates import validate_matrix
     validate_matrix(candidate,atom)
     candidate=redirect_dimension(candidate,atom)
+    from app.services.patient_record_fact_assembly import protect_split_assertion
+    candidate=protect_split_assertion(candidate,lookup or {atom['atom_id']:atom})
     from app.services.patient_record_fact_assertions import protect
     candidate=protect(candidate,atom,lookup or {atom['atom_id']:atom})
     try:
@@ -597,6 +599,10 @@ def validate_fact(candidate,atom,lookup=None):
                for x in fragments]
     from app.services.patient_record_fact_layout import joined_fragments
     fragments,joined_keys=joined_fragments({**c,'fields':fields},fragments,atom)
+    from app.services.patient_record_fact_assembly import validate_composites, validate_axes
+    axis_keys=validate_axes({**c,'fields':fields},lookup)
+    joined_keys.update(axis_keys)
+    joined_keys.update(validate_composites({k:v for k,v in fields.items() if k not in axis_keys},fragments,lookup))
     fragments=expand_layout_sources(fragments,c,fields,lookup)
     from app.services.patient_record_fact_text_rules import expand_report_sources
     fragments=expand_report_sources({**c,'fields':fields},fragments,atom)
@@ -661,7 +667,8 @@ def validate_fact(candidate,atom,lookup=None):
     normalized,precision=normalize(fields)
     if any(normalized.get(k)!=v for k,v in c['normalized'].items()): raise ValueError('NORMALIZATION_INVALID')
     # Reports with different explicit identities can never be joined as one fact.
-    report_ids={a.get('report_fields',{}).get('report_id') for a in (lookup[x['atom_id']] for x in fragments)}-{None}
+    report_ids={a.get('report_fields',{}).get('report_id') or report_values(a['text']).get('report_id')
+                for a in (lookup[x['atom_id']] for x in fragments)}-{None}
     if len(report_ids)>1: raise ValueError('SOURCE_MEMBERSHIP_INVALID')
     if c['dimension']=='lab_result':
         table_groups={}
@@ -709,7 +716,8 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
     refs={'u'+str(i):a for i,a in enumerate(atoms,1)}
     from app.services.patient_record_fact_items import enumerate_items
     dimensions=dict(FACT_GROUPS).get(task)
-    data=_model(task,{'units':[{'ref':ref,'text':a['text'],
+    from app.services.patient_record_fact_assembly import source_groups
+    data=_model(task,{'source_groups':source_groups(refs),'units':[{'ref':ref,'text':a['text'],
         'document_type':a['document_type'],'header':a.get('header_columns',[]),
         'report_fields':a.get('report_fields',{}),
         'source_items':[{'dimension':i['dimension'],'fields':i['fields'],
@@ -723,7 +731,10 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
         data['facts']=[x for x in data['facts'] if x['dimension'] in dimensions]
         accounted={x['ref'] for x in data['facts']} | set(data['no_fact']+data['needs_review']+data['failed'])
         data['failed'] += sorted(rejected-accounted)
+    from app.services.patient_record_fact_assembly import repair_references, repair_splits
+    repair_references(data,refs)
     data=repair_items(data,refs,dimensions)
+    data=repair_splits(data,refs,dimensions)
     # A contradiction fails only the contradicted unit; facts citing unknown refs
     # have no source and are dropped. Repeats within one list are harmless.
     used={}; conflicts=set()
@@ -759,6 +770,12 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
             if ref in refs: mark(ref,status)
     for ref in blanks:
         if ref in refs and ref not in used: used[ref]='no_fact'
+    recovery_sources={}
+    for item in items:
+        cited=[item['ref']]+[s['ref'] for s in item['additional_sources']]
+        if any(ref in conflicts for ref in cited):
+            for ref in cited:
+                recovery_sources.setdefault(ref,set()).update(refs[r]['atom_id'] for r in cited)
     items=[item for item in items if not conflicts&{item['ref'],*(s['ref'] for s in item['additional_sources'])}]
     output=[]
     for item in items:
@@ -767,25 +784,52 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
             restore_lab_qualifier(item['fields'],refs[item['ref']]['text'])
         if enrich_cells(item['dimension'],item['fields']): item['uncertain']=True
         sources=[{'ref':item['ref']}]+item['additional_sources']
+        from app.services.patient_record_fact_assembly import native, pieces
+        if all(native(refs[s['ref']]) for s in sources):
+            ordered=sorted(sources,key=lambda s:(refs[s['ref']]['coordinates']['bbox'][1],
+                                                  refs[s['ref']]['coordinates']['bbox'][0]))
+            if any(v and len(pieces(v,[refs[s['ref']] for s in ordered]))>1 for v in item['fields'].values()):
+                sources=ordered; item['ref']=sources[0]['ref']
         spans=[{} for _ in sources]
+        from app.services.patient_record_fact_assembly import binding_text, pieces, column_items
+        axis_row=next((r for r in column_items(refs.values()) if item.get('_field_columns')==r['axes'] and
+                       any(a['atom_id']==refs[item['ref']]['atom_id'] for a in r['sources']) and
+                       all(ws(v)==ws(r['fields'].get(k,'')) for k,v in item['fields'].items() if k in item['_field_columns'])),None) if item.get('_field_columns') else None
         for key,value in item['fields'].items():
             if value is None: continue
             for index,source in enumerate(sources):
-                if ws(value) and ws(value) in ws(refs[source['ref']].get('source_text',refs[source['ref']]['text'])):
+                if ws(value) and ws(value) in ws(binding_text(refs[source['ref']],key)):
                     spans[index][key]=value; break
+            else:
+                if axis_row:
+                    blocks=axis_row['bindings'].get(key,[])
+                    for index,source in enumerate(sources):
+                        block=next((b for b in blocks if b['atom_id']==refs[source['ref']]['atom_id']),None)
+                        if block: spans[index][key]=block.get('cell_text',block['text']).strip()
+                else:
+                    bound=pieces(value,[refs[s['ref']] for s in sources])
+                    for index,source in enumerate(sources):
+                        if refs[source['ref']]['atom_id'] in bound: spans[index][key]=bound[refs[source['ref']]['atom_id']]
+                    if not bound:
+                        for index,source in enumerate(sources):
+                            a=refs[source['ref']]
+                            if ws(value) and ws(value) in ws(a.get('source_text',a['text'])):
+                                spans[index][key]=value; break
         for index,source in enumerate(sources):
             a=refs[source['ref']]
             source['excerpt']=shortest_excerpt(a.get('source_text',a['text']),spans[index].values())
         primary=refs[item['ref']]
         output.append({**{k:primary[k] for k in ('atom_id','unit_id','page_no','row_no')},
             'dimension':item['dimension'],'excerpt':sources[0]['excerpt'],'fields':item['fields'],
-            'field_spans':spans[0],'uncertain':item['uncertain'],
+            'field_spans':spans[0],'field_columns':item.get('_field_columns',{}),'uncertain':item['uncertain'],
             'combination_unclear':item['combination_unclear'],
             'additional_sources':[{**{k:refs[source['ref']][k] for k in ('atom_id','unit_id','page_no','row_no')},
                 'excerpt':source['excerpt'],'field_spans':spans[index]} for index,source in enumerate(sources[1:],1)]})
     result = {'facts':output,'outcomes':[{'atom_id':a['atom_id'],'status':'failed','reason_code':'COVERAGE_INVALID'}
+        | {'recovery_atom_ids':sorted(recovery_sources.get(ref,()))}
         if ref in conflicts else {'atom_id':a['atom_id'],'status':used[ref],
-            **({'reason_code':'MODEL_DECLARED_UNREADABLE'} if used[ref]=='failed' else {})}
+            **({'reason_code':'MODEL_DECLARED_UNREADABLE'} if used[ref]=='failed' else {}),
+            **({'recovery_atom_ids':sorted(recovery_sources[ref])} if ref in recovery_sources else {})}
         for ref,a in refs.items() if ref in used]}
     from app.services.patient_record_fact_admin_rules import repair
     return repair(result, refs, dimensions)
@@ -1125,7 +1169,8 @@ def _advance_with_recovery(work,cache,version,policy,call,*,_task=None):
     result=_advance_once(work,cache,version,policy,call,_task=_task)
     if work['kind'] not in {'text','table'}:
         return result
-    failed={o['atom_id'] for o in result['outcomes'] if o['reason_code'] in RECOVERY_ERRORS}
+    failed={o['atom_id'] for o in result['outcomes'] if o['reason_code'] in RECOVERY_ERRORS or
+            (o['reason_code']=='COVERAGE_MISSING' and o.get('recovery_atom_ids'))}
     if not failed:
         return result
     # Retry only windows touching a rejected unit, once (at most four windows for
@@ -1137,6 +1182,17 @@ def _advance_with_recovery(work,cache,version,policy,call,*,_task=None):
         atoms=work['atoms'][start:start+RECOVERY_WINDOW]
         target=failed & {a['atom_id'] for a in atoms}
         if not target: continue
+        needed={aid for target_id in target for aid in receipts[target_id].get('recovery_atom_ids',[])}
+        if needed:
+            # Include the candidate's actual source set even across the old
+            # arbitrary ten-atom boundary. Never borrow a neighbouring report.
+            primaries=[a for a in atoms if a['atom_id'] in target]
+            extra=[a for a in work['atoms'] if a['atom_id'] in needed and any(
+                a['document_id']==p['document_id'] and a['page_no']==p['page_no'] and
+                (not p.get('table_id') or (a.get('table_id')==p['table_id'] and a.get('report_group')==p.get('report_group')))
+                for p in primaries)]
+            selected={a['atom_id'] for a in atoms+extra}
+            atoms=[a for a in work['atoms'] if a['atom_id'] in selected]
         smaller={**work,'kind':'text','atoms':atoms}
         retry=_advance_once(smaller,cache,version,policy,call,_task=_task or FACT_EXTRACT_TASK)
         result['audits']+=retry['audits']
@@ -1247,7 +1303,8 @@ def _advance_once(work,cache,version,policy,call,*,_task=None):
                 status='needs_review' if accepted or statuses[aid]=='needs_review' else statuses[aid]
             if not a['text'].strip() and not ('cells' in a and not any(a['cells'])):
                 status='needs_review'; code='SOURCE_UNREADABLE'
-            outcomes.append({'atom_id':aid,'status':status,'reason_code':code,'unit_id':a['unit_id'],'page_no':a['page_no'],'row_no':a['row_no']})
+            outcomes.append({'atom_id':aid,'status':status,'reason_code':code,'unit_id':a['unit_id'],'page_no':a['page_no'],'row_no':a['row_no'],
+                **({'recovery_atom_ids':receipts[aid]['recovery_atom_ids']} if receipts.get(aid,{}).get('recovery_atom_ids') else {})})
             facts += [f for f in accepted if f['atom_id']==aid]
         final_status={o['atom_id']:o['status'] for o in outcomes}
         facts=[c for c in facts if all(final_status[x['atom_id']] in {'extracted','needs_review'} for x in c['sources'])]

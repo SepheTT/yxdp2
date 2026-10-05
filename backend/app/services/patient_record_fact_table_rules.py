@@ -20,6 +20,20 @@ def literal_mapping(header,document_type=""):
             {'dimension':'diagnosis','columns':{'name':2,'code':3},'constants':{'category':'出院'}},
             {'dimension':'basic_info','columns':{'value':4},'constants':{'name':'入院病情'}}],
             'ignored_columns':[], 'semantic_columns':[]}
+    # Known lab axes need no model mapping. Unknown columns stay semantic;
+    # duplicated name/result axes are ambiguous and must use the normal gate.
+    lab_labels={'name':{'项目','项目名称','检测项目','检验项目','中文名称'},
+                'result':{'结果','检验结果','检测结果'},'unit':{'单位','测量单位'},
+                'reference_range':{'参考范围','参考区间','参考值'},
+                'abnormal_flag':{'提示','异常结果提示'}}
+    found={k:[i for i,h in enumerate(labels) if h in names] for k,names in lab_labels.items()}
+    if (re.search(r'检验|化验',document_type) and len(found['name'])==len(found['result'])==1
+            and all(len(v)<=1 for v in found.values())):
+        columns={k:v[0] for k,v in found.items() if v}; used=set(columns.values())
+        ignored=[i for i,h in enumerate(labels) if h in {'序','序号','序代号','代号','检测方法'}]
+        return {'series':[{'dimension':'lab_result','columns':columns,'constants':{}}],
+                'ignored_columns':ignored,
+                'semantic_columns':[i for i in range(len(header)) if i not in used|set(ignored)]}
     # A repeated parent diagnosis label can be joined to the column's child
     # label by build_work. Recognize only this exact composite structure.
     if '病案首页' in document_type:
