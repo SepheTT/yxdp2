@@ -1,7 +1,7 @@
 ---
 name: 住院用药合理性点评（开发包 v0.3）
 description: 对一次固定版本住院病历逐药检查，输出有病历与知识依据的可疑问题提示，全部待药师审核。
-version: 0.3.4
+version: 0.3.5
 execution_profile: general_flexible
 runtime_mode: deep_agent
 runtime_adapter: deep_agent
