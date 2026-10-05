@@ -778,6 +778,10 @@ _NODE_SPECS: tuple[NodeSpec, ...] = (
     ),
 )
 
+# The existing business form/inspectors cover these ordinary node specs.
+# Fixed table workflow nodes below are executable but have no editable form.
+FORM_EDITABLE_NODE_TYPES = frozenset(spec.type for spec in _NODE_SPECS)
+
 _NODE_SPECS += tuple(NodeSpec(
     type=kind, node_version=1, category=category, user_label=label,
     user_description=description, config_schema=_config(**fields),

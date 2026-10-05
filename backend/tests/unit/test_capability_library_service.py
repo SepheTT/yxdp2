@@ -81,7 +81,7 @@ def draft_version(skill_id: str, *, runtime_mode: str = "default", fmt: str | No
         "is_published": 0,
         "runtime_mode": runtime_mode,
         "runtime_adapter": None,
-        "compiled_dsl_json": f'{{"format":"{fmt}"}}' if fmt else "{}",
+        "compiled_dsl_json": f'{{"format":"{fmt}","nodes":[],"edges":[]}}' if fmt else "{}",
         "clinical_intent": f"{skill_id} 的草稿用途",
         "created_at": "2026-07-21T00:00:00Z",
     }
@@ -178,6 +178,76 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertIsNone(item["lifecycle"]["editable_version_id"])
         self.assertIsNone(item["authoring"]["editor_url"])
         self.assertEqual(item["updated_at"], row["updated_at"])
+
+    def test_published_workflow_without_draft_opens_exact_published_version(self):
+        row = skill("wf-published", scope="user", owner="member-1", skill_kind="workflow")
+        policy = runtime("wf-published", relationship="owner")
+        policy["version"].update(runtime_mode="workflow", compiled_dsl_json='{"format":"general_workflow_v2","nodes":[],"edges":[]}')
+        result, _, _ = self.call(candidates=[row], runtimes={row["skill_id"]: policy})
+        item = result["items"][0]
+        self.assertFalse(item["lifecycle"]["has_unpublished_changes"])
+        self.assertIsNone(item["lifecycle"]["editable_version_id"])
+        self.assertEqual(item["authoring"]["editor_url"], "/skill-studio/flow/wf-published?format=general_workflow_v2&version_id=version-wf-published")
+
+    def test_workflow_admin_gets_visible_other_owner_draft(self):
+        row = skill("wf-admin", scope="system", skill_kind="workflow")
+        draft = draft_version("wf-admin", runtime_mode="workflow", fmt="general_workflow_v2")
+        draft["compiled_dsl_json"] = '{"format":"general_workflow_v2","nodes":[],"edges":[]}'
+        with (
+            patch("app.services.capability_library_service._candidate_rows", return_value=[row]),
+            patch("app.services.capability_library_service._latest_unpublished_version_map", return_value={row["skill_id"]: draft}) as drafts,
+            patch("app.services.capability_library_service.batch_resolve_runtime_policies", return_value={}),
+            patch("app.services.capability_library_service.fetch_all", return_value=[]),
+            patch("app.services.capability_library_service.get_settings", return_value=SimpleNamespace(feature_agent_catalog_v1=True)),
+        ):
+            result = list_capability_library(object(), subject={"role": "admin", "user_id": "admin-1"})
+        self.assertEqual(drafts.call_args.args[1], [row["skill_id"]])
+        self.assertIn("version_id=draft-wf-admin", result["items"][0]["authoring"]["editor_url"])
+
+    def test_fixed_workflow_and_non_owner_have_view_entry_with_reason(self):
+        for fixed, can_manage, reason in [(True, True, "fixed_workflow_read_only"), (False, False, "not_owner")]:
+            with self.subTest(fixed=fixed, can_manage=can_manage):
+                version = {"skill_version_id": "published", "compiled_dsl": {"format": "general_workflow_v2", "nodes": [
+                    {"type": "start_input", "config": {"fields": [{"type": "list<encounter>" if fixed else "text"}]}}
+                ]}}
+                contract = derive_editor_contract(skill("wf", scope="system"), ability_kind="workflow", editable_version=None,
+                    runnable_version=version, role="member", can_manage=can_manage)
+                self.assertIsNone(contract["editor_url"])
+                self.assertIn("version_id=published&view=readonly", contract["view_url"])
+                self.assertEqual(contract["blocked_reason"], reason)
+
+    def test_private_install_does_not_offer_an_unreadable_versions_route(self):
+        contract = derive_editor_contract(skill("installed-private", scope="user"), ability_kind="workflow",
+            editable_version=None, runnable_version={"skill_version_id": "published", "compiled_dsl": {"format": "general_workflow_v2", "nodes": []}},
+            role="member", can_manage=False)
+        self.assertIsNone(contract["editor_url"])
+        self.assertIsNone(contract["view_url"])
+        self.assertEqual(contract["blocked_reason"], "not_owner")
+
+    def test_real_fixed_ppi_definition_has_view_entry_not_edit_entry(self):
+        from app.services.ppi_review_workflow import fixed_definition
+        contract = derive_editor_contract(skill("ppi", scope="user"), ability_kind="workflow",
+            editable_version={"skill_version_id": "ppi-draft", "compiled_dsl": fixed_definition(["synthetic-guideline"])},
+            role="admin", can_manage=True)
+        self.assertIsNone(contract["editor_url"])
+        self.assertEqual(contract["blocked_reason"], "fixed_workflow_read_only")
+        self.assertIn("version_id=ppi-draft&view=readonly", contract["view_url"])
+
+    def test_backend_form_types_match_existing_frontend_inspector_types(self):
+        from pathlib import Path
+        import re
+        from app.services.general_workflow_v2_registry import FORM_EDITABLE_NODE_TYPES
+        source = (Path(__file__).resolve().parents[3] / "frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-definition.ts").read_text()
+        types = source.split("export const WORKFLOW_V2_NODE_TYPES = [", 1)[1].split("] as const", 1)[0]
+        self.assertEqual(FORM_EDITABLE_NODE_TYPES, frozenset(re.findall(r'"([a-z_]+)"', types)))
+
+    def test_fixed_nested_and_unknown_nodes_remain_view_only(self):
+        for nodes in [[{"type": "future_node", "config": {}}], [{"type": "iteration", "config": {"body": {"nodes": [{"type": "encounter_binding", "config": {}}]}}}]]:
+            with self.subTest(nodes=nodes):
+                contract = derive_editor_contract(skill("wf", scope="user"), ability_kind="workflow",
+                    editable_version={"skill_version_id": "draft", "compiled_dsl": {"format": "general_workflow_v2", "nodes": nodes}}, role="admin", can_manage=True)
+                self.assertEqual(contract["blocked_reason"], "fixed_workflow_read_only")
+                self.assertIsNotNone(contract["view_url"])
 
     def test_kind_filter_and_facets_use_ability_kind_not_agent_presentation(self):
         workflow_row = skill("wf", scope="system", skill_kind="workflow")

@@ -245,6 +245,39 @@ def _is_chart_studio_skill(skill: dict[str, Any], version: dict[str, Any] | None
     )
 
 
+def _workflow_requires_fixed_view(version: dict[str, Any]) -> bool:
+    # Mirror the existing V2 form's representability boundary, using the host
+    # registry rather than a second list of clinical/fixed node names.
+    from app.services.general_workflow_v2_registry import FORM_EDITABLE_NODE_TYPES
+
+    compiled = version.get("compiled_dsl")
+    if not isinstance(compiled, dict):
+        compiled = loads_json(version.get("compiled_dsl_json"), {})
+
+    def fixed(graph: Any) -> bool:
+        if not isinstance(graph, dict) or not isinstance(graph.get("nodes"), list):
+            return True
+        for node in graph["nodes"]:
+            if not isinstance(node, dict) or node.get("type") not in FORM_EDITABLE_NODE_TYPES:
+                return True
+            config = node.get("config") or {}
+            if not isinstance(config, dict):
+                return True
+            fields = config.get("fields", [])
+            if not isinstance(fields, list):
+                return True
+            if node.get("type") == "start_input" and any(
+                isinstance(field, dict) and field.get("type") == "list<encounter>"
+                for field in fields
+            ):
+                return True
+            if config.get("body") and fixed(config["body"]):
+                return True
+        return False
+
+    return fixed(compiled)
+
+
 def derive_editor_contract(
     skill: dict[str, Any],
     *,
@@ -252,7 +285,29 @@ def derive_editor_contract(
     editable_version: dict[str, Any] | None,
     role: str,
     can_manage: bool,
+    runnable_version: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    if ability_kind == "workflow":
+        # Version browsing currently accepts owners/admins or shared/system
+        # visibility. An install alone does not grant the versions API access.
+        if not can_manage and skill.get("visibility_scope") not in {"system", "shared"}:
+            return {"editor_kind": "none", "editor_url": None, "view_url": None, "blocked_reason": "not_owner"}
+        version = editable_version if can_manage and editable_version else runnable_version
+        if not version:
+            return {"editor_kind": "none", "editor_url": None, "view_url": None, "blocked_reason": "no_editable_draft"}
+        skill_id = quote(str(skill.get("skill_id") or ""), safe="")
+        version_id = quote(str(version.get("skill_version_id") or ""), safe="")
+        workflow_format = _compiled_format(version)
+        if workflow_format == "general_workflow_v2":
+            url = f"/skill-studio/flow/{skill_id}?format=general_workflow_v2&version_id={version_id}"
+            reason = "fixed_workflow_read_only" if _workflow_requires_fixed_view(version) else "not_owner" if not can_manage else None
+            return {"editor_kind": "workflow_v2", "editor_url": url if not reason else None,
+                    "view_url": url + "&view=readonly" if reason else None, "blocked_reason": reason}
+        if workflow_format in {"general_workflow_v1", "workflow_v1", ""} and can_manage:
+            return {"editor_kind": "workflow_legacy",
+                    "editor_url": f"/skill-studio/flow/{skill_id}?version_id={version_id}", "blocked_reason": None}
+        return {"editor_kind": "none", "editor_url": None, "blocked_reason": "not_owner" if not can_manage else "workflow_format_unsupported"}
+
     if not can_manage:
         return {"editor_kind": "none", "editor_url": None, "blocked_reason": "not_owner"}
     if not editable_version:
@@ -260,22 +315,6 @@ def derive_editor_contract(
 
     skill_id = quote(str(skill.get("skill_id") or ""), safe="")
     version_id = quote(str(editable_version.get("skill_version_id") or ""), safe="")
-    if ability_kind == "workflow":
-        workflow_format = _compiled_format(editable_version)
-        if workflow_format == "general_workflow_v2":
-            return {
-                "editor_kind": "workflow_v2",
-                "editor_url": f"/skill-studio/flow/{skill_id}?format=general_workflow_v2&version_id={version_id}",
-                "blocked_reason": None,
-            }
-        if workflow_format in {"general_workflow_v1", "workflow_v1", ""}:
-            return {
-                "editor_kind": "workflow_legacy",
-                "editor_url": f"/skill-studio/flow/{skill_id}?version_id={version_id}",
-                "blocked_reason": None,
-            }
-        return {"editor_kind": "none", "editor_url": None, "blocked_reason": "workflow_format_unsupported"}
-
     if _is_chart_studio_skill(skill, editable_version):
         if role != "admin":
             return {"editor_kind": "chart_studio", "editor_url": None, "blocked_reason": "admin_editor_only"}
@@ -393,9 +432,10 @@ def list_capability_library(
     editable_skill_ids = [
         skill_id for skill_id, skill in skill_map.items()
         if _owner_id(skill) == user_id
+        or str(subject.get("role") or "") == "admin"
     ]
-    # Never even hydrate another user's unpublished Version into this product
-    # projection. Admin governance remains on the dedicated admin surfaces.
+    # Ordinary members only hydrate their own drafts. Workflow admins may
+    # resume drafts of visible workflows, matching the existing edit API ACL.
     editable_versions = _latest_unpublished_version_map(conn, editable_skill_ids)
     runtime_map = batch_resolve_runtime_policies(
         conn,
@@ -416,6 +456,12 @@ def list_capability_library(
         runtime = runtime_map.get(skill_id, {})
         runnable_version = runtime.get("version") or {}
         editable_version = editable_versions.get(skill_id)
+        # Preserve the existing Skill projection; the newly exposed admin draft
+        # entry only applies to workflows, including legacy runtime_mode rows.
+        if _owner_id(skill) != user_id and derive_ability_kind(
+            skill, editable_version=editable_version, runnable_version=runnable_version,
+        ) != "workflow":
+            editable_version = None
         display_version = runnable_version or editable_version or {}
         listing = listings.get(skill_id, {})
         profile_validation = validate_agent_product_profile(skill.get("agent_product_profile_json"))
@@ -506,6 +552,7 @@ def list_capability_library(
             editable_version=editable_version,
             role=role,
             can_manage=can_manage,
+            runnable_version=runnable_version or None,
         )
         lifecycle_status = (
             "archived"
