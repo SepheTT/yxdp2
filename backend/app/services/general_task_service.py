@@ -7,6 +7,7 @@ Supports two runtime modes:
 - deep_agent: Deep Agents + llm-sandbox execution
 """
 from __future__ import annotations
+from app.llm.provider_quota import ProviderQuotaExhausted, find_quota_error, guarded_post
 
 from app.services.document_figure_text_access import exclude_figure_text_sql
 
@@ -2259,6 +2260,8 @@ def run_skill_sync(
         raise
     except Exception as exc:
         duration_ms = int((time.monotonic() - start_ts) * 1000)
+        quota_error = find_quota_error(exc)
+        if quota_error is not None: exc = quota_error
         error_text = str(exc)[:500]
         partial_trace = getattr(exc, "partial_trace", None)
         # A4.0: surface a typed error_stage consistently across all three sinks
@@ -2294,7 +2297,7 @@ def run_skill_sync(
                     run_id,
                     event_type="failed",
                     status="error",
-                    label="执行失败",
+                    label="已暂停" if error_stage == "provider_quota_exhausted" else "执行失败",
                     detail=error_text,
                     payload={"error_stage": error_stage},
                 )
@@ -2955,6 +2958,7 @@ def _execute_workflow(
             current = str(next_edges[0].get("target") or "") if next_edges else ""
             continue
         except Exception as exc:
+            if find_quota_error(exc): raise find_quota_error(exc)
             step_result = {
                 "node_id": current,
                 "skill_id": version_info["skill_id"],
@@ -4346,8 +4350,8 @@ def _call_llm_with_tools(
             started = time.monotonic()
             status_code: int | None = None
             try:
-                resp = client.post(
-                    target.url,
+                resp = guarded_post(client,
+                    target.url, settings=settings, resolved=getattr(target, "resolved", None), api_base=getattr(target, "api_base", target.url),
                     headers={"Authorization": f"Bearer {target.api_key}"} if target.api_key else {},
                     json=payload,
                     **request_options,
@@ -4441,6 +4445,14 @@ def _call_llm_with_tools(
                     break
                 backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
                 time.sleep(min(backoff, 4.0))
+            except ProviderQuotaExhausted as exc:
+                record_chat_completion_attempt(
+                    target, logical_call_id=logical_call_id, retry_index=attempt,
+                    request_hash_value=req_hash, status_code=exc.status_code,
+                    elapsed_ms=int((time.monotonic()-started)*1000), usage={},
+                    error=exc, generation_params=generation_params,
+                )
+                raise
             except httpx.HTTPStatusError as exc:
                 status_code = exc.response.status_code
                 audit_error = exc
@@ -4724,6 +4736,7 @@ def _execute_default(
                 try:
                     tool_result = executor(tool_args, _run_id=run_id)
                 except Exception as exc:  # noqa: BLE001
+                    if find_quota_error(exc): raise find_quota_error(exc)
                     tool_result = _json.dumps({"error": str(exc)}, ensure_ascii=False)
             # Collect trace for audit. The model still receives the full tool
             # result below; what is persisted here is a projection. External
@@ -5547,6 +5560,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
         partial_trace = getattr(exc, "partial_trace", None)
         # A4.0: typed error_stage consistent across trace payload / DB column / event
         # payload (mirrors run_skill_sync). Plain errors stay "execution".
+        quota_error = find_quota_error(exc)
+        if quota_error is not None: exc = quota_error
         error_stage = getattr(exc, "error_stage", "execution")
         try:
             unified_trace = build_general_run_trace_payload(
@@ -5578,7 +5593,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         run_id,
                         event_type="failed",
                         status="error",
-                        label="执行失败",
+                        label="已暂停" if error_stage == "provider_quota_exhausted" else "执行失败",
                         detail=str(exc)[:500],
                         payload={"error_stage": error_stage},
                     )

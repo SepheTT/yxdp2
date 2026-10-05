@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
-  getPatientRecordProgress, listPatientRecordPages, retryPatientRecordPages,
+  getPatientRecordProgress, listPatientRecordPages, retryPatientRecordPages, resumePatientRecordFacts,
   type PatientRecordPage, type PatientRecordProgress as Progress,
 } from "@/lib/api";
 import { patientRecordError } from "@/lib/patient-records";
@@ -73,7 +73,8 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
   const indexText = qaIndex?.status === "complete" ? "已完成"
     : qaIndex?.status === "failed" ? `失败：${qaIndex.reason || "请联系管理员"}` : "建立中";
   const facts = progress?.facts;
-  const factsText = facts?.status === "published"
+  const quotaPaused = facts?.error_code === "provider_quota_exhausted";
+  const factsText = quotaPaused ? "模型账号额度不足，已暂停，充值后可继续" : facts?.status === "published"
     ? `已完成${facts.failed ? "，部分内容未能整理" : ""}`
     : facts?.status === "failed" || (facts?.failed && facts.completed === facts.total)
       ? "整理未完成，原文仍可查阅"
@@ -130,11 +131,15 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
           <span className="text-muted-foreground">整理文书目录：{structureText}</span>
         ) : null}
         {facts ? <span className="text-muted-foreground">整理分类信息：{factsText}</span> : null}
+        {quotaPaused && canRetry ? <Button variant="outline" size="sm" onClick={() => {
+          void resumePatientRecordFacts(versionId).then(() => { setRefresh((v) => v + 1); onRetry?.(); })
+            .catch((reason) => setError(patientRecordError(reason)));
+        }}>充值后继续整理</Button> : null}
         {qaIndex ? <span className="text-muted-foreground">问答索引：{indexText}</span> : null}
         <Button variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)}>
           {expanded ? "收起" : "展开"}
         </Button>
-        <span className="text-muted-foreground">关闭页面也会继续处理</span>
+        <span className="text-muted-foreground">{quotaPaused ? "充值后点击继续整理" : "关闭页面也会继续处理"}</span>
       </div>
       {error ? (
         <p role="alert" className="mt-2 text-destructive">

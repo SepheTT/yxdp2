@@ -298,7 +298,8 @@ class AgentModelStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, audit.call_count)
         error = audit.call_args.kwargs["error"]
         self.assertIsInstance(error, httpx.HTTPStatusError)
-        self.assertIn("assistant content must not be null", _audit_error_text(error))
+        self.assertEqual("provider_http_error; http_status=400", _audit_error_text(error))
+        self.assertNotIn("assistant content", _audit_error_text(error))
         self.assertEqual("error", events[-1].data["stop_reason"])
         self.assertEqual({}, events[-1].data["usage"])
 

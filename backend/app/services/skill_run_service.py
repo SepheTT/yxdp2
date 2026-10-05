@@ -7,6 +7,7 @@ Semantics intentionally aligned with general_task_service.create_general_task,
 NOT with skill_test.py (editor-only test interface).
 """
 from __future__ import annotations
+from app.llm.provider_quota import find_quota_error, CODE as QUOTA_CODE
 from app.services.material_blocks.supplements import public_projection
 
 from contextlib import nullcontext
@@ -1152,7 +1153,8 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
         _update_run_success(run_id, result, runtime_mode=runtime_mode)
         return result
     except Exception as exc:
-        _update_run_failed(run_id, error_text=str(exc)[:500], error_stage="execution")
+        quota_error = find_quota_error(exc)
+        _update_run_failed(run_id, error_text=str(quota_error or exc)[:500], error_stage=QUOTA_CODE if quota_error else "execution")
         raise
 
 

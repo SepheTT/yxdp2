@@ -505,7 +505,8 @@ export function UnifiedSkillRunPage({
   const [runRecordsOpen, setRunRecordsOpen] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const maintenanceStatus = useSkillRunsMaintenanceStatus();
-  const runStatusMeta = getSkillRunStatusMeta(runDetail?.status);
+  const baseRunStatusMeta = getSkillRunStatusMeta(runDetail?.status);
+  const runStatusMeta = runDetail?.error_stage === "provider_quota_exhausted" ? { ...baseRunStatusMeta, label: "已暂停" } : baseRunStatusMeta;
   const currentUserRole = user?.role ?? null;
   const currentUserCanCreateRun = currentUserRole === "admin" || currentUserRole === "member";
   const runOverview = useMemo(
@@ -2504,8 +2505,7 @@ export function UnifiedSkillRunPage({
                 {runDetail?.error ? (
                   <Alert variant="destructive">
                     <AlertDescription>
-                      {runDetail.error_stage ? `${runDetail.error_stage}: ` : ""}
-                      {runDetail.error}
+                      {runDetail.error_stage === "provider_quota_exhausted" ? "模型账号额度不足，已暂停，充值后可继续" : <>{runDetail.error_stage ? `${runDetail.error_stage}: ` : ""}{runDetail.error}</>}
                     </AlertDescription>
                   </Alert>
                 ) : null}

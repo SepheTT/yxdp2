@@ -629,6 +629,14 @@ class TestRetryAndBudget(unittest.TestCase):
             [edge("e1", "start", "llm"), edge("e2", "llm", "out")],
         )
 
+    def test_quota_escapes_retry_policy_and_preserves_partial_workflow_trace(self):
+        from app.llm.provider_quota import ProviderQuotaExhausted
+        with workflow_v2_harness() as harness, patch(f"{_TASK}._call_llm_raw",side_effect=ProviderQuotaExhausted('Arrearage',400)) as model:
+            with self.assertRaises(ProviderQuotaExhausted) as raised:
+                run(harness,self._llm_graph(policy={"mode":"retry_then_stop","max_attempts":3}))
+        self.assertEqual(model.call_count,1)
+        self.assertIsInstance(raised.exception.workflow_trace,dict)
+
     def test_whitelisted_llm_error_is_retried_and_attempts_are_recorded(self) -> None:
         calls = {"count": 0}
 

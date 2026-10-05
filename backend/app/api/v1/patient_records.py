@@ -813,3 +813,11 @@ def read_facts(version_id: str, dimension: str | None = None, page: int = Query(
     annotate_fact_sources(conn,run['parse_run_id'],result['items'])
     return ok({'version_id':version_id,'parse_run_id':run['parse_run_id'],'voided':version['status']=='voided',
                **result})
+
+
+@router.post('/versions/{version_id}/facts/resume')
+def resume_patient_facts(version_id: str, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
+    from app.services.patient_record_facts_storage import resume_quota
+    version, run = _parse_binding(conn, version_id, user, None)
+    try: return ok(resume_quota(conn, version, run))
+    except ValueError as exc: raise HTTPException(409, str(exc)) from exc

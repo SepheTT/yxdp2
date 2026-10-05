@@ -108,7 +108,7 @@ def insert_table(conn, parent_run_id, index, prescription):
         (parent_run_id, index, prescription['item_key'], dumps_json(prescription), now, now))
 
 
-def update_table(conn, item, *, status, retry=False, result=None, cost=None, error_code=None,
+def update_table(conn, item, *, status, retry=False, quota_pause=False, result=None, cost=None, error_code=None,
                  rejection_diagnostics=None):
     """Canonical result + terminal state share one commit; late attempt CAS fails."""
     # Model diagnostics can be saved by the provider thread while the scheduler
@@ -119,7 +119,7 @@ def update_table(conn, item, *, status, retry=False, result=None, cost=None, err
         (item['parent_run_id'], item['iteration_node_id'], item['item_index']))
     if not live or live['attempt'] != item['attempt'] or live['status'] != item['status']:
         raise RuntimeError('workflow_table_attempt_conflict')
-    attempt = item['attempt'] + int(retry)
+    attempt = max(0, item['attempt'] + int(retry) - int(quota_pause))
     history = loads_json(live['attempts_json'], [])
     if retry:
         if history:
