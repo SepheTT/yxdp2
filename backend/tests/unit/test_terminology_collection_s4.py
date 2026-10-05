@@ -319,6 +319,13 @@ class InventoryPG(unittest.TestCase):
             inv = collect.collect(conn,[dict(version_id=self.version_id,generation_id=self.gid)],self.owner)
         # Actual collect() read-only boundary is exercised above; CLI wiring has no writes by default.
         args = ['--dsn',self.dsn,'--user-id',self.owner,'--manifest',str(manifest),'--output',str(output)]
+        # Model an external report root without writing outside constrained
+        # TMPDIR. The separate real-checkout rejection below remains exercised.
+        real_output_path = cli.output_path
+        output_guard = patch.object(cli, 'output_path', side_effect=lambda value:
+            Path(value).resolve() if Path(value).resolve() == output.resolve() else real_output_path(value))
+        output_guard.start()
+        self.addCleanup(output_guard.stop)
         with patch.object(collect,'collect',return_value=inv), patch.object(collect,'record') as write:
             self.assertEqual(cli.main(args),0)
             write.assert_not_called()

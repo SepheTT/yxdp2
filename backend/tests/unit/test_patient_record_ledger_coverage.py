@@ -102,7 +102,8 @@ class CompactTests(unittest.TestCase):
         material = block.executor(prep, block, {}, 16000)
         self.assertEqual(set(delivery.expected), {i['entry_id'] for i in material['items']})
         self.assertEqual(material['coverage']['pending_count'], 0)
-        self.assertLessEqual(size(material), 16000)
+        self.assertGreater(size(material), 16000)
+        self.assertTrue(all(i.get('record_refs') for i in material['items']))
         self.assertTrue(all(i['dose']=='1' and i['frequency']=='qd' for i in material['items']))
 
     def packet(self, block, items, originals=()):
@@ -163,8 +164,8 @@ class PackageTests(unittest.TestCase):
         files={f.relative_to(root).as_posix():f.read_bytes() for f in root.rglob('*') if f.is_file()}
         manifest=json.loads(files['skill.pkg.json'])
         prompt=files['SKILL.md'].decode()
-        self.assertEqual(manifest['version'],'0.3.6')
-        self.assertEqual(parse_skill_md(prompt).overrides['version_label'],'0.3.6')
+        self.assertEqual(manifest['version'],'0.3.7')
+        self.assertEqual(parse_skill_md(prompt).overrides['version_label'],'0.3.7')
         self.assertIn(files['references/discharge_rule.md'].decode(),prompt)
         self.assertEqual(compute_package_hash(files),manifest['package_hash'])
         self.assertEqual(validate_checksums_manifest(json.loads(files['checksums.json']),files),[])

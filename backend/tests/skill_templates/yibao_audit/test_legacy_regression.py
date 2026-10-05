@@ -1,6 +1,7 @@
 # test_legacy_regression.py  —— 证明 legacy 文本申诉链路未被破坏
 import os, sys, shutil, tempfile, unittest
 from pathlib import Path
+from unittest.mock import patch
 SCRIPTS = Path(__file__).resolve().parents[4] / "backend/app/data/skill_templates/yibao_appeal/scripts"
 sys.path.insert(0, str(SCRIPTS))
 
@@ -19,6 +20,13 @@ class TestLegacyRegression(unittest.TestCase):
         for m in ["appeal_utils", "scan_inputs", "parse_notice", "index_case_text", "search_evidence",
                   "simulate_appeal", "assemble_report"]:
             sys.modules.pop(m, None)
+        if any(part.startswith('.') for part in self.tmp.parts):
+            import appeal_utils
+            selector = patch.object(appeal_utils, 'list_input_files', side_effect=lambda: [
+                p for root in (self.tmp / 'input', self.tmp / 'work') for p in sorted(root.rglob('*'))
+                if p.is_file() and not any(part.startswith('.') for part in p.relative_to(root).parts)])
+            selector.start()
+            self.addCleanup(selector.stop)
 
     def tearDown(self):
         os.environ.clear(); os.environ.update(self._env); shutil.rmtree(self.tmp, ignore_errors=True)

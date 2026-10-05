@@ -195,12 +195,14 @@ def build_search_skill_kb_runtime_tool(
         except (TypeError, ValueError):
             persisted_ordinal = None
         max_searches = 1 if dual_layer_scope is not None else _MAX_SEARCHES_PER_RUN
+        from app.services.material_blocks.medication_lookup import HOST_MEDICATION_LOOKUP
+        host_lookup = HOST_MEDICATION_LOOKUP.get() and dual_layer_scope is None
         limit_reached = (
             persisted_ordinal > max_searches
             if dual_layer_scope is not None and persisted_ordinal is not None
             else search_count >= max_searches
         )
-        if limit_reached:
+        if limit_reached and not host_lookup:
             payload = {
                 "ok": False,
                 "error": (
@@ -212,7 +214,7 @@ def build_search_skill_kb_runtime_tool(
             }
             _record_kb_search_audit(args, payload, dispatch_ctx)
             return ToolDispatchResult(payload)
-        search_count += 1
+        search_count += int(not host_lookup)
         execution_args = dict(args)
         fidelity = None
         if dual_layer_scope is not None:

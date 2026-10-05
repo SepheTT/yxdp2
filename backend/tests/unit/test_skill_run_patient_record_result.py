@@ -43,7 +43,11 @@ class PatientReportSavingPG(unittest.TestCase):
         async def scenario(conn):
             run_id, stream = await streams.stream_skill_run(conn, self.skill, self.version,
                 user_id=self.owner, is_admin=False, inputs=self.raw(), run_purpose='studio_eval')
-            consumer = asyncio.create_task(anext(stream))
+            async def next_report_packet():
+                async for packet in stream:
+                    if 'keepalive' not in packet:
+                        return packet
+            consumer = asyncio.create_task(next_report_packet())
             self.assertTrue(await asyncio.to_thread(started.wait, 5))
             with self.connection() as cancel_conn:
                 from app.api.v1.skill_test import _cancel_saved_version_preview_run

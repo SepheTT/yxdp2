@@ -10,6 +10,7 @@ from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, b
 from app.services.patient_record_output_budget import encoded, size
 from app.services import patient_record_result_contract as gate
 from app.services.material_blocks import report_json
+from app.services.material_blocks import medication_lookup
 
 SUPPLEMENT_TOOLS = frozenset(('patient_record_read_original', 'patient_record_qa', 'search_skill_kb'))
 # Supplement limits that still leave room for one tool-free final report.
@@ -33,8 +34,8 @@ TOPICS_INSTRUCTION = ('第一步：先看材料，列出写报告需要查的指
 TOPICS_DONE = ('指南已经查好，就在上面的looked_up_guidelines里，不能再查。现在只输出最终宿主报告JSON'
     '（encounter_ref/facts/issues/ledger/gaps），不要再输出kb_queries。')
 # After a broken report the model tended to answer with its topic list again.
-FORMAT_REPAIR = ('上一稿JSON格式无效（例如少了逗号或被截断）。指南已经查好，不能再查，不要输出kb_queries。'
-    '现在重新输出完整的最终宿主报告JSON（紧凑、不缩进），台账理由保持简短。')
+FORMAT_REPAIR = ('上一稿未通过宿主格式校验。errors 给出具体 path 和 rule，逐项修正字段、维度或枚举，保留已有结论。'
+    '指南已经查好，不能再查，不要输出kb_queries。现在重新输出完整的最终宿主报告JSON（紧凑、不缩进）。')
 REPORT_INSTRUCTION = ('第二步：根据上面的材料和查到的指南片段，直接输出最终宿主报告JSON（encounter_ref/facts/issues/ledger/gaps）；'
     '各检查维度独立给结论，查不到依据仅将该维度写not_checked并标basis_not_found，保留其他已查结论；部分检查的药写partial_checked。')
 FINAL_INSTRUCTION = ('补充次数已用完。只根据上面已交付的材料，直接输出最终宿主报告JSON'
@@ -59,7 +60,8 @@ def judgement_prompt(prompt, planned=False, phase='topics'):
         '不要请求目录或分类导航。未检查项目必须写not_checked。')
     return prompt + steps + ('等级、分类照抄原文。'
         '输出紧凑JSON（不缩进、不换行）；facts每项只写fact_id、dimension、record_refs，'
-        '不写raw_fields和assertion（系统会补原文）；台账各维度reason简述结论或未查原因，不为缩短输出丢弃维度。')
+        '不写raw_fields和assertion（系统会补原文）；台账只写有结论的维度，省略的维度宿主补not_checked／模型未判断；'
+        '已知缺口保留原因和basis_not_found，不为缩短输出丢弃已形成的结论。')
 
 
 def item_names(material):
@@ -331,6 +333,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         prompt += '\n' + '\n'.join(JUDGEMENT)
         report_base_prompt += '\n' + '\n'.join(note for note in JUDGEMENT if note != TOPICS_JUDGEMENT)
     plan = config.get('material_plan')
+    per_medication = bool(plan and plan.get('medication_kb_lookup'))
     budget = RunBudget(plan['limits'] if plan else None, started=started_at, **({'clock':clock} if clock else {}))
     # Initialise BEFORE prefetch. The delivery set is never reset after assembly.
     delivery = DeliverySet(context)
@@ -348,6 +351,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     schema_enabled = planned and patient_record_schema_enabled(get_settings(), MODEL)
     report_format = dict(type='json_schema', json_schema=dict(
         name='patient_record_report', strict=True, schema=gate.report_json_schema())) if schema_enabled else None
+    if report_format and per_medication:
+        report_format['json_schema']['schema']['properties']['facts']['items']['required'] = ['fact_id']
     topics_format = dict(type='json_schema', json_schema=dict(name='patient_record_topics', strict=True,
         schema=dict(type='object', properties={'kb_queries': dict(type='array', items={'type': 'string'})},
                     required=['kb_queries'], additionalProperties=False))) if schema_enabled else None
@@ -361,10 +366,15 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         notes = ''.join(dict.fromkeys(BLOCKS[d['block']].model_note for d in plan['blocks'] if BLOCKS[d['block']].model_note))
         prompt += notes
         report_prompt += notes
+    if per_medication:
+        report_prompt += ('宿主已按药检索，不列检索主题。facts可用仅含fact_id的对象；issues.fact_ids引用的'
+            '已交付事实可由宿主补入facts，再执行原文核验。只使用材料中带record_refs的fact_id；导航entry_id不是证据。'
+            '不得为没有record_refs的药编造m_事实或原文范围。')
     materials = []; supplemental = []; legacy_history = []; last_draft = None; last_verified = None; final = None
     bounded = False; cancelled_run = False; steps = []; model_saw_materials = False; final_only = False
     evidence_failure = None; failing_draft = None
     report_topics_attempts = 0
+    kb_candidates = []; kb_omissions = []
     repaired_rounds = []
     with budget_scope(budget):
         if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
@@ -376,8 +386,20 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         # Unknown future KB payloads do not consume a guessed reservation.
         # Re-fit actual report packets below, keeping required facts ahead of
         # optional material in every round.
-        materials = select_materials(materials, prompt, user_input, schemas, budget,
+        materials = select_materials(materials, report_prompt if per_medication else prompt, user_input, schemas, budget,
+                                     extra=[{'role':'user','content':encoded({'instruction':REPORT_INSTRUCTION})}] if per_medication else [],
                                      reserve_tokens=schema_tokens)
+        if per_medication:
+            if 'search_skill_kb' in tool_set.executors:
+                kb_candidates = medication_lookup.lookup(materials, tool_set, budget, cancelled)
+            else:
+                kb_candidates = [dict(tool='search_skill_kb', entry_ids=[i['entry_id']],
+                    payload=dict(ok=False, error_code='lookup_unavailable', results=[]), elapsed_seconds=0)
+                    for m in materials if m['block_id']=='record.medications' for i in m['items'] if i.get('classification')=='drug']
+            steps.append(dict(step='material_medication_lookup', host_calls=budget.host_kb_queries,
+                elapsed_seconds=sum(p['elapsed_seconds'] for p in kb_candidates),
+                drugs=[dict(entry_ids=p['entry_ids'], returned_count=len(p['payload']['results']),
+                            error_code=p['payload'].get('error_code')) for p in kb_candidates]))
         initial_tokens = estimate_tokens({'messages':first_messages(prompt,user_input,materials), 'tools':schemas})
         steps.append(dict(step='material_prefetch', first_input_tokens_estimate=initial_tokens,
             expected_entry_ids=list(delivery.expected), expected_complete=delivery.expected_complete,
@@ -393,7 +415,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         has_supplements = bool(supplements.frozen_inputs(conn, run_id))
         phase = 'report'
         if planned:
-            phase = 'topics' if topics_left > 0 else 'report'
+            phase = 'topics' if topics_left > 0 and not per_medication else 'report'
             control = {'instruction': TOPICS_INSTRUCTION.format(n=topics_left) if phase == 'topics' else REPORT_INSTRUCTION}
         for _ in range(budget.limits['max_outer_model_attempts']):
             if cancelled(): cancelled_run = True; bounded = True; break
@@ -418,7 +440,19 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             # phase's instruction. Guideline packets/receipts stay data messages.
             round_prompt = report_prompt if planned and phase == 'report' else prompt
             round_materials = materials
-            if model_saw_materials:
+            if per_medication:
+                empty_packets = [{**p,'payload':{**p['payload'],'results':[]}} for p in kb_candidates]
+                baseline_extra = [{'role':'user','content':encoded({'looked_up_guidelines':empty_packets})}]
+                if control: baseline_extra.append({'role':'user','content':encoded(control)})
+                round_materials = select_materials(materials, round_prompt, user_input, tools_now, budget,
+                    extra=baseline_extra, gap_code='round_input_budget', reserve_tokens=schema_tokens if schema_enabled else 0)
+                supplemental, kb_omissions = medication_lookup.fit(kb_candidates, dict(
+                    messages=first_messages(round_prompt,user_input,round_materials) +
+                        ([{'role':'user','content':encoded(control)}] if control else []),
+                    tools=tools_now, **({'response_format':report_format} if schema_enabled else {})), budget)
+                extra = [{'role':'user','content':encoded({'looked_up_guidelines':supplemental})}]
+                if control: extra.append({'role':'user','content':encoded(control)})
+            if model_saw_materials and not per_medication:
                 # Each later round is re-assembled under the same per-call cap:
                 # declared blocks shrink (last first) to make room for the new
                 # supplements. Refs already shown to the model stay citable.
@@ -466,8 +500,12 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 # alone cannot mint citations: the actual HTTP boundary may
                 # still refuse a larger final payload or fail before sending.
                 if not model_saw_materials:
-                    delivery.activate(materials); model_saw_materials = True
+                    delivery.activate(round_materials); model_saw_materials = True
                     delivery.computed_texts = computed_texts
+                else:
+                    # Later packets may differ under the input budget. Only
+                    # actual transmitted ranges become citable.
+                    delivery.activate(round_materials)
                 for packet in supplemental:
                     delivery.receive(packet['tool'], packet['payload'])
                 steps.append(dict(step='material_model_delivery',
@@ -475,6 +513,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     record_ranges=[dict(source_ref=ref,start=a,end=b) for ref,ranges in delivery.ranges.items() for a,b in set(ranges) if ref not in delivery.supplement_receipts],
                     supplement_source_ids=list(delivery.supplement_receipts),
                     basis_refs=list(delivery.kb_content),
+                    fact_ids=sorted(delivery.facts),
+                    fact_bindings=[dict(fact_id=f['fact_id'],record_refs=f['record_refs']) for f in delivery.facts.values()],
                     round_blocks=[dict(block_id=m['block_id'], delivered=m['coverage']['delivered_count']) for m in round_materials]))
                 if cancelled(): cancelled_run = True; bounded = True; break
                 content = strip_code_fence(response.get('content') or '')
@@ -543,6 +583,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 if planned:
                     requests = []   # no tools and no supplement rounds on the planned path
                 if raw is not None:
+                    if per_medication:
+                        raw = medication_lookup.bind_delivered_facts(raw, delivery)
                     checked = gate.validate_report(conn,run_id,raw,registry,
                         medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None)
                     if json_repaired:
@@ -550,7 +592,17 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     # Reasons only, never the model text: why each draft passed or not.
                     steps.append(dict(step='material_draft_check', round=budget.outer_attempts, final_only=final_only,
                         status=checked['status'], content_chars=len(content), json_repaired=json_repaired,
-                        rejections=[dict(path=r['path'], reason=str(r['reason'])[:120]) for r in checked['audit']['rejections']][:10]))
+                        rejections=[dict(path=r['path'], reason=str(r['reason'])[:120]) for r in checked['audit']['rejections']],
+                        ledger_diagnostics=checked['audit'].get('ledger_shape_diagnostics', []),
+                        **medication_lookup.binding_summary(raw, delivery)))
+                    if checked['status']=='success' and checked['audit'].get('ledger_shape_diagnostics'):
+                        # Semantically invalid enum rows already degrade safely
+                        # in the gate; give the model a precise correction chance.
+                        last_draft = deepcopy(raw); last_verified = checked['output_object']
+                        evidence_failure = None; failing_draft = None
+                        control = {'instruction':FORMAT_REPAIR, 'errors':checked['audit']['ledger_shape_diagnostics']}
+                        bounded = True
+                        continue
                     if checked['status']=='success':
                         last_draft = deepcopy(raw)
                         last_verified = checked['output_object']
@@ -567,9 +619,12 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                             # failure; topics and shape-only failures cannot replace it.
                             if planned: failing_draft = deepcopy(raw)
                             control = {'instruction':('现在是报告步骤，指南已经查好，不能再查，不要输出kb_queries。' if planned else '') + EVIDENCE_REPAIR, 'errors':[
-                                f"{r['path']}：{EVIDENCE_HINTS.get(r['reason'], r['reason'])}" for r in checked['audit']['rejections']][:10]}
+                                f"{r['path']}：{EVIDENCE_HINTS.get(r['reason'], r['reason'])}" for r in checked['audit']['rejections']],
+                                'delivered_fact_ids':sorted(delivery.facts),
+                                'ledger_errors':checked['audit'].get('ledger_shape_diagnostics', [])}
                             continue
-                        control = {'instruction':FORMAT_REPAIR if planned else '格式无效，请交严格宿主报告JSON。'}
+                        control = {'instruction':FORMAT_REPAIR if planned else '格式无效，请交严格宿主报告JSON。',
+                            'errors':checked['audit'].get('ledger_shape_diagnostics') or checked['audit']['rejections']}
                         bounded = True
                         if last_draft is not None: break
                         continue
@@ -648,6 +703,22 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             if plan or has_supplements or bounded or last_draft is None:
                 final = annotate_report(final,delivery,materials,budget,bounded=bounded or bool(budget.reason))
     if cancelled_run: final['status'] = 'cancelled'
+    if per_medication:
+        steps.append(dict(step='material_medication_kb_delivery', omitted=kb_omissions,
+            delivered=[dict(entry_ids=p['entry_ids'], count=len(p['payload']['results'])) for p in supplemental]))
+        if final['status'] == 'success':
+            report = final['output_object']
+            for row in report['ledger']:
+                if row['verdict'] == 'not_checked' and 'dimensions' not in row:
+                    row['dimensions'] = {key:dict(verdict='not_checked', reason='模型未判断') for key in gate.MEDICATION_CHECKS}
+            report['medication_kb_delivery'] = dict(omitted=kb_omissions,
+                delivered=[dict(entry_ids=p['entry_ids'], count=len(p['payload']['results'])) for p in supplemental])
+            for missing in kb_omissions:
+                names = '、'.join(r['name'] for r in report['ledger'] if r['entry_id'] in missing['entry_ids'])
+                report['gaps'].append(dict(code='basis_not_found', fact_ids=[], entry_ids=missing['entry_ids'],
+                    detail='按药依据未完整交付：' + names + '；' + missing['reason'], reason=missing['reason'],
+                    delivered_count=missing['delivered_count'], pending_count=missing['pending_count']))
+            final['output'] = gate.render_report(report)
     if repaired_rounds:
         final['audit'].update(json_repaired=True, json_repaired_rounds=repaired_rounds)
     steps.append(dict(step='material_run_budget', **budget.snapshot()))
