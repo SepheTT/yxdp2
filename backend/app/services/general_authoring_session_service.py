@@ -1290,10 +1290,7 @@ def create_session(
 
     if payload.get("brief_choices"):
         from app.services.skill_brief import make_brief, digest
-        from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
-        catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
-        from app.services.skill_brief import add_batch_inventory
-        catalog = add_batch_inventory(conn, catalog, user_id=user_id)
+        catalog = _brief_catalog(conn, user_id=user_id, is_admin=is_admin)
         session["brief"] = make_brief(session["initial_description"], payload["brief_choices"], catalog,
                                      resources=payload.get("resources"), collections=payload.get("collections"))
         if session["brief"]["route"]["object_type"] != object_type:
@@ -1568,31 +1565,33 @@ def validate_candidate_for_session(
     function, so there is one place where the two can disagree.
     """
     from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, validate_catalog_selection, catalog_requires_resources
-    catalog = build_runtime_capability_catalog(conn, user_id=user_id, role='admin' if is_admin else 'member',
+    # Brief freshness must use the confirmation view, not a candidate-dependent
+    # inventory hash. Keep discovery narrowed to this session for selection/ACL.
+    brief_catalog = _brief_catalog(conn, user_id=user_id, is_admin=is_admin) if session.get("brief") else None
+    catalog = brief_catalog if brief_catalog is not None else build_runtime_capability_catalog(
+        conn, user_id=user_id, role='admin' if is_admin else 'member',
         include_resources=catalog_requires_resources(candidate))
     from app.services.runtime_capability_catalog_service import catalog_for_authoring_session
     catalog = catalog_for_authoring_session(catalog, session)
-    if refuse_unavailable:
-        _refuse_unavailable_selection(candidate, catalog)
     selection_errors = validate_catalog_selection(candidate, catalog)
     if session.get("brief"):
-        from app.services.skill_brief import assert_coverage, make_brief, choice_errors
+        from app.services.skill_brief import assert_coverage, make_brief, choice_errors, route_errors
         try:
             assert_coverage(session, candidate)
             selection_errors.extend(choice_errors(session["brief"], candidate))
             brief = session["brief"]
-            if brief["choices"]["object"] == "batch":
-                from app.services.skill_brief import add_batch_inventory
-                catalog = add_batch_inventory(conn, catalog, user_id=user_id)
-            refreshed = make_brief(brief["raw_text"], brief["choices"], catalog, revision=brief["revision"],
+            refreshed = make_brief(brief["raw_text"], brief["choices"], brief_catalog, revision=brief["revision"],
                 resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"])
-            if refreshed["route"] != brief["route"] or refreshed["platform_gaps"]:
-                selection_errors.append("brief_route_changed")
+            selection_errors.extend(route_errors(brief, refreshed))
             spec = candidate.get("skill_spec") or {}
             if brief["choices"]["object"] == "single" and (spec.get("template") or {}).get("variant") != brief["choices"].get("template_variant"):
                 selection_errors.append("brief_route_changed")
         except ValueError as exc:
             selection_errors.append(str(exc))
+    # Preserve precise brief drift failures instead of replacing them with the
+    # generic refusal for a now-unselectable candidate entry.
+    if refuse_unavailable and not any(e.startswith("brief_") for e in selection_errors):
+        _refuse_unavailable_selection(candidate, catalog)
 
     if str(session.get("object_type") or "") == "skill":
         # Shape first (it is the same pure validator the model's own
@@ -1657,6 +1656,10 @@ def _stable_turn_reason(blocking: list[str]) -> str:
 #: from a validator message: the messages themselves quote the candidate's own
 #: refs, ids and config values, which are untrusted input.
 _PUBLIC_BLOCKING_MESSAGES: dict[str, str] = {
+    "brief_route_changed": "平台目录已更新或草稿路径与已确认需求不一致，本轮未生成草稿；请重新核对路径并确认。",
+    "brief_template_unavailable": "所选样板在确认后已下线或对当前账号不可用，请重新选择路径并确认。",
+    "brief_template_version_changed": "所选样板的版本在确认后已变化，请重新核对路径并确认。",
+    "brief_binding_unavailable": "所选输入或取数操作的绑定在确认后已不可用，请重新选择路径并确认。",
     "needs_configuration": "本轮用到的知识范围或外部操作当前不可用，请先在平台里配置好再重试。",
     "external_operation_id_ambiguous": "有多个系统使用了同一个操作名称，平台无法确定该调用哪一个；请让信息中心区分开后再选择。",
     "resource_access_denied": "本轮引用了当前不可用或未授权的资源，请从目录里重新选择。",
@@ -2194,24 +2197,31 @@ def _run_workflow_v2_turn(
     return candidate, _workflow_v2_turn_summary(trace=trace, definition=graph.definition), trace
 
 
-def brief_options(conn, *, user_id, is_admin):
+def _brief_catalog(conn, *, user_id, is_admin):
+    """One view for creation, editing, confirmation and route freshness.
+
+    The full actor inventory (including resources) plus batch inventory is the
+    confirmation contract. Candidate/session projections have different hashes
+    and must never be used to reconstitute that contract.
+    """
     from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
-    from app.services.skill_brief import options_from_catalog
     from app.services.skill_brief import add_batch_inventory
     catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
-    return options_from_catalog(add_batch_inventory(conn, catalog, user_id=user_id))
+    return add_batch_inventory(conn, catalog, user_id=user_id)
+
+
+def brief_options(conn, *, user_id, is_admin):
+    from app.services.skill_brief import options_from_catalog
+    return options_from_catalog(_brief_catalog(conn, user_id=user_id, is_admin=is_admin))
 
 
 def edit_brief(conn, *, session_id, payload, user_id, is_admin, store=None):
     from app.services.skill_brief import make_brief
-    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
     session_store = store or GeneralAuthoringDraftStore()
     session = session_store.get_session(user_id=user_id, session_id=session_id)
     if not session.get("brief"):
         raise AuthoringError("candidate_invalid", "旧会话没有需求确认流程，请新建。")
-    catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
-    from app.services.skill_brief import add_batch_inventory
-    catalog = add_batch_inventory(conn, catalog, user_id=user_id)
+    catalog = _brief_catalog(conn, user_id=user_id, is_admin=is_admin)
     brief = make_brief(payload["raw_text"], payload["choices"], catalog, revision=session["brief"]["revision"]+1,
                        resources=session.get("resources"), collections=session.get("collections"), original_text=session["brief"]["original_text"])
     updated = session_store.update_brief(user_id=user_id, session_id=session_id,
@@ -2221,15 +2231,12 @@ def edit_brief(conn, *, session_id, payload, user_id, is_admin, store=None):
 
 def confirm_brief(conn, *, session_id, payload, user_id, is_admin, store=None, llm_client=None):
     from app.services.skill_brief import make_brief
-    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
     session_store = store or GeneralAuthoringDraftStore()
     session = session_store.get_session(user_id=user_id, session_id=session_id)
     brief = session.get("brief")
     if not brief or payload["content_hash"] != brief["content_hash"]:
         raise AuthoringError("candidate_invalid", "需求已经变化，请重新核对确认。")
-    catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
-    from app.services.skill_brief import add_batch_inventory
-    catalog = add_batch_inventory(conn, catalog, user_id=user_id)
+    catalog = _brief_catalog(conn, user_id=user_id, is_admin=is_admin)
     refreshed = make_brief(brief["raw_text"], brief["choices"], catalog, revision=brief["revision"],
                            resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"])
     if refreshed["content_hash"] != brief["content_hash"]:
