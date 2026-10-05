@@ -1049,8 +1049,11 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
     );
   }
 
-  const tableReview = (getSkillRunAnalysisResult(detail).table_review_summary as Record<string, unknown> | undefined)?.kind === 'ppi_table_review/v1';
-  if (executionViewEnabled || tableReview) {
+  const analysis = getSkillRunAnalysisResult(detail);
+  const tableReview = (analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'ppi_table_review/v1';
+  const batchCheck = (analysis.batch_check_summary as Record<string, unknown> | undefined)?.kind === 'encounter_batch_summary_v1';
+  // Dedicated summaries are required result views even when the execution UI is disabled.
+  if (executionViewEnabled || tableReview || batchCheck) {
     return (
       <GeneralRunWorkbenchView
         detail={detail}
