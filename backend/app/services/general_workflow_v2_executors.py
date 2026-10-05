@@ -990,7 +990,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
                 content_version = definition_content_version(getattr(ctx, 'table_definition', None)) or 'v1'
                 query_groups = retrieval_query_groups(prescription, query_text, content_version=content_version)
                 queries = [q for q, _ in query_groups]
-            payloads = [loads_json(search({"query": q, **({'top_k': 12} if content_version in {'v2', 'v3', 'v4'} else {})}, _run_id=ctx.parent_run_id), {}) or {}
+            payloads = [loads_json(search({"query": q, **({'top_k': 12} if content_version in {'v2', 'v3', 'v4', 'v5'} else {})}, _run_id=ctx.parent_run_id), {}) or {}
                         for q in queries]
         except Exception as exc:  # noqa: BLE001 - stack details stay host-internal
             if find_quota_error(exc): raise find_quota_error(exc)
@@ -1038,7 +1038,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             run_id=ctx.parent_run_id, item_key=ctx.table_item['item_key'], hits=hits,
             allowed_document_ids=frozenset(doc_ids), max_chars=MAX_RETRIEVAL_TEXT_CHARS)
         article19_status = None
-        if content_version in {'v3', 'v4'}:
+        if content_version in {'v3', 'v4', 'v5'}:
             from app.services.ppi_review_content import clinical_policy_facts, load_content
             from app.services.ppi_io_control import article19_delivered, retrieve_article19
             duration = clinical_policy_facts(prescription, content_version)['duration_policy']
@@ -1058,7 +1058,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
                     hits = extra + hits
                     element_refs = [frozenset({hit['source_ref']}) for hit in hits]
         policy_evidence_status = {}
-        if content_version == 'v4':
+        if content_version in {'v4', 'v5'}:
             from app.services.ppi_io_control import (required_policy_evidence,
                 policy_evidence_delivered, retrieve_policy_evidence)
             facts = clinical_policy_facts(prescription, content_version)
@@ -1105,7 +1105,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             "hit_count": len(hits),
             "source_ref_count": len(refs),
             **({'query_count': len(payloads), 'article19_fallback': article19_status} if ctx.table_item is not None else {}),
-            **({'policy_evidence_fallback': policy_evidence_status} if ctx.table_item is not None and content_version == 'v4' else {}),
+            **({'policy_evidence_fallback': policy_evidence_status} if ctx.table_item is not None and content_version in {'v4', 'v5'} else {}),
             # Candidate hits stay visible in the step detail; whether the answer
             # adopted them is a separate fact recorded on the LLM/output nodes.
             "candidate_hits": [
@@ -1155,7 +1155,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         from app.services.ppi_review_content import host_not_applicable_checks
         frozen = loads_json(ctx.table_item.get('frozen_input_json'), {})
         if frozen.get('medications'):
-            host_na = list(host_not_applicable_checks(frozen))
+            host_na = list(host_not_applicable_checks(frozen, content_version=content_version or 'v1'))
             prompt += '\n宿主不适用维度（省略这些检查）：' + ','.join(host_na)
             from app.services.table_review_result_contract import (build_judgement_material, ALL_DRUG_CHECKS,
                                                                    required_medication_ids)
@@ -1166,7 +1166,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
                 ids = required_medication_ids(frozen, key)
                 required_names[key] = [aliases[d['cell_refs']['raw_name']['ref_id']]
                                       for d in frozen['medications'] if d['medication_id'] in ids]
-            if content_version not in {'v3', 'v4'}:
+            if content_version not in {'v3', 'v4', 'v5'}:
                 prompt += '\n宿主各维度必需药名fact_refs（全部绑定）：' + json.dumps(required_names, ensure_ascii=False)
             from app.services.ppi_review_workflow import definition_content_version
             from app.services.ppi_review_content import clinical_policy_facts
@@ -1175,13 +1175,13 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
                 policy_facts = clinical_policy_facts(frozen, content_version)
                 if policy_facts:
                     for supply in policy_facts['duration_policy']['ppi_supplies']:
-                        if content_version in {'v3', 'v4'}:
+                        if content_version in {'v3', 'v4', 'v5'}:
                             supply.pop('input_refs', None)
                         else:
                             supply['input_refs'] = [aliases[r] for r in supply['input_refs']]
                     policy_facts['duration_policy'].pop('emergency_source_refs', None)
                     prompt += '\n[宿主机构口径事实，优先于一般含糊诊断提示；仍须遵守证据门]\n' + json.dumps(policy_facts, ensure_ascii=False)
-                    if content_version not in {'v3', 'v4'} and 'pci_without_antiplatelet' in policy_facts['triggered_rules']:
+                    if content_version not in {'v3', 'v4', 'v5'} and 'pci_without_antiplatelet' in policy_facts['triggered_rules']:
                         prompt += '\nPCI无抗血小板药的indication须绑定全部药名fact_refs：' + json.dumps(
                             [aliases[d['cell_refs']['raw_name']['ref_id']] for d in frozen['medications']], ensure_ascii=False)
     if ctx.table_item is not None:
@@ -1211,7 +1211,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
             except TableReviewProtocolError:
                 pass  # invalid receipt cannot support a verdict; S2 downgrades the claim
         ctx.table_deliveries = tuple(deliveries)
-        if content_version in {'v3', 'v4'}:
+        if content_version in {'v3', 'v4', 'v5'}:
             from app.services.ppi_io_control import host_conclusion_drafts
             from app.services.ppi_review_content import clinical_policy_facts, load_content
             served = {}

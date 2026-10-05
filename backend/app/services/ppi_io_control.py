@@ -213,6 +213,21 @@ def host_conclusion_drafts(prescription, content, policy_facts, served):
             reason=reason, recommendation='由药师核实并调整处方。', medication_ids=[],
             fact_refs=[], basis=basis, conflict=False,
             determination_source='host_deterministic_rule')
+    if content['checklist_version'] == 'ppi-checklist/v5':
+        if 'gastroprotection' in drafts:
+            drafts['conditional_indication'] = deepcopy(drafts['gastroprotection'])
+            drafts['conditional_indication'].update(check_key='conditional_indication', issue_type='conditional_indication')
+        # Supply is only this prescription's quantity, never the total course.
+        # Known PPI context plus computed supplies closes the quantity dimension;
+        # the existing excess draft takes precedence, including its evidence gate.
+        supplies = duration['ppi_supplies']
+        if ('duration' not in drafts and duration['supply_upper_assessable']
+                and supplies and all(s['supply_status'] == 'computed' for s in supplies)):
+            drafts['duration'] = dict(check_key='duration', issue_type='duration',
+                assessability='checked', verdict='合理',
+                reason='宿主计算的本处方PPI供药未超过适用的用量/疗程上限。单张处方供药天数不等于实际服药或总疗程，短于推荐总疗程不构成疗程不足；需按疗程续方。',
+                recommendation='需按疗程续方。', medication_ids=[], fact_refs=[], basis=[], conflict=False,
+                determination_source='host_supply_upper_bound')
     return drafts
 
 
@@ -397,7 +412,7 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
     if not isinstance(model_result, dict) or not isinstance(model_result.get('checks'), list):
         raise TableReviewProtocolError('result_envelope_invalid')
     repairs = getattr(model_result, 'io_repairs', [])
-    output.update(io_control_version='ppi-io-control/v4' if content_version == 'v4' else 'ppi-io-control/v3-r2', io_repairs=repairs,
+    output.update(io_control_version='ppi-io-control/v5' if content_version == 'v5' else 'ppi-io-control/v4' if content_version == 'v4' else 'ppi-io-control/v3-r2', io_repairs=repairs,
                   host_facts=host_fact_display(prescription))
     policy = clinical_policy_facts(prescription, content_version)
     output['institution_policy_facts'] = policy
@@ -419,7 +434,7 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
     drafts = host_conclusion_drafts(prescription, content, policy,
         {r: [(t, registry.get(r).document_id) for t in texts] for r, texts in served.items()})
     by_key = {c['check_key']: c for c in model_result['checks']}
-    host_na = host_not_applicable_checks(prescription)
+    host_na = host_not_applicable_checks(prescription, content_version=content_version)
     display_refs = host_display_refs(prescription)
     for specification in content['checks']:
         key = specification['check_key']
@@ -444,8 +459,9 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
                 reason=na['reason'], determination_source=na['determination_source'],
                 model_host_conflict=bool(candidate and candidate['verdict'] != '合理'),
                 model_fact_conflicts=conflicts, model_policy_conflicts=policy_conflicts, fact_refs=deepcopy(display_refs),
-                host_facts=deepcopy(output['host_facts']), basis=[], basis_status='未引用指南', gap_reasons=conflicts))
-            if conflicts:
+                host_facts=deepcopy(output['host_facts']), basis=[], basis_status='未引用指南',
+                gap_reasons=[] if content_version == 'v5' else conflicts))
+            if conflicts and content_version != 'v5':
                 output['checks'][-1].update(verdict='需人工', assessability='missing')
             continue
         if candidate is None:
@@ -513,9 +529,35 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
         output['checks'].append(checked)
     if content_version == 'v4':
         inherit_duration_without_indication(output, policy)
+    if content_version == 'v5':
+        fill_missing_prevention_checks(output, by_key)
     output.update(execution_status='succeeded', verdict=aggregate_prescription_verdict(output['checks']),
         assessability='missing' if any(c['verdict'] == '需人工' for c in output['checks']) else 'checked')
     return output
+
+
+def fill_missing_prevention_checks(output, model_checks):
+    """Both checks consume the same recorded prevention assessment in v5.
+
+    Reuse only a completed, host-validated assessment; never manufacture a risk
+    verdict or turn an unresolved source into an approval. Explicit model manual
+    decisions outside the deterministic policy remain independent decisions.
+    """
+    checks = {c['check_key']: c for c in output['checks']}
+    for target, source in (('conditional_indication', 'gastroprotection'),
+                           ('gastroprotection', 'conditional_indication')):
+        prior, completed = checks[target], checks[source]
+        if target in model_checks or prior.get('determination_source') or completed['gap_reasons']:
+            continue
+        if completed['verdict'] == '需人工' or completed['assessability'] == 'not_applicable':
+            continue
+        if completed['verdict'] == '不合理' and not completed['basis']:
+            continue
+        prior.update({k: deepcopy(v) for k, v in completed.items()
+                      if k not in {'check_key', 'issue_type', 'medication_ids'}})
+        prior.update(determination_source='host_reused_prevention_assessment',
+                     assessment_source_check=source, model_verdict=None)
+        output['io_repairs'].append(target + ':validated_prevention_assessment_reused')
 
 
 def inherit_duration_without_indication(output, policy):

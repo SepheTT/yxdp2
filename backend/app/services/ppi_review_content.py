@@ -16,7 +16,7 @@ CONTENT_ROOT = Path(__file__).resolve().parents[1] / "data" / "ppi_review"
 
 
 def load_content(version="v1") -> dict:
-    if version not in {"v1", "v2", "v3", "v4"}:
+    if version not in {"v1", "v2", "v3", "v4", "v5"}:
         raise ValueError("ppi_content_version_invalid")
     return json.loads((CONTENT_ROOT / f"content.{version}.json").read_text(encoding="utf-8"))
 
@@ -130,11 +130,19 @@ def clinical_policy_facts(prescription, content_version):
             'other_possible_indications': possible_other,
             'triggered_rules': triggered, 'required_verdict': '不合理' if required else None,
             'duration_policy': duration}
-    if content_version == 'v4':
+    if content_version in {'v4', 'v5'}:
         facts['certain_diagnoses'] = facts.pop('eligible_diagnoses')
         facts['diagnosis_semantics'] = '确定诊断≠PPI适应证，须对照治疗及预防适应证清单。'
         risks = gastroprotection_policy_facts(prescription, eligible, policy)
         facts['gastroprotection_risk'] = risks
+        if content_version == 'v5':
+            courses = duration['guideline_courses']
+            matched = duration['matched_diagnoses']['chronic']
+            def course_covers(diagnosis):
+                return any(bool(re.search(r'(?<![a-z])' + re.escape(t) + r'(?![a-z])', diagnosis, re.I))
+                           if t.isascii() else t in diagnosis for c in courses for t in c['terms'])
+            duration['supply_upper_assessable'] = duration['classification'] == 'acute' or bool(
+                courses and all(course_covers(d) for d in matched))
         renal = any(any(t in d for t in ('慢性肾功能不全', '慢性肾脏病')) for d in eligible)
         if renal:
             facts['triggered_rules'].append('chronic_renal_not_sup')
@@ -268,10 +276,15 @@ def clopidogrel_medication_ids(prescription):
                     else a in re.sub(r'\s+', '', str(d['fields'].get('raw_name', '')))) for a in aliases)}
 
 
-def host_not_applicable_checks(prescription):
+def host_not_applicable_checks(prescription, *, content_version='v1'):
     """Applicability, never a clinical approval. Unknown routes/ages stay open."""
     from app.services.terminology_vocabulary import load_seed, match_term, match_key
     decisions = {}
+    if content_version == 'v5' and not prescription_partner_presence(prescription)['gastroprotection']:
+        decisions['conditional_indication'] = {
+            'reason': '本处方无抗栓/NSAIDs/激素等需预防的联用药；院外/其他处方用药未知。',
+            'fact_refs': [deepcopy(d['cell_refs']['raw_name']) for d in prescription['medications']],
+            'determination_source': 'host_prescription_drug_list'}
     for key, present in prescription_partner_presence(prescription).items():
         if not present:
             decisions[key] = {'reason': '本处方未开具相关药物（院外/其他处方用药未知）',
