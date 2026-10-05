@@ -12,7 +12,7 @@ from app.services.patient_record_fact_schema import SCHEMAS, FactCandidate, Extr
 from app.services.patient_record_models import validate_meta, FACT_MAP_TASK, FACT_EXTRACT_TASK, FACT_GROUPS
 from app.services.patient_record_search import _Cells
 
-RULESET = 'patient_record_facts/26'
+RULESET = 'patient_record_facts/27'
 TEXT_CHARS, ROW_WINDOW = 4000, 40
 TERMINAL = {'extracted','no_fact','needs_review','failed'}
 REASONS = {
@@ -769,6 +769,8 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
     repair_references(data,refs)
     data=repair_items(data,refs,dimensions)
     data=repair_splits(data,refs,dimensions)
+    from app.services.patient_record_fact_literal_recovery import recover
+    data=recover(data,refs,dimensions)
     # A contradiction fails only the contradicted unit; facts citing unknown refs
     # have no source and are dropped. Repeats within one list are harmless.
     used={}; conflicts=set()

@@ -30,17 +30,16 @@ class Round1Tests(unittest.TestCase):
     def test_partial_list_marks_only_missing_item_after_gate(self):
         result, work, calls = self.extract('检验：钠: 140 mmol/L，钾: 4.0 mmol/L',
             [{'ref':'u1','dimension':'lab_result','fields':{'name':'钠','result':'140','unit':'mmol/L'}}])
-        self.assertEqual(len(result['facts']),1)
+        self.assertEqual(len(result['facts']),2)
         self.assertEqual(result['facts'][0]['quality'],'confirmed')
+        self.assertEqual(result['facts'][1]['quality'],'needs_review')
+        self.assertEqual(result['facts'][1]['fields'],{'name':'钾','result':'4.0','unit':'mmol/L'})
         self.assertEqual([(x['fields']['name'],x['status']) for x in result['item_outcomes']],
-                         [('钠','extracted'),('钾','needs_review')])
-        self.assertEqual(result['item_outcomes'][1]['reason_code'],'ITEM_OMITTED')
+                         [('钠','extracted'),('钾','extracted')])
+        self.assertIsNone(result['item_outcomes'][1]['reason_code'])
         self.assertEqual(result['outcomes'][0]['status'],'needs_review')
         failures=review_failures([result])
-        self.assertEqual(len(failures),1)
-        self.assertEqual(failures[0]['expected_fields']['name'],'钾')
-        self.assertEqual(failures[0]['item_id'],result['item_outcomes'][1]['item_id'])
-        self.assertEqual(failures[0]['page_no'],1)
+        self.assertEqual(len(failures),0)
         self.assertEqual(len(calls),1)
         self.assertEqual(len(calls[0]['units'][0]['source_items']),2)
         atom = work['atoms'][0]
@@ -52,8 +51,9 @@ class Round1Tests(unittest.TestCase):
         text='检验：钠: 140 mmol/L'
         result,_,_=self.extract(text,status='no_fact',task=f.FACT_GROUPS[1][0])
         self.assertEqual(result['outcomes'][0]['status'],'needs_review')
-        self.assertFalse(result['facts'])
-        self.assertEqual(result['item_outcomes'][0]['status'],'needs_review')
+        self.assertEqual(result['facts'][0]['fields'],{'name':'钠','result':'140','unit':'mmol/L'})
+        self.assertEqual(result['facts'][0]['quality'],'needs_review')
+        self.assertEqual(result['item_outcomes'][0]['status'],'extracted')
         result,_,_=self.extract(text,status='no_fact',task=f.FACT_GROUPS[0][0])
         self.assertEqual(result['outcomes'][0]['status'],'no_fact')
         self.assertFalse(result['item_outcomes'])
@@ -88,7 +88,8 @@ class Round1Tests(unittest.TestCase):
         self.assertEqual([x['fields'] for x in result['item_outcomes']],
                          [{'name':'EB病毒抗体IgM','result':'阳性'},
                           {'name':'T-SPOT','result':'正常'},{'name':'血沉','result':'正常'}])
-        self.assertFalse(result['facts'])
+        self.assertEqual([x['fields'] for x in result['facts']],
+                         [{'name':'T-SPOT','result':'正常'},{'name':'血沉','result':'正常'}])
 
     def test_aligned_lab_row_no_fact_is_an_item_gap_not_layout_recovery(self):
         u=unit();rows=[['项目','结果'],['钠','140']]
