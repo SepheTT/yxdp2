@@ -682,7 +682,8 @@ def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
         """
         SELECT gr.run_id, gr.status, gr.runtime_mode, gr.created_at, gr.started_at, gr.ended_at,
                gr.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
-               gr.options_json
+               gr.options_json,
+               EXISTS (SELECT 1 FROM encounter_run_bindings erb WHERE erb.run_id=gr.run_id) AS patient_record_bound
         FROM general_runs gr
         WHERE gr.external_run_id IS NULL
           AND gr.user_id = %s
@@ -766,7 +767,9 @@ def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
 
         if run_match.get("status") == "running":
             idle_seconds = _compute_run_idle_seconds(conn, run_match)
-            if idle_seconds <= stale_after_seconds:
+            from app.services.material_blocks.run_budget import LIMITS as material_limits
+            run_stale_after = max(stale_after_seconds, material_limits['max_run_seconds']) if run_match.get('patient_record_bound') else stale_after_seconds
+            if idle_seconds <= run_stale_after:
                 continue
             now = utc_now_iso()
             reason = (

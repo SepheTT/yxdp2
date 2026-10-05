@@ -114,7 +114,7 @@ class CitationLinkageTests(unittest.TestCase):
                 delivered_text=self.text, allowed_document_ids=frozenset({'synthetic-guideline'}))
 
     def test_model_is_not_given_catalog_tail_outside_retrieval_payload(self):
-        long_hit = {**self.hit, 'text': '字' * 500 + '合成未交付尾段'}
+        long_hit = {**self.hit, 'text': '字' * 4000 + '合成未交付尾段'}
         self.retrieve([long_hit])
         result, prompt, _ = self.judge('[G1]', '合成未交付尾段')
         self.assertNotIn('合成未交付尾段', prompt)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from app.services.tool_runtime.kb_delivery import delivered_text
 from dataclasses import dataclass
 from typing import Any
 
@@ -81,7 +82,7 @@ def canonicalize_search_hit_to_token_payload(
         "result_index": int(result_index),
         "doc_title": str(result.get("doc_title") or ""),
         "page_no": result.get("page_no"),
-        "quote_text": str(result.get("content") or result.get("quote_text") or ""),
+        "quote_text": delivered_text(result),
         "ref_id": str(result.get("ref_id") or "").strip() or None,
         "source_chunk_id": str(result.get("source_chunk_id") or "").strip() or None,
         "retrieval_score": result.get("score", result.get("retrieval_score")),

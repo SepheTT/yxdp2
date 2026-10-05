@@ -191,7 +191,7 @@ _TOOL_RUNTIME_DEFAULT_MAX_TOKENS = 4000
 _CONSTRAINED_HTML_MAX_TOKENS = 3000
 # One encounter report carries facts, issues and a ledger row per drug; the
 # generic 4k tool-runtime default truncated real reports (L7, sample 5).
-_PATIENT_RECORD_REPORT_MAX_TOKENS = 8192
+_PATIENT_RECORD_REPORT_MAX_TOKENS = 16384
 _MAX_CONSTRAINED_STALL_ROUNDS = 3
 _CONSTRAINED_HTML_MIN_WRITES = 2
 _MAX_CONSTRAINED_PREWRITE_ROUNDS = 3

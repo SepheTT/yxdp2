@@ -27,8 +27,7 @@ EVIDENCE_HINTS = {'basis_not_returned_this_run': '依据编号不在本次检索
 # Planned encounter checks (material_plan present): no tools at all. One short
 # call names the guideline topics to look up, the host searches them, then one
 # call writes the report. L7 showed tool rounds were the main failure cause.
-KB_FIELDS = ('source_ref', 'doc_title', 'title', 'document_name', 'page_no', 'page', 'content')
-KB_RESERVE_TOKENS = 1200  # three hits of <=500 chars plus labels, per looked-up topic
+KB_FIELDS = ('source_ref', 'doc_title', 'title', 'document_name', 'page_no', 'page', 'content', 'truncated', 'original_chars', 'delivered_start', 'delivered_end')
 TOPICS_INSTRUCTION = ('第一步：先看材料，列出写报告需要查的指南或说明书主题，最多{n}个，每个写成“问题主题 + 关键概念”的短句'
     '（如“头孢噻肟 儿童 剂量”），不放患者信息。只输出JSON：{{"kb_queries":["…"]}}；不需要查就输出{{"kb_queries":[]}}。')
 TOPICS_DONE = ('指南已经查好，就在上面的looked_up_guidelines里，不能再查。现在只输出最终宿主报告JSON'
@@ -84,12 +83,36 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
     """Fit one request under the per-call cap; `extra` is the rest of that round and
     `reserve_tokens` keeps room for content that a later round will add."""
     selected = deepcopy(materials)
-    # Non-medication blocks retain the existing priority: reverse declaration
-    # order, then attached files. Medication evidence is trimmed only after both.
+    # Declaration order breaks ties only within optional/required classes.
+    # One occurrence of each requested basic field and author-priority labs
+    # survive optional expansions; medication originals share that priority.
     attached = lambda m: m['block_id'].startswith('supplementation.')
     order = [m for m in reversed(selected) if not attached(m)] + [m for m in reversed(selected) if attached(m)]
+    def required_indices(material):
+        if material['block_id'] == 'record.basics':
+            first = {}
+            for n, item in enumerate(material['items']):
+                first.setdefault(str((item.get('fields') or {}).get('name') or item.get('fact_id')), n)
+            return set(first.values())
+        return {n for n, item in enumerate(material['items'])
+                if item.get('fact_id') in material.get('required_fact_ids', [])}
+
     while estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas}) > budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
-        last = next((m for m in order if m['items'] and m['block_id'] != 'record.medications'), None)
+        last = next((m for m in order if m['block_id'] != 'record.medications'
+                     and any(n not in required_indices(m) for n in range(len(m['items'])))), None)
+        removing_required = False
+        if last is None:
+            # Optional medication metadata cannot displace linked required facts.
+            for medication in (m for m in order if m['block_id'] == 'record.medications'):
+                for n, item in enumerate(medication['items']):
+                    minimum = {**compact_medication(item), **{k:item[k] for k in ('fact_id','dimension','record_refs','computed') if k in item}}
+                    if item != minimum:
+                        medication['items'][n] = minimum
+            last = next((m for m in order if m['items'] and m['block_id'] != 'record.medications'), None)
+            removing_required = last is not None
+            # Metadata shedding may already have brought the packet below cap.
+            if estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas}) <= budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
+                break
         if last is None:
             # Keep every medication row. Only after the existing non-medication
             # order is exhausted, remove one entry's originals, last entry first.
@@ -124,7 +147,11 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
                     m['gaps'].append(dict(code='medication_compact_input_budget', required_tokens=required,
                         available_tokens=budget.limits['max_prompt_tokens'] - 512 - reserve_tokens))
             break
-        last['items'].pop()
+        indices = list(range(len(last['items']))) if removing_required else [n for n in range(len(last['items'])) if n not in required_indices(last)]
+        removed = last['items'].pop(indices[-1])
+        if removing_required:
+            last['gaps'].append(dict(code='required_fact_not_delivered', fact_id=removed.get('fact_id'),
+                field=(removed.get('fields') or {}).get('name'), detail=gap_code))
         prune_originals(last)
         last['coverage']['delivered_count'] -= 1
         last['coverage']['pending_count'] += 1
@@ -177,6 +204,11 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
     report['ledger_missing_entries'] = []
     material_gaps = [dict(block_id=m['block_id'], coverage=m['coverage'], gaps=m['gaps'])
                      for m in materials if m['gaps'] or m['coverage']['pending_count']]
+    for material in material_gaps:
+        for missing in material['gaps']:
+            if missing.get('code') == 'required_fact_not_delivered':
+                report['gaps'].append(dict(code='record_evidence_missing', fact_ids=[],
+                    detail='必需事实未交付：' + str(missing.get('field') or missing.get('fact_id'))))
     incomplete = bool(bounded or material_gaps or any(r['verdict']=='not_checked' for r in rows.values()))
     report['analysis_completion'] = 'not_completed' if not judged else 'partial' if incomplete else 'completed'
     if rows: report['ledger_status'] = 'partial' if any(r['verdict']=='not_checked' for r in rows.values()) else report['ledger_status']
@@ -332,11 +364,11 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         if not cancelled(): materials.extend(supplements.prepare(conn, run_id, budget))
         computed_texts = list(preparation.computed_texts)
         topics_left = (budget.limits['max_kb_queries_total'] - budget.kb_queries) if 'search_skill_kb' in tool_set.executors else 0
-        # Planned checks add up to three slim guideline packets in the report call:
-        # keep room for them now, so both calls see the same materials and the
-        # report call never silently evicts core facts such as weight.
+        # Unknown future KB payloads do not consume a guessed reservation.
+        # Re-fit actual report packets below, keeping required facts ahead of
+        # optional material in every round.
         materials = select_materials(materials, prompt, user_input, schemas, budget,
-                                     reserve_tokens=(KB_RESERVE_TOKENS * topics_left if planned else 0) + schema_tokens)
+                                     reserve_tokens=schema_tokens)
         initial_tokens = estimate_tokens({'messages':first_messages(prompt,user_input,materials), 'tools':schemas})
         steps.append(dict(step='material_prefetch', first_input_tokens_estimate=initial_tokens,
             expected_entry_ids=list(delivery.expected), expected_complete=delivery.expected_complete,

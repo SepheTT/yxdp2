@@ -207,7 +207,8 @@ def render_guideline_passages(*, registry, run_id, item_key, hits, allowed_docum
             continue
         receipt = registry.get(ref)
         entry = {'citation_id': f'[G{len(passages) + 1}]', 'source_ref': ref,
-                 'document_name': receipt.document_name, 'page_no': receipt.page_no, 'excerpt': text}
+                 'document_name': receipt.document_name, 'page_no': receipt.page_no, 'excerpt': text,
+                 **({"delivery_notice": "（已截断）"} if hit.get('truncated') else {})}
         if len(json.dumps(passages + [entry], ensure_ascii=False)) > max_chars:
             break
         passages.append(entry)

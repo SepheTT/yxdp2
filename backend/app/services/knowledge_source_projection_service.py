@@ -29,7 +29,7 @@ Public schema (frozen)
       "parse_run_id": str|None, "projection_id": str|None,
       "lifecycle_identity": str|None, "lifecycle_hash": str|None,
       "locator_kind": "chunk"|"page"|"reference_file",
-      "excerpt": str|None,          # host text, <= 600 chars
+      "excerpt": str|None,          # host text, <= 4000 chars
       "evidence_text_hash": str|None,
       "usage": "citation"|"formal_evidence"|"deterministic",
       "runtime_owner": "chat"|"general_prompt"|"tool_runtime"|"clinical_graph"|"workflow",
@@ -121,7 +121,8 @@ RUNTIME_OWNERS = frozenset(
     }
 )
 
-EXCERPT_MAX_CHARS = 600
+from app.services.tool_runtime.kb_delivery import MAX_KB_CHUNK_CHARS
+EXCERPT_MAX_CHARS = MAX_KB_CHUNK_CHARS
 
 # Persisted source receipts are later used to authorize the stronger act of
 # opening document bytes.  The projection stays display-compatible with old

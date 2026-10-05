@@ -61,8 +61,9 @@ logger = logging.getLogger(__name__)
 # -- limits ----------------------------------------------------------------
 # Node trace and inter-node text stay bounded: a checkpoint must never inline
 # an unbounded document, an unbounded model answer or a business payload.
-MAX_RETRIEVAL_TEXT_CHARS = 12000
-MAX_HIT_EXCERPT_CHARS = 600
+MAX_RETRIEVAL_TEXT_CHARS = 60000
+from app.services.tool_runtime.kb_delivery import MAX_KB_CHUNK_CHARS, delivered_text
+MAX_HIT_EXCERPT_CHARS = MAX_KB_CHUNK_CHARS
 MAX_DOCUMENT_TEXT_CHARS = 16000
 MAX_TRACE_TEXT_CHARS = 400
 MAX_TRACE_HITS = 10
@@ -1013,7 +1014,8 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
         hits.append({
             "doc_title": str(item.get("doc_title") or ""),
             "page_no": item.get("page_no"),
-            "excerpt": content[:MAX_HIT_EXCERPT_CHARS],
+            "excerpt": delivered_text(item),
+            **{k:item[k] for k in ("truncated", "original_chars", "delivered_start", "delivered_end") if k in item},
             "source_ref": source_ref,
         })
         element_refs.append(frozenset({source_ref} if source_ref else set()))

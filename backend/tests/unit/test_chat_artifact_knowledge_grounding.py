@@ -189,7 +189,7 @@ class TestValidateKnowledgeGrounding(unittest.TestCase):
             "non-str chunk_id": {"chunk_id": 9},
             "non-str origin_run_id": {"origin_run_id": 7},
             "non-str excerpt": {"excerpt": ["每日一次"]},
-            "over-long excerpt": {"excerpt": "x" * 601},
+            "over-long excerpt": {"excerpt": "x" * 4001},
             "bool page_no": {"page_no": True},
             "str page_no": {"page_no": "12"},
             "non-positive page_no": {"page_no": 0},

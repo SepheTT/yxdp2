@@ -84,7 +84,7 @@ DEFINITIONS = (
                     document_types=TERMS, max_packages={'type':'integer','minimum':1,'maximum':2})),
         '取指定页或同页单元范围，交实际区间和续读缺口。', '核对文书原文或关键歧义。',
         '不能默认通读全文。', '取第3页的手术记录。'),
-    Block('knowledge.topic_search', '按主题查知识库', 6000, ('search_skill_kb',),
+    Block('knowledge.topic_search', '按主题查知识库', 42000, ('search_skill_kb',),
         schema(dict(queries={'type':'array','items':{'type':'string','minLength':1,'maxLength':300},'minItems':1,'maxItems':10},
                     drug_names_ref={'type':'array','items':STR}, focus_ref=STR,
                     max_queries={'type':'integer','minimum':1,'maximum':3},top_k={'type':'integer','minimum':1,'maximum':3})),

@@ -6,10 +6,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 LIMITS = dict(max_supplement_rounds=2, max_supplement_calls=4, max_calls_per_round=2,
-    max_qa_calls=1, max_kb_queries_total=3, max_prompt_tokens=30000,
-    max_total_prompt_tokens=120000, max_outer_model_attempts=5,
+    max_qa_calls=1, max_kb_queries_total=3, max_prompt_tokens=48000,
+    max_total_prompt_tokens=360000, max_outer_model_attempts=5,
     max_model_attempts_total=12, max_qa_model_attempts=6,
-    max_run_seconds=300, stop_supplement_seconds=240,
+    max_run_seconds=900, stop_supplement_seconds=720,
     max_prefetch_seconds=45, max_prefetch_responses=128, max_prepared_chars=1000000)
 ACTIVE = ContextVar('patient_record_material_budget', default=None)
 

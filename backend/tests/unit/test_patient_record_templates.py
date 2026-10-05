@@ -36,7 +36,7 @@ class Templates(unittest.TestCase):
     def test_over_limit_mode_id_swap_unknown_and_input_are_rejected(self):
         for mutation in ('budget','ledger','id','version','variant','unknown'):
             value = config()
-            if mutation == 'budget': value['material_plan']['limits']['max_prompt_tokens'] = 30001
+            if mutation == 'budget': value['material_plan']['limits']['max_prompt_tokens'] = LIMITS['max_prompt_tokens']+1
             elif mutation == 'ledger': value['material_plan']['ledger_mode'] = 'not_applicable'
             elif mutation == 'id': value['template']['id'] = 'unlimited'
             elif mutation == 'version': value['template']['version'] = 2
@@ -45,12 +45,12 @@ class Templates(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 normalize_material_config(value, INPUT)
         # Removing/swapping a template cannot enlarge even a free declaration.
-        value=config(); value.pop('template');value['material_plan']['limits']['max_prompt_tokens']=30001
+        value=config(); value.pop('template');value['material_plan']['limits']['max_prompt_tokens']=LIMITS['max_prompt_tokens']+1
         with self.assertRaises(ValueError): normalize_material_config(value,INPUT)
         wrong=deepcopy(INPUT);wrong['fields'][0]['key']='record'
         with self.assertRaisesRegex(ValueError,'encounter_skeleton'):normalize_material_config(config(),wrong)
 
-    def test_independent_order_saves_and_is_keep_priority(self):
+    def test_independent_order_saves_but_required_basics_have_keep_priority(self):
         value=config(1);value['material_plan']['blocks'].reverse()
         saved=normalize_material_config(value,INPUT)
         self.assertEqual(saved['material_plan']['blocks'],value['material_plan']['blocks'])
@@ -58,8 +58,8 @@ class Templates(unittest.TestCase):
             coverage={'expected_count':1,'delivered_count':1,'pending_count':0},delivery={}) for d in saved['material_plan']['blocks']]
         budget=RunBudget({'max_prompt_tokens':estimate_tokens({'messages':first_messages('','',materials[:1]),'tools':[]})+1000})
         selected=select_materials(materials,'','',[],budget)
-        self.assertEqual(len(selected[0]['items']),1)
-        self.assertFalse(selected[1]['items'])
+        self.assertFalse(selected[0]['items'])
+        self.assertEqual(len(selected[1]['items']),1)
         self.assertEqual(selected[0]['block_id'],'record.diagnoses')
 
     def test_catalog_generated_visibility_and_single_trial_switch(self):
