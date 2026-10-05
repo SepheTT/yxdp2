@@ -1,0 +1,461 @@
+"""PPI v3 input/output control. Host facts and current item deliveries only."""
+from copy import deepcopy
+from difflib import SequenceMatcher
+import json
+import unicodedata
+
+# A shared 24-character clinical clause, covering >=80% of the quote, tolerates
+# small OCR/format variations without accepting a generic drug/disease name.
+COMMON_QUOTE_MIN_CHARS = 24
+COMMON_QUOTE_MIN_RATIO = .8
+
+
+def normalized_quote(text):
+    return ''.join(c for c in unicodedata.normalize('NFKC', text)
+                   if not c.isspace() and not unicodedata.category(c).startswith('P'))
+
+
+def match_delivered_quote(quote, text):
+    """Return actual delivered text, never an undelivered model suffix."""
+    q, t = normalized_quote(quote), normalized_quote(text)
+    if not q:
+        return None
+    start = t.find(q)
+    size = len(q)
+    mode = 'normalized'
+    if start < 0:
+        match = SequenceMatcher(None, q, t, autojunk=False).find_longest_match()
+        if match.size < COMMON_QUOTE_MIN_CHARS or match.size / len(q) < COMMON_QUOTE_MIN_RATIO:
+            return None
+        start, size, mode = match.b, match.size, 'common_fragment'
+    # Map normalized offsets back to the original delivery, keeping punctuation.
+    offsets = []
+    for i, c in enumerate(text):
+        offsets.extend([i] * len(normalized_quote(c)))
+    if start + size > len(offsets):
+        return None
+    return text[offsets[start]:offsets[start + size - 1] + 1], mode
+
+
+class _RepairedResult(dict):
+    """In-process host audit markers; model JSON cannot mint these markers."""
+    def __init__(self, value, flags):
+        super().__init__(value)
+        self.io_repairs = flags
+
+
+def repair_result_structure(result, prescription=None):
+    """Safe syntactic repairs only; missing clinical decisions remain unassessed."""
+    if not isinstance(result, dict):
+        return result
+    flags = list(result.io_repairs) if isinstance(result, _RepairedResult) else []
+    value = deepcopy(result)
+    if 'checks' not in value and isinstance(value.get('checks_json'), str):
+        try:
+            value['checks'] = json.loads(value['checks_json'])
+            flags.append('checks_json_decoded')
+        except (ValueError, RecursionError):
+            flags.append('unusable_checks_json_ignored')
+    if not isinstance(value.get('checks'), list):
+        value['checks'] = []
+        flags.append('checks_container_unavailable')
+    from app.services.ppi_review_content import load_content
+    from app.services.table_review_result_contract import CHECK_FIELDS, VERDICTS, ASSESSABILITIES
+    keys = {c['check_key'] for c in load_content()['checks']}
+    aliases = {'reasonable': '合理', 'appropriate': '合理', 'unreasonable': '不合理',
+               'inappropriate': '不合理', 'manual': '需人工', 'needs_manual': '需人工',
+               '需人工审核': '需人工', '需人工复核': '需人工', '需要人工': '需人工'}
+    assessments = {'assessed': 'checked', '已检查': 'checked', '缺失': 'missing',
+                   '不适用': 'not_applicable', '未检查': 'not_checked'}
+    checks, seen = [], set()
+    for raw in value['checks']:
+        if not isinstance(raw, dict):
+            flags.append('non_object_check_ignored')
+            continue
+        key = str(raw.get('check_key', '')).strip().casefold()
+        if key not in keys:
+            flags.append('unknown_check_ignored')
+            continue
+        c = {k: deepcopy(v) for k,v in raw.items() if k in CHECK_FIELDS}
+        local = []
+        if set(raw) - CHECK_FIELDS: local.append('extra_fields_removed')
+        if c.get('check_key') != key: local.append('check_key_normalized')
+        c['check_key'] = key
+        if c.get('issue_type', key) != key: local.append('issue_type_repaired')
+        c['issue_type'] = key
+        original = c.get('verdict')
+        verdict = original.strip().casefold() if isinstance(original, str) else ''
+        verdict = aliases.get(verdict, verdict)
+        if verdict not in VERDICTS:
+            verdict = '需人工'  # no usable clinical decision, not a format gate
+            local.append('decision_unavailable')
+        if verdict != original: local.append('verdict_normalized')
+        c['verdict'] = verdict
+        assessment = c.get('assessability')
+        assessment = assessment.strip().casefold() if isinstance(assessment, str) else ''
+        assessment = assessments.get(assessment, assessment)
+        if assessment not in ASSESSABILITIES:
+            assessment = 'missing' if verdict == '需人工' else 'checked'
+            local.append('assessability_defaulted')
+        c['assessability'] = assessment
+        for field in ('reason', 'recommendation', 'gap_reason'):
+            if not isinstance(c.get(field), str):
+                c[field] = ''
+                local.append(field + '_ignored')
+        # Fact references are optional model annotations, never verdict inputs.
+        if not isinstance(c.get('fact_refs'), list): c['fact_refs'] = []
+        if not isinstance(c.get('basis'), list):
+            c['basis'] = [c['basis']] if isinstance(c.get('basis'), dict) else []
+            local.append('basis_container_repaired')
+        original = c.get('conflict', False)
+        c['conflict'] = original is True or (isinstance(original, str) and original.casefold() == 'true')
+        if not isinstance(original, bool): local.append('conflict_normalized')
+        if prescription is not None:
+            from app.services.table_review_result_contract import required_medication_ids
+            required = sorted(required_medication_ids(prescription, key))
+            if c.get('medication_ids') != required: local.append('medication_ids_repaired')
+            c['medication_ids'] = required
+        else:
+            c.pop('medication_ids', None)
+        if key in seen:
+            previous = next(x for x in checks if x['check_key'] == key)
+            if previous['verdict'] == c['verdict']:
+                flags.append(key + ':identical_duplicate_removed')
+                for claim in c['basis']:
+                    if claim not in previous['basis']: previous['basis'].append(claim)
+                continue
+            # Conflicting duplicate decisions cannot be picked by list order.
+            checks = [x for x in checks if x['check_key'] != key]
+            c.update(verdict='需人工', assessability='not_checked', gap_reason='duplicate_check_ambiguous')
+            local.append('duplicate_check_isolated')
+        seen.add(key)
+        checks.append(c)
+        flags.extend(f'{key}:{f}' for f in local)
+    if set(value) - {'item_key', 'checks', 'checks_json', '_io_repairs'}:
+        flags.append('envelope_extra_fields_removed')
+    return _RepairedResult({'checks': checks},
+                           sorted(set(flags)))
+
+
+def host_fact_display(prescription):
+    """All relevant prescription fields, never a model-selected subset."""
+    from app.services.table_review_result_contract import build_judgement_material
+    material = build_judgement_material(prescription)
+    return {'diagnoses': material['fields'].get('diagnoses', ''),
+            'age': material['fields'].get('age', ''),
+            'medications': [{'fields': deepcopy(d['fields']),
+                             'supply_days': {k: deepcopy(v) for k, v in d['supply_days'].items()
+                                             if k != 'input_refs'}} for d in material['medications']]}
+
+
+def host_display_refs(prescription):
+    # Compatibility for existing page/workbook fact rendering; no validation.
+    from app.services.table_review_result_contract import build_judgement_material
+    return list(build_judgement_material(prescription)['cell_refs'].values())
+
+
+def host_conclusion_drafts(prescription, content, policy_facts, served):
+    """Draft only rules whose required verdict is already host-determined."""
+    import re
+    drafts = {}
+    policy = content['institution_policy']
+    duration = policy_facts['duration_policy']
+    rules = []
+    if policy_facts['required_verdict']:
+        rules.append(('indication', policy['indication_list_pattern'], None,
+            '按本次交付的治疗/预防指征清单核对：'
+            + ('不确定诊断不能作为适应证；' if policy_facts['excluded_diagnoses'] else '')
+            + ('PCI术后本处方无抗血小板药，PCI本身不构成适应证；' if 'pci_without_antiplatelet' in policy_facts['triggered_rules'] else '')
+            + '宿主未发现其他确定或未分类的可能适应证；已知无关共病不满足清单条件。'))
+    if duration['required_verdict']:
+        acute = duration['effective_classification'] == 'acute'
+        rules.append(('duration', r'(?:第十九条|处方一般不得超过)[\s\S]*(?:7|七)日[\s\S]*(?:3|三)日' if acute
+            else r'(?:溃疡|GERD|食管炎|反流)[\s\S]*(?:疗程|治疗)[\s\S]*周',
+            content['prescription_quantity_basis']['navigation']['document_id'] if acute else None,
+            f"宿主按确定诊断分类及供药计算输入核对：{'急性供药超过' + str(duration['outpatient_limit_days']) + '日' if acute else '供药超过适用疾病疗程上限'}。供药天数不等于既往累计疗程。"))
+    for key, pattern, document, reason in rules:
+        basis = [{'source_ref': ref, 'quote': text} for ref, texts in served.items()
+                 for text, doc_id in texts if (document is None or doc_id == document) and re.search(pattern, text, re.I)]
+        drafts[key] = dict(check_key=key, issue_type=key, assessability='checked', verdict='不合理',
+            reason=reason, recommendation='由药师核实并调整处方。', medication_ids=[],
+            fact_refs=[], basis=basis, conflict=False,
+            determination_source='host_deterministic_rule')
+    return drafts
+
+
+def article19_delivered(passages, document_id):
+    import re
+    return any(p.get('document_id', document_id) == document_id and re.search(
+        r'(?:第十九条|处方一般不得超过)[\s\S]*(?:7|七)日[\s\S]*(?:3|三)日', p.get('excerpt', ''))
+        for p in passages)
+
+
+def retrieve_article19(ctx, document_id):
+    """One deterministic literal find through the existing ACL/version gateway."""
+    from app.services.document_retrieval_gateway import (AuthorizationContext, RequestedScope,
+        resolve_retrieval_scope, find_canonical_children_literal)
+    from app.services.tool_runtime.kb_delivery import render_chunk, delivered_text
+    with ctx.conn_factory() as conn:
+        scope = resolve_retrieval_scope(conn,
+            AuthorizationContext(kind='skill_run', actor_user_id=ctx.user_id, persisted_run_id=ctx.parent_run_id),
+            RequestedScope(requested_doc_ids=(document_id,)))
+        exact = next((s for s in scope.canonical_scopes if s.doc_id == document_id), None)
+        if exact is None:
+            return []
+        rows = find_canonical_children_literal(conn, resolved_scope=scope, exact_scope=exact,
+            literal_keyword='第十九条', limit=8, ranking_query='七日 三日 用量')
+        for row in rows:
+            excerpt = delivered_text(render_chunk(row.get('evidence_text', '')))
+            if not article19_delivered([{'excerpt': excerpt}], document_id):
+                continue
+            receipt = ctx.registry.mint(document_id=document_id,
+                document_name=scope.authoritative_doc_title(document_id),
+                usage='formal_evidence', runtime_owner='workflow', chunk_id=row['kb_chunk_id'],
+                page_no=row['page_no'], parse_run_id=exact.active_parse_run_id,
+                projection_id=exact.active_projection_id, excerpt=excerpt,
+                evidence_text_hash=row.get('evidence_text_hash'), origin_run_id=ctx.parent_run_id)
+            return [{'source_ref': receipt.source_ref, 'excerpt': excerpt,
+                     'doc_title': receipt.document_name, 'page_no': receipt.page_no}]
+    return []
+
+
+def explicit_fact_conflicts(prescription, candidate, content):
+    """Lexical assertion grammar + curated aliases; no semantic inference.
+
+    Only affirmative prescription-use/diagnosis assertions are inspected.
+    Guideline quotes, suggestions, conditions, negations and generic mentions
+    are not assertions that a drug/diagnosis exists in this prescription.
+    Unknown names are outside this detector's vocabulary, never guessed.
+    """
+    import re
+    from app.services.ppi_review_content import CONTENT_ROOT, prescription_drug_classes
+    root = CONTENT_ROOT.parents[1] / 'skills_runtime/prescription_review_engine/data/clinical_dictionaries'
+    classes = json.loads((root / 'drug_classes.json').read_text())['classes']
+    master = json.loads((root / 'drug_master.json').read_text())['entries']
+    drug_groups = {}
+    for category, payload in classes.items():
+        drug_groups.setdefault('class:' + category, []).extend(
+            [category, payload.get('display_name', '')] + payload.get('aliases', []) + list(payload.get('canonical_aliases', {})))
+    for category, aliases in content['vocabulary']['classes'].items():
+        for alias, canonical in aliases.items():
+            drug_groups.setdefault('drug:' + canonical, []).extend([alias, canonical])
+    for entry in master:
+        name = entry['canonical_name']
+        drug_groups.setdefault('drug:' + name, []).extend([name] + entry.get('aliases', []) + entry.get('brand_names', []))
+    # Drug master identity supersedes a broad category for specific drug names.
+    aliases = {a.casefold(): group for group, names in drug_groups.items() for a in names if a}
+    def tokens(text):
+        hits = []
+        compact = re.sub(r'\s+', '', text).casefold()
+        for alias, group in aliases.items():
+            a = re.sub(r'\s+', '', alias)
+            pattern = r'(?<![a-z0-9])' + re.escape(a) + r'(?![a-z0-9])' if a.isascii() else re.escape(a)
+            hits.extend((m.start(), m.end(), group) for m in re.finditer(pattern, text.casefold() if a.isascii() else compact))
+        return {g for start, end, g in hits if not any(s <= start and e >= end and e-s > end-start for s,e,_ in hits)}
+    present_drugs = set().union(*(tokens(str(d['fields'].get('raw_name', ''))) for d in prescription['medications']))
+    present_drugs.update('class:' + c for c in prescription_drug_classes(prescription))
+    terms = content['institution_policy']['duration_classification']
+    diagnosis_terms = set(terms['acute_terms'] + terms['chronic_terms'] + terms['non_indication_comorbidities'])
+    concepts = json.loads((root / 'indication_concepts.json').read_text())['concepts']
+    diagnosis_terms.update(t for c in concepts.values() for t in c.get('keywords', []))
+    raw_diagnoses = str(prescription['fields'].get('diagnoses', ''))
+    syntax = content['institution_policy']['diagnosis_syntax']
+    diagnosis_terms.update(d.strip() for d in re.split(syntax['separators'], raw_diagnoses) if d.strip())
+    # Only disease concepts serve as diagnosis aliases; prophylaxis/risk
+    # contexts are not diagnoses. This is the existing explicit vocabulary,
+    # not an embedding match or model-generated equivalence.
+    # Specific ulcer types precede the umbrella 'peptic ulcer': two distinct
+    # diagnoses must not become aliases just because both are ulcers.
+    disease_concepts = ['anastomotic_ulcer', 'duodenal_ulcer', 'gastric_ulcer', 'GERD',
+        'erosive_esophagitis', 'gi_bleeding_or_ulcer_history', 'hp_eradication', 'maintenance_reflux',
+        'pathologic_hypersecretion', 'reflux_esophagitis', 'symptomatic_gerd', 'upper_gi_bleeding', 'peptic_ulcer']
+    diagnosis_aliases = {}
+    for name in disease_concepts:
+        for term in concepts[name].get('keywords', []):
+            diagnosis_aliases.setdefault(term.casefold(), {name})
+    def diagnosis_tokens(text):
+        found = []
+        for term in diagnosis_terms:
+            token = term.casefold()
+            pattern = r'(?<![a-z0-9])' + re.escape(token) + r'(?![a-z0-9])' if token.isascii() else re.escape(token)
+            found.extend((m.start(), m.end(), token) for m in re.finditer(pattern, text.casefold()))
+        longest = {t for start,end,t in found if not any(a <= start and b >= end and b-a > end-start for a,b,_ in found)}
+        return set().union(*(diagnosis_aliases.get(t, {'literal:' + t}) for t in longest))
+    present_diagnoses = diagnosis_tokens(raw_diagnoses)
+    problems = set()
+    # Model fact_refs are intentionally excluded, regardless of their contents.
+    for sentence in re.split(r'[。；;\n]', candidate['reason'] + '；' + candidate['recommendation']):
+        # Split commas so a suggestion in another clause does not hide an assertion.
+        for clause in re.split(r'[，,]', sentence):
+            if re.search(r'若|如果|建议|考虑使用|可(?:以)?(?:使用|给予|联用)|指南|原文|不(?:存在|含|包含|合用|联用|使用|服用)|无|未|否认|排除|待排|可能|疑似|可疑', clause):
+                continue
+            drug = re.search(r'(?:(?:本处方|本方|处方中|本例|患者).{0,12}?(?:含有|包含|存在|开具|使用|服用|合用|联用|联合)|(?:合用|联用|联合使用|同时服用))(.+)', clause)
+            if drug and tokens(drug[1]) - present_drugs:
+                problems.add('asserted_drug_absent_from_prescription')
+            diagnosis = re.search(r'(?:本处方|本例|患者|处方|诊断).{0,10}?(?:诊断为|诊断含|诊断包含|确诊|患有|伴有|合并|诊断[:：为])(.+)', clause)
+            if diagnosis:
+                # Split listed diseases so one present diagnosis cannot hide
+                # a second absent assertion; test each explicit catalog token.
+                asserted = diagnosis[1]
+                hits = [t for t in diagnosis_terms if t.casefold() in asserted.casefold()]
+                hits = [t for t in hits if not any(t.casefold() in other.casefold() and len(other) > len(t) for other in hits)]
+                if any(not diagnosis_tokens(t) & present_diagnoses for t in hits):
+                    problems.add('asserted_diagnosis_absent_from_prescription')
+    return sorted(problems)
+
+
+def validate_io_result(prescription, model_result, *, output, run_id, registry,
+                       deliveries, allowed_document_ids):
+    """v3 has no cell binding gates. Only current delivery and host truth gate."""
+    from app.services.ppi_review_content import load_content, clinical_policy_facts, host_not_applicable_checks
+    from app.services.table_review_result_contract import (GuidelineDelivery, bind_guideline_delivery,
+        TableReviewProtocolError, required_medication_ids, aggregate_prescription_verdict,
+        TEXT_RUNAWAY_GUARD_CHARS, TEXT_TRUNCATION_MARKER)
+    content = load_content('v3')
+    model_result = repair_result_structure(model_result, prescription)
+    if not isinstance(model_result, dict) or not isinstance(model_result.get('checks'), list):
+        raise TableReviewProtocolError('result_envelope_invalid')
+    repairs = getattr(model_result, 'io_repairs', [])
+    output.update(io_control_version='ppi-io-control/v3-r2', io_repairs=repairs,
+                  host_facts=host_fact_display(prescription))
+    policy = clinical_policy_facts(prescription, 'v3')
+    output['institution_policy_facts'] = policy
+    served, citation_refs = {}, {}
+    for delivery in deliveries:
+        if not isinstance(delivery, GuidelineDelivery):
+            raise TableReviewProtocolError('delivery_must_be_host_bound')
+        try:
+            checked = bind_guideline_delivery(registry=registry, run_id=run_id,
+                item_key=prescription['item_key'], source_ref=delivery.source_ref,
+                delivered_text=delivery.text, allowed_document_ids=allowed_document_ids,
+                citation_id=delivery.citation_id)
+        except TableReviewProtocolError:
+            continue
+        if checked == delivery:
+            served.setdefault(delivery.source_ref, []).append(delivery.text)
+            if delivery.citation_id:
+                citation_refs.setdefault(delivery.citation_id, set()).add(delivery.source_ref)
+    drafts = host_conclusion_drafts(prescription, content, policy,
+        {r: [(t, registry.get(r).document_id) for t in texts] for r, texts in served.items()})
+    by_key = {c['check_key']: c for c in model_result['checks']}
+    host_na = host_not_applicable_checks(prescription)
+    display_refs = host_display_refs(prescription)
+    for specification in content['checks']:
+        key = specification['check_key']
+        candidate = by_key.get(key)
+        conflicts = explicit_fact_conflicts(prescription, candidate, content) if candidate else []
+        policy_conflicts = host_policy_conflicts(candidate, policy) if candidate else []
+        if key in drafts:
+            draft = drafts[key]
+            draft['model_host_conflict'] = bool(candidate and (candidate['verdict'] != draft['verdict'] or candidate.get('conflict') or conflicts or policy_conflicts))
+            draft['model_verdict'] = candidate['verdict'] if candidate else None
+            draft['model_fact_conflicts'] = conflicts
+            draft['model_policy_conflicts'] = policy_conflicts
+            # Model supplement cannot replace deterministic host facts/reasons.
+            candidate = draft
+            repairs.append(key + ':host_deterministic_draft_applied')
+            conflicts = []
+        elif key in host_na:
+            na = host_na[key]
+            output['checks'].append(dict(check_key=key, issue_type=key,
+                assessability='not_applicable', verdict='合理', recommendation='',
+                medication_ids=sorted(required_medication_ids(prescription, key)),
+                reason=na['reason'], determination_source=na['determination_source'],
+                model_host_conflict=bool(candidate and candidate['verdict'] != '合理'),
+                model_fact_conflicts=conflicts, model_policy_conflicts=policy_conflicts, fact_refs=deepcopy(display_refs),
+                host_facts=deepcopy(output['host_facts']), basis=[], basis_status='未引用指南', gap_reasons=conflicts))
+            if conflicts:
+                output['checks'][-1].update(verdict='需人工', assessability='missing')
+            continue
+        if candidate is None:
+            candidate = dict(check_key=key, verdict='需人工', assessability='not_checked',
+                reason='该维度未获得模型判断', recommendation='', basis=[], gap_reason='')
+            repairs.append(key + ':missing_dimension_isolated')
+        if policy_conflicts and key not in drafts:
+            candidate = deepcopy(candidate)
+            candidate['model_policy_conflicts'] = policy_conflicts
+            candidate['model_host_conflict'] = True
+            candidate['reason'] = '模型事实陈述与宿主不一致，以宿主附列的供药天数、分类和确定诊断为准。'
+        reasons = list(conflicts)
+        basis, check_repairs = [], []
+        for claim in candidate.get('basis', []):
+            if not isinstance(claim, dict) or not isinstance(claim.get('quote'), str):
+                check_repairs.append('invalid_basis_ignored')
+                continue
+            ref = claim.get('source_ref')
+            ref = ref.strip() if isinstance(ref, str) else ''
+            mapped = citation_refs.get(ref, set())
+            if len(mapped) == 1: ref = next(iter(mapped))
+            matched = next((m for t in served.get(ref, []) if (m := match_delivered_quote(claim['quote'], t))), None)
+            if not matched:
+                # Citation formatting may be repaired only by one unambiguous
+                # quote match against this prescription's bound deliveries.
+                matches = [(r, m) for r, texts in served.items() for t in texts
+                           if (m := match_delivered_quote(claim['quote'], t))]
+                refs = {r for r, _ in matches}
+                if len(refs) == 1:
+                    ref, matched = matches[0]
+                    check_repairs.append('basis_source_ref_repaired')
+                else:
+                    check_repairs.append('invalid_basis_ignored')
+                    continue
+            receipt = registry.get(ref)
+            if not receipt.document_name or receipt.page_no is None:
+                check_repairs.append('basis_location_unavailable')
+                continue
+            quote, mode = matched
+            if quote != claim['quote']: check_repairs.append('basis_quote_' + mode)
+            entry = dict(source_ref=ref, quote=quote, document_id=receipt.document_id,
+                document_name=receipt.document_name, page_no=receipt.page_no, chunk_id=receipt.chunk_id,
+                parse_run_id=receipt.parse_run_id, projection_id=receipt.projection_id, origin_run_id=receipt.origin_run_id)
+            if entry not in basis: basis.append(entry)
+        if candidate['verdict'] == '不合理' and not basis:
+            reasons.append('依据未核实')
+        # A model's explicit manual verdict is retained, not induced by optional fields.
+        if candidate['verdict'] == '需人工':
+            reasons.append('model_manual_assessment' if by_key.get(key) else 'required_check_missing')
+        checked = {k: deepcopy(v) for k,v in candidate.items() if k not in {'fact_refs', 'basis'}}
+        checked.update(issue_type=key, medication_ids=sorted(required_medication_ids(prescription, key)),
+            fact_refs=deepcopy(display_refs), host_facts=deepcopy(output['host_facts']), basis=basis,
+            basis_status='依据未核实' if '依据未核实' in reasons else '已引用指南' if basis else '未引用指南',
+            gap_reasons=sorted(set(reasons)), io_repairs=sorted(set(check_repairs)))
+        # assessment/conflict fields are annotations, never additional downgrade gates.
+        checked['model_reported_conflict'] = bool(checked.get('conflict'))
+        checked['conflict'] = False
+        checked['assessability'] = 'missing' if reasons else 'checked'
+        if reasons: checked['verdict'] = '需人工'
+        if '依据未核实' in reasons: checked['reason'] = '依据未核实；' + checked['reason']
+        for field in ('reason', 'recommendation'):
+            if len(checked[field]) > TEXT_RUNAWAY_GUARD_CHARS:
+                checked[field] = checked[field][:TEXT_RUNAWAY_GUARD_CHARS-len(TEXT_TRUNCATION_MARKER)] + TEXT_TRUNCATION_MARKER
+                checked[field + '_truncated'] = True
+        output['checks'].append(checked)
+    output.update(execution_status='succeeded', verdict=aggregate_prescription_verdict(output['checks']),
+        assessability='missing' if any(c['verdict'] == '需人工' for c in output['checks']) else 'checked')
+    return output
+
+
+def host_policy_conflicts(candidate, policy):
+    """Recognize only literal assertions of computed days/classification."""
+    import re
+    from decimal import Decimal
+    codes = set()
+    text = candidate['reason']
+    duration = policy['duration_policy']
+    supplies = duration['ppi_supplies']
+    if len(supplies) == 1 and supplies[0]['supply_status'] == 'computed':
+        for match in re.finditer(r'(?:本处方|本方|实际)?供药(?:天数)?(?:为|是|[:：])?\s*(\d+(?:\.\d+)?)\s*(?:日|天)', text):
+            if Decimal(match[1]) != Decimal(supplies[0]['supply_days']):
+                codes.add('model_supply_days_conflict')
+    classification = duration['effective_classification']
+    if classification in {'acute', 'chronic'}:
+        asserted = re.findall(r'(?:本处方|本方|本例)(?:属于|属|为|是)(?:PPI)?(?:针对)?(急性|慢性)', text)
+        if any(('acute' if a == '急性' else 'chronic') != classification for a in asserted):
+            codes.add('model_duration_classification_conflict')
+    for diagnosis in policy['excluded_diagnoses']:
+        stripped = diagnosis['text']
+        for marker in diagnosis['markers']: stripped = stripped.replace(marker, '')
+        stripped = stripped.strip('（）() ')
+        if stripped and re.search(r'确诊\s*' + re.escape(stripped), text) and not any(stripped in d for d in policy['eligible_diagnoses']):
+            codes.add('model_uncertain_diagnosis_confirmed_conflict')
+    return sorted(codes)
