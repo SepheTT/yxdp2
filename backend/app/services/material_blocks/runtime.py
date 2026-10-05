@@ -768,8 +768,16 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         steps.append(dict(step='material_medication_kb_delivery', omitted=kb_omissions,
             delivered=[dict(entry_ids=p['entry_ids'], count=len(p['payload']['results']),
                 sections=[dict(doc_id=h['doc_id'],page_no=h.get('page_no'),section_name=h['section_name'],complete=h.get('section_complete',False)) for h in p['payload']['results'] if h.get('section_name')]) for p in supplemental]))
+        from app.services.material_blocks.label_coverage import summarize
+        try:
+            label_summary = summarize(delivery.expected, kb_candidates, actual_kb,
+                                      actual_kb_omissions, delivery.expected_complete)
+        except Exception:
+            label_summary = dict(status='unavailable', warning='label_coverage_check_unavailable', advisory_only=True)
+        steps.append(dict(step='material_label_coverage', **label_summary))
         if final['status'] == 'success':
             report = final['output_object']
+            report['label_coverage_summary'] = label_summary
             for row in report['ledger']:
                 if row['verdict'] == 'not_checked' and 'dimensions' not in row:
                     row['dimensions'] = {key:dict(verdict='not_checked', reason='模型未判断') for key in gate.MEDICATION_CHECKS}

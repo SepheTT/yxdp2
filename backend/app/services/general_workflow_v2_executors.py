@@ -1058,6 +1058,10 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
                 if find_quota_error(exc): raise find_quota_error(exc)
                 logger.warning("workflow_v2 retrieval call failed on %s: %s", node_id, exc)
                 raise NodeFailure("workflow_retrieval_unavailable", "知识检索暂时不可用", retryable=True) from exc
+    retrieval_health = [dict(status='failed' if p.get('error') else p.get('retrieval_status', 'unknown'),
+        semantic_attempted=(p.get('retrieval_trace') or {}).get('semantic_attempted'),
+        semantic_degraded=any(str(code).startswith('semantic_') for code in p.get('limitations', [])))
+        for p in payloads]
     failed = [str(payload.get("error_code") or payload.get("error"))[:80] for payload in payloads if payload.get("error")]
     if failed:
         # One failing query group must not fail the whole item: keep the other
@@ -1173,7 +1177,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             "scope_count": len(doc_ids),
             "hit_count": len(hits),
             "source_ref_count": len(refs),
-            **({'query_count': len(payloads), 'article19_fallback': article19_status} if ctx.table_item is not None else {}),
+            **({'query_count': len(payloads), 'retrieval_health': retrieval_health, 'article19_fallback': article19_status} if ctx.table_item is not None else {}),
             **({'policy_evidence_fallback': policy_evidence_status} if ctx.table_item is not None and content_at_least(content_version, 4) else {}),
             # Candidate hits stay visible in the step detail; whether the answer
             # adopted them is a separate fact recorded on the LLM/output nodes.
@@ -2389,7 +2393,10 @@ def exec_table_review_result(ctx, node, resolver):
         failure = NodeFailure('workflow_table_result_invalid', '处方初评协议不可用')
         failure.rejection_diagnostics = [{'code': 'contract_internal_invalid', 'path': '/'}]
         raise failure from exc
-    return NodeResult(outputs={'object': RuntimeValue(canonical)}, trace={'item_count': 1})
+    from app.services.evidence_miss_guards import annotate_result
+    annotate_result(canonical, prescription, ctx.table_deliveries, ctx.registry, ctx.parent_run_id, content_version)
+    return NodeResult(outputs={'object': RuntimeValue(canonical)}, trace={'item_count': 1,
+        'key_basis_coverage': canonical['key_basis_coverage']})
 
 
 NODE_EXECUTORS: dict[str, Callable[..., NodeResult]] = {
