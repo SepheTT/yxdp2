@@ -15,7 +15,7 @@ def import_draft(conn, *, user_id, doc_ids, skill_code):
     if actor.role != 'admin': raise ValueError('admin_required')
     if fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_code=%s', (skill_code,)):
         raise ValueError('skill_code_exists_choose_another')
-    definition = fixed_definition(doc_ids)
+    definition = fixed_definition(doc_ids, content_version="v3")
     resolver = DbDependencyResolver(conn, user_id=user_id, is_admin=True)
     for doc_id in doc_ids: resolver._readable_document(doc_id)
     sid = create_skill(conn, {'skill_name': 'PPI处方表点评（模型初评）', 'skill_code': skill_code,
@@ -23,7 +23,7 @@ def import_draft(conn, *, user_id, doc_ids, skill_code):
         'skill_scope': 'general', 'skill_kind': 'workflow', 'domain_engine': 'general',
         'owner_user_id': user_id, 'updated_by': user_id, 'visibility_scope': 'user'})
     for doc_id in sorted(set(doc_ids)): bind_existing_doc(conn, sid, doc_id)
-    vid = create_skill_version(conn, sid, {'version_label': 'ppi-clinical-policy-20261005', 'runtime_mode': 'workflow',
+    vid = create_skill_version(conn, sid, {'version_label': 'ppi-io-control-20261005-r2', 'runtime_mode': 'workflow',
         'workflow_definition': definition, 'clinical_intent': '逐处方PPI模型初评，待药师审核',
         'input_schema': {'fields': definition['nodes'][0]['config']['fields']},
         'output_schema': {}, 'updated_by': user_id}, caller_is_admin=True, caller_user_id=user_id)
@@ -36,7 +36,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--admin-user-id', required=True)
     parser.add_argument('--doc-id', action='append', required=True)
-    parser.add_argument('--skill-code', default='ppi_review_workflow_v1')
+    parser.add_argument('--skill-code', default='ppi_review_io_control_20261005_r2')
     args = parser.parse_args()
     with get_conn() as conn:
         result = import_draft(conn, user_id=args.admin_user_id, doc_ids=args.doc_id, skill_code=args.skill_code)
