@@ -619,7 +619,7 @@ class TestChatFastPathConsumption(unittest.TestCase):
                 result = _load_attachment_contents(conn, ["f1"], user_id="u1")
 
         self.assertEqual(result[0]["content_truncated"], "full disk content")
-        mock_read.assert_called_once_with(mock_rows[0], file_id="f1")
+        mock_read.assert_called_once_with(mock_rows[0], file_id="f1", safety_metadata={})
 
     def test_fallback_to_disk_when_no_inline_context(self):
         from app.api.v1.chat import _load_attachment_contents
@@ -639,7 +639,7 @@ class TestChatFastPathConsumption(unittest.TestCase):
 
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["content_truncated"], "disk content")
-        mock_read.assert_called_once_with(mock_rows[0], file_id="f1")
+        mock_read.assert_called_once_with(mock_rows[0], file_id="f1", safety_metadata={})
 
     def test_empty_string_inline_context_falls_back_to_disk(self):
         """Empty string inline_context should be treated same as None."""

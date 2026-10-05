@@ -41,7 +41,10 @@ EXPECTED_SANDBOX_TOOL_SCHEMAS = [
                 "type": "object",
                 "properties": {
                     "path": {"type": "string"},
-                    "content": {"type": "string"},
+                    "content": {
+                        "type": "string", "maxLength": 4000,
+                        "description": "UTF-8 text for this chunk. Keep each call at or below 4000 characters and use append=true for later chunks.",
+                    },
                     "overwrite": {"type": "boolean", "default": True},
                     "append": {
                         "type": "boolean",

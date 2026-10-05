@@ -11,7 +11,8 @@ from app.services.patient_record_sourceqa_enhanced import _candidate_from_answer
 from backend.tests.unit.test_patient_record_sourceqa_enhanced_fix4 import runtime, unit
 
 
-RESULTS = Path(__file__).resolve().parents[3] / 'tasks/patient-record-platform/evidence/p2-sourceqa-degrade/results'
+from tests.support.real_recording import REAL_EVIDENCE, require_real_recording
+RESULTS = REAL_EVIDENCE / 'p2-sourceqa-degrade/results'
 REAL_CASES = ('Q05-r1', 'Q05-r2', 'Q07-r1', 'Q07-r2', 'Q10-r1', 'Q10-r2',
               'Q24-r1', 'Q24-r2', 'Q20-r2')
 CITATION = re.compile(r'\[(S[1-9][0-9]*)\]')
@@ -37,7 +38,7 @@ class BoundedCandidate(unittest.TestCase):
     def test_saved_real_answer_bodies(self):
         for name in REAL_CASES:
             with self.subTest(name=name):
-                body = json.loads((RESULTS / f'{name}.json').read_text())['result']['result']['answer_body']
+                body = json.loads(require_real_recording(RESULTS / f'{name}.json').read_text())['result']['result']['answer_body']
                 self.assert_reviewable(body)
 
     def test_citation_dense_single_line_and_inherited_uncited_text(self):

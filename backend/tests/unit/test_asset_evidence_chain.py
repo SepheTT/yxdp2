@@ -31,6 +31,7 @@ class AssetEvidenceChainTests(unittest.TestCase):
             "trigger_conditions": [],
         }
         state = {
+            "run_id": "synthetic-review-run",
             "flags": {},
             "findings": [finding],
             "skill_ids_used": ["skill-with-citation"],
@@ -38,6 +39,7 @@ class AssetEvidenceChainTests(unittest.TestCase):
                 "strict_mode": True,
                 "_accessible_kb_doc_ids": ["asset-doc-1"],
             },
+            "user_id": "test-reviewer",
             "rule_citation_registry_bundle": {
                 PPI_REVIEW_TYPE: {
                     "asset_rule_citation_v1": [
@@ -53,7 +55,7 @@ class AssetEvidenceChainTests(unittest.TestCase):
             },
         }
 
-        with patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path", return_value="mock"), patch(
+        with patch(
             "app.graph.nodes.retrieve_evidence.check_kb_readiness",
             return_value={"ready": True, "detail": "", "reason": ""},
         ), patch(

@@ -823,16 +823,12 @@ class ReasoningUnitWorkbenchFixTests(unittest.TestCase):
         from app.llm.registry_runtime import ChatCompletionTarget
         from app.graph.nodes.run_reasoning_units import run_reasoning_units
 
-        settings = SimpleNamespace(
-            llm_enabled=True,
-            llm_mock_mode=False,
-            llm_api_key="sk-test",
-            llm_temperature=0.0,
-            llm_timeout_seconds=1,
-            llm_retry_attempts=0,
-            llm_retry_backoff_seconds=0.01,
-            model_registry_enabled="false",
-        )
+        from dataclasses import replace
+        from app.core.config import get_settings
+        settings = replace(get_settings(), llm_enabled=True, llm_mock_mode=False,
+                           llm_api_key="sk-test", llm_temperature=0.0,
+                           llm_timeout_seconds=1, llm_retry_attempts=0,
+                           llm_retry_backoff_seconds=0.01, model_registry_enabled="false")
 
         class FakeResponse:
             status_code = 200

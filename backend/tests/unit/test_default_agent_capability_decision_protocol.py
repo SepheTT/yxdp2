@@ -763,8 +763,10 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
             {"skill_ids": ["skill-2"], "reason": "confirmation_required"}
         )
 
-        self.assertEqual(selection.payload["code"], "requested_skill_target_mismatch")
-        self.assertTrue(ctx.capability_decision_state.terminal)
+        self.assertEqual(selection.payload["code"], "requested_skill_target_required")
+        self.assertEqual(selection.payload["skill_id"], "skill-1")
+        self.assertEqual(selection.payload["control"], "continue")
+        self.assertFalse(ctx.capability_decision_state.terminal)
 
         other_ctx = _dispatch_ctx()
         other_ctx.capability_decision_state.set_frozen_target(target)

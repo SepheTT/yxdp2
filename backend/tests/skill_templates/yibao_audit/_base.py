@@ -7,7 +7,7 @@ SCRIPTS = REPO / "backend/app/data/skill_templates/yibao_appeal/scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-import fixtures  # noqa: E402  (backend/tests/skill_templates/yibao_audit/fixtures.py 同目录)
+from . import fixtures  # noqa: E402  (backend/tests/skill_templates/yibao_audit/fixtures.py 同目录)
 
 SKILL_MODULES = ["appeal_utils", "patient_db", "rule_db", "resolve_context",
                  "match_rules", "evaluate_deterministic", "collect_evidence",

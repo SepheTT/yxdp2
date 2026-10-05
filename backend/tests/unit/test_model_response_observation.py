@@ -47,7 +47,7 @@ class ResponseObservationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_complete_and_truncated_standard_arguments_distinguished_without_repair(self):
         for arguments,status in [('{"action":"stop"}','object'),('{"action":','invalid_or_incomplete')]:
-            events,obs=await self.run_stream({'delta':{'tool_calls':[{'index':0,'id':'c1','function':{'name':'check','arguments':arguments}}]},'finish_reason':'length'})
+            events,obs=await self.run_stream({'delta':{'tool_calls':[{'index':0,'id':'c1','function':{'name':'check','arguments':arguments}}]},'finish_reason':'tool_calls' if status=='object' else 'length'})
             self.assertEqual(status,obs['response_shape']['standard_tool_calls'][0]['json_status'])
             self.assertEqual(arguments,obs['response_shape']['standard_tool_calls'][0]['arguments'])
             self.assertEqual(status=='object',any(e.type=='tool_call_done' for e in events))

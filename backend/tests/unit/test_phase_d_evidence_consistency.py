@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.support.retrieval_gateway_fixture import GatewaySearchMock
+
 import sys
 import unittest
 from pathlib import Path
@@ -11,17 +13,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 class TestEvidenceCoverageWarning(unittest.TestCase):
     @patch("app.graph.nodes.retrieve_evidence.llm_rerank_evidence")
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_documents", new_callable=GatewaySearchMock)
     @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
     @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
     @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
     @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
-    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
+
     @patch("app.graph.nodes.retrieve_evidence.get_settings")
     def test_warns_when_bindings_exist_but_no_kb_hits(
         self,
         mock_get_settings,
-        mock_choose_path,
+
         mock_index_case_chunks,
         mock_check_kb_ready,
         mock_list_bound_doc_ids,
@@ -32,7 +34,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
 
         mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
-        mock_choose_path.return_value = "pg_qdrant"
+
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False, require_searchable=False: ["doc-kb-1"]
         mock_search_case.return_value = [
@@ -50,6 +52,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
         mock_rerank.return_value = ({"selected_chunk_ids": ["case-1"], "rationale": "use case"}, {"task": "rerank"})
 
         state = {
+            "user_id": "test-reviewer",
             "run_id": "run-1",
             "chunks": [],
             "skill_ids_used": ["skill-1"],
@@ -80,17 +83,17 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
         mock_index_case_chunks.assert_called_once()
 
     @patch("app.graph.nodes.retrieve_evidence.llm_rerank_evidence")
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_documents", new_callable=GatewaySearchMock)
     @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
     @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
     @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
     @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
-    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
+
     @patch("app.graph.nodes.retrieve_evidence.get_settings")
     def test_no_warning_when_kb_hits_exist(
         self,
         mock_get_settings,
-        mock_choose_path,
+
         mock_index_case_chunks,
         mock_check_kb_ready,
         mock_list_bound_doc_ids,
@@ -101,7 +104,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
 
         mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
-        mock_choose_path.return_value = "pg_qdrant"
+
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False, require_searchable=False: ["doc-kb-1"]
         mock_search_case.return_value = [
@@ -132,6 +135,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
         )
 
         state = {
+            "user_id": "test-reviewer",
             "run_id": "run-2",
             "chunks": [],
             "skill_ids_used": ["skill-1"],
@@ -158,17 +162,17 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
         self.assertGreater(int(trace.get("skill_kb_hit_count") or 0), 0)
 
     @patch("app.graph.nodes.retrieve_evidence.llm_rerank_evidence")
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_documents", new_callable=GatewaySearchMock)
     @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
     @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
     @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
     @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
-    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
+
     @patch("app.graph.nodes.retrieve_evidence.get_settings")
     def test_case_fallback_search_used_when_primary_case_query_misses(
         self,
         mock_get_settings,
-        mock_choose_path,
+
         mock_index_case_chunks,
         mock_check_kb_ready,
         mock_list_bound_doc_ids,
@@ -179,7 +183,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
 
         mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
-        mock_choose_path.return_value = "pg_qdrant"
+
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False, require_searchable=False: ["doc-kb-1"]
 
@@ -215,6 +219,7 @@ class TestEvidenceCoverageWarning(unittest.TestCase):
         )
 
         state = {
+            "user_id": "test-reviewer",
             "run_id": "run-2b",
             "chunks": [],
             "skill_ids_used": ["skill-1"],
@@ -284,6 +289,7 @@ class TestFindingIdResilience(unittest.TestCase):
         )
 
         state = {
+            "user_id": "test-reviewer",
             "review_types": ["stroke_medication_review"],
             "skill_dsl_bundle": {
                 "stroke_medication_review": {
@@ -312,17 +318,17 @@ class TestFindingIdResilience(unittest.TestCase):
         self.assertTrue(finding_id.startswith("stroke_medication_review::rule_antiplatelet::"))
 
     @patch("app.graph.nodes.retrieve_evidence.llm_rerank_evidence")
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_documents", new_callable=GatewaySearchMock)
     @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
     @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
     @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
     @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
-    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
+
     @patch("app.graph.nodes.retrieve_evidence.get_settings")
     def test_retrieve_evidence_backfills_missing_finding_id(
         self,
         mock_get_settings,
-        mock_choose_path,
+
         mock_index_case_chunks,
         mock_check_kb_ready,
         mock_list_bound_doc_ids,
@@ -333,7 +339,7 @@ class TestFindingIdResilience(unittest.TestCase):
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
 
         mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
-        mock_choose_path.return_value = "pg_qdrant"
+
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.side_effect = lambda conn, skill_ids, include_all_bound=False, require_searchable=False: ["doc-kb-1"]
         mock_search_case.return_value = [
@@ -361,6 +367,7 @@ class TestFindingIdResilience(unittest.TestCase):
         mock_rerank.return_value = ({"selected_chunk_ids": ["case-1", "kb-1"], "rationale": "ok"}, {"task": "rerank"})
 
         state = {
+            "user_id": "test-reviewer",
             "run_id": "run-3",
             "chunks": [],
             "skill_ids_used": ["skill-1"],
@@ -456,6 +463,7 @@ class TestCoverageRecovery(unittest.TestCase):
         ]
 
         state = {
+            "user_id": "test-reviewer",
             "review_types": ["stroke_medication_review"],
             "skill_dsl_bundle": {"stroke_medication_review": {"rules": decision_rules}},
             "patient_facts": {"document_profile": {"medication_names": ["阿司匹林", "氯吡格雷", "阿托伐他汀"]}},
@@ -511,6 +519,7 @@ class TestFallbackDiagnostics(unittest.TestCase):
         ]
 
         state = {
+            "user_id": "test-reviewer",
             "review_types": ["stroke_medication_review"],
             "skill_dsl_bundle": {
                 "stroke_medication_review": {
@@ -568,6 +577,7 @@ class TestWorkflowEvidenceIdPersistence(unittest.TestCase):
         from app.graph.workflow import ReviewWorkflow
 
         state = {
+            "user_id": "test-reviewer",
             "run_id": "run-x",
             "findings": [
                 {
@@ -716,6 +726,7 @@ class TestDualSourceEvidenceGate(unittest.TestCase):
         from app.graph.nodes.aggregate_findings import aggregate_findings
 
         state = {
+            "user_id": "test-reviewer",
             "findings": [
                 {
                     "finding_id": "f-agg-1",

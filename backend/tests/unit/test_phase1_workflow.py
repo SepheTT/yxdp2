@@ -5,6 +5,8 @@ import sys
 import tempfile
 import unittest
 import uuid
+from unittest.mock import patch
+import fitz
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -15,6 +17,7 @@ from app.graph.nodes.bind_evidence import bind_evidence_node
 from app.schemas.reviews import CreateReviewRequest
 from app.services.bootstrap import ensure_seed_data
 from app.services.review_service import create_review
+from tests.support.pg_temp_schema import set_up_temp_pg_schema, tear_down_temp_pg_schema
 
 _TEST_FIXTURE_OWNER = "test-phase1-fixture"
 
@@ -24,6 +27,7 @@ class Phase1WorkflowTests(unittest.TestCase):
         self.tmp_dir = tempfile.TemporaryDirectory()
         root = Path(self.tmp_dir.name)
 
+        self._orig_storage = os.environ.get("STORAGE_ROOT")
         self._orig_mock = os.environ.get("LLM_MOCK_MODE")
         os.environ["LLM_MOCK_MODE"] = "true"
         os.environ["STORAGE_ROOT"] = str(root / "storage")
@@ -31,64 +35,50 @@ class Phase1WorkflowTests(unittest.TestCase):
 
         self._created_file_ids: list[str] = []
 
-        init_db()
+        parser_policy = patch("app.services.system_settings_service.get_kb_default_pdf_parse_strategy", return_value="fast")
+        parser_policy.start()
+        self.addCleanup(parser_policy.stop)
+        set_up_temp_pg_schema(self, prefix="test_phase1_workflow")
+        self._orig_pg_schema = os.environ.get("PG_SCHEMA")
+        os.environ["PG_SCHEMA"] = self.schema
+        get_settings.cache_clear()
+        from app.retrieval import pg_fts
+        self._orig_fts_verified = pg_fts._schema_verified
+        pg_fts._schema_verified = False
         with get_conn() as conn:
             ensure_seed_data(conn)
             conn.commit()
 
     def tearDown(self) -> None:
         try:
-            self._cleanup_fixture_rows()
+            tear_down_temp_pg_schema(self)
+            from app.retrieval import pg_fts
+            pg_fts._schema_verified = self._orig_fts_verified
+            if self._orig_pg_schema is None:
+                os.environ.pop("PG_SCHEMA", None)
+            else:
+                os.environ["PG_SCHEMA"] = self._orig_pg_schema
         finally:
             if self._orig_mock is None:
                 os.environ.pop("LLM_MOCK_MODE", None)
             else:
                 os.environ["LLM_MOCK_MODE"] = self._orig_mock
+            if self._orig_storage is None:
+                os.environ.pop("STORAGE_ROOT", None)
+            else:
+                os.environ["STORAGE_ROOT"] = self._orig_storage
             get_settings.cache_clear()
             self.tmp_dir.cleanup()
-
-    def _cleanup_fixture_rows(self) -> None:
-        # Cascade-delete review_cases / runs / findings / audit_runs that
-        # reference the test fixture files, then the files themselves.
-        # Tests use a shared PostgreSQL DB, so without this they accumulate
-        # orphan rows across runs.
-        if not self._created_file_ids:
-            return
-        with get_conn() as conn:
-            case_ids = [
-                r["case_id"] for r in fetch_all(
-                    conn,
-                    "SELECT DISTINCT case_id FROM review_case_files WHERE file_id = ANY(%s)",
-                    (self._created_file_ids,),
-                )
-            ]
-            run_ids = [
-                r["run_id"] for r in fetch_all(
-                    conn,
-                    "SELECT run_id FROM review_runs WHERE case_id = ANY(%s)",
-                    (case_ids,),
-                )
-            ] if case_ids else []
-            for table, where, params in (
-                ("findings", "run_id = ANY(%s)", (run_ids,)),
-                ("audit_runs", "run_id = ANY(%s)", (run_ids,)),
-                ("case_structured_facts", "case_id = ANY(%s)", (case_ids,)),
-                ("review_runs", "case_id = ANY(%s)", (case_ids,)),
-                ("review_case_files", "case_id = ANY(%s)", (case_ids,)),
-                ("review_cases", "case_id = ANY(%s)", (case_ids,)),
-                ("files", "file_id = ANY(%s)", (self._created_file_ids,)),
-            ):
-                if not params[0]:
-                    continue
-                execute(conn, f"DELETE FROM {table} WHERE {where}", params)
-            conn.commit()
 
     def _insert_file(self, name: str, content: str) -> str:
         file_id = str(uuid.uuid4())
         settings = get_settings()
         path = settings.uploads_dir / f"{file_id}.pdf"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        with fitz.open() as pdf:
+            page = pdf.new_page()
+            page.insert_text((72, 72), content + "\n" + "Synthetic document text without asserted clinical facts.\n" * 4)
+            pdf.save(path)
 
         with get_conn() as conn:
             execute(

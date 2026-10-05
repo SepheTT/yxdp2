@@ -105,7 +105,7 @@ class TestCanonicalRealKbGate(unittest.TestCase):
         f = self._gate([{"source_type": "kb", "doc_title": self.doc_title,
                          "quote_text": "这是知识库里根本不存在的伪造原文片段XYZ", "ref_id": self.ref_id}])
         self.assertEqual(f["status"], "blocked")
-        self.assertEqual(f["gate_reason"], "G2_quote_mismatch")
+        self.assertEqual(f["gate_reason"], "invalid_citation")
 
 
 @unittest.skipUnless(_KB.is_file(), "real distilled KB not present")

@@ -90,17 +90,20 @@ class ExternalBatchReadinessServiceTests(unittest.TestCase):
         self.assertIn("setup_options", item)
         self.assertIsNone(item["setup_options"])
 
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
     @patch("app.services.external_skill_exposure_readiness_service.validate_facade_user")
     @patch("app.services.external_skill_exposure_readiness_service.fetch_all")
-    def test_readiness_list_uses_list_query_and_batches_tenant_setup(self, mock_fetch_all, mock_validate_user):
+    def test_readiness_list_uses_list_query_and_batches_tenant_setup(self, mock_fetch_all, mock_validate_user, mock_fetch_one):
         from app.services.external_skill_exposure_readiness_service import list_external_exposure_readiness
 
-        mock_fetch_all.side_effect = [
-            [_skill_row()],
-            [{"installed_skill_id": "11111111-1111-4111-8111-111111111111"}],
-            [],
-            [],
-        ]
+        def rows(conn, sql, *args):
+            if "WITH latest_published AS" in sql:
+                return [_skill_row()]
+            if "FROM skill_installs" in sql:
+                return [{"install_id": "install-1", "install_user_id": "external_facade:hospital-a", "installed_version_id": _skill_row()["skill_version_id"], "pin_version": False}]
+            return []
+        mock_fetch_all.side_effect = rows
+        mock_fetch_one.side_effect = lambda conn, sql, *a: {**_skill_row(), "status": "published", "skill_scope": "general", "visibility_scope": "shared"} if "FROM skills" in sql else _skill_row() if "FROM skill_versions" in sql else None
         mock_validate_user.return_value = {"user_id": "external_facade:hospital-a", "role": "member", "is_active": True}
 
         result = list_external_exposure_readiness(
@@ -117,7 +120,7 @@ class ExternalBatchReadinessServiceTests(unittest.TestCase):
         self.assertIn("s.status IN ('published', 'active')", first_sql)
         self.assertIn("s.capability_type = %s", first_sql)
         combined_sql = "\n".join(call.args[1] for call in mock_fetch_all.call_args_list)
-        self.assertIn("installed_skill_id = ANY(%s)", combined_sql)
+        self.assertIn("installed_skill_id = %s", combined_sql)
         self.assertIn("external_skill_id = ANY(%s)", combined_sql)
 
 

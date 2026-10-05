@@ -334,7 +334,7 @@ class CanonicalIngestFenceWiringTests(unittest.TestCase):
         def _resolve(*_args, **kwargs):
             resolve_kwargs.update(kwargs)
             trace.append("resolve_parse_run")
-            return "run-1", {"document_ir": {"ir_hash": "ir-1"}}, True
+            return "run-1", {"document_ir": {"ir_hash": "ir-1"}}, True, "synthetic-parse-fact-hash"
 
         with patch.object(requests, "LeaseHeartbeat", _StubHeartbeat), \
              patch.object(requests, "record_stage", return_value={}), \
@@ -364,6 +364,7 @@ class CanonicalIngestFenceWiringTests(unittest.TestCase):
              patch.object(canonical, "activate_parse_run", side_effect=_step(
                  "activate", {
                      "availability_state": "ready",
+                     "excluded_page_numbers": [],
                      "active_parse_run_id": "run-1",
                      "document_knowledge_reconciliation": {"status": "no_candidate"},
                  })):

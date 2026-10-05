@@ -33,6 +33,21 @@ def _run_cli(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
     )
 
 
+
+_fixture_root = None
+
+def setUpModule():
+    global _fixture_root, PPI_RUN_DIR, ANTI_SEIZURE_RUN_DIR
+    from tests.support.workbench_fixture import build_run
+    _fixture_root = tempfile.TemporaryDirectory(prefix="testdebt-workbench-")
+    root = Path(_fixture_root.name)
+    PPI_RUN_DIR = build_run(root / "ppi", doc_type="expert_consensus")
+    ANTI_SEIZURE_RUN_DIR = build_run(root / "guideline", doc_type="guideline")
+
+def tearDownModule():
+    if _fixture_root is not None:
+        _fixture_root.cleanup()
+
 class DocumentDistillationWorkbenchTests(unittest.TestCase):
     def test_workbench_code_is_artifact_only_and_does_not_import_database_helpers(self) -> None:
         for path in [WORKBENCH_SCRIPT, COMPAT_SCRIPT, SERVICE_PATH]:
@@ -179,6 +194,8 @@ class DocumentDistillationWorkbenchTests(unittest.TestCase):
             self.assertGreater(quality["hard_gates"]["support_only_hard_finding_violation_count"], 0)
 
     def test_local_only_real_run_directories_are_not_tracked_by_git(self) -> None:
+        if not (ROOT / ".git").exists():
+            self.skipTest("git archive has no index; private-recording tracking check requires a checkout")
         result = subprocess.run(
             [
                 "git",
