@@ -72,11 +72,11 @@ def model_result_schema(*, legacy=False, content_version="v1"):
             properties.pop(name)
         properties['fact_refs']['items']['properties'].pop('quote')
         properties['fact_refs']['description'] = '仅引用本处方[F编号]；宿主绑定原单元格，编号无效降为需人工'
-    if content_version in {'v3', 'v4'}:
+    if content_version in {'v3', 'v4', 'v5'}:
         properties.pop('fact_refs', None)
         check['required'] = ['check_key', 'verdict']
         properties['basis']['description'] = '不合理须引用本处方交付的文档、页码及原文；宿主解析出处'
-    if content_version == 'v4':
+    if content_version in {'v4', 'v5'}:
         envelope['checks'].pop('maxItems', None)
         for field in properties.values():
             field.pop('maxItems', None)
@@ -86,7 +86,7 @@ def model_result_schema(*, legacy=False, content_version="v1"):
 
 def table_review_result_prompt(content_version="v1"):
     """Generated at the host boundary, without changing frozen skill hashes."""
-    if content_version in {'v3', 'v4'}:
+    if content_version in {'v3', 'v4', 'v5'}:
         return '\n[处方初评宿主契约]\n' + json.dumps(model_result_schema(content_version=content_version), ensure_ascii=False) + (
             '\n直接返回checks数组对象。逐维度作判断，维度为check_key，判定为verdict，说明为reason。'
             '宿主附诊断、全部药品行、年龄和供药天数，无需输出事实编号或选择事实。'
@@ -159,7 +159,7 @@ def _syntax_diagnostics(value, schema, *, downgrade_claims=False):
 
 
 def decode_table_review_result(result, *, content_version="v1"):
-    if content_version in {"v3", "v4"}:
+    if content_version in {"v3", "v4", "v5"}:
         from app.services.ppi_io_control import repair_result_structure
         repaired = repair_result_structure(result)
         if isinstance(repaired, dict) and isinstance(repaired.get("checks"), list):
@@ -297,7 +297,7 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
     if not prescription["ppi_medication_ids"]:
         output["execution_status"] = "skipped_no_ppi"
         return output
-    if content_version in {'v3', 'v4'}:
+    if content_version in {'v3', 'v4', 'v5'}:
         from app.services.ppi_io_control import validate_io_result
         return validate_io_result(prescription, model_result, output=output, run_id=run_id,
             registry=registry, deliveries=deliveries, allowed_document_ids=allowed_document_ids, content_version=content_version)

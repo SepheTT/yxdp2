@@ -40,7 +40,7 @@ def fixed_definition(doc_ids, *, content_version='v2'):
               'basis([{source_ref,quote}]),gap_reason,conflict(布尔)。必须覆盖这些检查：'
               + ','.join(c['check_key'] for c in content['checks'])
               + '\n处方：{{prescription}}\n指南：{{guidelines}}')
-    if content_version in {'v3', 'v4'}:
+    if content_version in {'v3', 'v4', 'v5'}:
         prompt = ('按宿主诊断、全部药品行、年龄、供药天数及本次交付指南逐维度点评。'
                   '宿主确定性事实与规则以宿主为准；模型可以补理由，冲突只记录。'
                   '不合理必须有本次本处方交付指南的出处和原文。'
@@ -48,7 +48,8 @@ def fixed_definition(doc_ids, *, content_version='v2'):
                   '无需返回事实编号。必须检查：' + ','.join(c['check_key'] for c in content['checks'])
                   + '\n处方：{{prescription}}\n指南：{{guidelines}}')
     if content.get('institution_policy'):
-        prompt += '\n[版本冻结机构点评口径]\n' + json.dumps(content['institution_policy'], ensure_ascii=False, sort_keys=True)
+        options = {'separators': (',', ':')} if content_version == 'v5' else {}
+        prompt += '\n[版本冻结机构点评口径]\n' + json.dumps(content['institution_policy'], ensure_ascii=False, sort_keys=True, **options)
     body = [
         node('query', 'template_transform', {'template': '{{query}}', 'inputs': {'query': item(['query'])}}),
         node('guidelines', 'knowledge_retrieval', {'query_ref': ref('query', 'text'),
@@ -82,7 +83,7 @@ def definition_content_version(definition):
     try:
         iteration = next(n for n in definition['nodes'] if n['id'] == ITERATION_ID)
         retrieval = next(n for n in iteration['config']['body']['nodes'] if n['id'] == 'guidelines')
-        for version in ('v1', 'v2', 'v3', 'v4'):
+        for version in ('v1', 'v2', 'v3', 'v4', 'v5'):
             expected = fixed_definition([r['id'] for r in retrieval['config']['scope_refs'] if r['kind'] == 'document'],
                                         content_version=version)
             if compute_execution_definition_hash(definition) == compute_execution_definition_hash(expected):
@@ -100,7 +101,7 @@ def clinical_item(prescription, *, content_version='v1'):
                               for m in safe['medications'] if m['medication_id'] in safe['ppi_medication_ids']))
     query = ' '.join([safe['fields'].get('diagnoses', '')] + names + ['PPI 适应证 用法用量 疗程'])
     judgement = compact_judgement_material(safe)
-    if content_version in {'v3', 'v4'}:
+    if content_version in {'v3', 'v4', 'v5'}:
         from app.services.ppi_io_control import host_fact_display
         judgement = host_fact_display(prescription)
     from app.services.ppi_review_content import clinical_policy_facts
@@ -109,7 +110,7 @@ def clinical_item(prescription, *, content_version='v1'):
         # The compact prompt uses item-local aliases, never unresolvable host IDs.
         aliases = {r['ref_id']: f'[F{i}]' for i, r in enumerate(safe['cell_refs'].values(), 1)}
         for supply in policy_facts['duration_policy']['ppi_supplies']:
-            if content_version in {'v3', 'v4'}:
+            if content_version in {'v3', 'v4', 'v5'}:
                 supply.pop('input_refs', None)
             else:
                 supply['input_refs'] = [aliases[r] for r in supply['input_refs']]
