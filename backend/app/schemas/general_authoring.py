@@ -439,6 +439,12 @@ class SkillBriefOperation(BaseModel):
     operation_id: str = Field(min_length=1, max_length=160)
 
 
+class SkillBriefChild(BaseModel):
+    model_config = {"extra": "forbid"}
+    skill_id: str = Field(min_length=1)
+    skill_version_id: str = Field(min_length=1)
+
+
 class SkillBriefChoices(BaseModel):
     model_config = {"extra": "forbid"}
     object: Literal["single", "batch", "table", "question", "document"]
@@ -447,6 +453,7 @@ class SkillBriefChoices(BaseModel):
     multiple_steps: bool = Field(default=False, strict=True)
     operation: SkillBriefOperation | None = None
     template_variant: Literal["medication_review", "general_record_check"] | None = None
+    batch_child: SkillBriefChild | None = None
 
 
 class SkillBriefEditRequest(BaseModel):

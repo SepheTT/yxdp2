@@ -109,6 +109,25 @@ void (async () => {
   assert.equal(parseBriefExamples(draftBriefExamples).examples.length, 5);
   assert.throws(() => parseBriefExamples({ ...draftBriefExamples, examples: [draftBriefExamples.examples[0], draftBriefExamples.examples[0]] }), /重复/);
   assert.throws(() => parseBriefExamples({ ...draftBriefExamples, examples: [] }), /格式/);
-  await act(async () => { root.unmount(); }); container.remove();
+  await act(async () => { root.unmount(); });
+  const batchRoot = createRoot(container);
+  const { SkillBriefEditor } = require("./SkillBriefEditor");
+  let batchChoices: any = { object: null, source: "runtime", result: "text", multiple_steps: false };
+  const batchOptions = { ...options, objects: options.objects.map(o => o.id === "batch" ? { ...o, available: true } : o),
+    batch_children: [{ skill_id: "child", skill_version_id: "exact-child-v1", display_name: "已核对单份",
+      wrapper: { skill_id: "wrapper", skill_version_id: "exact-wrapper-v1" } }] };
+  const renderBatch = () => batchRoot.render(React.createElement(SkillBriefEditor, { value: "用户原文", onChange: () => undefined,
+    choices: batchChoices, onChoicesChange: (ch: any) => { batchChoices = ch; renderBatch(); }, options: batchOptions, examples: draftBriefExamples }));
+  await act(async () => { renderBatch(); });
+  await click("一批住院");
+  assert.equal(batchChoices.multiple_steps, true);
+  assert.equal(batchChoices.source, "records");
+  assert.equal(batchChoices.batch_child, null, "the program must not choose an asset for the user");
+  assert.equal((container.querySelector("#brief-child") as HTMLSelectElement).value, "");
+  await fill("#brief-child", "exact-child-v1");
+  assert.deepEqual(batchChoices.batch_child, { skill_id: "child", skill_version_id: "exact-child-v1" });
+  const reuse = [...container.querySelectorAll("a")].find(a => a.textContent?.includes("复用此流程"));
+  assert.equal(reuse?.getAttribute("href"), "/skills/wrapper/run?skill_version_id=exact-wrapper-v1");
+  await act(async () => { batchRoot.unmount(); }); container.remove();
   console.log("SkillBrief DOM: free text, append, platform choices, review, edit, explicit hash confirmation, example validation passed");
 })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -34,12 +34,13 @@ export function SkillBriefEditor({ value, onChange, choices, onChoicesChange, op
   }, [choices.object, examples]);
   const example = examples.examples.find(e => e.id === exampleId) ?? examples.examples[0];
   const selected = options?.objects.find(o => o.id === choices.object);
+  const selectedChild = options?.batch_children?.find(c => c.skill_version_id === choices.batch_child?.skill_version_id);
   const clinical = choices.object === "single" || choices.object === "batch";
   function chooseObject(object: SkillBriefChoices["object"]) {
     const clinical = object === "single" || object === "batch";
     onChoicesChange({ ...choices, object, source: clinical ? "records" : choices.source === "records" ? "runtime" : choices.source,
       result: clinical ? "report" : choices.result === "report" ? "text" : choices.result,
-      multiple_steps: clinical ? false : choices.multiple_steps, template_variant: null });
+      multiple_steps: object === "batch" ? true : clinical ? false : choices.multiple_steps, template_variant: null, batch_child: null });
   }
   function insertExample() {
     // Append, never replace existing writing or silently change platform choices.
@@ -68,6 +69,14 @@ export function SkillBriefEditor({ value, onChange, choices, onChoicesChange, op
           <select id="brief-template" className={selectClass} disabled={disabled} value={choices.template_variant ?? ""} onChange={e => onChoicesChange({ ...choices, template_variant: e.target.value as SkillBriefChoices["template_variant"] })}>
             <option value="">请选择</option>{options?.templates.filter(t => t.selectable).map(t => <option key={t.variant} value={t.variant ?? ""}>{t.label}{t.catalog_status === "trial" ? "（试用）" : ""}</option>)}
           </select></div> : null}
+        {choices.object === "batch" ? <div className="space-y-2"><Label htmlFor="brief-child">选择你已核对并发布的单份检查</Label>
+          <select id="brief-child" className={selectClass} disabled={disabled} value={choices.batch_child?.skill_version_id ?? ""} onChange={e => {
+            const child = options?.batch_children?.find(c => c.skill_version_id === e.target.value);
+            onChoicesChange({ ...choices, batch_child: child ? { skill_id: child.skill_id, skill_version_id: child.skill_version_id } : null });
+          }}><option value="">请选择精确版本</option>{options?.batch_children?.map(c => <option key={c.skill_version_id} value={c.skill_version_id}>{c.display_name} · {c.skill_version_id}</option>)}</select>
+          {selectedChild?.wrapper ? <p className="text-sm">已有精确匹配的已发布流程，优先<a className="underline" href={`/skills/${encodeURIComponent(selectedChild.wrapper.skill_id)}/run?skill_version_id=${encodeURIComponent(selectedChild.wrapper.skill_version_id)}`}>复用此流程</a>；需要另建时再继续核对需求。</p> : null}
+          <p className="text-xs text-muted-foreground">{selected?.note} 已有匹配流程可在<a href="/patient-records" className="underline">病历中心</a>选择复用；继续创建会生成固定流程草稿。</p>
+        </div> : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2"><Label htmlFor="brief-source">资料从哪里来</Label><select id="brief-source" className={selectClass} disabled={disabled || clinical} value={choices.source} onChange={e => onChoicesChange({ ...choices, source: e.target.value as SkillBriefChoices["source"] })}>
             {clinical ? <option value="records">病历中心</option> : <><option value="runtime">运行时上传或提供资料</option><option value="bound">绑定已有资料</option><option value="undecided">还没决定</option>{options?.operations.length ? <option value="operation">信息中心已配置的取数操作</option> : null}</>}

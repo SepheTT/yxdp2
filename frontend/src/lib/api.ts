@@ -4523,6 +4523,7 @@ export type SkillBriefChoices = {
   result: "text" | "json" | "file" | "report";
   multiple_steps: boolean;
   template_variant?: "medication_review" | "general_record_check" | null;
+  batch_child?: { skill_id: string; skill_version_id: string } | null;
 };
 export type SkillBrief = {
   schema_version: "skill_brief_v1";
@@ -4542,9 +4543,10 @@ export type SkillBriefCoverage = {
   brief_hash: string; candidate_hash: string;
   structural_check: "passed" | "blocked";
   semantic_review_state: "needs_human" | "user_reviewed";
-  items: Array<{ point_id: string; status: "retained" | "missing"; executable_targets: Array<{ path: string; quote: string; target_hash: string }> }>;
+  items: Array<{ point_id: string; status: "retained" | "missing"; executable_targets: Array<{ path: string; quote: string; target_hash: string; skill_id?: string; skill_version_id?: string; content_hash?: string }> }>;
 };
 export type SkillBriefOptions = {
+  batch_children?: Array<{ skill_id: string; skill_version_id: string; display_name: string; wrapper?: { skill_id: string; skill_version_id: string } }>;
   catalog_revision: string;
   objects: Array<{ id: SkillBriefChoices["object"]; title: string; description: string; available: boolean; note: string }>;
   templates: Array<{ variant: SkillBriefChoices["template_variant"]; label: string; selectable: boolean; catalog_status: string }>;

@@ -1,4 +1,4 @@
-"""Host control for the fixed serial encounter composition (no model calls)."""
+"""Host control for the fixed encounter composition (no model calls)."""
 from app.llm.provider_quota import ProviderQuotaExhausted, CODE as QUOTA_CODE
 import concurrent.futures
 import logging
@@ -209,81 +209,164 @@ def wait_child(conn, ctx, child_id, future=None):
         time.sleep(0.05)
 
 
+def batch_concurrency():
+    """Per-batch runtime tuning, independent of the generic V2 graph hash."""
+    import os
+    try:
+        return max(1, int(os.environ.get('ENCOUNTER_BATCH_CONCURRENCY', '4')))
+    except ValueError:
+        logger.warning('invalid ENCOUNTER_BATCH_CONCURRENCY; using 4')
+        return 4
+
+
+def prepare_item(conn, ctx, item):
+    if item['status'] == 'success':
+        return None
+    if not item['child_run_id']:
+        from app.services.patient_record_run_context import authorized_version, host_user
+        try:
+            authorized_version(conn, item['encounter_id'], item['version_id'], host_user(conn, ctx.parent_run_id))
+            code = 'workflow_batch_freeze_missing'
+        except (HTTPException, ValueError) as exc:
+            code = safe_item_error(exc)
+        store.update(conn, item, status='failed', error_code=code, retry=True)
+        return None
+    row = child_row(conn, item['child_run_id'])
+    if row['status'] == 'success':
+        require_saved_report(row)
+        store.update(conn, item, status='success')
+        return None
+    if row['status'] in ('failed', 'cancelled'):
+        try:
+            with conn.transaction():
+                child_id = launch.retry_child(conn, item['child_run_id'])
+                item = store.update(conn, item, status='pending', child_run_id=child_id, retry=True, commit=False)
+            conn.commit()
+        except (HTTPException, ValueError) as exc:
+            conn.rollback()
+            store.update(conn, item, status='failed', error_code=safe_item_error(exc))
+            return None
+        row = child_row(conn, item['child_run_id'])
+    if row['status'] not in ('queued', 'running'):
+        raise NodeFailure('workflow_batch_child_not_terminal', '子运行状态无法确认')
+    return store.update(conn, item, status='running'), row['status'] == 'queued'
+
+
+def finish_item(conn, item, row):
+    if row.get('error_stage') == QUOTA_CODE:
+        store.update(conn, item, status='pending', error_code=QUOTA_CODE)
+        return True
+    if row['status'] == 'success':
+        require_saved_report(row)
+    store.update(conn, item, status='success' if row['status'] == 'success' else 'failed',
+                 error_code=None if row['status'] == 'success' else 'workflow_batch_child_failed')
+    return False
+
+
 def execute_iteration(ctx, *, control_conn=None):
-    """Serial coordinator. Child commits, then item commits, then next item."""
+    """One ledger writer; independent child connections and bounded in-flight work.
+
+    Do not submit the whole list: refill only after terminal results are persisted.
+    Cancellation/quota interrupts admission, while already dispatched work retains
+    its own persisted terminal state and immutable binding for continuation.
+    """
     with (nullcontext(control_conn) if control_conn is not None else ctx.conn_factory()) as conn, \
             store.executor_lock(conn, ctx.parent_run_id) as acquired:
         if not acquired:
             raise NodeFailure('workflow_batch_executor_busy', '该批次已有执行者')
         heartbeat(conn, ctx.parent_run_id)
-        for item in store.items(conn, ctx.parent_run_id):
-            ctx.check_budget()
-            if item['status'] == 'success':
-                continue
-            if not item['child_run_id']:
-                # Re-evaluate failed admission, but never manufacture a later
-                # binding for an item that had no immutable freeze at launch.
-                from app.services.patient_record_run_context import authorized_version, host_user
+        pending = iter(store.items(conn, ctx.parent_run_id))
+        active = {}
+        exhausted = False
+        limit = batch_concurrency()
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=limit, thread_name_prefix='encounter-batch')
+        last_beat = time.monotonic()
+
+        def run_child(identity):
+            with ctx.conn_factory() as child_conn:
+                return launch.execute_child(child_conn, identity)
+
+        def observe(identity, entry):
+            item, future, _ = entry
+            row = child_row(conn, identity)
+            if future is not None and future.done():
                 try:
-                    authorized_version(conn, item['encounter_id'], item['version_id'], host_user(conn, ctx.parent_run_id))
-                    code = 'workflow_batch_freeze_missing'
+                    future.result()
+                except PGError:
+                    raise
                 except (HTTPException, ValueError) as exc:
-                    code = safe_item_error(exc)
-                store.update(conn, item, status='failed', error_code=code, retry=True)
-                continue
-            row = child_row(conn, item['child_run_id'])
-            # Repair child-success / ledger-commit crash without a model call.
-            if row['status'] == 'success':
-                require_saved_report(row)
-                store.update(conn, item, status='success')
-                continue
-            if row['status'] == 'running':
-                row = wait_child(conn, ctx, item['child_run_id'])
-                if row['status'] == 'success':
-                    require_saved_report(row)
-                    store.update(conn, item, status='success')
-                    continue
-            if row['status'] in ('failed', 'cancelled'):
-                try:
-                    with conn.transaction():
-                        child_id = launch.retry_child(conn, item['child_run_id'])
-                        item = store.update(conn, item, status='pending', child_run_id=child_id, retry=True, commit=False)
+                    execute(conn, """UPDATE general_runs SET status='failed',error_text=%s,ended_at=%s
+                        WHERE run_id=%s AND status='queued' """, (safe_item_error(exc), utc_now_iso(), identity))
                     conn.commit()
-                except (HTTPException, ValueError) as exc:
-                    conn.rollback()
-                    store.update(conn, item, status='failed', error_code=safe_item_error(exc))
-                    continue
-                row = child_row(conn, item['child_run_id'])
-            if row['status'] != 'queued':
-                raise NodeFailure('workflow_batch_child_not_terminal', '子运行状态无法确认')
-            item = store.update(conn, item, status='running')
-            pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-            def run_child(identity=item['child_run_id']):
-                with ctx.conn_factory() as child_conn:
-                    return launch.execute_child(child_conn, identity)
-            future = pool.submit(run_child)
-            try:
-                try:
-                    row = wait_child(conn, ctx, item['child_run_id'], future)
-                except (HTTPException, ValueError) as exc:
-                    # Revalidation failed before the runtime claimed the row.
-                    execute(conn, '''UPDATE general_runs SET status='failed',error_text=%s,ended_at=%s
-                        WHERE run_id=%s AND status='queued' ''',
-                        (safe_item_error(exc), utc_now_iso(), item['child_run_id']))
-                    conn.commit()
-                    row = child_row(conn, item['child_run_id'])
+                    row = child_row(conn, identity)
                     if row['status'] not in ('failed', 'cancelled'):
                         raise
-                if row.get('error_stage') == QUOTA_CODE:
-                    store.update(conn, item, status='pending', error_code=QUOTA_CODE)
+                except Exception:
+                    if row['status'] not in ('failed', 'cancelled'):
+                        raise
+                # The SELECT may predate the terminal commit that Future.done
+                # observed. Re-read after joining the executor before judging it.
+                row = child_row(conn, identity)
+                if row['status'] not in ('success', 'failed', 'cancelled'):
+                    raise NodeFailure('workflow_batch_child_not_terminal', '子运行没有保存终态')
+            if row['status'] in ('success', 'failed', 'cancelled') and (future is None or future.done()):
+                quota = finish_item(conn, item, row)
+                del active[identity]
+                return quota
+            # Billing failure is enough to stop new admissions, even before
+            # the executing thread has unwound its DB lock.
+            return row.get('error_stage') == QUOTA_CODE
+
+        try:
+            while active or not exhausted:
+                ctx.check_budget()
+                if ctx.cancel_probe and ctx.cancel_probe():
+                    from app.services.general_workflow_v2_executors import RunCancelled
+                    raise RunCancelled()
+                quota = False
+                for identity, entry in list(active.items()):
+                    quota = observe(identity, entry) or quota
+                if quota:
                     raise ProviderQuotaExhausted()
-                if row['status'] == 'success':
-                    require_saved_report(row)
-                store.update(conn, item, status='success' if row['status'] == 'success' else 'failed',
-                             error_code=None if row['status'] == 'success' else 'workflow_batch_child_failed')
-            finally:
-                pool.shutdown(wait=False, cancel_futures=True)
-        return store.index_projection(conn, ctx.parent_run_id)
+                now = time.monotonic()
+                if now - last_beat >= HEARTBEAT_SECONDS:
+                    heartbeat(conn, ctx.parent_run_id)
+                    last_beat = now
+                for identity, (_, _, started) in active.items():
+                    if now - started >= CHILD_SECONDS or (ctx.deadline and now >= ctx.deadline):
+                        raise NodeFailure('workflow_batch_child_still_running', '子检查已请求停止，尚未确认终止；请稍后继续核对')
+                while len(active) < limit and not exhausted:
+                    ctx.check_budget()
+                    if ctx.cancel_probe and ctx.cancel_probe():
+                        from app.services.general_workflow_v2_executors import RunCancelled
+                        raise RunCancelled()
+                    item = next(pending, None)
+                    if item is None:
+                        exhausted = True
+                        break
+                    ready = prepare_item(conn, ctx, item)
+                    if ready:
+                        item, queued = ready
+                        future = pool.submit(run_child, item['child_run_id']) if queued else None
+                        active[item['child_run_id']] = (item, future, time.monotonic())
+                if active:
+                    time.sleep(0.05)
+            return store.index_projection(conn, ctx.parent_run_id)
+        except BaseException:
+            # Signal every in-flight child before waiting for any one of them.
+            # No speculative terminal assignment or retry of a live executor.
+            conn.rollback()
+            for identity in active:
+                request_child_cancel(conn, identity)
+            grace = time.monotonic() + CANCEL_GRACE_SECONDS
+            while active and time.monotonic() < grace:
+                for identity, entry in list(active.items()):
+                    observe(identity, entry)
+                if active:
+                    time.sleep(0.05)
+            raise
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
 
 def require_saved_report(row):

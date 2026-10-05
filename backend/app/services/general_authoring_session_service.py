@@ -1292,6 +1292,8 @@ def create_session(
         from app.services.skill_brief import make_brief, digest
         from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
         catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
+        from app.services.skill_brief import add_batch_inventory
+        catalog = add_batch_inventory(conn, catalog, user_id=user_id)
         session["brief"] = make_brief(session["initial_description"], payload["brief_choices"], catalog,
                                      resources=payload.get("resources"), collections=payload.get("collections"))
         if session["brief"]["route"]["object_type"] != object_type:
@@ -1579,6 +1581,9 @@ def validate_candidate_for_session(
             assert_coverage(session, candidate)
             selection_errors.extend(choice_errors(session["brief"], candidate))
             brief = session["brief"]
+            if brief["choices"]["object"] == "batch":
+                from app.services.skill_brief import add_batch_inventory
+                catalog = add_batch_inventory(conn, catalog, user_id=user_id)
             refreshed = make_brief(brief["raw_text"], brief["choices"], catalog, revision=brief["revision"],
                 resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"])
             if refreshed["route"] != brief["route"] or refreshed["platform_gaps"]:
@@ -2192,7 +2197,9 @@ def _run_workflow_v2_turn(
 def brief_options(conn, *, user_id, is_admin):
     from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
     from app.services.skill_brief import options_from_catalog
-    return options_from_catalog(build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member"))
+    from app.services.skill_brief import add_batch_inventory
+    catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
+    return options_from_catalog(add_batch_inventory(conn, catalog, user_id=user_id))
 
 
 def edit_brief(conn, *, session_id, payload, user_id, is_admin, store=None):
@@ -2203,6 +2210,8 @@ def edit_brief(conn, *, session_id, payload, user_id, is_admin, store=None):
     if not session.get("brief"):
         raise AuthoringError("candidate_invalid", "旧会话没有需求确认流程，请新建。")
     catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
+    from app.services.skill_brief import add_batch_inventory
+    catalog = add_batch_inventory(conn, catalog, user_id=user_id)
     brief = make_brief(payload["raw_text"], payload["choices"], catalog, revision=session["brief"]["revision"]+1,
                        resources=session.get("resources"), collections=session.get("collections"), original_text=session["brief"]["original_text"])
     updated = session_store.update_brief(user_id=user_id, session_id=session_id,
@@ -2219,6 +2228,8 @@ def confirm_brief(conn, *, session_id, payload, user_id, is_admin, store=None, l
     if not brief or payload["content_hash"] != brief["content_hash"]:
         raise AuthoringError("candidate_invalid", "需求已经变化，请重新核对确认。")
     catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
+    from app.services.skill_brief import add_batch_inventory
+    catalog = add_batch_inventory(conn, catalog, user_id=user_id)
     refreshed = make_brief(brief["raw_text"], brief["choices"], catalog, revision=brief["revision"],
                            resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"])
     if refreshed["content_hash"] != brief["content_hash"]:
@@ -2285,9 +2296,14 @@ def run_turn(
 
     try:
         should_continue()
-        resolved = _assert_route_stable(conn, session)
-        client = llm_client or LLMClient()
-        if str(session.get("object_type")) == "skill":
+        batch_brief = session.get("brief") and session["brief"]["choices"]["object"] == "batch"
+        resolved = None if batch_brief else _assert_route_stable(conn, session)
+        client = None if batch_brief else llm_client or LLMClient()
+        if batch_brief:
+            from app.services.skill_brief import build_batch_candidate
+            candidate = build_batch_candidate(conn, brief=session["brief"], user_id=user_id)
+            summary, trace = "已生成固定批量草稿；需试跑、管理员核对并人工发布。", []
+        elif str(session.get("object_type")) == "skill":
             candidate, summary, trace = _run_skill_turn(
                 conn, session=session, message=message, resolved=resolved, llm_client=client, user_id=user_id, is_admin=is_admin, should_continue=should_continue
             )
@@ -2424,7 +2440,7 @@ def run_turn(
         diff=diff,
         validation={"blocking": [], "warnings": candidate_validation_warnings(candidate, session=session), "checked": "static"},
         conversation_entries=turn_conversation,
-        provenance=route_provenance(conn, resolved),
+        provenance=session.get("authoring_model_provenance") if batch_brief else route_provenance(conn, resolved),
     )
     return _public_session(updated)
 

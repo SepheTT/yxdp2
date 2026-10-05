@@ -34,10 +34,14 @@ def options_from_catalog(catalog):
             if not available:
                 note = "病历检查样板尚未向当前账号开放；不能绕过试用和发布检查。"
         if key == "batch":
-            available = False
-            note = "新需求入口尚未接齐批量创建：需要已发布的单份检查和匹配的固定批量流程。可先创建单份检查，试跑、人工核对后发布，再选已有固定批量流程到病历中心运行；没有匹配流程时仍需平台接线。若接受手工逐份替代，请改选一次住院。单份草稿不等于整批完成；患者表格关联就诊导入也尚未接齐，不能用PPI表格初评替代。"
+            available = available and all(any(n.get("selectable") and n.get("type") == kind for n in catalog.get("nodes", []))
+                                          for kind in ("start_input", "iteration", "skill", "output"))
+            note = "需要你选择已发布的单份检查；没有合适能力时，先准备单份、试跑、人工核对并发布，再回来组合。患者表关联导入尚未接齐，不能用PPI表格初评替代。"
+            if not available:
+                note = "当前账号的批量输入或流程步骤尚不可选，不能绕过试用与发布门。" + note
         objects.append(dict(id=key, title=title, description=description, available=available, note=note))
     return dict(catalog_revision=catalog["catalog_revision"], objects=objects,
+                batch_children=[{k: c[k] for k in ("skill_id", "skill_version_id", "display_name", "wrapper") if k in c} for c in catalog.get("batch_children", [])],
                 templates=[t for t in catalog.get("templates", []) if t.get("id") == "check_one_record"],
                 operations=[dict(connection_id=c["connection_id"], operation_id=o["operation_id"],
                                  label=c["display_name"] + " · " + o["display_name"])
@@ -49,12 +53,12 @@ def options_from_catalog(catalog):
 def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collections=None, original_text=None):
     if not raw_text.strip():
         raise ValueError("请先写下你的需求。")
-    route_type = "workflow" if choices.get("multiple_steps") else "skill"
+    route_type = "workflow" if choices.get("multiple_steps") or choices["object"] == "batch" else "skill"
     option = next((o for o in options_from_catalog(catalog)["objects"] if o["id"] == choices["object"]), None)
     gaps, refs, bindings = [], [], []
     if not option or not option["available"]:
         gaps.append(dict(point_ids=[], message=(option or {}).get("note", "请选择处理对象。")))
-    if route_type == "workflow" and not options_from_catalog(catalog)["workflow_available"]:
+    if route_type == "workflow" and choices["object"] != "batch" and not options_from_catalog(catalog)["workflow_available"]:
         gaps.append(dict(point_ids=[], message="当前账号没有可用的多步骤流程路径。"))
     if choices["object"] == "single":
         route_type = "skill"
@@ -65,6 +69,18 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
             gaps.append(dict(point_ids=[], message="请根据自己写明的要求选择可用的病历检查方式。"))
         else:
             refs.append(template["catalog_entry_ref"])
+    elif choices["object"] == "batch":
+        if choices["source"] != "records":
+            gaps.append(dict(point_ids=[], message="当前只接病历中心就诊清单；患者表关联导入尚未接齐。"))
+        if choices["result"] != "report":
+            gaps.append(dict(point_ids=[], message="批量检查交付逐份报告索引、汇总与导出。"))
+        selected = choices.get("batch_child") or {}
+        child = next((c for c in catalog.get("batch_children", []) if all(c.get(k) == selected.get(k)
+                     for k in ("skill_id", "skill_version_id"))), None)
+        if not child:
+            gaps.append(dict(point_ids=[], message="请选择有权调用的精确已发布单份检查。没有匹配能力时，先准备单份、试跑、人工核对并发布；平台不会代你选择或发布。"))
+        elif raw_text.strip() not in child["execution_prompt"]:
+            gaps.append(dict(point_ids=[], message="选定单份的真实执行内容未保留本次要求；请回到单份修改、试跑、核对并重新发布。关注范围参数不能替代专业方法。"))
     elif choices["source"] == "records":
         gaps.append(dict(point_ids=[], message="病历中心用于住院检查；表格和文档请使用独立资料。"))
     if choices["source"] == "undecided":
@@ -110,6 +126,10 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
                    platform_gaps=gaps,
                    route=dict(object_type=route_type, exact_entry_refs=refs, binding_refs=bindings,
                               catalog_revision=catalog["catalog_revision"]), confirmation=None)
+    if choices["object"] == "batch" and child and not gaps:
+        content["route"]["batch_proof"] = {k: child[k] for k in ("skill_id", "skill_version_id", "content_hash", "prompt_hash", "definition_hash")}
+        content["route"]["batch_proof"]["quote"] = raw_text
+        content["route"]["batch_proof"]["surface"] = "encounter_batch_summary_v1"
     content["content_hash"] = digest({k: v for k, v in content.items() if k != "confirmation"})
     return content
 
@@ -149,6 +169,10 @@ def retained_block(brief):
 
 def bind_requirements(candidate, brief):
     candidate = deepcopy(candidate)
+    if brief["choices"]["object"] == "batch":
+        if not batch_target(brief, candidate):
+            raise ValueError("brief_coverage_invalid")
+        return candidate
     prompts = executable_prompts(candidate)
     if not prompts:
         raise ValueError("没有可交付需求原文的判断步骤。脚本或子流程的实现需逐项核对，不能仅靠简介算作覆盖。")
@@ -170,6 +194,8 @@ def coverage_for(session, candidate):
     block = retained_block(brief)
     targets = [dict(path=path, quote=brief["raw_text"], target_hash=digest(parent[key]))
                for path, parent, key in executable_prompts(candidate or {}) if block in str(parent.get(key) or "")]
+    if brief["choices"]["object"] == "batch":
+        targets = batch_target(brief, candidate or {})
     confirmed = bool(brief.get("confirmation") and brief["confirmation"].get("content_hash") == brief["content_hash"])
     return dict(brief_hash=brief["content_hash"], candidate_hash=digest(candidate),
                 items=[dict(point_id=p["id"], status="retained" if targets and confirmed else "missing",
@@ -181,6 +207,8 @@ def choice_errors(brief, candidate):
     """Selection is a binding contract, not advice the model can silently drop."""
     ch = brief["choices"]
     errors = []
+    if ch["object"] == "batch":
+        return [] if batch_target(brief, candidate) else ["brief_route_changed", "brief_result_not_connected"]
     needs_runtime_input = ch["object"] in ("single", "question") or ch["source"] == "runtime"
     if candidate.get("object_type") != brief["route"]["object_type"]:
         errors.append("brief_route_changed")
@@ -244,3 +272,79 @@ def assert_coverage(session, candidate):
     if coverage and coverage["structural_check"] != "passed":
         raise ValueError("brief_coverage_invalid")
     return coverage
+
+
+def batch_target(brief, candidate):
+    """A host-written proof of the selected child, never candidate metadata."""
+    from app.services.general_workflow_v2_service import compute_execution_definition_hash
+    proof = brief.get("route", {}).get("batch_proof") or {}
+    graph = (candidate.get("workflow_spec") or {}).get("workflow_definition") or {}
+    if candidate.get("object_type") != "workflow" or not proof or proof.get("quote") != brief["raw_text"]:
+        return []
+    if compute_execution_definition_hash(graph) != proof["definition_hash"]:
+        return []
+    frozen = graph.get("frozen_dependencies", {}).get("skills", {}).get("check_record")
+    if frozen and (any(frozen.get(k) != proof[k] for k in ("skill_id", "skill_version_id", "content_hash"))
+                   or not frozen.get("published_at_freeze") or frozen.get("external_write_capable")):
+        return []
+    return [dict(path="published_child.execution_prompt", quote=brief["raw_text"],
+                 target_hash=proof["prompt_hash"], skill_id=proof["skill_id"],
+                 skill_version_id=proof["skill_version_id"], content_hash=proof["content_hash"])]
+
+
+def add_batch_inventory(conn, catalog, *, user_id):
+    """Read current actor inventory via existing launch policy; no selection/write."""
+    from app.core.database import fetch_all
+    from app.services.encounter_skill_run_launch import eligible_child
+    from app.services.encounter_batch_workflow import fixed_batch_definition
+    from app.services.patient_record_publish_service import version_fingerprint
+    from app.services.general_workflow_v2_service import compute_execution_definition_hash
+    from app.services.general_task_service import _build_system_prompt
+    from fastapi import HTTPException
+    catalog = deepcopy(catalog)
+    catalog["batch_children"] = []
+    if conn is None:
+        return catalog
+    for row in fetch_all(conn, """SELECT sv.skill_id,sv.skill_version_id,s.skill_name AS display_name FROM skill_versions sv
+            JOIN skills s ON s.skill_id=sv.skill_id WHERE sv.is_published=1 AND sv.runtime_mode='deep_agent'
+            ORDER BY s.skill_name,sv.skill_version_id"""):
+        try:
+            child = eligible_child(conn, skill_id=row["skill_id"], version_id=row["skill_version_id"], user_id=user_id)
+            graph = fixed_batch_definition(child)
+        except (ValueError, HTTPException):
+            continue
+        # Modern single-record authoring saves the actual system prompt here;
+        # this field is part of version_fingerprint. Legacy file/fallback-only
+        # prompts are not proven immutable by that owner and stay unavailable.
+        if not str(child.get('logic_notes') or '').strip():
+            continue
+        try:
+            prompt = _build_system_prompt(child, conn=conn)
+            fingerprint = version_fingerprint(child)
+        except (ValueError, OSError):
+            # A broken/unreadable asset is not selectable; it must not take
+            # down the rest of the actor's inventory or unrelated Brief paths.
+            continue
+        catalog["batch_children"].append(dict(row, content_hash=fingerprint,
+            execution_prompt=prompt, prompt_hash=digest(prompt), definition_hash=compute_execution_definition_hash(graph)))
+        from app.services.batch_check_service import available_wrapper
+        try:
+            wrapper = available_wrapper(conn, skill_id=child['skill_id'], version_id=child['skill_version_id'], user_id=user_id)
+            catalog["batch_children"][-1]["wrapper"] = {k: wrapper[k] for k in ("skill_id", "skill_version_id")}
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+    return catalog
+
+
+def build_batch_candidate(conn, *, brief, user_id):
+    from app.services.encounter_skill_run_launch import eligible_child
+    from app.services.encounter_batch_workflow import fixed_batch_definition
+    from app.services.patient_record_publish_service import version_fingerprint
+    proof = brief["route"]["batch_proof"]
+    child = eligible_child(conn, skill_id=proof["skill_id"], version_id=proof["skill_version_id"], user_id=user_id)
+    if version_fingerprint(child) != proof["content_hash"]:
+        raise ValueError("workflow_skill_version_drift")
+    return dict(object_type="workflow", display_name="逐份病历检查", description="按选定的已发布单份能力检查病历中心就诊清单。",
+                workflow_spec=dict(format="general_workflow_v2", workflow_definition=fixed_batch_definition(child)),
+                environment_requirements=[], resources=[], open_questions=[])

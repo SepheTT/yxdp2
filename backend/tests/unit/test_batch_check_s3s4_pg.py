@@ -31,6 +31,9 @@ class BatchLedgerPG(unittest.TestCase):
     raw = fixture.BatchLaunchPG.raw
 
     def setUp(self):
+        serial = patch.object(batch, 'batch_concurrency', return_value=1)
+        serial.start()
+        self.addCleanup(serial.stop)
         fixture.BatchLaunchPG.setUp(self)
         with self.connection() as conn, patch.object(v2, 'require_workflow_v2_enabled'):
             _, _, self.definition = v2.compile_workflow_v2_for_version(conn,
