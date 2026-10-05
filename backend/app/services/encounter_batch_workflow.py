@@ -1,4 +1,4 @@
-"""Controlled serial composition, compiled/published by the existing V2 seam.
+"""Controlled encounter composition, compiled/published by the existing V2 seam.
 
 This constructs a definition, not a second batch executor or an installed Skill.
 Publishing still requires the existing host-written successful-run proof.
@@ -25,7 +25,9 @@ def fixed_batch_definition(child):
                 'target': target, 'target_port': 'control'}
 
     mapping = {encounters[0]['key']: {'scope': 'iteration', 'output_key': 'item', 'path': []}}
-    if any(f.get('key') == 'focus' and f.get('type') in ('text', 'textarea') for f in schema_fields(child)):
+    if any(f.get('key') == 'focus_scope' and f.get('type') in ('text', 'textarea') for f in schema_fields(child)):
+        mapping['focus_scope'] = ref('start', 'focus')
+    elif any(f.get('key') == 'focus' and f.get('type') in ('text', 'textarea') for f in schema_fields(child)):
         mapping['focus'] = ref('start', 'focus')
     return {
         'format': 'general_workflow_v2', 'schema_version': 1,

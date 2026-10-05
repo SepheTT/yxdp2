@@ -2547,7 +2547,7 @@ WORKFLOW_V2_SKILL_NOT_CALLABLE_EXTERNAL_WRITE = "external_write"
 
 
 def build_workflow_v2_skill_catalog(
-    conn: Any, *, user_id: str, is_admin: bool, limit: int = 20
+    conn: Any, *, user_id: str, is_admin: bool, limit: int | None = None
 ) -> list[dict[str, Any]]:
     """Capabilities a V2 ``skill`` step may offer, as business facts only.
 
@@ -2562,14 +2562,14 @@ def build_workflow_v2_skill_catalog(
     rows = fetch_all(
         conn,
         """
-        SELECT DISTINCT s.skill_id, s.skill_name
+        SELECT DISTINCT s.skill_id, s.skill_name, sv.skill_version_id, sv.input_schema_json
           FROM skills s
           JOIN skill_versions sv ON sv.skill_id = s.skill_id
          WHERE s.status = 'published'
            AND sv.is_published = 1
            AND s.execution_profile = 'general_flexible'
            AND COALESCE(sv.runtime_mode, 'default') <> 'workflow'
-         ORDER BY s.skill_name, s.skill_id
+         ORDER BY s.skill_name, s.skill_id, sv.skill_version_id
         """,
     )
     resolver = DbDependencyResolver(conn, user_id=user_id, is_admin=is_admin)
@@ -2579,8 +2579,12 @@ def build_workflow_v2_skill_catalog(
         if not skill_id:
             continue
         try:
-            resolved = resolver.resolve_skill(node_id="catalog", skill_id=skill_id)
-        except DependencyUnavailable:
+            # Encounter child resolution requires the published exact pin even
+            # when merely listing inventory. Never fall back to an unpinned call.
+            from app.services.patient_record_publish_service import has_encounter_input
+            pin = {"skill_version_id": row["skill_version_id"]} if has_encounter_input(row) else {}
+            resolved = resolver.resolve_skill(node_id="catalog", skill_id=skill_id, **pin)
+        except (DependencyUnavailable, ValueError, OSError):
             # Not accessible / not runnable for this caller: it is simply not
             # part of the catalog, with no reason leaked.
             continue
@@ -2603,7 +2607,7 @@ def build_workflow_v2_skill_catalog(
             entry["callable"] = False
             entry["not_callable_reason"] = WORKFLOW_V2_SKILL_NOT_CALLABLE_EXTERNAL_WRITE
         catalog.append(entry)
-        if len(catalog) >= limit:
+        if limit is not None and len(catalog) >= limit:
             break
     return catalog
 
