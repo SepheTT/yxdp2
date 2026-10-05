@@ -25,8 +25,7 @@ def extract(snapshot, call, policy):
             if not result.get('retryable'):
                 break
         results.append(result)
-        atoms = {a['atom_id']: a for a in w['atoms']}
-        entries.extend((f"{w['work_index']}:{i}", f.revalidate_stored_fact(fact, atoms)) for i, fact in enumerate(result['facts']))
+        entries.extend(f.revalidate_result(w, result))
     facts = [{**fact, 'occurrence_id': occurrence, 'page_no': fact['source']['page_no']}
              for occurrence, fact in f.merge_identity_facts(entries)]
     return facts, results, f.coverage(work, results)

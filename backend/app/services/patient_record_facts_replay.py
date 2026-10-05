@@ -131,8 +131,7 @@ def replay(snapshot,recording,*,recorded_responses=False):
             result=facts.advance(w,cache,snapshot.get('version_id','v'),{},engine)
             if not result.get('retryable') or len(engine.missing)>missing_before: break
         results.append(result)
-        atoms={a['atom_id']:a for a in w['atoms']}
-        entries.extend((f"{w['work_index']}:{i}",facts.revalidate_stored_fact(f,atoms)) for i,f in enumerate(result['facts']))
+        entries.extend(facts.revalidate_result(w,result))
     output=[{**f,'occurrence_id':occurrence,'page_no':f['source']['page_no']}
             for occurrence,f in facts.merge_identity_facts(entries)]
     unreplayed=[]
