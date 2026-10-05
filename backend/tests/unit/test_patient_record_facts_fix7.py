@@ -209,3 +209,39 @@ class Fix7Tests(unittest.TestCase):
         self.assertEqual(daytime['fields']['value'],'否')
         days=[x for x in facts if x['fields']['name']=='实际住院']
         self.assertTrue(not days or f.ws(days[0]['fields']['value'])=='5天')
+
+
+class VocabularyS3Splitting(unittest.TestCase):
+    def test_complete_suffix_both_orders_parameter_frequency_and_glyph(self):
+        from app.services.terminology_vocabulary import load_seed
+        vocabulary = load_seed()
+        for suffix in ('每日两次 ivgtt','ivgtt 每日两次','每 12 小时 ivgtt','ivgtt 每 12 小时','静\n脉滴注 每日2次'):
+            with self.subTest(suffix=suffix):
+                fields={'name':'甲药 20mg '+suffix}
+                f.enrich_cells('medication_order',fields,vocabulary)
+                self.assertEqual(fields['name'],'甲药'); self.assertEqual(fields['dose'],'20')
+                self.assertIn('route',fields); self.assertIn('frequency',fields)
+        fields={'name':'甲药 20mg iv ┘ drip 每日两次'}
+        self.assertTrue(f.enrich_cells('medication_order',fields,vocabulary))
+        self.assertNotIn('route',fields); self.assertEqual(fields['combination'],'┘')
+
+    def test_conflicting_suffix_and_legacy_do_not_get_new_semantics(self):
+        from app.services.terminology_vocabulary import load_seed
+        for name in ('甲药 20mg bid prn','甲药 20mg pivot qd','甲药 20mg ivgtt2 每日两次'):
+            fields={'name':name}; f.split_order_dose(fields,load_seed())
+            self.assertEqual(fields,{'name':name})
+        fields={'name':'甲药 20mg 每日两次 ivgtt'}; f.enrich_cells('medication_order',fields)
+        self.assertEqual(fields['name'],'甲药 20mg 每日两次 ivgtt')
+
+    def test_parameter_frequency_width_and_wrapping_keep_original_token(self):
+        from app.services.terminology_vocabulary import load_seed,match_term
+        from app.services.patient_record_terminology import require_single_cell
+        vocabulary=load_seed()
+        for raw in ('ｑ１０ｈ','每\n日２次','每１０小\n时'):
+            fields={'name':'甲药 20mg '+raw+' ivgtt'}
+            f.enrich_cells('medication_order',fields,vocabulary)
+            self.assertEqual(fields['frequency'],raw)
+            self.assertEqual(match_term(fields['frequency'],'frequency',vocabulary)['status'],'matched')
+        for term,cell in [('ｑｄ','ｑｄ２'),('bid','bid２'),('ｑｄ','ｘｑｄ')]:
+            match=match_term(term,'frequency',vocabulary)
+            self.assertEqual(require_single_cell(match,[cell],vocabulary)['status'],'unknown')

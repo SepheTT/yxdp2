@@ -109,16 +109,16 @@ class ApplicabilityTests(unittest.TestCase):
         self.f.model['checks'][0]['fact_refs'] = [{'ref_id': 'other-prescription'}]
         self.assertEqual(self.f.run_contract()['verdict'], '需人工')
 
-    def test_new_model_schema_limits_normal_output(self):
+    def test_new_model_schema_preserves_normal_explanation_and_recommendation(self):
         schema = contract.model_result_schema()
         from jsonschema import Draft202012Validator
         model = {'checks': [{'check_key': 'indication', 'assessability': 'checked',
                  'verdict': '合理', 'reason': '字' * 30, 'fact_refs': []}]}
         self.assertTrue(Draft202012Validator(schema).is_valid(model))
         model['checks'][0]['reason'] += '字'
-        self.assertFalse(Draft202012Validator(schema).is_valid(model))
+        self.assertTrue(Draft202012Validator(schema).is_valid(model))
         model['checks'][0].update(reason='正常', recommendation='多余建议')
-        self.assertFalse(Draft202012Validator(schema).is_valid(model))
+        self.assertTrue(Draft202012Validator(schema).is_valid(model))
         self.assertNotIn('medication_ids', schema['properties']['checks']['items']['properties'])
         self.assertNotIn('item_key', schema['properties'])
 
@@ -162,18 +162,19 @@ class ApplicabilityTests(unittest.TestCase):
         self.f.model['checks'][0]['fact_refs'] = [{'ref_id': '[F999]'}]
         self.assertEqual(self.checks()['indication']['verdict'], '需人工')
 
-    def test_native_reason_limits_are_enforced_by_host_not_only_schema(self):
+    def test_native_text_guard_is_soft_and_reasonable_recommendation_is_preserved(self):
         self.f.model = {'checks': [{k: v for k, v in c.items()
                         if k not in {'issue_type', 'medication_ids', 'recommendation'}}
                         for c in self.f.model['checks']]}
         for c in self.f.model['checks']:
             c['fact_refs'] = [{'ref_id': r['ref_id']} for r in c['fact_refs']]
-        self.f.model['checks'][0]['reason'] = '字' * 31
-        with self.assertRaises(contract.TableReviewProtocolError):
-            self.f.run_contract()
+        self.f.model['checks'][0]['reason'] = '字' * 2001
+        checked = self.f.run_contract()['checks'][0]
+        self.assertEqual(len(checked['reason']), 2000)
+        self.assertTrue(checked['reason'].endswith('（已截断）'))
+        self.assertTrue(checked['reason_truncated'])
         self.f.model['checks'][0].update(reason='合成正常', recommendation='多余建议')
-        with self.assertRaises(contract.TableReviewProtocolError):
-            self.f.run_contract()
+        self.assertEqual(self.f.run_contract()['checks'][0]['recommendation'], '多余建议')
 
     def test_malformed_compact_envelope_reports_protocol_error(self):
         for model in ({'checks': None}, {'checks': 42}, None):

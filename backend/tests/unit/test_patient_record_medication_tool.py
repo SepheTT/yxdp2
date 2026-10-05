@@ -128,3 +128,21 @@ class MedicationServicePG(unittest.TestCase):
                 'JOIN patient_record_qa_runs q ON q.qa_run_id=s.qa_run_id WHERE q.general_run_id=%s',
                 (run_id,)).fetchone()['n'], 0)
             self.assertEqual(conn.execute('SHOW transaction_read_only').fetchone()['transaction_read_only'], 'off')
+
+
+class VocabularyS3Compact(unittest.TestCase):
+    def test_pagination_and_material_compact_preserve_raw_and_status(self):
+        from tests.support.vocabulary_s3 import context
+        from app.services.material_blocks.assembly import compact_medication
+        s=snapshot([unit(0,'出院医嘱：口服甲药20 mg 每日两次。口服乙药10 mg q12h。')],'出院记录')
+        s['terminology_context']=context();result=compute_medication_list(s,CATALOG)
+        first=tool.slim_list(result,tool.MedicationInput(page_size=1))
+        last=tool.slim_list(result,tool.MedicationInput(cursor=first['next_cursor'],page_size=1))
+        self.assertEqual(first['list_id'],last['list_id'])
+        for packet in (first,last):
+            item=packet['items'][0];compacted=compact_medication(item)
+            self.assertEqual(compacted['frequency_raw'],item['frequency_raw'])
+            self.assertEqual(compacted['terminology']['frequency']['status'],'matched')
+            self.assertEqual(compacted['terminology_ref'],result['terminology_ref'])
+        bounded=tool.bounded_list(result,tool.MedicationInput())
+        self.assertTrue(all(x['frequency_raw'] and x['terminology']['frequency']['status']=='matched' for x in bounded['items']))

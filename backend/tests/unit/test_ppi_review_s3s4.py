@@ -109,17 +109,63 @@ class FixedGraphTests(unittest.TestCase):
             with self.assertRaises(ex.NodeFailure): table.resolve_model(None,'synthetic-run')
 
     def test_bounded_budget_above_600_no_sleep(self):
-        self.assertEqual(table.budget(60), 18600)
+        self.assertEqual(table.budget(1), 1080)
+        self.assertEqual(table.budget(60), 29400)
         for n in [0,61,True]:
             with self.assertRaises(ex.NodeFailure): table.budget(n)
         from datetime import datetime, timedelta, timezone
         now=datetime.now(timezone.utc)
         row={'status':'running','last_heartbeat_at':now.isoformat(), 'inputs_json':json.dumps({'_table_review':{
-            'kind':'ppi_table_review/v1','item_count':60,'budget_seconds':18600,'started_at':(now-timedelta(seconds=700)).isoformat()}})}
+            'kind':'ppi_table_review/v1','item_count':60,'budget_seconds':29400,'started_at':(now-timedelta(seconds=700)).isoformat()}})}
         self.assertTrue(table.active_long_table(row, now))
-        self.assertFalse(table.active_long_table(row, now+timedelta(seconds=20000)))
+        self.assertFalse(table.active_long_table(row, now+timedelta(seconds=30000)))
         state=SimpleNamespace(ctx=SimpleNamespace(deadline=1000),batch_check_active=True)
         with patch.object(runtime.time,'monotonic',return_value=1): self.assertEqual(runtime._node_timeout(state,'iteration'),999)
+
+
+class BudgetPropagationTests(unittest.TestCase):
+    def test_llm_and_iteration_keep_item_and_parent_deadlines(self):
+        state = SimpleNamespace(ctx=SimpleNamespace(deadline=30000, table_item_deadline=580),
+                                batch_check_active=True)
+        with patch.object(runtime.time, 'monotonic', return_value=100):
+            self.assertEqual(runtime._node_timeout(state, 'llm'), 360)
+            self.assertEqual(runtime._node_timeout(state, 'iteration'), 29900)
+            state.ctx.table_item_deadline = 300
+            self.assertEqual(runtime._node_timeout(state, 'llm'), 200)
+            state.ctx.deadline = 150
+            self.assertEqual(runtime._node_timeout(state, 'llm'), 50)
+            state.ctx.deadline = 30000
+            state.batch_check_active = False
+            self.assertEqual(runtime._node_timeout(state, 'iteration'), 600)
+
+    def test_table_http_budget_and_attempts_pass_to_registry_generic_defaults_unchanged(self):
+        ctx = SimpleNamespace(table_item={'item_key': 'synthetic', 'item_index': 0, 'attempt': 1})
+        answer = {'choices': [{'message': {'content': 'synthetic answer'}}]}
+        with patch('app.llm.registry_runtime.post_chat_completion_to_target', return_value=answer) as post, \
+             patch.object(table, 'invoke_model', side_effect=lambda ctx, callback: callback()):
+            invoke = runtime._make_llm_invoke(SimpleNamespace(), 'synthetic-run', table_ctx=ctx)
+            self.assertEqual(invoke(system_prompt='system', user_message='prompt', max_tokens=16384), 'synthetic answer')
+            self.assertEqual(post.call_args.kwargs['max_tokens'], 16384)
+            self.assertEqual(post.call_args.kwargs['timeout'], 360)
+            self.assertEqual(post.call_args.kwargs['max_attempts'], 1)
+            generic = runtime._make_llm_invoke(SimpleNamespace(), 'synthetic-run')
+            generic(system_prompt='system', user_message='prompt', max_tokens=2048)
+            self.assertEqual(post.call_args.kwargs['max_tokens'], 2048)
+            self.assertNotIn('timeout', post.call_args.kwargs)
+            self.assertNotIn('max_attempts', post.call_args.kwargs)
+
+    def test_old_ppi_definition_needs_new_version_and_proof(self):
+        definition = fixed_definition(['synthetic-guideline'])
+        legacy = deepcopy(definition)
+        legacy['nodes'][2]['config']['body']['nodes'][2]['config']['generation']['max_tokens'] = 8192
+        old, new = v2.workflow_v2_hashes(legacy), v2.workflow_v2_hashes(definition)
+        self.assertNotEqual(old['execution_definition_hash'], new['execution_definition_hash'])
+        self.assertNotEqual(old['draft_etag_hash'], new['draft_etag_hash'])
+        self.assertEqual(old['input_schema_hash'], new['input_schema_hash'])
+        self.assertEqual(old['dependency_manifest_hash'], new['dependency_manifest_hash'])
+        self.assertFalse(qualified_definition(legacy))
+        self.assertTrue(qualified_definition(definition))
+        self.assertEqual(v2.validate_general_workflow_v2_definition(workflow_definition=legacy)[0], 'error')
 
 
 class JudgementBindingTests(unittest.TestCase):

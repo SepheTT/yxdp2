@@ -75,7 +75,7 @@ NODE_TIMEOUT_SECONDS: dict[str, int] = {
     "document_extract": 120,
     "grounded_structure_extract": 180,
     "knowledge_retrieval": 120,
-    "llm": 180,
+    "llm": 360,
     "template_transform": 30,
     "list_operator": 30,
     "skill": 300,
@@ -1578,7 +1578,7 @@ def _make_llm_invoke(target: Any, run_id: str, *, table_ctx=None) -> Callable[..
                 messages=[{'role': 'system', 'content': system_prompt},
                           {'role': 'user', 'content': user_message}],
                 temperature=temperature, max_tokens=max_tokens,
-                **({'max_attempts': 1, 'timeout': 180} if table_ctx is not None else {}))
+                **({'max_attempts': 1, 'timeout': NODE_TIMEOUT_SECONDS['llm']} if table_ctx is not None else {}))
         if table_ctx is not None:
             from app.services.table_review_service import invoke_model
             data = invoke_model(table_ctx, request)

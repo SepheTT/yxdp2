@@ -152,11 +152,11 @@ class TestSafeCatalog(unittest.TestCase):
         )
         self.assertEqual(self.catalog["error_policy_modes"], ["retry_then_stop", "stop"])
 
-    def test_llm_token_budget_catalog_preserves_minimum_and_accepts_8192(self) -> None:
+    def test_llm_token_budget_catalog_preserves_minimum_and_accepts_16384(self) -> None:
         llm = next(item for item in self.catalog['nodes'] if item['type'] == 'llm')
         limits = llm['config_schema']['fields']['generation']['item_fields']['max_tokens']
         self.assertEqual(limits['minimum'], 200)
-        self.assertEqual(limits['maximum'], 8192)
+        self.assertEqual(limits['maximum'], 16384)
 
 
 if __name__ == "__main__":
