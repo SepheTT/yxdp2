@@ -3387,7 +3387,8 @@ def publish_version(
                runtime_adapter, section_schema_json, facts_contract_json, report_template_json,
                facts_contract_id, catalog_id, catalog_version, catalog_hash, report_template_id,
                authoring_bundle_json, launch_contract_json, evidence_convergence_json,
-               tool_runtime_tools_json
+               tool_runtime_tools_json, authoring_meta_json, output_schema_json,
+               skill_config_json, compatibility_report_json
         FROM skill_versions
         WHERE skill_id = %s AND skill_version_id = %s
         """,
