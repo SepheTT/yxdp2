@@ -597,6 +597,92 @@ encounter_identifiers = Table(
     Index("idx_encounter_identifiers_lookup", "identifier_type", "normalized_value"),
 )
 
+# S2 terminology: mutable, CAS-ed drafts and append-only effective snapshots.
+terminology_scopes = Table(
+    "terminology_scopes", metadata,
+    Column("scope_id", String, primary_key=True),
+    Column("kind", String, nullable=False),
+    Column("hospital_name_key", String, unique=True),
+    Column("hospital_name_raw", Text),
+    Column("approval_basis", Text),
+    Column("draft_json", JSONB, nullable=False),
+    Column("revision", Integer, nullable=False, server_default="1"),
+    Column("active_release_id", String),
+    Column("updated_by", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    CheckConstraint("revision > 0", name="ck_terminology_revision"),
+    CheckConstraint("(kind='public' AND scope_id='public' AND hospital_name_key IS NULL) OR "
+                    "(kind='hospital' AND scope_id<>'public' AND length(hospital_name_key)>0 "
+                    "AND hospital_name_key IS NOT NULL AND approval_basis IS NOT NULL AND length(approval_basis)>0)", name="ck_terminology_scope_kind"),
+)
+terminology_releases = Table(
+    "terminology_releases", metadata,
+    Column("release_id", String, primary_key=True),
+    Column("scope_id", String, ForeignKey("terminology_scopes.scope_id"), nullable=False),
+    Column("base_public_release_id", String, ForeignKey("terminology_releases.release_id")),
+    Column("schema_version", String, nullable=False),
+    Column("matcher_version", String, nullable=False),
+    Column("effective_payload_json", JSONB, nullable=False),
+    Column("content_hash", String, nullable=False),
+    Column("draft_hash", String, nullable=False),
+    Column("published_by", String, nullable=False),
+    Column("published_at", String, nullable=False),
+    UniqueConstraint("scope_id", "draft_hash", name="uq_terminology_draft_release"),
+    UniqueConstraint("scope_id", "release_id", name="uq_terminology_scope_release"),
+)
+terminology_scopes.append_constraint(ForeignKeyConstraint(
+    ["scope_id", "active_release_id"],
+    ["terminology_releases.scope_id", "terminology_releases.release_id"],
+    name="fk_terminology_active_release", use_alter=True,
+))
+
+# S4 inventory queue. Collection never changes a decision or publishes an alias.
+terminology_candidates = Table(
+    "terminology_candidates", metadata,
+    Column("candidate_id", String, primary_key=True),
+    Column("scope_id", String, nullable=False),  # approved scope or unknown-source
+    Column("dimension", String, nullable=False),
+    Column("raw_text", Text, nullable=False),
+    Column("raw_hash", String, nullable=False),
+    Column("match_key", Text, nullable=False),
+    Column("status", String, nullable=False, server_default="pending"),
+    Column("suggestion_json", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("revision", Integer, nullable=False, server_default="1"),
+    Column("reviewed_by", String),
+    Column("reviewed_at", String),
+    Column("decision", String),
+    Column("reason", Text),
+    Column("draft_alias_id", String),
+    Column("release_id", String, ForeignKey("terminology_releases.release_id")),
+    Column("created_at", String, nullable=False),
+    UniqueConstraint("scope_id", "dimension", "raw_hash", name="uq_terminology_candidate_raw"),
+    CheckConstraint("dimension IN ('frequency','route','unclassified')", name="ck_terminology_candidate_dimension"),
+    CheckConstraint("status IN ('pending','approved','rejected','draft','published') AND revision>0", name="ck_terminology_candidate_review"),
+    CheckConstraint("length(raw_text) BETWEEN 1 AND 80 AND length(raw_hash)=64 AND suggestion_json='{}'::jsonb", name="ck_terminology_candidate_minimal"),
+)
+
+terminology_occurrences = Table(
+    "terminology_occurrences", metadata,
+    Column("occurrence_key", String, primary_key=True),
+    Column("candidate_id", String, ForeignKey("terminology_candidates.candidate_id")),
+    Column("scope_id", String, nullable=False),
+    Column("dimension", String, nullable=False),
+    Column("raw_text", Text, nullable=False),
+    Column("raw_hash", String, nullable=False),
+    Column("owner_id", String, nullable=False),
+    Column("source_kind", String, nullable=False),
+    Column("version_id", String, ForeignKey("encounter_versions.version_id")),
+    Column("parse_run_id", String, ForeignKey("document_parse_runs.parse_run_id")),
+    Column("generation_id", String, ForeignKey("encounter_fact_generations.generation_id")),
+    Column("source_ref_json", JSONB, nullable=False),
+    Column("observations_json", JSONB, nullable=False),
+    Column("created_at", String, nullable=False),
+    CheckConstraint("dimension IN ('frequency','route','unclassified')", name="ck_terminology_occurrence_dimension"),
+    CheckConstraint("source_kind IN ('patient_record','table_material')", name="ck_terminology_occurrence_source"),
+    CheckConstraint("length(raw_text) BETWEEN 1 AND 80 AND length(raw_hash)=64", name="ck_terminology_occurrence_minimal"),
+    Index("idx_terminology_occurrence_candidate", "candidate_id", "version_id"),
+)
+
 encounter_identity_confirmations = Table(
     "encounter_identity_confirmations", metadata,
     Column("confirmation_id", String, primary_key=True),
@@ -4777,6 +4863,41 @@ def _ensure_workflow_iteration_table_profile(conn):
         kind="constraint", relation="workflow_v2_iteration_items", name="workflow_iteration_profile_check")
 
 
+def _ensure_terminology_storage(conn: Any) -> None:
+    """Expand-only S2 startup DDL; retained releases cannot be overwritten."""
+    conn.execute(text("""CREATE OR REPLACE FUNCTION terminology_release_immutable()
+        RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+          RAISE EXCEPTION 'terminology_release_immutable' USING ERRCODE='55000';
+        END $$"""))
+    for name, event, level in (
+        ("terminology_release_no_mutation", "UPDATE OR DELETE", "ROW"),
+        ("terminology_release_no_truncate", "TRUNCATE", "STATEMENT"),
+    ):
+        conn.execute(text(f"""DO $$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='{name}'
+                         AND tgrelid='terminology_releases'::regclass) THEN
+            CREATE TRIGGER {name} BEFORE {event} ON terminology_releases
+              FOR EACH {level} EXECUTE FUNCTION terminology_release_immutable();
+          END IF;
+        END $$"""))
+    # Import only the reviewed seed. Repeated startup preserves every existing
+    # draft and active pointer, including an explicitly selected newer base.
+    from app.services.terminology_store import public_seed_record
+    values = public_seed_record()
+    conn.execute(text("""INSERT INTO terminology_scopes
+      (scope_id,kind,draft_json,revision,updated_by,updated_at)
+      VALUES ('public','public',CAST(:draft AS jsonb),1,'approved-seed',:now)
+      ON CONFLICT(scope_id) DO NOTHING"""), values)
+    conn.execute(text("""INSERT INTO terminology_releases
+      (release_id,scope_id,schema_version,matcher_version,effective_payload_json,
+       content_hash,draft_hash,published_by,published_at)
+      VALUES (:release_id,'public',:schema_version,:matcher_version,CAST(:payload AS jsonb),
+              :content_hash,:draft_hash,'approved-seed',:now)
+      ON CONFLICT(scope_id,draft_hash) DO NOTHING"""), values)
+    conn.execute(text("""UPDATE terminology_scopes SET active_release_id=:release_id
+      WHERE scope_id='public' AND active_release_id IS NULL"""), values)
+
+
 def init_pg_tables() -> None:
     """Create all tables in the database if they don't exist."""
     engine = get_engine()
@@ -6674,6 +6795,7 @@ def init_pg_tables() -> None:
         )
         logger.info("Schema migration lock acquired")
         metadata.create_all(conn)
+        _ensure_terminology_storage(conn)
         _ensure_patient_record_sourceqa_schema(conn)
         _ensure_patient_record_run_schema(conn)
         _ensure_workflow_iteration_table_profile(conn)

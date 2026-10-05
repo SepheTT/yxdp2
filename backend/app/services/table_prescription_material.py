@@ -1,4 +1,4 @@
-"""Shared table-to-prescription owner; no DB, models, logging or legacy changes."""
+"""Shared table-to-prescription owner; pure source material with explicit legacy replay."""
 from __future__ import annotations
 
 import csv
@@ -11,6 +11,7 @@ from openpyxl.utils.cell import column_index_from_string, get_column_letter
 
 from app.services.ppi_review_content import identify_drug, load_content
 from app.services.table_supply_days import compute_supply_days
+from app.services.terminology_vocabulary import VocabularySnapshot, load_seed, validate_legacy_ref
 
 PRESCRIPTION_FIELDS = {"serial", "prescription_id", "prescription_date", "patient_id",
                        "patient_name", "gender", "age", "department", "doctor_id", "diagnoses"}
@@ -26,18 +27,32 @@ class TableMaterialError(ValueError):
     """Structural codes only; never include patient values in errors."""
 
 
-def _string(value: object) -> str:
+def _string(value: object, *, strip: bool = True) -> str:
     if value is None:
         return ""
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
-    return str(value).strip()
+    return str(value).strip() if strip else str(value)
 
 
 def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                                 header_rows: list[int], data_start_row: int,
                                 column_mapping: dict[str, str],
-                                mapping_version: str = "coordinates/v1") -> dict:
+                                mapping_version: str = "coordinates/v1",
+                                terminology_ref: dict | None = None,
+                                terminology_snapshot: VocabularySnapshot | None = None) -> dict:
+    legacy = terminology_ref is not None and terminology_ref.get('mode') == 'legacy'
+    if legacy:
+        if terminology_snapshot is not None:
+            raise ValueError('terminology_legacy_snapshot_conflict')
+        validate_legacy_ref(terminology_ref)
+        snapshot = None
+    elif terminology_snapshot is not None:
+        snapshot = terminology_snapshot
+        if terminology_ref is not None and terminology_ref != snapshot.ref:
+            raise ValueError('terminology_ref_unavailable')
+    else:
+        snapshot = load_seed(terminology_ref)
     path = Path(path)
     if not file_id or not sheet or not mapping_version:
         raise TableMaterialError("input_identity_required")
@@ -86,7 +101,7 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                 cell = ws.cell(row, col)
                 if cell.data_type == "f":
                     raise TableMaterialError("formula_cell_requires_verified_value")
-                return _string(cell.value)
+                return _string(cell.value, strip=legacy)
         elif path.suffix.lower() == ".csv":
             with path.open(encoding="utf-8-sig", newline="") as handle:
                 matrix = list(csv.reader(handle))
@@ -95,7 +110,8 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                 raise TableMaterialError("table_bounds_exceeded")
 
             def raw(row: int, col: int) -> str:
-                return matrix[row - 1][col - 1].strip() if col <= len(matrix[row - 1]) else ""
+                value = matrix[row - 1][col - 1] if col <= len(matrix[row - 1]) else ""
+                return value.strip() if legacy else value
         else:
             raise TableMaterialError("unsupported_table_format")
         if data_start_row > rows or max(columns.values()) > width:
@@ -107,11 +123,12 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
             coord = f"{get_column_letter(col)}{row}"
             ref_id = hashlib.sha256(json.dumps([file_id, file_hash, sheet, coord],
                                               ensure_ascii=False).encode()).hexdigest()
-            value = raw(area[0], area[1])
+            raw_text = raw(area[0], area[1])
+            value = raw_text.strip()
             return value, {"ref_id": ref_id, "file_id": file_id, "file_hash": file_hash,
                            "sheet": sheet, "coordinate": coord, "anchor": anchor,
                            "merged_range": f"{anchor}:{get_column_letter(area[3])}{area[2]}",
-                           "value": value}
+                           "value": value, **({"raw_text": raw_text} if not legacy else {})}
 
         headers = [{"column": get_column_letter(col),
                     "levels": [resolved(row, col)[0] for row in header_rows]}
@@ -176,7 +193,7 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
             medication = {"medication_id": f"{current['item_key']}:r{row}", "row": row,
                           "fields": fields, "cell_refs": refs,
                           "drug_identity": identify_drug(fields.get("raw_name", ""), content["vocabulary"]),
-                          "supply_days": compute_supply_days(fields, refs),
+                          "supply_days": compute_supply_days(fields, refs, snapshot=snapshot, legacy=legacy),
                           "all_cells": [ref for _, ref in all_cells]}
             if medication["drug_identity"]["class"] == "ambiguous":
                 current["gaps"].append({"reason": "ambiguous_drug_identity", "row": row})
@@ -185,6 +202,8 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                 current["gaps"].append({"reason": "drug_class_label_without_agent", "row": row})
             current["medications"].append(medication)
         for prescription in prescriptions:
+            if not legacy:
+                prescription['terminology_ref'] = snapshot.ref
             if len(prescription["medications"]) > MAX_MEDICATIONS:
                 prescription["gaps"].append({"reason": "medication_count_exceeded"})
             if prescription["gaps"]:
@@ -197,6 +216,8 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                   "column_mapping": {k: get_column_letter(v) for k, v in columns.items()},
                   "vocabulary_version": content["vocabulary"]["version"],
                   "headers": headers, "prescriptions": prescriptions}
+        if not legacy:
+            result['terminology_ref'] = snapshot.ref
         result["structure_preview"] = structure_preview(result)
         return result
     finally:

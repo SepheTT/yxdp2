@@ -43,7 +43,7 @@ def read_access(conn, run_id, user_id):
         return False, None
     try:
         authorize(conn, run_id, user_id)
-        read_material(conn, marker['inputs'], user_id)
+        read_material(conn, marker['inputs'], user_id, marker)
         from app.services.general_workflow_v2_service import DbDependencyResolver
         from app.services.patient_record_run_context import load_user
         actor = load_user(conn, user_id)
@@ -55,7 +55,7 @@ def read_access(conn, run_id, user_id):
     return True, None
 
 
-def read_material(conn, inputs, user_id):
+def read_material(conn, inputs, user_id, marker=None):
     from app.services.general_task_service import _resolve_runtime_files
     from app.services.patient_record_run_context import load_user
     from app.services.table_prescription_material import prepare_table_prescriptions
@@ -66,7 +66,21 @@ def read_material(conn, inputs, user_id):
     allowed = {'sheet', 'header_rows', 'data_start_row', 'column_mapping', 'mapping_version'}
     if not isinstance(mapping, dict) or not set(mapping) <= allowed:
         raise ValueError('workflow_table_mapping_invalid')
-    return prepare_table_prescriptions(files[0]['stored_path'], file_id=inputs['file'], **mapping)
+    from app.services.terminology_vocabulary import LEGACY_REF
+    # No marker means a new preview/run. An existing unmarked run is legacy.
+    ref = (marker.get('terminology_ref', LEGACY_REF) if marker is not None else None)
+    if marker is not None and not isinstance(ref, dict):
+        raise ValueError('terminology_ref_invalid')
+    from app.services.terminology_store import resolve_snapshot, select_for_version
+    snapshot = None
+    if marker is None:
+        # PPI uploads have no hospital identity chain: public only. A host with
+        # an approved version identity can pass its release to the pure builder.
+        snapshot = select_for_version(conn)['snapshot']
+    elif ref.get('mode') == 'release':
+        snapshot = resolve_snapshot(conn, ref)
+    return prepare_table_prescriptions(files[0]['stored_path'], file_id=inputs['file'],
+                                       terminology_ref=ref, terminology_snapshot=snapshot, **mapping)
 
 
 def source_snapshot(conn, definition, user_id):
@@ -114,6 +128,8 @@ def freeze(ctx, material):
                        'content_hash': digest(load_content()),
                        'sources': source_snapshot(conn, definition, row['user_id']),
                        'budget_seconds': seconds, 'started_at': utc_now_iso(), 'item_count': count}
+            if 'terminology_ref' in material:
+                current['terminology_ref'] = dict(material['terminology_ref'])
             for index, prescription in enumerate(material['prescriptions']):
                 store.insert_table(conn, ctx.parent_run_id, index, prescription)
             inputs['_table_review'] = current
@@ -152,7 +168,22 @@ def revalidate(conn, row, marker, *, material=None, check_model=True):
             or (check_model and resolve_model(conn, row['run_id'])[1] != marker['model_snapshot'])
             or marker['budget_seconds'] != budget(marker['item_count'])):
         raise NodeFailure('workflow_table_freeze_drift', '流程或知识来源已变化，请新建运行')
-    material = material or read_material(conn, marker['inputs'], row['user_id'])
+    from app.services.terminology_vocabulary import LEGACY_REF, load_seed, validate_legacy_ref
+    ref = marker.get('terminology_ref', LEGACY_REF)
+    try:
+        if ref.get('mode') == 'legacy':
+            validate_legacy_ref(ref)
+        elif ref.get('mode') == 'release':
+            from app.services.terminology_store import resolve_snapshot
+            resolve_snapshot(conn, ref)
+        else:
+            load_seed(ref)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise NodeFailure('workflow_table_freeze_drift', '固定术语版本不可用，请核查原版本') from exc
+    material = material or read_material(conn, marker['inputs'], row['user_id'], marker)
+    expected_ref = None if ref == LEGACY_REF else ref
+    if material.get('terminology_ref') != expected_ref:
+        raise NodeFailure('workflow_table_freeze_drift', '固定术语版本不一致')
     if digest(material) != marker['material_hash']:
         raise NodeFailure('workflow_table_freeze_drift', '文件或列对应已变化，请新建运行')
     rows = store.items(conn, row['run_id'])
@@ -199,6 +230,8 @@ def execute_items(ctx, run_item):
             saved = store.update_table(conn, saved, status='running', retry=True, cost={})
             ctx.table_item = saved
             ctx.table_deliveries = ()
+            ctx.table_guideline_refs = frozenset()
+            ctx.table_guideline_passages = None
             ctx.table_cost = {'logical_calls': 0, 'http_attempts': 0, 'prompt_tokens': 0,
                               'completion_tokens': 0, 'duration_ms': 0, 'model_duration_ms': 0,
                               'retrieval_cost': 'unknown', 'inflight': False}
@@ -286,6 +319,15 @@ def persist_cost(ctx, item, cost):
         conn.commit()
 
 
+def persist_model_response(ctx, item, content):
+    try:
+        with ctx.conn_factory() as conn:
+            store.save_table_model_response(conn, item, content)
+    except Exception:
+        ctx.table_store_failed = True
+        raise NodeFailure('workflow_table_store_failed', '模型响应保存失败，已停止派发') from None
+
+
 def invoke_model(ctx, invoke):
     saved = dict(ctx.table_item)
     cost = ctx.table_cost  # capture; later items cannot receive this call's cost
@@ -304,6 +346,7 @@ def invoke_model(ctx, invoke):
         data = invoke()
         usage = data.get('usage') or {}
         cost.update(http_attempts=1, prompt_tokens=usage.get('prompt_tokens'), completion_tokens=usage.get('completion_tokens'))
+        persist_model_response(ctx, saved, data['choices'][0]['message'].get('content'))
         return data
     finally:
         cost.update(inflight=False, model_duration_ms=int((time.monotonic() - started) * 1000))

@@ -24,6 +24,9 @@ from tests.unit.test_ppi_review_s1s2 import workbook, MAPPING
 from app.services.table_prescription_material import prepare_table_prescriptions
 
 
+ORIGINAL_READ_MATERIAL = table.read_material
+
+
 class TableLedgerPG(unittest.TestCase):
     setUpClass = classmethod(fixture.PatientRecordApiTests.setUpClass.__func__)
     tearDownClass = classmethod(fixture.PatientRecordApiTests.tearDownClass.__func__)
@@ -68,6 +71,109 @@ class TableLedgerPG(unittest.TestCase):
             side_effect=lambda conn, **kw: (kw['workflow_definition'], {},
                 v2.workflow_v2_hashes(kw['workflow_definition']))))
         table.freeze(self.ctx,self.material)
+
+    def test_terminology_marker_and_frozen_prescriptions_pin_seed(self):
+        from app.services.terminology_vocabulary import load_seed
+        with self.connection() as conn:
+            row, marker = table.marker_for(conn, self.parent)
+            self.assertEqual(marker['terminology_ref'], load_seed().ref)
+            table.revalidate(conn, row, marker)
+        for saved in self.rows():
+            prescription = loads_json(saved['frozen_input_json'], {})
+            self.assertEqual(prescription['terminology_ref'], marker['terminology_ref'])
+            self.assertEqual(prescription['medications'][0]['supply_days']['terminology_ref'], marker['terminology_ref'])
+
+    def test_hospital_release_freeze_publish_rebuild_and_resume(self):
+        from app.services import terminology_store as terminology
+        from openpyxl import load_workbook
+        self.ctx.parent_run_id = self.parent = uuid.uuid4().hex
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.owner,))
+            scope = terminology.create_hospital_scope(conn, hospital_name='合成账本医院-' + self.parent,
+                approval_basis='合成管理员名称审批', user_id=self.owner)
+            draft = dict(scope['draft_json'], aliases=[dict(text='院频', dimension='frequency',
+                concept_id='bid', reason='合成审批')])
+            scope = terminology.save_draft(conn, scope['scope_id'], expected_revision=1, draft=draft, user_id=self.owner)
+            old = terminology.publish(conn, scope['scope_id'], expected_revision=2, user_id=self.owner)
+            conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,
+                created_at,started_at,inputs_json) VALUES(%s,%s,%s,%s,'','running','fixture',%s,'{}')""",
+                (self.parent,self.sid,self.svid,self.owner,datetime.now(timezone.utc).isoformat()))
+        wb = load_workbook(self.path)
+        for row in range(2, 5): wb.active[f'I{row}'] = '院频'
+        wb.save(self.path); wb.close()
+        self.material = prepare_table_prescriptions(self.path, file_id='synthetic', sheet='synthetic',
+            header_rows=[1], data_start_row=2, column_mapping=MAPPING, terminology_snapshot=old)
+        table.freeze(self.ctx, self.material)
+        with self.connection() as conn:
+            scope = terminology.get_scope(conn, scope['scope_id'])
+            draft['aliases'][0]['concept_id'] = 'qd'
+            scope = terminology.save_draft(conn, scope['scope_id'], expected_revision=scope['revision'], draft=draft, user_id=self.owner)
+            new = terminology.publish(conn, scope['scope_id'], expected_revision=scope['revision'], user_id=self.owner)
+            self.assertNotEqual(old.ref, new.ref)
+        self.read.side_effect = ORIGINAL_READ_MATERIAL
+        with patch('app.services.general_task_service._resolve_runtime_files', return_value=[{'stored_path': str(self.path)}]):
+            with self.connection() as conn:
+                row, marker = table.marker_for(conn, self.parent)
+                self.assertEqual(marker['terminology_ref'], old.ref)
+                rebuilt = ORIGINAL_READ_MATERIAL(conn, marker['inputs'], self.owner, marker)
+                self.assertEqual(rebuilt, self.material)
+                table.revalidate(conn, row, marker)
+                for saved in store.items(conn, self.parent):
+                    frozen = loads_json(saved['frozen_input_json'], {})
+                    self.assertEqual(frozen['terminology_ref'], old.ref)
+                    self.assertEqual(frozen['medications'][0]['supply_days']['days'], '7')
+            self.assertEqual([r['status'] for r in table.execute_items(self.ctx, self.callback)], ['success'] * 3)
+
+    def test_terminology_revalidate_rebuild_uses_marker_not_new_default(self):
+        from app.services.terminology_vocabulary import load_seed
+        from app.services import table_prescription_material as material_owner
+        def pinned_only(ref=None):
+            self.assertIsNotNone(ref, 'rebuild must not choose a new default')
+            return load_seed(ref)
+        self.read.side_effect = ORIGINAL_READ_MATERIAL
+        with patch('app.services.general_task_service._resolve_runtime_files',
+                   return_value=[{'stored_path': str(self.path)}]), \
+             patch.object(material_owner, 'load_seed', side_effect=pinned_only), self.connection() as conn:
+            row, marker = table.marker_for(conn, self.parent)
+            table.revalidate(conn, row, marker)
+        self.assertEqual(self.read.call_args.args[3], marker)
+
+    def test_terminology_unknown_hash_and_legacy_version_fail_closed(self):
+        from copy import deepcopy
+        from app.services.terminology_vocabulary import LEGACY_REF
+        with self.connection() as conn:
+            row, marker = table.marker_for(conn, self.parent)
+            for ref in [dict(marker['terminology_ref'], content_hash='wrong'),
+                        dict(LEGACY_REF, version='supply-days/unavailable')]:
+                changed = deepcopy(marker)
+                changed['terminology_ref'] = ref
+                with self.assertRaises(NodeFailure):
+                    table.revalidate(conn, row, changed)
+        self.assertTrue(all(r['attempt'] == 0 for r in self.rows()))
+
+    def test_terminology_old_marker_rebuild_and_resume_v1_without_drift(self):
+        from app.services.terminology_vocabulary import LEGACY_REF
+        legacy = prepare_table_prescriptions(self.path, file_id='synthetic', sheet='synthetic',
+            header_rows=[1], data_start_row=2, column_mapping=MAPPING, terminology_ref=LEGACY_REF)
+        # Install a synthetic historical ledger with its original v1 JSON/hash.
+        with self.connection() as conn:
+            row, marker = table.marker_for(conn, self.parent)
+            marker.pop('terminology_ref')
+            marker['material_hash'] = table.digest(legacy)
+            conn.execute('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
+                         (json.dumps({'_table_review': marker}), self.parent))
+            for saved, prescription in zip(store.items(conn, self.parent), legacy['prescriptions']):
+                conn.execute('UPDATE workflow_v2_iteration_items SET frozen_input_json=%s WHERE parent_run_id=%s AND item_index=%s AND iteration_node_id=%s',
+                             (json.dumps(prescription), self.parent, saved['item_index'], saved['iteration_node_id']))
+        self.read.side_effect = ORIGINAL_READ_MATERIAL
+        with patch('app.services.general_task_service._resolve_runtime_files',
+                   return_value=[{'stored_path': str(self.path)}]):
+            with self.connection() as conn:
+                row, marker = table.marker_for(conn, self.parent)
+                table.revalidate(conn, row, marker)
+            result = table.execute_items(self.ctx, self.callback)
+            self.assertEqual([r['status'] for r in result], ['success'] * 3)
+        self.assertTrue(all('terminology_ref' not in loads_json(r['frozen_input_json'], {}) for r in self.rows()))
 
     def rows(self):
         with self.connection() as conn: return store.items(conn,self.parent)
@@ -119,6 +225,58 @@ class TableLedgerPG(unittest.TestCase):
         self.assertEqual(calls, [0, 1, 2])
         self.assertEqual(result[0]['attempts'][-1]['rejection_diagnostics'], diagnostics)
         self.assertEqual([r['attempt'] for r in result], [1, 1, 1])
+
+    def test_model_response_durable_before_rejection_and_excluded_from_projection(self):
+        raw = 'synthetic-private-invalid-json'
+        def run(index):
+            table.invoke_model(self.ctx, lambda: {'choices': [{'message': {'content': raw}}],
+                                               'usage': {'prompt_tokens': 2, 'completion_tokens': 1}})
+            raise NodeFailure('workflow_llm_output_invalid', '模型没有返回结构化结果')
+        projection = table.execute_items(self.ctx, run)
+        for row in self.rows():
+            self.assertIsNone(row['result_json'])
+            self.assertEqual(loads_json(row['attempts_json'], [])[-1]['model_response']['content'], raw)
+        self.assertNotIn(raw, json.dumps(projection))
+        self.assertNotIn('model_response', json.dumps(projection))
+
+    def test_response_trim_stale_scheduler_success_and_new_attempt_cas(self):
+        with self.connection() as conn:
+            saved = store.update_table(conn, store.items(conn, self.parent)[0], status='running', retry=True)
+            raw = '字' * (store.MAX_TABLE_MODEL_RESPONSE_CHARS + 10)
+            self.assertTrue(store.save_table_model_response(conn, saved, raw))
+            # saved is intentionally the pre-response row held by the scheduler.
+            completed = store.update_table(conn, saved, status='success', result={
+                'result': {'item_key': saved['item_key'], 'run_id': self.parent}})
+            response = loads_json(completed['result_json'], {})['model_response']
+            self.assertEqual(len(response['content']), store.MAX_TABLE_MODEL_RESPONSE_CHARS)
+            self.assertEqual(response['original_chars'], len(raw))
+            self.assertTrue(response['truncated'])
+            projection = store.table_projection(conn, self.parent)
+            self.assertNotIn('model_response', json.dumps(projection))
+            self.assertFalse(store.save_table_model_response(conn, {**saved, 'attempt': 0}, 'late response'))
+
+    def test_failed_response_retained_across_retry_without_inheriting_it(self):
+        with self.connection() as conn:
+            saved = store.update_table(conn, store.items(conn, self.parent)[0], status='running', retry=True)
+            store.save_table_model_response(conn, saved, 'synthetic-old-response')
+            failed = store.update_table(conn, saved, status='failed', error_code='workflow_llm_output_invalid')
+            current = store.update_table(conn, failed, status='running', retry=True)
+            self.assertFalse(store.save_table_model_response(conn, saved, 'late-old-response'))
+            history = loads_json(current['attempts_json'], [])
+            self.assertEqual(history[0]['model_response']['content'], 'synthetic-old-response')
+            self.assertNotIn('model_response', history[-1])
+
+    def test_response_store_failure_stops_dispatch_and_has_no_response_in_error(self):
+        calls = []
+        def run(index):
+            calls.append(index)
+            return table.invoke_model(self.ctx, lambda: {'choices': [{'message': {'content': 'synthetic-private'}}]})
+        with patch.object(store, 'save_table_model_response', side_effect=RuntimeError('synthetic-private')):
+            with self.assertRaises(NodeFailure) as caught:
+                table.execute_items(self.ctx, run)
+        self.assertEqual(caught.exception.code, 'workflow_table_store_failed')
+        self.assertNotIn('synthetic-private', str(caught.exception))
+        self.assertEqual(calls, [0])
 
     def test_lost_parent_checkpoint_saved_result_repairs_without_callback(self):
         table.execute_items(self.ctx,self.callback)
@@ -285,6 +443,9 @@ class TableLedgerPG(unittest.TestCase):
                     runtime_file_ids=['synthetic'],runtime_files=[{'file_id':'synthetic'}],skill_version_id=self.svid,
                     version_is_published=True,workflow_inputs=self.inputs,conn_factory=self.connection)
         result=execute()
+        self.assertNotIn('model_response', json.dumps(result))
+        for row in self.rows():
+            self.assertIn('model_response', loads_json(row['result_json'], {}))
         self.assertEqual(len(calls),3)
         self.assertTrue(result['table_review_active'])
         self.assertEqual([i['result']['result']['verdict'] for i in result['output_object']['reports']],['需人工']*3)

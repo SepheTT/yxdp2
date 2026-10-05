@@ -178,7 +178,7 @@ class JudgementBindingTests(unittest.TestCase):
         target=SimpleNamespace()
         self.ctx.table_item={'parent_run_id':'synthetic-run','item_index':0,'attempt':1}
         self.ctx.table_cost={}
-        with patch.object(table,'persist_cost'), patch('app.llm.registry_runtime.post_chat_completion_to_target',return_value={'choices':[{'message':{'content':'synthetic'}}],'usage':{'prompt_tokens':10,'completion_tokens':2}}) as call:
+        with patch.object(table,'persist_cost'), patch.object(table, 'persist_model_response'), patch('app.llm.registry_runtime.post_chat_completion_to_target',return_value={'choices':[{'message':{'content':'synthetic'}}],'usage':{'prompt_tokens':10,'completion_tokens':2}}) as call:
             result=runtime._make_llm_invoke(target,'synthetic-run',table_ctx=self.ctx)(system_prompt='synthetic',user_message='synthetic')
             self.assertEqual(result,'synthetic')
             self.assertEqual(call.call_count,1)

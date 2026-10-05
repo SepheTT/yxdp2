@@ -4,6 +4,34 @@ from contextlib import contextmanager
 
 from app.core.database import execute, fetch_all, fetch_one, dumps_json, loads_json, utc_now_iso
 
+MAX_TABLE_MODEL_RESPONSE_CHARS = 65536
+
+
+def save_table_model_response(conn, item, content):
+    """Persist before parsing/sanitizing; failed outputs live in their attempt.
+
+    The attempt CAS also contains late replies after cancellation. Never put a
+    diagnostic-only row in result_json: that column means canonical success.
+    """
+    content = content if isinstance(content, str) else ''
+    response = {'content': content[:MAX_TABLE_MODEL_RESPONSE_CHARS],
+                'original_chars': len(content), 'truncated': len(content) > MAX_TABLE_MODEL_RESPONSE_CHARS}
+    row = fetch_one(conn, '''SELECT attempts_json FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND iteration_node_id='review_prescriptions' AND item_index=%s
+        AND attempt=%s AND profile='ppi_table_review/v1' FOR UPDATE''',
+        (item['parent_run_id'], item['item_index'], item['attempt']))
+    if row is None:
+        return False  # a newer attempt already owns the row
+    history = loads_json(row['attempts_json'], [])
+    if not history or history[-1]['attempt'] != item['attempt']:
+        raise RuntimeError('workflow_table_attempt_conflict')
+    history[-1]['model_response'] = response
+    execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
+        WHERE parent_run_id=%s AND iteration_node_id='review_prescriptions' AND item_index=%s AND attempt=%s''',
+        (dumps_json(history), item['parent_run_id'], item['item_index'], item['attempt']))
+    conn.commit()
+    return True
+
 
 def lock_key(run_id):
     return int.from_bytes(hashlib.sha256(('encounter-batch:' + run_id).encode()).digest()[:8],
@@ -83,8 +111,16 @@ def insert_table(conn, parent_run_id, index, prescription):
 def update_table(conn, item, *, status, retry=False, result=None, cost=None, error_code=None,
                  rejection_diagnostics=None):
     """Canonical result + terminal state share one commit; late attempt CAS fails."""
+    # Model diagnostics can be saved by the provider thread while the scheduler
+    # still holds its pre-call row. Read the locked current history so a terminal
+    # update/retry cannot erase that response.
+    live = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s FOR UPDATE''',
+        (item['parent_run_id'], item['iteration_node_id'], item['item_index']))
+    if not live or live['attempt'] != item['attempt'] or live['status'] != item['status']:
+        raise RuntimeError('workflow_table_attempt_conflict')
     attempt = item['attempt'] + int(retry)
-    history = loads_json(item['attempts_json'], [])
+    history = loads_json(live['attempts_json'], [])
     if retry:
         if history:
             history[-1]['cost'] = loads_json(item['cost_json'], {})
@@ -96,6 +132,8 @@ def update_table(conn, item, *, status, retry=False, result=None, cost=None, err
         history[-1].update(status=status, error_code=error_code, cost=cost or loads_json(item['cost_json'], {}))
         if rejection_diagnostics is not None:
             history[-1]['rejection_diagnostics'] = rejection_diagnostics
+        if result is not None and 'model_response' in history[-1]:
+            result = {**result, 'model_response': history[-1]['model_response']}
     row = fetch_one(conn, '''UPDATE workflow_v2_iteration_items SET status=%s,attempt=%s,
         attempts_json=%s,result_json=COALESCE(%s,result_json),cost_json=COALESCE(%s,cost_json),
         error_code=%s,updated_at=%s WHERE parent_run_id=%s AND iteration_node_id=%s
@@ -111,9 +149,16 @@ def update_table(conn, item, *, status, retry=False, result=None, cost=None, err
 
 def table_projection(conn, parent_run_id):
     return [{'item_index': r['item_index'], 'item_key': r['item_key'], 'status': r['status'],
-             'attempt': r['attempt'], 'result': loads_json(r['result_json'], None),
-             'cost': loads_json(r['cost_json'], {}), 'total_cost': table_cost_total(r), 'attempts': loads_json(r['attempts_json'], []), 'error_code': r['error_code']}
+             'attempt': r['attempt'], 'result': _without_model_response(loads_json(r['result_json'], None)),
+             'cost': loads_json(r['cost_json'], {}), 'total_cost': table_cost_total(r),
+             'attempts': [_without_model_response(h) for h in loads_json(r['attempts_json'], [])], 'error_code': r['error_code']}
             for r in items(conn, parent_run_id) if r['profile'] == 'ppi_table_review/v1']
+
+
+def _without_model_response(value):
+    # This projection flows into general_runs outputs, checkpoints and traces.
+    # Full responses belong exclusively to the run's private iteration ledger.
+    return {k: v for k, v in value.items() if k != 'model_response'} if isinstance(value, dict) else value
 
 
 def table_cost_total(row):

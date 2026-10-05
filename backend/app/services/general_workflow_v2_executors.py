@@ -89,6 +89,11 @@ class WorkflowReceiptRegistry(HostReceiptRegistry):
 
     def mint(self, **kwargs: Any) -> SourceReceipt:
         with self._mint_lock:
+            # The workflow host, not a hit/model field, owns this run identity.
+            # Preserve explicit origins so restored/foreign receipts still fail
+            # the delivery gate instead of silently acquiring a new identity.
+            if kwargs.get('runtime_owner') == RUNTIME_OWNER_WORKFLOW:
+                kwargs.setdefault('origin_run_id', self.run_id)
             return super().mint(**kwargs)
 
     def record_access(self, **kwargs: Any) -> dict[str, Any]:
@@ -196,6 +201,7 @@ class ExecutionContext:
     table_cost: dict = field(default_factory=dict)
     table_deliveries: tuple = ()
     table_guideline_refs: frozenset = frozenset()
+    table_guideline_passages: tuple | None = None
     table_store_failed: bool = False
     deadline: float = 0.0
     # One immutable chat target for the whole run; see ``llm_invoke``.
@@ -973,20 +979,36 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
                 "所选知识文档当前不可读或未绑定到本流程",
             )
         try:
-            payload = loads_json(search({"query": query_text}, _run_id=ctx.parent_run_id), {}) or {}
+            queries = [query_text]
+            if ctx.table_item is not None:
+                from app.services.ppi_review_workflow import retrieval_query_groups
+                prescription = loads_json(ctx.table_item['frozen_input_json'], {})
+                query_groups = retrieval_query_groups(prescription, query_text)
+                queries = [q for q, _ in query_groups]
+            payloads = [loads_json(search({"query": q}, _run_id=ctx.parent_run_id), {}) or {}
+                        for q in queries]
         except Exception as exc:  # noqa: BLE001 - stack details stay host-internal
             logger.warning("workflow_v2 retrieval call failed on %s: %s", node_id, exc)
             raise NodeFailure("workflow_retrieval_unavailable", "知识检索暂时不可用", retryable=True) from exc
-    if payload.get("error"):
+    if any(payload.get("error") for payload in payloads):
         raise NodeFailure("workflow_retrieval_failed", "知识检索失败")
 
     hits: list[dict[str, Any]] = []
     element_refs: list[frozenset[str]] = []
     texts: list[str] = []
-    for item in payload.get("results") or []:
+    seen_refs = set()
+    # Reserve space for every query. Blind concatenation can fill all twelve
+    # slots before the dispensing query's relevant passage is even considered.
+    returned = [(payload.get('results') or [])[:limit] for payload, limit in
+                zip(payloads, [limit for _, limit in query_groups])] if ctx.table_item is not None else [payloads[0].get('results') or []]
+    for item in [hit for group in returned for hit in group]:
         if not isinstance(item, dict):
             continue
         source_ref = str(item.get("source_ref") or "")
+        if ctx.table_item is not None:
+            if not source_ref or source_ref in seen_refs or len(hits) >= 12:
+                continue
+            seen_refs.add(source_ref)
         content = str(item.get("content") or item.get("text") or "")
         hits.append({
             "doc_title": str(item.get("doc_title") or ""),
@@ -1000,6 +1022,12 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
     refs = frozenset({ref for group in element_refs for ref in group})
     joined = "\n\n".join(texts)[:MAX_RETRIEVAL_TEXT_CHARS]
     if ctx.table_item is not None:
+        from app.services.table_review_result_contract import render_guideline_passages
+        passages, joined = render_guideline_passages(registry=ctx.registry,
+            run_id=ctx.parent_run_id, item_key=ctx.table_item['item_key'], hits=hits,
+            allowed_document_ids=frozenset(doc_ids), max_chars=MAX_RETRIEVAL_TEXT_CHARS)
+        ctx.table_guideline_passages = passages
+        refs = frozenset(entry['source_ref'] for entry in passages)
         ctx.table_guideline_refs = refs
         ctx.table_cost['retrieval_duration_ms'] = int((time.monotonic() - retrieval_started) * 1000)
     return NodeResult(
@@ -1015,6 +1043,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             "scope_count": len(doc_ids),
             "hit_count": len(hits),
             "source_ref_count": len(refs),
+            **({'query_count': len(payloads)} if ctx.table_item is not None else {}),
             # Candidate hits stay visible in the step detail; whether the answer
             # adopted them is a separate fact recorded on the LLM/output nodes.
             "candidate_hits": [
@@ -1054,13 +1083,30 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         code="workflow_llm_failed",
     )
     if ctx.table_item is not None:
-        from app.services.table_review_result_contract import table_review_result_prompt
+        from app.services.table_review_result_contract import table_review_result_prompt, model_result_schema
+        # Native arrays avoid JSON-within-JSON generation. Frozen assets keep
+        # their hash; the versioned host boundary owns the nested contract.
+        output_spec = {**output_spec, "json_schema": model_result_schema()}
         prompt += table_review_result_prompt()
-    catalog = _source_catalog(ctx.registry, candidate_refs)
-    prompt = _append_source_protocol(prompt, catalog, mode=mode, schema=output_spec.get("json_schema"))
-
+        from app.services.ppi_review_content import prescription_partner_presence
+        frozen = loads_json(ctx.table_item.get('frozen_input_json'), {})
+        if frozen.get('medications'):
+            host_na = [key for key, present in prescription_partner_presence(frozen).items() if not present]
+            prompt += '\n宿主不适用维度（省略这些检查）：' + ','.join(host_na)
     if ctx.table_item is not None:
         from app.services.table_review_result_contract import bind_guideline_delivery, TableReviewProtocolError
+        passages = getattr(ctx, 'table_guideline_passages', None)
+        if passages is None:
+            # Older callers with unstructured guideline inputs still receive
+            # one explicitly labelled catalog; current retrieval embeds it in
+            # {{guidelines}}, so never append a second, longer receipt excerpt.
+            catalog = [dict(entry, citation_id=f'[G{i}]') for i, entry in
+                       enumerate(_source_catalog(ctx.registry, candidate_refs), 1)]
+            prompt += '\n本项指南段落：\n' + json.dumps(catalog, ensure_ascii=False)
+        else:
+            catalog = [entry for entry in passages if entry['source_ref'] in candidate_refs
+                       and json.dumps(entry, ensure_ascii=False) in prompt]
+        prompt = _append_source_protocol(prompt, [], mode=mode, schema=output_spec.get('json_schema'))
         allowed = frozenset((ctx.manifest.get('knowledge_scopes', {}).get('guidelines') or {}).get('resolved_doc_ids', []))
         deliveries = []
         for entry in catalog:
@@ -1069,10 +1115,14 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
             try:
                 deliveries.append(bind_guideline_delivery(registry=ctx.registry, run_id=ctx.parent_run_id,
                     item_key=ctx.table_item['item_key'], source_ref=entry['source_ref'],
-                    delivered_text=entry['excerpt'], allowed_document_ids=allowed))
+                    delivered_text=entry['excerpt'], allowed_document_ids=allowed,
+                    citation_id=entry['citation_id']))
             except TableReviewProtocolError:
                 pass  # invalid receipt cannot support a verdict; S2 downgrades the claim
         ctx.table_deliveries = tuple(deliveries)
+    else:
+        catalog = _source_catalog(ctx.registry, candidate_refs)
+        prompt = _append_source_protocol(prompt, catalog, mode=mode, schema=output_spec.get('json_schema'))
 
     if ctx.llm_invoke is None:  # pragma: no cover - always wired by the Coordinator
         raise NodeFailure("workflow_llm_route_unavailable", "模型路由不可用")
@@ -1091,7 +1141,20 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         logger.warning("workflow_v2 llm call failed on %s: %s", node.get("id"), exc)
         raise NodeFailure("workflow_llm_failed", "模型调用失败", retryable=True) from exc
 
-    text, obj, claimed, declared_refs = _parse_llm_output(raw, mode=mode, has_sources=bool(catalog))
+    try:
+        text, obj, claimed, declared_refs = _parse_llm_output(raw, mode=mode, has_sources=bool(catalog))
+        if ctx.table_item is not None and mode == "object":
+            from app.services.table_review_result_contract import decode_table_review_result, TableReviewProtocolError
+            try:
+                decode_table_review_result(obj)
+            except TableReviewProtocolError as exc:
+                failure = NodeFailure("workflow_llm_output_invalid", "模型结构化输出不可用")
+                failure.rejection_diagnostics = exc.diagnostics
+                raise failure from None
+    except NodeFailure as exc:
+        if not hasattr(exc, 'rejection_diagnostics'):
+            exc.rejection_diagnostics = [{'code': 'json_object_invalid', 'path': '/'}]
+        raise
     if declared_refs and claimed is None and ctx.table_item is None:
         # The model answered with a used_source_refs field the host cannot read
         # as a list of refs.  That is a broken claim, not "no citation".
@@ -1112,7 +1175,8 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         adopted = frozenset(ref for ref in claimed if ref in candidate_refs and ctx.registry.get(ref) is not None)
 
     if mode == "object":
-        _assert_object_matches_schema(obj, output_spec.get("json_schema"))
+        if ctx.table_item is None:
+            _assert_object_matches_schema(obj, output_spec.get("json_schema"))
         outputs = {
             "object": RuntimeValue(value=obj, refs=adopted),
             "used_source_refs": RuntimeValue(value=sorted(adopted)),
@@ -1131,7 +1195,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
             "candidate_source_ref_count": len(candidate_refs),
             "used_source_ref_count": len(adopted),
             "used_source_refs": sorted(adopted)[:MAX_TRACE_ITEMS],
-            "output_preview": preview,
+            **({'output_chars': len(raw)} if ctx.table_item is not None else {'output_preview': preview}),
         },
     )
 
@@ -2057,14 +2121,15 @@ def exec_output(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueReso
 
 
 def exec_table_prepare(ctx, node, resolver):
-    from app.services.table_review_service import read_material, freeze
+    from app.services.table_review_service import read_material, freeze, marker_for
     inputs = {'file': resolver.resolve(node['config']['file_ref'], field_name='file_ref').value,
               'mapping': resolver.resolve(node['config']['mapping_ref'], field_name='mapping_ref').value}
     if ctx.table_definition is None or inputs != ctx.workflow_inputs:
         raise NodeFailure('workflow_table_input_invalid', '需要受控表格流程及已确认列对应')
     try:
         with ctx.conn_factory() as conn:
-            material = read_material(conn, inputs, ctx.user_id)
+            _, marker = marker_for(conn, ctx.parent_run_id)
+            material = read_material(conn, inputs, ctx.user_id, marker)
         values = freeze(ctx, material)
     except (ValueError, TypeError, KeyError) as exc:
         raise NodeFailure('workflow_table_input_invalid', '表格结构或列对应不可用') from exc
