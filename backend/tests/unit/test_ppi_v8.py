@@ -156,7 +156,7 @@ class PPIv8Tests(unittest.TestCase):
         with patch.object(table,'_execute_concurrent_items',return_value='synthetic-dispatched') as concurrent:
             self.assertEqual(table.execute_items(type('Context',(),{'table_definition':definition})(),None),'synthetic-dispatched')
             concurrent.assert_called_once()
-        for version in (None,'v9','v07','v7-extra'):
+        for version in (None,'v10','v07','v7-extra'):
             self.assertFalse(content_at_least(version,7))
 
     def test_v8_search_reuses_four_concurrent_queries(self):
