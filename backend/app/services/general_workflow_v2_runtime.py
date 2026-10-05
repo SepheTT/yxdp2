@@ -16,6 +16,7 @@ execution system and nesting is rejected by the compiler.
 """
 
 from __future__ import annotations
+from app.llm.provider_quota import ProviderQuotaExhausted
 
 import concurrent.futures
 import logging
@@ -541,6 +542,8 @@ def _run_node_slot(
         result, attempts = _execute_node(
             state, node, resolver, owner=owner, iteration_index=iteration_index,
         )
+    except ProviderQuotaExhausted:
+        raise
     except RunCancelled:
         # Cancellation is a run-level terminal state, never a node failure.
         raise
@@ -969,6 +972,8 @@ def _run_batch(
                 node_id = pending.pop(future)
                 try:
                     entries.append(future.result())
+                except ProviderQuotaExhausted:
+                    raise
                 except RunCancelled as exc:
                     cancelled = exc
                 except Exception:  # noqa: BLE001 - projected onto a stable code
@@ -1412,6 +1417,10 @@ def execute_general_workflow_v2(
             },
             stop_after=scope_plan.target_node_id if scope_plan.stop_at_target else "",
         )
+    except ProviderQuotaExhausted as exc:
+        _drain_journal(state)
+        exc.workflow_trace = _trace_payload(state)
+        raise
     except RunCancelled:
         _drain_journal(state)
         # Cancellation joins the existing cancelled terminal contract: both run

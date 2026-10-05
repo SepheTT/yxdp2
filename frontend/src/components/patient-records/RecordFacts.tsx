@@ -267,11 +267,12 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
           </li>)}</ul>
         </details>
       ) : null}
-      {!summary?.has_published && stage ? (
+      {(!summary?.has_published || stage?.error_code === "provider_quota_exhausted") && stage ? (
         <div className="rounded-lg border border-border p-4 text-sm" role="status">
           {stage.status === "not_started" ? (structureStatus === "failed"
             ? "文书目录整理失败，分类信息无法生成。原文仍然可以查阅。"
             : "文书目录整理完成后会自动开始。") :
+            stage.error_code === "provider_quota_exhausted" ? "模型账号额度不足，已暂停，充值后可继续" :
             stage.status === "failed" || stage.failed > 0 ? (
               <>分类信息整理未完成：{failures[0]?.message || "部分内容处理失败"}。原文仍然可以查阅。</>
             ) : <>正在整理分类信息：已完成 {stage.completed} / {stage.total} 项。</>}

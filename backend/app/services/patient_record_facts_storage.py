@@ -5,6 +5,7 @@ import json
 import multiprocessing
 import time
 import uuid
+from app.llm.provider_quota import find_quota_error, CODE as QUOTA_CODE, MESSAGE as QUOTA_MESSAGE
 from pathlib import Path
 from queue import Queue, Empty
 from threading import Thread, Event
@@ -214,12 +215,13 @@ def process_step(gid):
         settings=get_settings()
         deadline=min(started+settings.patient_record_fact_run_seconds,started+JOB_SECONDS-60,
                      time.monotonic()+max(0,job['lease_until']-time.time()-60))
-        completed=Queue(); stop=Event(); active=0; remaining=iter(works)
+        completed=Queue(); stop=Event(); quota_stop={}; active=0; remaining=iter(works)
         # Daemon threads cannot keep the isolated arq child alive after its soft
         # deadline. Only this coordinator writes DB/cache; late results are ignored.
         # Each work item has at most one synchronous model call in flight.
         def run(work,local_cache):
             def bounded_call(*args,**kwargs):
+                if quota_stop: raise quota_stop['error']
                 if stop.is_set() or time.monotonic()>=deadline: raise TimeoutError('fact deadline')
                 return call_model(*args,**kwargs)
             try:
@@ -231,10 +233,13 @@ def process_step(gid):
                 result=facts.advance(json.loads(work['input_json']),local_cache,job['version_id'],policy,model_call)
                 completed.put((work['work_index'],result,local_cache,None))
             except Exception as exc:
+                if find_quota_error(exc):
+                    quota_stop['error']=find_quota_error(exc)
+                    stop.set()
                 completed.put((work['work_index'],None,local_cache,exc))
         def launch():
             nonlocal active
-            if time.monotonic()>=deadline: return False
+            if stop.is_set() or time.monotonic()>=deadline: return False
             work=next(remaining,None)
             if work is None: return False
             Thread(target=run,args=(work,dict(cache)),daemon=True).start()
@@ -248,6 +253,7 @@ def process_step(gid):
                 try: index,result,local_cache,error=completed.get(timeout=min(budget,1))
                 except Empty: continue
                 active-=1
+                if quota_stop: raise quota_stop['error']
                 if error: raise error
                 cache.update(local_cache)
                 if not publish(job,[(index,result)],cache,finalize=False): return
@@ -256,13 +262,15 @@ def process_step(gid):
             stop.set()
         # Do not wait for slow network calls. Uncommitted items retain pending
         # status and zero extra attempts, and are picked up by the next lease.
+        if quota_stop: raise quota_stop['error']
         publish(job,cache=cache)
 
     except Exception as exc:
         # Configuration errors fail at once (the published batch stays current);
         # other step errors retry, since claim counts consecutive attempts.
-        code=facts.safe_error(exc)
-        terminal=code in facts.CONFIG_ERRORS or job['attempts']>=WORK_ATTEMPTS
+        quota_error=find_quota_error(exc)
+        code=QUOTA_CODE if quota_error else facts.safe_error(exc)
+        terminal=quota_error is not None or code in facts.CONFIG_ERRORS or job['attempts']>=WORK_ATTEMPTS
         with get_conn() as conn:
             execute(conn,"""UPDATE encounter_fact_generations SET status=%s,error_code=%s,lease_token=NULL,updated_at=%s
                 WHERE generation_id=%s AND lease_token=%s AND status='running' AND lease_until>%s""",
@@ -295,7 +303,7 @@ def summary(conn,version,run):
     failures=json.loads(row['failures_json']) if row else []
     if stage.get('error_code'):
         failures=failures+[{'page_no':None,'reason_code':stage['error_code'],
-                           'message':facts.REASONS.get(stage['error_code'],'整理失败，请查看原件')} ]
+                           'message':QUOTA_MESSAGE if stage['error_code']==QUOTA_CODE else facts.REASONS.get(stage['error_code'],'整理失败，请查看原件')} ]
     return {'dimensions':counts,'facts':stage,
             'batch_status':row['status'] if row else None,'coverage':json.loads(row['coverage_json']) if row else None,
             'failures':failures,'has_published':bool(row)}
@@ -370,3 +378,14 @@ def main():
             print(facts.encode(row)); return
 
 if __name__=='__main__': main()
+
+
+def resume_quota(conn, version, run):
+    """Resume this exact generation; keep successes and all pending work."""
+    if version['status'] != 'active': raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
+    row=fetch_one(conn,"""UPDATE encounter_fact_generations SET status='pending',attempts=0,
+        error_code=NULL,lease_token=NULL,updated_at=%s WHERE version_id=%s AND parse_run_id=%s
+        AND status='failed' AND error_code=%s RETURNING generation_id""",
+        (utc_now_iso(),version['version_id'],run['parse_run_id'],QUOTA_CODE))
+    conn.commit()
+    return {'resumed': bool(row)}

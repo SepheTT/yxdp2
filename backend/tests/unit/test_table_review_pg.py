@@ -72,6 +72,33 @@ class TableLedgerPG(unittest.TestCase):
                 v2.workflow_v2_hashes(kw['workflow_definition']))))
         table.freeze(self.ctx,self.material)
 
+    def test_quota_stops_dispatch_retains_success_and_refunds_attempt_then_continues(self):
+        from app.llm.provider_quota import ProviderQuotaExhausted, CODE
+        calls=[]
+        def model(index):
+            calls.append(index)
+            if index==1:raise ProviderQuotaExhausted('Arrearage',400)
+            return self.callback(index)
+        with self.assertRaises(ProviderQuotaExhausted):table.execute_items(self.ctx,model)
+        self.assertEqual(calls,[0,1])
+        rows=self.rows()
+        self.assertEqual([r['status'] for r in rows],['success','pending','pending'])
+        self.assertEqual(rows[1]['attempt'],0)
+        self.assertEqual(rows[1]['error_code'],CODE)
+        with self.connection() as conn:
+            row,marker=table.marker_for(conn,self.parent)
+            marker['quota_paused_at']=(datetime.now(timezone.utc)-timedelta(hours=2)).isoformat()
+            marker['started_at']=(datetime.now(timezone.utc)-timedelta(hours=2,seconds=5)).isoformat()
+            conn.execute("UPDATE general_runs SET status='failed',inputs_json=%s WHERE run_id=%s",(json.dumps({'_table_review':marker}),self.parent))
+            with patch.object(tasks._EXECUTOR,'submit'):
+                resumed=table.continue_table(conn,self.parent,user_id=self.owner)
+            self.assertEqual(resumed['status'],'queued')
+            conn.execute("UPDATE general_runs SET status='running' WHERE run_id=%s",(self.parent,))
+        calls=[]
+        def recovered(index):calls.append(index);return self.callback(index)
+        table.execute_items(self.ctx,recovered)
+        self.assertEqual(calls,[1,2]);self.assertTrue(all(r['status']=='success' for r in self.rows()))
+
     def test_terminology_marker_and_frozen_prescriptions_pin_seed(self):
         from app.services.terminology_vocabulary import load_seed
         with self.connection() as conn:

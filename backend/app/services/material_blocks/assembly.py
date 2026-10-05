@@ -170,6 +170,16 @@ class Preparation:
         return result
 
 
+def drop_satisfied_required_gaps(material):
+    """A field counts as delivered once any occurrence with record refs is
+    delivered; skipped repeats of it must not read as a missing fact."""
+    delivered = {str((item.get('fields') or {}).get('name') or '') for item in material.get('items', [])
+                 if item.get('record_refs')}
+    material['gaps'] = [g for g in material.get('gaps', []) if not (
+        g.get('code') == 'required_fact_not_delivered' and str(g.get('field') or '') in delivered)]
+    return material
+
+
 def gap(code, **fields):
     return dict(code=code, **fields)
 
@@ -482,6 +492,7 @@ def assemble(preparation, block, params, max_chars):
         result['coverage']['pending_count'] += 1
         result['gaps'] = [g for g in result['gaps'] if g['code'] == 'required_fact_not_delivered'] + [gap('block_budget')]
         if required_gap: result['gaps'].append(required_gap)
+    drop_satisfied_required_gaps(result)
     result['has_more'] = bool(result['coverage']['pending_count'] or result['gaps'])
     result['status'] = 'partial' if result['has_more'] else 'complete'
     refs = [{k:o['source'][k] for k in ('source_ref','start','end')} for o in result['originals']]

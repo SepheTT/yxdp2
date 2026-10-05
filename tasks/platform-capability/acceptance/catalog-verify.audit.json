@@ -1,0 +1,613 @@
+[
+  {
+    "at": "2026-10-05T13:19:01.808036+08:00",
+    "query": "snapshot",
+    "database": "pharmacy_review",
+    "window_start": "2026-09-28T13:19:01.808036+08:00",
+    "sentinel_count": 1
+  },
+  {
+    "rows": [
+      {
+        "count": 22,
+        "status": "failed",
+        "agent_traces": 14,
+        "runtime_mode": "deep_agent",
+        "workflow_traces": 0,
+        "execution_protocol": "tool_runtime_v1"
+      },
+      {
+        "count": 105,
+        "status": "success",
+        "agent_traces": 105,
+        "runtime_mode": "deep_agent",
+        "workflow_traces": 0,
+        "execution_protocol": "tool_runtime_v1"
+      },
+      {
+        "count": 1,
+        "status": "cancelled",
+        "agent_traces": 1,
+        "runtime_mode": "workflow",
+        "workflow_traces": 1,
+        "execution_protocol": "code_block_v1"
+      },
+      {
+        "count": 2,
+        "status": "failed",
+        "agent_traces": 0,
+        "runtime_mode": "workflow",
+        "workflow_traces": 1,
+        "execution_protocol": "code_block_v1"
+      },
+      {
+        "count": 2,
+        "status": "running",
+        "agent_traces": 0,
+        "runtime_mode": "workflow",
+        "workflow_traces": 2,
+        "execution_protocol": "code_block_v1"
+      },
+      {
+        "count": 10,
+        "status": "success",
+        "agent_traces": 10,
+        "runtime_mode": "workflow",
+        "workflow_traces": 10,
+        "execution_protocol": "code_block_v1"
+      }
+    ],
+    "query": "runs"
+  },
+  {
+    "rows": [
+      {
+        "count": 435,
+        "task_name": "patient_record_skill_run",
+        "error_kind": "none",
+        "source_kind": "general_run",
+        "status_code": 200
+      },
+      {
+        "count": 1,
+        "task_name": "patient_record_skill_run",
+        "error_kind": "HTTPStatusError",
+        "source_kind": "general_run",
+        "status_code": 400
+      },
+      {
+        "count": 245,
+        "task_name": "ppi_table_review_v1",
+        "error_kind": "none",
+        "source_kind": "general_run",
+        "status_code": 200
+      },
+      {
+        "count": 25,
+        "task_name": "ppi_table_review_v1",
+        "error_kind": "HTTPStatusError",
+        "source_kind": "general_run",
+        "status_code": 400
+      },
+      {
+        "count": 1,
+        "task_name": "ppi_table_review_v1",
+        "error_kind": "ProxyError",
+        "source_kind": "general_run",
+        "status_code": null
+      }
+    ],
+    "query": "llm"
+  },
+  {
+    "rows": [
+      {
+        "runs": 1,
+        "tool": "patient_record_qa",
+        "count": 1,
+        "run_status": "success",
+        "tool_status": "not_recorded"
+      },
+      {
+        "runs": 5,
+        "tool": "search_skill_kb",
+        "count": 10,
+        "run_status": "failed",
+        "tool_status": "not_recorded"
+      },
+      {
+        "runs": 12,
+        "tool": "search_skill_kb",
+        "count": 21,
+        "run_status": "success",
+        "tool_status": "not_recorded"
+      }
+    ],
+    "query": "tools"
+  },
+  {
+    "rows": [
+      {
+        "runs": 5,
+        "block": "knowledge.topic_search",
+        "count": 5,
+        "version": "1",
+        "run_status": "failed",
+        "partial_count": 0,
+        "delivered_items": 15
+      },
+      {
+        "runs": 13,
+        "block": "knowledge.topic_search",
+        "count": 13,
+        "version": "1",
+        "run_status": "success",
+        "partial_count": 2,
+        "delivered_items": 38
+      },
+      {
+        "runs": 14,
+        "block": "record.basics",
+        "count": 14,
+        "version": "1",
+        "run_status": "failed",
+        "partial_count": 14,
+        "delivered_items": 54
+      },
+      {
+        "runs": 105,
+        "block": "record.basics",
+        "count": 105,
+        "version": "1",
+        "run_status": "success",
+        "partial_count": 105,
+        "delivered_items": 459
+      },
+      {
+        "runs": 14,
+        "block": "record.diagnoses",
+        "count": 14,
+        "version": "1",
+        "run_status": "failed",
+        "partial_count": 14,
+        "delivered_items": 102
+      },
+      {
+        "runs": 105,
+        "block": "record.diagnoses",
+        "count": 105,
+        "version": "1",
+        "run_status": "success",
+        "partial_count": 105,
+        "delivered_items": 783
+      },
+      {
+        "runs": 14,
+        "block": "record.key_labs",
+        "count": 14,
+        "version": "1",
+        "run_status": "failed",
+        "partial_count": 12,
+        "delivered_items": 85
+      },
+      {
+        "runs": 105,
+        "block": "record.key_labs",
+        "count": 105,
+        "version": "1",
+        "run_status": "success",
+        "partial_count": 101,
+        "delivered_items": 513
+      },
+      {
+        "runs": 14,
+        "block": "record.medications",
+        "count": 14,
+        "version": "1",
+        "run_status": "failed",
+        "partial_count": 1,
+        "delivered_items": 140
+      },
+      {
+        "runs": 105,
+        "block": "record.medications",
+        "count": 105,
+        "version": "1",
+        "run_status": "success",
+        "partial_count": 12,
+        "delivered_items": 1306
+      },
+      {
+        "runs": 14,
+        "block": "record.procedures",
+        "count": 14,
+        "version": "1",
+        "run_status": "failed",
+        "partial_count": 14,
+        "delivered_items": 60
+      },
+      {
+        "runs": 105,
+        "block": "record.procedures",
+        "count": 105,
+        "version": "1",
+        "run_status": "success",
+        "partial_count": 105,
+        "delivered_items": 408
+      }
+    ],
+    "query": "prefetch"
+  },
+  {
+    "rows": [
+      {
+        "block": "compute.medication_math",
+        "count": 5,
+        "version": "1",
+        "run_status": "failed"
+      },
+      {
+        "block": "compute.medication_math",
+        "count": 54,
+        "version": "1",
+        "run_status": "success"
+      },
+      {
+        "block": "knowledge.topic_search",
+        "count": 11,
+        "version": "1",
+        "run_status": "failed"
+      },
+      {
+        "block": "knowledge.topic_search",
+        "count": 13,
+        "version": "1",
+        "run_status": "success"
+      },
+      {
+        "block": "record.basics",
+        "count": 20,
+        "version": "1",
+        "run_status": "failed"
+      },
+      {
+        "block": "record.basics",
+        "count": 105,
+        "version": "1",
+        "run_status": "success"
+      },
+      {
+        "block": "record.diagnoses",
+        "count": 20,
+        "version": "1",
+        "run_status": "failed"
+      },
+      {
+        "block": "record.diagnoses",
+        "count": 105,
+        "version": "1",
+        "run_status": "success"
+      },
+      {
+        "block": "record.key_labs",
+        "count": 20,
+        "version": "1",
+        "run_status": "failed"
+      },
+      {
+        "block": "record.key_labs",
+        "count": 105,
+        "version": "1",
+        "run_status": "success"
+      },
+      {
+        "block": "record.medications",
+        "count": 20,
+        "version": "1",
+        "run_status": "failed"
+      },
+      {
+        "block": "record.medications",
+        "count": 105,
+        "version": "1",
+        "run_status": "success"
+      },
+      {
+        "block": "record.procedures",
+        "count": 20,
+        "version": "1",
+        "run_status": "failed"
+      },
+      {
+        "block": "record.procedures",
+        "count": 105,
+        "version": "1",
+        "run_status": "success"
+      }
+    ],
+    "query": "declared_blocks"
+  },
+  {
+    "rows": [
+      {
+        "count": 20,
+        "variant": "medication_review",
+        "version": "1",
+        "template": "check_one_record",
+        "run_status": "failed",
+        "analysis_status": "not_recorded"
+      },
+      {
+        "count": 26,
+        "variant": "medication_review",
+        "version": "1",
+        "template": "check_one_record",
+        "run_status": "success",
+        "analysis_status": "not_completed"
+      },
+      {
+        "count": 79,
+        "variant": "medication_review",
+        "version": "1",
+        "template": "check_one_record",
+        "run_status": "success",
+        "analysis_status": "partial"
+      }
+    ],
+    "query": "templates"
+  },
+  {
+    "rows": [
+      {
+        "runs": 20,
+        "type": "encounter",
+        "count": 20,
+        "run_status": "failed"
+      },
+      {
+        "runs": 105,
+        "type": "encounter",
+        "count": 105,
+        "run_status": "success"
+      },
+      {
+        "runs": 20,
+        "type": "text",
+        "count": 20,
+        "run_status": "failed"
+      },
+      {
+        "runs": 105,
+        "type": "text",
+        "count": 105,
+        "run_status": "success"
+      }
+    ],
+    "query": "input_fields"
+  },
+  {
+    "rows": [
+      {
+        "runs": 1,
+        "type": "iteration",
+        "count": 1,
+        "run_status": "failed",
+        "node_status": "failed"
+      },
+      {
+        "runs": 10,
+        "type": "iteration",
+        "count": 10,
+        "run_status": "success",
+        "node_status": "success"
+      },
+      {
+        "runs": 1,
+        "type": "knowledge_retrieval",
+        "count": 31,
+        "run_status": "cancelled",
+        "node_status": "success"
+      },
+      {
+        "runs": 2,
+        "type": "knowledge_retrieval",
+        "count": 55,
+        "run_status": "running",
+        "node_status": "success"
+      },
+      {
+        "runs": 10,
+        "type": "knowledge_retrieval",
+        "count": 187,
+        "run_status": "success",
+        "node_status": "success"
+      },
+      {
+        "runs": 1,
+        "type": "llm",
+        "count": 25,
+        "run_status": "cancelled",
+        "node_status": "failed"
+      },
+      {
+        "runs": 1,
+        "type": "llm",
+        "count": 1,
+        "run_status": "running",
+        "node_status": "failed"
+      },
+      {
+        "runs": 3,
+        "type": "llm",
+        "count": 8,
+        "run_status": "success",
+        "node_status": "failed"
+      },
+      {
+        "runs": 1,
+        "type": "llm",
+        "count": 5,
+        "run_status": "cancelled",
+        "node_status": "success"
+      },
+      {
+        "runs": 2,
+        "type": "llm",
+        "count": 52,
+        "run_status": "running",
+        "node_status": "success"
+      },
+      {
+        "runs": 9,
+        "type": "llm",
+        "count": 179,
+        "run_status": "success",
+        "node_status": "success"
+      },
+      {
+        "runs": 10,
+        "type": "output",
+        "count": 10,
+        "run_status": "success",
+        "node_status": "success"
+      },
+      {
+        "runs": 1,
+        "type": "start_input",
+        "count": 1,
+        "run_status": "cancelled",
+        "node_status": "success"
+      },
+      {
+        "runs": 1,
+        "type": "start_input",
+        "count": 1,
+        "run_status": "failed",
+        "node_status": "success"
+      },
+      {
+        "runs": 2,
+        "type": "start_input",
+        "count": 2,
+        "run_status": "running",
+        "node_status": "success"
+      },
+      {
+        "runs": 10,
+        "type": "start_input",
+        "count": 10,
+        "run_status": "success",
+        "node_status": "success"
+      },
+      {
+        "runs": 1,
+        "type": "table_prepare",
+        "count": 1,
+        "run_status": "cancelled",
+        "node_status": "success"
+      },
+      {
+        "runs": 1,
+        "type": "table_prepare",
+        "count": 1,
+        "run_status": "failed",
+        "node_status": "success"
+      },
+      {
+        "runs": 2,
+        "type": "table_prepare",
+        "count": 2,
+        "run_status": "running",
+        "node_status": "success"
+      },
+      {
+        "runs": 10,
+        "type": "table_prepare",
+        "count": 10,
+        "run_status": "success",
+        "node_status": "success"
+      },
+      {
+        "runs": 2,
+        "type": "table_review_result",
+        "count": 6,
+        "run_status": "success",
+        "node_status": "failed"
+      },
+      {
+        "runs": 1,
+        "type": "table_review_result",
+        "count": 5,
+        "run_status": "cancelled",
+        "node_status": "success"
+      },
+      {
+        "runs": 2,
+        "type": "table_review_result",
+        "count": 52,
+        "run_status": "running",
+        "node_status": "success"
+      },
+      {
+        "runs": 8,
+        "type": "table_review_result",
+        "count": 173,
+        "run_status": "success",
+        "node_status": "success"
+      },
+      {
+        "runs": 1,
+        "type": "template_transform",
+        "count": 31,
+        "run_status": "cancelled",
+        "node_status": "success"
+      },
+      {
+        "runs": 2,
+        "type": "template_transform",
+        "count": 55,
+        "run_status": "running",
+        "node_status": "success"
+      },
+      {
+        "runs": 10,
+        "type": "template_transform",
+        "count": 187,
+        "run_status": "success",
+        "node_status": "success"
+      }
+    ],
+    "query": "workflow_nodes"
+  },
+  {
+    "rows": [],
+    "query": "domain_receipts"
+  },
+  {
+    "rows": [],
+    "query": "controlled_profiles"
+  },
+  {
+    "rows": [],
+    "query": "finalizations"
+  },
+  {
+    "rows": [
+      {
+        "runs": 127,
+        "runtime_mode": "deep_agent",
+        "catalog_revision_present": 0,
+        "implementation_hash_present": 0,
+        "catalog_dependencies_present": 0
+      },
+      {
+        "runs": 15,
+        "runtime_mode": "workflow",
+        "catalog_revision_present": 0,
+        "implementation_hash_present": 0,
+        "catalog_dependencies_present": 0
+      }
+    ],
+    "query": "binding_provenance"
+  }
+]

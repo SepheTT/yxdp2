@@ -64,6 +64,27 @@ class BatchLedgerPG(unittest.TestCase):
         with self.connection() as conn:
             return store.items(conn, self.parent)
 
+    def test_quota_child_pauses_entire_batch_without_failing_items_and_can_resume(self):
+        from app.llm.provider_quota import ProviderQuotaExhausted, CODE, MESSAGE
+        self.freeze();calls=[]
+        def child(run_id,*args,**kwargs):
+            calls.append(run_id)
+            if len(calls)==2:raise ProviderQuotaExhausted('Arrearage',400)
+            return self.saved_report(run_id,*args,**kwargs)
+        with patch.object(tasks,'_execute_deep_agent',side_effect=child):
+            with self.assertRaises(ProviderQuotaExhausted):batch.execute_iteration(self.ctx)
+        self.assertEqual(len(calls),2)
+        paused=self.rows()
+        self.assertEqual([r['status'] for r in paused],['success','pending','pending'])
+        with self.connection() as conn:
+            row=conn.execute('SELECT error_stage,error_text FROM general_runs WHERE run_id=%s',(calls[1],)).fetchone()
+        self.assertEqual(row['error_stage'],CODE);self.assertEqual(row['error_text'],MESSAGE)
+        with patch.object(tasks,'_execute_deep_agent',side_effect=self.saved_report) as recovered:
+            batch.execute_iteration(self.ctx)
+        self.assertEqual(recovered.call_count,2)
+        self.assertTrue(all(r['status']=='success' for r in self.rows()))
+        self.assertEqual(self.rows()[0]['child_run_id'],paused[0]['child_run_id'])
+
     def test_failure_continues_and_reports_are_visible_before_next_child(self):
         self.freeze()
         before = self.rows()
