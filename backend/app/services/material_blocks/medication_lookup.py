@@ -9,10 +9,10 @@ from app.services.material_blocks.run_budget import BudgetExceeded, estimate_tok
 # Not a tool argument: model calls cannot opt out of their search limit.
 HOST_MEDICATION_LOOKUP = ContextVar('host_medication_lookup', default=False)
 FIELDS = ('source_ref', 'doc_title', 'title', 'document_name', 'page_no', 'page',
-          'content', 'truncated', 'original_chars', 'delivered_start', 'delivered_end')
+          'doc_id', 'section_name', 'section_complete', 'formulation', 'selection_ambiguous', 'content', 'truncated', 'original_chars', 'delivered_start', 'delivered_end')
 
 
-def lookup(materials, tool_set, budget, cancelled=lambda: False):
+def lookup(materials, tool_set, budget, cancelled=lambda: False, label_reader=None):
     grouped = {}
     for m in materials:
         if m['block_id'] != 'record.medications':
@@ -22,9 +22,10 @@ def lookup(materials, tool_set, budget, cancelled=lambda: False):
                 continue
             name = row.get('name') or row.get('name_raw')
             if name:
-                grouped.setdefault(name, []).append(row['entry_id'])
+                grouped.setdefault((name, str(row.get('route') or row.get('route_raw') or ''), str(row.get('dosage_form') or '')), []).append(row)
     packets = []
-    for name, ids in grouped.items():
+    for (name, _, _), rows in grouped.items():
+        ids = [r["entry_id"] for r in rows]
         if cancelled():
             break
         try:
@@ -36,6 +37,11 @@ def lookup(materials, tool_set, budget, cancelled=lambda: False):
         if budget.clock() - budget.started >= budget.limits['stop_supplement_seconds']:
             break
         before = budget.clock()
+        labels = label_reader(rows[0]) if label_reader else dict(results=[], matched_doc_ids=[], reason_codes=['label_reader_unavailable'])
+        if labels['results'] and not labels['reason_codes']:
+            packets.append(dict(tool='search_skill_kb',entry_ids=ids,payload=dict(ok=True,results=labels['results']),
+                matched_doc_ids=labels['matched_doc_ids'],reason_codes=[],elapsed_seconds=budget.clock()-before))
+            continue
         token = HOST_MEDICATION_LOOKUP.set(True)
         try:
             payload = tool_set.dispatch('search_skill_kb', dict(
@@ -56,10 +62,11 @@ def lookup(materials, tool_set, budget, cancelled=lambda: False):
         for hit in hits:
             unique.setdefault(hit['source_ref'], {k: hit[k] for k in FIELDS if k in hit})
         packets.append(dict(tool='search_skill_kb', entry_ids=ids, payload=dict(ok=payload.get('ok') is not False,
-            results=list(unique.values())[:2], **({'error_code': payload.get('error_code')} if payload.get('ok') is False else {})),
-            elapsed_seconds=budget.clock() - before))
+            results=labels['results'] + list(unique.values())[:2], **({'error_code': payload.get('error_code')} if payload.get('ok') is False else {})),
+            matched_doc_ids=labels['matched_doc_ids'],reason_codes=labels['reason_codes'],elapsed_seconds=budget.clock() - before))
     searched = {i for p in packets for i in p['entry_ids']}
-    for ids in grouped.values():
+    for rows in grouped.values():
+        ids = [r["entry_id"] for r in rows]
         if not set(ids) <= searched:
             packets.append(dict(tool='search_skill_kb', entry_ids=ids,
                 payload=dict(ok=False, error_code='lookup_not_completed', results=[]), elapsed_seconds=0))
@@ -84,30 +91,46 @@ def fit(packets, base_payload, budget):
         target['payload']['results'] = []
     share_chars = int(available * 2 / max(1, len(packets)))
     candidates = deepcopy(packets)
+    primary = {'用法用量','儿童用药','DOSAGE AND ADMINISTRATION','USE IN SPECIFIC POPULATIONS'}
+    from app.services.tool_runtime.kb_delivery import delivered_text, TRUNCATION_NOTICE
     for packet in candidates:
-        if not packet['payload']['results']:
+        hits = packet['payload']['results']
+        if not hits:
             continue
-        hit = packet['payload']['results'][0]
-        from app.services.tool_runtime.kb_delivery import delivered_text, TRUNCATION_NOTICE
-        text = delivered_text(hit)
-        if len(text) > share_chars:
-            boundaries = [m.end() for m in re.finditer(r'[。；;\n]', text[:share_chars])]
+        label_hits = [h for h in hits if h.get('section_name') in primary]
+        # Dose and pediatric sections share the drug's allocation. Other drugs
+        # cannot spend it first; optional sections wait until every primary pass.
+        to_shorten = label_hits or hits[:1]
+        allowance = share_chars // max(1,len(to_shorten))
+        for hit in to_shorten:
+            value = delivered_text(hit)
+            if len(value) <= allowance:
+                continue
+            boundaries = [m.end() for m in re.finditer(r'[。；;\n]',value[:allowance])]
             if boundaries:
                 end = boundaries[-1]
-                hit.update(content=text[:end] + TRUNCATION_NOTICE, truncated=True,
-                           original_chars=hit.get('original_chars',len(text)), delivered_start=0, delivered_end=end)
+                hit.update(content=value[:end]+TRUNCATION_NOTICE,truncated=True,
+                    original_chars=hit.get('original_chars',len(value)),delivered_start=0,delivered_end=end)
             else:
-                # A sentence that cannot fit is disclosed, never cut mid-dose.
-                packet['payload']['results'] = []
-    for n in range(2):
-        for i, packet in enumerate(candidates):
-            hits = packet['payload']['results']
-            if len(hits) <= n:
-                continue
-            hit = hits[n]
-            selected[i]['payload']['results'].append(deepcopy(hit))
-            if tokens() > budget.limits['max_prompt_tokens'] - 512:
-                selected[i]['payload']['results'].pop()
+                hits.remove(hit)  # One uncuttable dose sentence cannot hide pediatric text.
+    phases = [True,False] if any(h.get('section_name') for p in candidates for h in p['payload']['results']) else [True]
+    for primary_phase in phases:
+        queues = [[h for h in p['payload']['results'] if
+            (h.get('section_name') in primary or not h.get('section_name')) == primary_phase] for p in candidates]
+        for n in range(max(map(len,queues),default=0)):
+            for i,hits in enumerate(queues):
+                if len(hits) <= n:
+                    continue
+                selected[i]['payload']['results'].append(deepcopy(hits[n]))
+                if tokens() > budget.limits['max_prompt_tokens'] - 512:
+                    selected[i]['payload']['results'].pop()
+    # Completeness describes the actually delivered section, not merely retrieval.
+    for source, target in zip(packets, selected):
+        for hit in target['payload']['results']:
+            if hit.get('section_name'):
+                peers = [h for h in source['payload']['results'] if (h.get('doc_id'),h.get('section_name')) == (hit.get('doc_id'),hit['section_name'])]
+                sent = [h for h in target['payload']['results'] if (h.get('doc_id'),h.get('section_name')) == (hit.get('doc_id'),hit['section_name'])]
+                hit['section_complete'] = len(peers) == len(sent) and all(h.get('section_complete') is not False for h in peers) and not any(h.get('truncated') for h in sent)
     omitted = []
     for source, target in zip(packets, selected):
         count = len(target['payload']['results'])

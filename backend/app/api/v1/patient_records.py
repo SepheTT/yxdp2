@@ -821,3 +821,10 @@ def resume_patient_facts(version_id: str, user: CurrentUser = Depends(_writer), 
     version, run = _parse_binding(conn, version_id, user, None)
     try: return ok(resume_quota(conn, version, run))
     except ValueError as exc: raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/runs/{run_id}/drafts")
+def report_drafts(run_id: str, user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
+    from app.services.material_blocks.drafts import read
+    from fastapi.responses import JSONResponse
+    return JSONResponse(ok({'run_id':run_id,'drafts':read(conn,run_id,user.user_id)}), headers=PRIVATE_HEADERS)

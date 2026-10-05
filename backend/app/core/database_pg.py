@@ -4083,6 +4083,16 @@ chat_patient_record_bindings = Table(
     Column("is_bound", Boolean, nullable=False, server_default="true"),
     Column("created_at", String, nullable=False),
 )
+patient_record_report_drafts = Table(
+    "patient_record_report_drafts", metadata,
+    Column("run_id", String, ForeignKey("general_runs.run_id", ondelete="CASCADE"), primary_key=True),
+    Column("round_no", Integer, primary_key=True),
+    Column("model_content", Text, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("review_status", String, nullable=False),
+    Column("review_json", Text, nullable=False),
+)
+
 encounter_run_bindings = Table(
     "encounter_run_bindings", metadata,
     Column("run_id", String, ForeignKey("general_runs.run_id", ondelete="CASCADE"), primary_key=True),

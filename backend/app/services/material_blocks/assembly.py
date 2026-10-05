@@ -71,6 +71,7 @@ class DeliverySet:
         self.context = context
         self.ranges = {}
         self.kb_content = {}
+        self.kb_section_content = {}
         self.supplement_receipts = {}
         self.medications = []
         self.expected = {}
@@ -90,6 +91,11 @@ class DeliverySet:
                     self.ranges.setdefault(ref, []).append((value['start'], value['end']))
                 if ref and isinstance(value.get('content'), str):
                     self.kb_content[ref] = delivered_text(value)
+                    if name == 'search_skill_kb' and value.get('section_name'):
+                        parts = self.kb_section_content.setdefault(ref, [])
+                        text = delivered_text(value)
+                        if text not in parts:
+                            parts.append(text)
                 for child in value.values(): walk(child)
             elif isinstance(value, list):
                 for child in value: walk(child)

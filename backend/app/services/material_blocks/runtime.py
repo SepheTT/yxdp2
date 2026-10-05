@@ -372,12 +372,12 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             '不得为没有record_refs的药编造m_事实或原文范围。')
         report_prompt += ('格式、编号、占位标点及台账小错由宿主修复并保留具体诊断；不因格式重写整份报告。'
             '病历出处只须在本次交付原文中可定位，错ref或范围由宿主重新定位；不能定位的事实及依赖问题仅单项未完成。'
-            '临床问题须有本次交付的真实指南或说明书依据；出院记录完整性提示以病历原文为依据。')
+            '问题以本次交付病历事实为基础；缺指南依据仍保留问题并标依据未核实，需药师确认；只移除无法在交付材料定位的病历内容所依赖的问题。')
     materials = []; supplemental = []; legacy_history = []; last_draft = None; last_verified = None; final = None
     bounded = False; cancelled_run = False; steps = []; model_saw_materials = False; final_only = False
     evidence_failure = None; failing_draft = None
     report_topics_attempts = 0
-    kb_candidates = []; kb_omissions = []
+    kb_candidates = []; kb_omissions = []; actual_kb = []; actual_kb_omissions = []
     repaired_rounds = []
     with budget_scope(budget):
         if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
@@ -394,7 +394,9 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                                      reserve_tokens=schema_tokens)
         if per_medication:
             if 'search_skill_kb' in tool_set.executors:
-                kb_candidates = medication_lookup.lookup(materials, tool_set, budget, cancelled)
+                from app.services.material_blocks.label_sections import LabelReader
+                reader = LabelReader(conn,run_id,context['user_id'],registry,checkpoint=budget.remaining) if conn is not None and registry is not None else None
+                kb_candidates = medication_lookup.lookup(materials, tool_set, budget, cancelled, label_reader=reader)
             else:
                 kb_candidates = [dict(tool='search_skill_kb', entry_ids=[i['entry_id']],
                     payload=dict(ok=False, error_code='lookup_unavailable', results=[]), elapsed_seconds=0)
@@ -402,7 +404,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             steps.append(dict(step='material_medication_lookup', host_calls=budget.host_kb_queries,
                 elapsed_seconds=sum(p['elapsed_seconds'] for p in kb_candidates),
                 drugs=[dict(entry_ids=p['entry_ids'], returned_count=len(p['payload']['results']),
-                            error_code=p['payload'].get('error_code')) for p in kb_candidates]))
+                            error_code=p['payload'].get('error_code'), matched_doc_ids=p.get('matched_doc_ids',[]), reason_codes=p.get('reason_codes',[]),
+                            sections=list(dict.fromkeys(h['section_name'] for h in p['payload']['results'] if h.get('section_name')))) for p in kb_candidates]))
         initial_tokens = estimate_tokens({'messages':first_messages(prompt,user_input,materials), 'tools':schemas})
         steps.append(dict(step='material_prefetch', first_input_tokens_estimate=initial_tokens,
             expected_entry_ids=list(delivery.expected), expected_complete=delivery.expected_complete,
@@ -509,6 +512,9 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     # Later packets may differ under the input budget. Only
                     # actual transmitted ranges become citable.
                     delivery.activate(round_materials)
+                if per_medication:
+                    actual_kb = deepcopy(supplemental)
+                    actual_kb_omissions = deepcopy(kb_omissions)
                 for packet in supplemental:
                     delivery.receive(packet['tool'], packet['payload'])
                 steps.append(dict(step='material_model_delivery',
@@ -519,7 +525,14 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     fact_ids=sorted(delivery.facts),
                     fact_bindings=[dict(fact_id=f['fact_id'],record_refs=f['record_refs']) for f in delivery.facts.values()],
                     round_blocks=[dict(block_id=m['block_id'], delivered=m['coverage']['delivered_count']) for m in round_materials]))
-                if cancelled(): cancelled_run = True; bounded = True; break
+                from app.services.material_blocks import drafts
+                saved_draft = conn is not None and per_medication and phase == 'report'
+                if saved_draft:
+                    drafts.persist(run_id,budget.outer_attempts,response.get('content') or '')
+                if cancelled():
+                    if saved_draft:
+                        drafts.persist(run_id,budget.outer_attempts,status='cancelled_before_review')
+                    cancelled_run = True; bounded = True; break
                 content = strip_code_fence(response.get('content') or '')
                 requests = []
                 raw = None
@@ -576,6 +589,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     # the remaining report budget repeating the same request.
                     bounded = True
                     report_topics_attempts += 1
+                    if saved_draft:
+                        drafts.persist(run_id,budget.outer_attempts,status='failed',audit=dict(rejections=[dict(path='report',reason='topics_after_lookup')]))
                     steps.append(dict(step='material_draft_check', round=budget.outer_attempts, final_only=False,
                         status='failed', content_chars=len(content), rejections=[dict(path='report', reason='topics_after_lookup')]))
                     if report_topics_attempts >= 2:
@@ -585,6 +600,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     continue
                 if planned:
                     requests = []   # no tools and no supplement rounds on the planned path
+                if saved_draft and raw is None:
+                    drafts.persist(run_id,budget.outer_attempts,status='failed',audit=dict(rejections=[dict(path='report',reason='empty_model_report')]))
                 if raw is not None:
                     if per_medication:
                         raw = medication_lookup.bind_delivered_facts(raw, delivery)
@@ -593,6 +610,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                         local_review=per_medication)
                     if json_repaired:
                         checked['audit']['json_repaired'] = True
+                    if saved_draft:
+                        drafts.persist(run_id,budget.outer_attempts,status=checked['status'],audit=checked['audit'])
                     # Reasons only, never the model text: why each draft passed or not.
                     steps.append(dict(step='material_draft_check', round=budget.outer_attempts, final_only=final_only,
                         status=checked['status'], content_chars=len(content), json_repaired=json_repaired,
@@ -717,15 +736,29 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 final = annotate_report(final,delivery,materials,budget,bounded=bounded or bool(budget.reason))
     if cancelled_run: final['status'] = 'cancelled'
     if per_medication:
+        for step in steps:
+            if step['step'] != 'material_medication_lookup':
+                continue
+            for drug in step['drugs']:
+                packets = [p for p in actual_kb if p['entry_ids'] == drug['entry_ids']]
+                drug['delivered_count'] = sum(len(p['payload']['results']) for p in packets)
+                drug['delivered_sections'] = [dict(doc_id=h['doc_id'],page_no=h.get('page_no'),section_name=h['section_name'],complete=h.get('section_complete',False))
+                    for p in packets for h in p['payload']['results'] if h.get('section_name')]
+                drug['undelivered_reason_codes'] = list(dict.fromkeys([m['reason'] for m in actual_kb_omissions if m['entry_ids']==drug['entry_ids']] +
+                    ([] if packets else ['model_not_delivered'])))
+        supplemental = actual_kb
+        kb_omissions = actual_kb_omissions
         steps.append(dict(step='material_medication_kb_delivery', omitted=kb_omissions,
-            delivered=[dict(entry_ids=p['entry_ids'], count=len(p['payload']['results'])) for p in supplemental]))
+            delivered=[dict(entry_ids=p['entry_ids'], count=len(p['payload']['results']),
+                sections=[dict(doc_id=h['doc_id'],page_no=h.get('page_no'),section_name=h['section_name'],complete=h.get('section_complete',False)) for h in p['payload']['results'] if h.get('section_name')]) for p in supplemental]))
         if final['status'] == 'success':
             report = final['output_object']
             for row in report['ledger']:
                 if row['verdict'] == 'not_checked' and 'dimensions' not in row:
                     row['dimensions'] = {key:dict(verdict='not_checked', reason='模型未判断') for key in gate.MEDICATION_CHECKS}
             report['medication_kb_delivery'] = dict(omitted=kb_omissions,
-                delivered=[dict(entry_ids=p['entry_ids'], count=len(p['payload']['results'])) for p in supplemental])
+                delivered=[dict(entry_ids=p['entry_ids'], count=len(p['payload']['results']),
+                sections=[dict(doc_id=h['doc_id'],page_no=h.get('page_no'),section_name=h['section_name'],complete=h.get('section_complete',False)) for h in p['payload']['results'] if h.get('section_name')]) for p in supplemental])
             for missing in kb_omissions:
                 names = '、'.join(r['name'] for r in report['ledger'] if r['entry_id'] in missing['entry_ids'])
                 report['gaps'].append(dict(code='basis_not_found', fact_ids=[], entry_ids=missing['entry_ids'],

@@ -349,6 +349,8 @@ def render_report(report):
             continue
         basis = {r['source_ref']: r for r in issue['basis_refs']}
         lines.append('问题提示；病历引用状态：' + issue['record_evidence_status'] + '；依据状态：' + issue['basis_status'])
+        if issue['basis_status'] in ('not_found', 'unverified'):
+            lines.append('依据未核实，需药师确认')
         for key in ISSUE_FIELDS:
             def replace(match):
                 kind, ref = match.groups()
@@ -654,7 +656,16 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                     # normalize whitespace and retain their common span.
                     visible = ' '.join(str(model_delivery.kb_content.get(ref['source_ref']) or '').split())
                     excerpt = ' '.join(str(ref['excerpt'] or '').split())
-                    if not visible or not excerpt or not (excerpt.startswith(visible) or visible.startswith(excerpt)):
+                    fragments = getattr(model_delivery, 'kb_section_content', {}).get(ref['source_ref'], [])
+                    if fragments:
+                        # Host section fragments are literal slices of the same verified
+                        # chunk, not new sources. Expose only actually transmitted text.
+                        normalized = [' '.join(part.split()) for part in fragments]
+                        if not excerpt or not all(part and part in excerpt for part in normalized):
+                            ref, reason = None, 'basis_not_delivered_to_model'
+                        else:
+                            ref = {**ref, 'excerpt': '\n'.join(normalized)}
+                    elif not visible or not excerpt or not (excerpt.startswith(visible) or visible.startswith(excerpt)):
                         ref, reason = None, 'basis_not_delivered_to_model'
                     else:
                         ref = {**ref, 'excerpt': min(visible, excerpt, key=len)}

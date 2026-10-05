@@ -90,13 +90,16 @@ class LocalReviewTests(unittest.TestCase):
         self.assertEqual(dims['dose']['verdict'], 'not_checked')
         self.assertEqual(dims['route']['verdict'], 'checked')
 
-    def test_missing_or_unserved_basis_removes_only_clinical_issue(self):
+    def test_missing_or_unserved_basis_retains_clinical_issue_with_warning(self):
         for ref in ([], [dict(source_ref='unknown')]):
             draft = deepcopy(self.draft)
             issue = self.issue(); issue['basis_refs'] = ref
             draft['issues'] = [issue]
             r, _ = self.run_draft(draft)
-            self.assertEqual(r['output_object']['issues'], [])
+            self.assertEqual(len(r['output_object']['issues']), 1)
+            self.assertEqual(r['output_object']['issues'][0]['basis_status'], 'not_found' if not ref else 'unverified')
+            self.assertIn('依据未核实，需药师确认', r['output'])
+            self.assertNotIn('issue_basis_required', str(r['audit']))
             self.assertEqual(r['output_object']['ledger'][0]['dimensions']['route']['verdict'], 'checked')
 
     def test_no_fuzzy_guess_for_changed_number_unit_or_negation(self):
