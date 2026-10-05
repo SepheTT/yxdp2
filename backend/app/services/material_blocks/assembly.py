@@ -237,7 +237,10 @@ def assemble(preparation, block, params, max_chars):
         if existing_index is None: candidate_items.append(item)
         else: candidate_items[existing_index] = item
         candidate = {**result, 'items': candidate_items, 'originals':result['originals'] + added}
-        if size(candidate) > max_chars - 700:
+        # Medication originals are required evidence, not optional enrichment.
+        # Keep them until the run's actual input admission; the old block cap
+        # left later ledger entries visible but impossible to cite.
+        if size(candidate) > max_chars - 700 and kind != 'medications':
             return False
         result['items'] = candidate_items
         result['originals'].extend(added)
@@ -531,7 +534,7 @@ def assemble(preparation, block, params, max_chars):
     if size(result) > max_chars - 100: result['source_refs'] = []
     result['delivery']['payload_hash'] = hashlib.sha256(encoded(result).encode()).hexdigest()
     result['delivery']['chars'] = size(result)
-    assert size(result) <= max_chars
+    if kind != 'medications': assert size(result) <= max_chars
     return result
 
 

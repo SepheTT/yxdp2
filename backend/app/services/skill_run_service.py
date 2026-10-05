@@ -963,6 +963,9 @@ async def stream_skill_run(
             _update_run_failed(run_id)
             yield format_finish(finish_reason="error")
 
+    if encounter_input and runtime_mode == 'deep_agent':
+        from app.services.skill_stream_keepalive import with_keepalive
+        return run_id, with_keepalive(generate())
     return run_id, generate()
 
 

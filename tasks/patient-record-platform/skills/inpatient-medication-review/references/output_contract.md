@@ -5,12 +5,12 @@
 - encounter_ref 为宿主冻结的 encounter_id/version_id。
 - facts 是对象数组，每项 fact_id/dimension/record_refs；只引用实际交付原文 source_ref，可选 subrange:{start,end}。原文、页码、质量及字面字段由宿主补齐；raw_fields/assertion 提供时仍按原文字面核对。
 - issues 为 problem/trigger/reasoning/fact_ids/basis_refs/recommendation，按数组顺序编号 I1 起。正文使用 {fact:ID}/{basis:source_ref}；basis_refs 只用本次实际交付的短原文回执。没依据写未核实，算式和事实 ID 写在 reasoning，算术需药师复核。
-- ledger 为 entry_id/verdict/reason/dimensions；verdict 为 no_concern / issue:Ix / partial_checked / not_checked / not_applicable。每个实际交付的医嘱/出院带药 drug entry_id 恰好一行；未交付项目由宿主补未检查，不缩小完整清单。
+- ledger 逐维度行为 entry_id/dimensions；药级 verdict/reason 可省略，由宿主汇总。旧格式为 entry_id/verdict/reason/dimensions；verdict 为 no_concern / issue:Ix / partial_checked / not_checked / not_applicable。有结论的医嘱/出院带药 drug entry_id 各一行；遗漏药行由宿主补全部未查；未交付项目由宿主补未检查，不缩小完整清单。
 - dimensions 使用 indication/dose/frequency/duration/route/solvent/duplication/interaction/contraindication/antimicrobial 十个键，每项 verdict 为 checked / issue:Ix / not_applicable / not_checked，reason 非空；缺依据的 not_checked 可附 basis_not_found（缺失资料类型）。各维度独立，缺儿童剂量依据只影响剂量；其余适用维度继续检查。药级由宿主汇总：问题优先；所有适用维度已查无问题为 no_concern；部分已查、部分未查为 partial_checked；没有任何已查结论为 not_checked。遗漏维度由宿主补未查，不能静默当已查。全药 not_applicable 不填 dimensions，仍必填固定 category_code 和非空 reason，不计已查/未查。历史 0.3.5 无 dimensions 的台账继续按旧语义读取，不补造历史检查结论。
 - gaps 为 code/fact_ids，code 为 record_evidence_missing/basis_not_found/coverage_incomplete/recognition_uncertain。宿主将每个维度的 basis_not_found 汇总到公开 gaps，附 entry_id/name/dimension/basis_type/detail；缺体重只标事实缺口。模型不自行添加这些宿主字段。
 - 途径/频次按 route_raw/frequency_raw 原文检查；system_normalization 仅说明系统词库是否收录或能否标准化，不证明病历数据缺失。宿主 unknown/ambiguous 不算每日量的规则不变。
 
-第一轮候选可附有限补充请求，运行内部 envelope 为 {draft_report:<报告>,supplement_requests:[{tool:工具名,args:{}}]}；不改变公开报告顶层。
+本版本宿主按药检索，模型不请求工具或补充主题，直接交最终五字段报告。
 
 本包保持未发布。离线合同只证明来源/形状/台账接线；临床提示全部待药师审核，真实同版本试跑与管理员事实核对仍未做。
 
@@ -24,3 +24,12 @@
 - 建议动作：请医生补全出院医嘱的剂量、频次、途径。
 
 这是病历记录完整性提示，不是药物剂量不合理的临床判断；无需指南依据，basis_refs=[]，病历事实为证据，不为这条问题检索指南或添加 basis_not_found 缺口。fact_ids 列出实际引用的出院事实，ledger 对应条目标 issue:Ix，不得因缺剂量/频次标 not_checked。本规则不替代其他适用的用药检查；其余尚未完成的检查在该行 reason 中说明。
+
+
+## 0.3.7 模型输入/输出简化
+
+宿主按不同药名逐个检索说明书／指南，不再要求先输出检索主题。每药先交付最相关的一段，再公平分配第二段；输入预算不足时公开未完整交付清单。
+
+逐维度行只需 entry_id/dimensions（仅有结论的键），药级 verdict/reason 由宿主汇总。省略的药行或维度补 not_checked／模型未判断；明确事实缺口或依据缺口仍写 not_checked/原因/basis_not_found。整药不适用保持原 category_code 和 reason 合同。
+
+facts 可仅含 fact_id，或留空由宿主按 issues.fact_ids 补入实际交付目录中的事实，再通过原文 gate。没有原文绑定的导航条目不是事实。显式 record_refs 不被自动替换；未知/未交付的 ID 仍阻断问题。旧完整事实格式保持兼容。

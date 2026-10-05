@@ -34,6 +34,7 @@ class RunBudget:
         self.started = clock() if started is None else started
         self.prefetch_started = clock()
         self.responses = self.prepared_chars = self.kb_queries = 0
+        self.host_kb_queries = 0
         self.supplement_rounds = self.supplement_calls = self.qa_calls = 0
         self.attempts = self.outer_attempts = self.qa_attempts = self.total_tokens = 0
         self.reason = None
@@ -125,7 +126,7 @@ class RunBudget:
         return dict(limits=self.limits, counting='chars_x0.5_plus_512; calibrated qwen3.8-27b; estimated',
             attempts=self.attempts, outer_attempts=self.outer_attempts, qa_attempts=self.qa_attempts,
             input_tokens=self.total_tokens, supplement_rounds=self.supplement_rounds,
-            supplement_calls=self.supplement_calls, qa_calls=self.qa_calls, kb_queries=self.kb_queries,
+            supplement_calls=self.supplement_calls, qa_calls=self.qa_calls, kb_queries=self.kb_queries, host_kb_queries=self.host_kb_queries,
             prefetch_responses=self.responses, elapsed_seconds=self.clock()-self.started, reason=self.reason)
 
 

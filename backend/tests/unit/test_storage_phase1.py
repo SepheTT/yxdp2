@@ -42,11 +42,12 @@ class TestStorageRootDefault(unittest.TestCase):
             module_path.write_text("# image-layout config placeholder\n", encoding="utf-8")
             (image_root / "pyproject.toml").write_text("[project]\nname='demo'\n", encoding="utf-8")
 
-            # A worktree-local TMPDIR has a real enclosing monorepo. Model the
-            # image filesystem by hiding only that enclosing marker.
-            outer_marker = Path(__file__).resolve().parents[3] / "backend" / "app"
-            is_dir = Path.is_dir
-            with patch.object(Path, "is_dir", lambda path: False if path == outer_marker else is_dir(path)):
+            # The simulated image has no enclosing monorepo, even when the
+            # physical temporary directory lives under the test checkout.
+            real_is_dir = Path.is_dir
+            checkout_backend = Path(__file__).resolve().parents[3] / 'backend' / 'app'
+            with patch.object(Path, 'is_dir', autospec=True,
+                    side_effect=lambda path: False if path == checkout_backend else real_is_dir(path)):
                 self.assertEqual(_detect_repo_root(module_path), image_root.resolve(strict=False))
 
     def test_detect_repo_root_fallback_does_not_return_filesystem_root_for_image_path(self):
@@ -64,8 +65,9 @@ class TestStorageRootDefault(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_dir:
             override = Path(tmp_dir) / "explicit"
             override.mkdir()
-            with patch("app.core.config._detect_repo_root", return_value=Path(tmp_dir) / "repo"), patch.dict(os.environ, {"STORAGE_ROOT": str(override)}, clear=True), patch(
+            with patch.dict(os.environ, {"STORAGE_ROOT": str(override)}, clear=True), patch(
                 "app.core.config._load_env_file"
+            ), patch('app.core.config._detect_repo_root', return_value=Path(tmp_dir) / 'fake-repo'
             ):
                 self._clear_settings_cache()
                 from app.core.config import get_settings
@@ -338,12 +340,14 @@ class TestFileRowResolver(unittest.TestCase):
             root_a = Path(tmpdir) / "storage-a"
             root_b = Path(tmpdir) / "storage-b"
 
-            with patch("app.core.config._detect_repo_root", return_value=Path(tmpdir) / "repo"), patch.dict(os.environ, {"STORAGE_ROOT": str(root_a)}, clear=True), patch("app.core.config._load_env_file"):
+            with patch.dict(os.environ, {"STORAGE_ROOT": str(root_a)}, clear=True), patch("app.core.config._load_env_file"), patch(
+                    'app.core.config._detect_repo_root', return_value=Path(tmpdir) / 'fake-repo'):
                 get_settings.cache_clear()
                 storage_a = get_storage()
                 self.assertEqual(storage_a.base_dir, root_a.resolve(strict=False))
 
-            with patch("app.core.config._detect_repo_root", return_value=Path(tmpdir) / "repo"), patch.dict(os.environ, {"STORAGE_ROOT": str(root_b)}, clear=True), patch("app.core.config._load_env_file"):
+            with patch.dict(os.environ, {"STORAGE_ROOT": str(root_b)}, clear=True), patch("app.core.config._load_env_file"), patch(
+                    'app.core.config._detect_repo_root', return_value=Path(tmpdir) / 'fake-repo'):
                 get_settings.cache_clear()
                 storage_b = get_storage()
                 self.assertEqual(storage_b.base_dir, root_b.resolve(strict=False))
