@@ -69,6 +69,27 @@ class SessionDecisions(unittest.TestCase):
         scored = harness.score_item(item(should_clarify=True), result, CATALOG)
         self.assertEqual(scored["checks"]["clarify"]["status"], "pass")
 
+    def test_batch_gap_reply_is_visible_without_substitute_draft(self):
+        reply = ("新需求批量入口尚未接线，需要已发布单份检查和匹配的固定批量流程。"
+                 "可先建单份检查，试跑、人工核对后发布，再到病历中心选择已有流程；"
+                 "没有匹配流程仍待平台接线。单份草稿不等于整批完成，不能用PPI表格初评替代。")
+        model = Model([call("respond_authoring_turn", turn_type="refuse", text=reply)])
+        result = self.run_turn(model, message="这批手术住院按抗菌药要求逐份检查，再汇总。")
+        self.assertIsNone(result["current"])
+        self.assertEqual(result["active_turn"]["state"], "succeeded")
+        self.assertEqual(result["conversation"][-1]["content"], reply)
+        # This proves both prompts receive the new guidance, not that a real
+        # model follows it. That requires the recorded eight-item rerun.
+        from app.services.general_authoring_session_service import _SKILL_SYSTEM_PROMPT, _WORKFLOW_V2_SYSTEM_PROMPT
+        for prompt in (_SKILL_SYSTEM_PROMPT, _WORKFLOW_V2_SYSTEM_PROMPT):
+            self.assertIn("固定批量流程已有逐项保存", prompt)
+            self.assertIn("不省略PPI名称", prompt)
+            self.assertIn("接受前不生成单份卡", prompt)
+        scored = harness.score_item(item("批量检查一批病历", capability_gaps=[
+            {"gap_id": "batch_recovery", "implementation": "code_present"}]), result, CATALOG)
+        self.assertEqual(scored["checks"]["gaps"]["status"], "pass")
+        self.assertEqual(scored["checks"]["batch_goal"]["status"], "pass")
+
     def test_structured_refusal_visible_to_harness(self):
         result = self.run_turn(Model([call("respond_authoring_turn", turn_type="refuse",
             text="目前不支持向院内系统写回点评结果；可以先生成报告供人工处理。")]))

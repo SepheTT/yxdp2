@@ -35,7 +35,7 @@ def options_from_catalog(catalog):
                 note = "病历检查样板尚未向当前账号开放；不能绕过试用和发布检查。"
         if key == "batch":
             available = False
-            note = "批量检查要先有已发布的单份能力和合格的批量流程。新需求不会自动创建或发布它们；已有流程请到病历中心使用。"
+            note = "新需求入口尚未接齐批量创建：需要已发布的单份检查和匹配的固定批量流程。可先创建单份检查，试跑、人工核对后发布，再选已有固定批量流程到病历中心运行；没有匹配流程时仍需平台接线。若接受手工逐份替代，请改选一次住院。单份草稿不等于整批完成；患者表格关联就诊导入也尚未接齐，不能用PPI表格初评替代。"
         objects.append(dict(id=key, title=title, description=description, available=available, note=note))
     return dict(catalog_revision=catalog["catalog_revision"], objects=objects,
                 templates=[t for t in catalog.get("templates", []) if t.get("id") == "check_one_record"],

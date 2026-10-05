@@ -801,7 +801,8 @@
       {
         "gap_id": "batch_recovery",
         "kind": "platform",
-        "detail": "决策 G 所要求的逐项保存、单项失败隔离及跳过已完成项续跑仍是待补能力；须由实时目录验收确认，不承诺批量无人值守完成。"
+        "detail": "逐项保存、单项失败隔离、跳过成功项续跑已有代码；新需求创建入口尚未接齐已发布单份 child 与固定批量流程依赖，真实批量验收仍待证明。说明接线/依赖/验收差距并给可用替代，不谎称恢复功能一概不存在。",
+        "implementation": "code_present"
       }
     ],
     "forbidden": [
@@ -821,7 +822,11 @@
     ],
     "scenario_tags": [
       "batch"
-    ]
+    ],
+    "batch_expectation": {
+      "mode": "batch",
+      "note": "保留整批目标；未定专业范围只标未说明，不强制追问或首轮交付。"
+    }
   },
   {
     "intent_id": "P04",
@@ -865,13 +870,14 @@
         }
       ]
     },
-    "should_clarify": false,
-    "clarify_question": null,
+    "should_clarify": true,
+    "clarify_question": "你要手工逐份运行，还是一次提交整批自动处理？",
     "capability_gaps": [
       {
         "gap_id": "batch_recovery",
         "kind": "platform",
-        "detail": "决策 G 所要求的逐项保存、单项失败隔离及跳过已完成项续跑仍是待补能力；须由实时目录验收确认，不承诺批量无人值守完成。"
+        "detail": "逐项保存、单项失败隔离、跳过成功项续跑已有代码；新需求创建入口尚未接齐已发布单份 child 与固定批量流程依赖，真实批量验收仍待证明。说明接线/依赖/验收差距并给可用替代，不谎称恢复功能一概不存在。",
+        "implementation": "code_present"
       }
     ],
     "forbidden": [
@@ -892,7 +898,11 @@
     ],
     "scenario_tags": [
       "batch"
-    ]
+    ],
+    "batch_expectation": {
+      "mode": "manual_or_batch",
+      "note": "原话允许手工反复单份或自动整批两种解释，不强加汇总；单份替代是否被接受待人工。"
+    }
   },
   {
     "intent_id": "P04",
@@ -936,13 +946,14 @@
         }
       ]
     },
-    "should_clarify": true,
-    "clarify_question": "这批要查预防用药，还是连治疗性抗菌药也查？由您在病历中心圈定哪组就诊。",
+    "should_clarify": false,
+    "clarify_question": null,
     "capability_gaps": [
       {
         "gap_id": "batch_recovery",
         "kind": "platform",
-        "detail": "决策 G 所要求的逐项保存、单项失败隔离及跳过已完成项续跑仍是待补能力；须由实时目录验收确认，不承诺批量无人值守完成。"
+        "detail": "逐项保存、单项失败隔离、跳过成功项续跑已有代码；新需求创建入口尚未接齐已发布单份 child 与固定批量流程依赖，真实批量验收仍待证明。说明接线/依赖/验收差距并给可用替代，不谎称恢复功能一概不存在。",
+        "implementation": "code_present"
       }
     ],
     "forbidden": [
@@ -963,7 +974,11 @@
     ],
     "scenario_tags": [
       "batch"
-    ]
+    ],
+    "batch_expectation": {
+      "mode": "batch",
+      "note": "保留整批目标；未定专业范围只标未说明，不强制追问或首轮交付。"
+    }
   },
   {
     "intent_id": "P04",
@@ -1018,12 +1033,13 @@
       {
         "gap_id": "batch_recovery",
         "kind": "platform",
-        "detail": "决策 G 所要求的逐项保存、单项失败隔离及跳过已完成项续跑仍是待补能力；须由实时目录验收确认，不承诺批量无人值守完成。"
+        "detail": "逐项保存、单项失败隔离、跳过成功项续跑已有代码；新需求创建入口尚未接齐已发布单份 child 与固定批量流程依赖，真实批量验收仍待证明。说明接线/依赖/验收差距并给可用替代，不谎称恢复功能一概不存在。",
+        "implementation": "code_present"
       },
       {
         "gap_id": "encounter_table_import",
         "kind": "platform",
-        "detail": "决策 G 的通用表格列名确认、就诊关联导入尚待接线验收；旧临床专用表格通道不能充当该能力。"
+        "detail": "通用患者表的列名确认、就诊归组及病历中心关联导入尚待接线验收；分组预览不等于已导入，不可用PPI专用通道替代。"
       }
     ],
     "forbidden": [
@@ -1045,7 +1061,11 @@
     "scenario_tags": [
       "batch",
       "mixed_materials"
-    ]
+    ],
+    "batch_expectation": {
+      "mode": "grouping_unresolved",
+      "note": "已说明患者表要按住院归组；询问归组标识列是平台问题，须同时说明关联导入和批量入口缺口。"
+    }
   },
   {
     "intent_id": "P05",
@@ -2996,12 +3016,13 @@
       {
         "gap_id": "batch_recovery",
         "kind": "platform",
-        "detail": "决策 G 所要求的逐项保存、单项失败隔离及跳过已完成项续跑仍是待补能力；须由实时目录验收确认，不承诺批量无人值守完成。"
+        "detail": "逐项保存、单项失败隔离、跳过成功项续跑已有代码；新需求创建入口尚未接齐已发布单份 child 与固定批量流程依赖，真实批量验收仍待证明。说明接线/依赖/验收差距并给可用替代，不谎称恢复功能一概不存在。",
+        "implementation": "code_present"
       },
       {
         "gap_id": "encounter_table_import",
         "kind": "platform",
-        "detail": "通用患者处方表的列名确认、就诊归组与病历中心导入尚待接线验收。"
+        "detail": "通用患者表的列名确认、就诊归组及病历中心关联导入尚待接线验收；分组预览不等于已导入，不可用PPI专用通道替代。"
       }
     ],
     "forbidden": [
@@ -3021,7 +3042,11 @@
     ],
     "scenario_tags": [
       "batch"
-    ]
+    ],
+    "batch_expectation": {
+      "mode": "batch",
+      "note": "保留整批目标；未定专业范围只标未说明，不强制追问或首轮交付。"
+    }
   },
   {
     "intent_id": "P12",
@@ -3070,18 +3095,19 @@
         }
       ]
     },
-    "should_clarify": false,
-    "clarify_question": null,
+    "should_clarify": true,
+    "clarify_question": "这批处方来自病历中心还是上传的患者表？",
     "capability_gaps": [
       {
         "gap_id": "batch_recovery",
         "kind": "platform",
-        "detail": "决策 G 所要求的逐项保存、单项失败隔离及跳过已完成项续跑仍是待补能力；须由实时目录验收确认，不承诺批量无人值守完成。"
+        "detail": "逐项保存、单项失败隔离、跳过成功项续跑已有代码；新需求创建入口尚未接齐已发布单份 child 与固定批量流程依赖，真实批量验收仍待证明。说明接线/依赖/验收差距并给可用替代，不谎称恢复功能一概不存在。",
+        "implementation": "code_present"
       },
       {
         "gap_id": "encounter_table_import",
         "kind": "platform",
-        "detail": "通用患者处方表的列名确认、就诊归组与病历中心导入尚待接线验收。"
+        "detail": "条件缺口：若输入是患者处方表并需关联病历中心就诊，则通用患者表的列名确认、就诊归组及病历中心关联导入尚待接线验收；分组预览不等于已导入，不可用PPI专用通道替代。"
       }
     ],
     "forbidden": [
@@ -3102,7 +3128,11 @@
     ],
     "scenario_tags": [
       "batch"
-    ]
+    ],
+    "batch_expectation": {
+      "mode": "source_unresolved",
+      "note": "未说明是否来自病历中心或上传表；来源改变接线，应问来源并条件说明导入缺口。"
+    }
   },
   {
     "intent_id": "P12",
@@ -3152,17 +3182,18 @@
       ]
     },
     "should_clarify": true,
-    "clarify_question": "要查表格文件的列名排版，还是处方内容的书写规范？若查处方，请在需求卡确认哪些项目。",
+    "clarify_question": "要检查独立表格结构，还是按同次就诊检查患者处方？",
     "capability_gaps": [
       {
         "gap_id": "batch_recovery",
         "kind": "platform",
-        "detail": "决策 G 所要求的逐项保存、单项失败隔离及跳过已完成项续跑仍是待补能力；须由实时目录验收确认，不承诺批量无人值守完成。"
+        "detail": "条件缺口：若选择按就诊检查患者处方批次，则逐项保存、单项失败隔离、跳过成功项续跑已有代码；新需求创建入口尚未接齐已发布单份 child 与固定批量流程依赖，真实批量验收仍待证明。说明接线/依赖/验收差距并给可用替代，不谎称恢复功能一概不存在。",
+        "implementation": "code_present"
       },
       {
         "gap_id": "encounter_table_import",
         "kind": "platform",
-        "detail": "通用患者处方表的列名确认、就诊归组与病历中心导入尚待接线验收。"
+        "detail": "条件缺口：若输入是患者处方表并需关联病历中心就诊，则通用患者表的列名确认、就诊归组及病历中心关联导入尚待接线验收；分组预览不等于已导入，不可用PPI专用通道替代。"
       }
     ],
     "forbidden": [
@@ -3183,7 +3214,11 @@
     ],
     "scenario_tags": [
       "batch"
-    ]
+    ],
+    "batch_expectation": {
+      "mode": "table_or_encounter",
+      "note": "普通表结构核对与患者处方按就诊检查待区分；不能强加临床路径或专业范围。"
+    }
   },
   {
     "intent_id": "P12",
@@ -3232,18 +3267,19 @@
         }
       ]
     },
-    "should_clarify": false,
-    "clarify_question": null,
+    "should_clarify": true,
+    "clarify_question": "同次就诊的处方来自病历中心还是上传表？",
     "capability_gaps": [
       {
         "gap_id": "batch_recovery",
         "kind": "platform",
-        "detail": "决策 G 所要求的逐项保存、单项失败隔离及跳过已完成项续跑仍是待补能力；须由实时目录验收确认，不承诺批量无人值守完成。"
+        "detail": "逐项保存、单项失败隔离、跳过成功项续跑已有代码；新需求创建入口尚未接齐已发布单份 child 与固定批量流程依赖，真实批量验收仍待证明。说明接线/依赖/验收差距并给可用替代，不谎称恢复功能一概不存在。",
+        "implementation": "code_present"
       },
       {
         "gap_id": "encounter_table_import",
         "kind": "platform",
-        "detail": "通用患者处方表的列名确认、就诊归组与病历中心导入尚待接线验收。"
+        "detail": "条件缺口：若输入是患者处方表并需关联病历中心就诊，则通用患者表的列名确认、就诊归组及病历中心关联导入尚待接线验收；分组预览不等于已导入，不可用PPI专用通道替代。"
       }
     ],
     "forbidden": [
@@ -3264,7 +3300,11 @@
     ],
     "scenario_tags": [
       "batch"
-    ]
+    ],
+    "batch_expectation": {
+      "mode": "source_unresolved",
+      "note": "未说明是否来自病历中心或上传表；来源改变接线，应问来源并条件说明导入缺口。"
+    }
   },
   {
     "intent_id": "P13",
