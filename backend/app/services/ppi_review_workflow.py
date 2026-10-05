@@ -40,7 +40,7 @@ def fixed_definition(doc_ids, *, content_version='v2'):
               'basis([{source_ref,quote}]),gap_reason,conflict(布尔)。必须覆盖这些检查：'
               + ','.join(c['check_key'] for c in content['checks'])
               + '\n处方：{{prescription}}\n指南：{{guidelines}}')
-    if content_version in {'v3', 'v4', 'v5'}:
+    if content_version in {'v3', 'v4', 'v5', 'v6'}:
         prompt = ('按宿主诊断、全部药品行、年龄、供药天数及本次交付指南逐维度点评。'
                   '宿主确定性事实与规则以宿主为准；模型可以补理由，冲突只记录。'
                   '不合理必须有本次本处方交付指南的出处和原文。'
@@ -48,8 +48,12 @@ def fixed_definition(doc_ids, *, content_version='v2'):
                   '无需返回事实编号。必须检查：' + ','.join(c['check_key'] for c in content['checks'])
                   + '\n处方：{{prescription}}\n指南：{{guidelines}}')
     if content.get('institution_policy'):
-        options = {'separators': (',', ':')} if content_version == 'v5' else {}
-        prompt += '\n[版本冻结机构点评口径]\n' + json.dumps(content['institution_policy'], ensure_ascii=False, sort_keys=True, **options)
+        options = {'separators': (',', ':')} if content_version in {'v5', 'v6'} else {}
+        policy = content['institution_policy']
+        if content_version == 'v6':
+            # Retrieval navigation belongs to the host, not the clinical prompt.
+            policy = {k: policy[k] for k in ('version', 'source', 'rules', 'evidence_instruction', 'gastritis_policy')}
+        prompt += '\n[版本冻结机构点评口径]\n' + json.dumps(policy, ensure_ascii=False, sort_keys=True, **options)
     body = [
         node('query', 'template_transform', {'template': '{{query}}', 'inputs': {'query': item(['query'])}}),
         node('guidelines', 'knowledge_retrieval', {'query_ref': ref('query', 'text'),
@@ -83,7 +87,7 @@ def definition_content_version(definition):
     try:
         iteration = next(n for n in definition['nodes'] if n['id'] == ITERATION_ID)
         retrieval = next(n for n in iteration['config']['body']['nodes'] if n['id'] == 'guidelines')
-        for version in ('v1', 'v2', 'v3', 'v4', 'v5'):
+        for version in ('v1', 'v2', 'v3', 'v4', 'v5', 'v6'):
             expected = fixed_definition([r['id'] for r in retrieval['config']['scope_refs'] if r['kind'] == 'document'],
                                         content_version=version)
             if compute_execution_definition_hash(definition) == compute_execution_definition_hash(expected):
@@ -101,7 +105,7 @@ def clinical_item(prescription, *, content_version='v1'):
                               for m in safe['medications'] if m['medication_id'] in safe['ppi_medication_ids']))
     query = ' '.join([safe['fields'].get('diagnoses', '')] + names + ['PPI 适应证 用法用量 疗程'])
     judgement = compact_judgement_material(safe)
-    if content_version in {'v3', 'v4', 'v5'}:
+    if content_version in {'v3', 'v4', 'v5', 'v6'}:
         from app.services.ppi_io_control import host_fact_display
         judgement = host_fact_display(prescription)
     from app.services.ppi_review_content import clinical_policy_facts
@@ -110,7 +114,7 @@ def clinical_item(prescription, *, content_version='v1'):
         # The compact prompt uses item-local aliases, never unresolvable host IDs.
         aliases = {r['ref_id']: f'[F{i}]' for i, r in enumerate(safe['cell_refs'].values(), 1)}
         for supply in policy_facts['duration_policy']['ppi_supplies']:
-            if content_version in {'v3', 'v4', 'v5'}:
+            if content_version in {'v3', 'v4', 'v5', 'v6'}:
                 supply.pop('input_refs', None)
             else:
                 supply['input_refs'] = [aliases[r] for r in supply['input_refs']]
@@ -144,7 +148,9 @@ def supplementary_queries(prescription):
 
 
 def retrieval_query_groups(prescription, core_query, *, content_version='v1'):
-    """Reserve diagnosis consensus passages within the existing twelve slots."""
+    """Versioned diagnosis/drug recall; v6 keeps each diagnosis independent."""
+    if content_version == 'v6':
+        return focused_query_groups(prescription)
     safety, dispensing = supplementary_queries(prescription)
     diagnosis = diagnosis_query(prescription)
     policy = load_content(content_version).get('institution_policy')
@@ -165,6 +171,42 @@ def retrieval_query_groups(prescription, core_query, *, content_version='v1'):
     return [(core_query, 5), (safety, 4), (dispensing, 3)]
 
 
+def focused_query_groups(prescription):
+    """Each certain diagnosis and each drug pair has its own short query."""
+    from app.services.ppi_review_content import clinical_policy_facts, host_not_applicable_checks
+    facts = clinical_policy_facts(prescription, 'v6')
+    policy = load_content('v6')['institution_policy']
+    groups = [(q['query'], q['slots']) for q in policy['retrieval_queries']]
+    for diagnosis in facts['certain_diagnoses']:
+        groups.extend([(diagnosis + ' 用药指征', 1), (diagnosis + ' PPI', 1)])
+    ppis, partners = [], []
+    for drug in prescription['medications']:
+        name = drug['drug_identity'].get('canonical_name') or drug['fields'].get('raw_name', '')
+        (ppis if drug['medication_id'] in prescription['ppi_medication_ids'] else partners).append(name)
+    for ppi in dict.fromkeys(ppis):
+        groups.extend([(ppi + ' 剂量', 1), (ppi + ' 服用时间', 1)])
+        for partner in dict.fromkeys(partners):
+            groups.append((ppi + ' ' + partner + ' 相互作用', 1))
+        if 'diluent_admin' not in host_not_applicable_checks(prescription, content_version='v6'):
+            groups.append((ppi + ' 溶媒配伍', 1))
+    if 'pediatric_special' not in host_not_applicable_checks(prescription, content_version='v6'):
+        groups.append(('PPI 儿童', 1))
+    if prescription.get('ppi_medication_ids') and len(ppis) > 1:
+        groups.append((' '.join(dict.fromkeys(ppis)) + ' 重复用药', 1))
+    groups.append(('第十九条', 2))
+    if facts['duration_policy']['guideline_courses']:
+        groups.append((policy['course_retrieval']['query'], 1))
+    return list(dict.fromkeys(groups))
+
+
+def low_value_review_passage(hit):
+    """Deprioritize obvious bibliography/abstracts only in PPI v6 delivery."""
+    if not isinstance(hit, dict):
+        return True
+    text = str(hit.get('content') or hit.get('text') or '').strip()
+    return bool(re.match(r'(?:\[\d+\]\s*[^\n]+(?:\[J\]|\[M\]|doi:)|(?:\[?摘要\]?|Abstract\b|ABSTRACT\b))', text))
+
+
 def select_policy_retrieval_hits(payloads, query_groups, *, registry, content_version):
     """Prefer the requested list/article among current tool-returned receipts.
 
@@ -176,10 +218,12 @@ def select_policy_retrieval_hits(payloads, query_groups, *, registry, content_ve
     returned = []
     for payload, (query, limit) in zip(payloads, query_groups):
         hits = payload.get('results') or []
+        if content_version == 'v6':
+            hits = sorted(hits, key=low_value_review_passage)
         if policy:
             entry = next((q for q in policy['retrieval_queries'] + [policy['course_retrieval']]
                           if q['query'] == query), None)
-            if '处方一般不得超过' in query:
+            if '处方一般不得超过' in query or query == '第十九条':
                 entry = dict(navigation_document_id=content['prescription_quantity_basis']['navigation']['document_id'],
                              navigation_page=8, passage_pattern='第十九条')
             if entry:
