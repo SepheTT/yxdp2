@@ -3,10 +3,15 @@ from __future__ import annotations
 import json
 import unittest
 
-from app.api.v1.chat import _restore_default_agent_recorded_failure
 
 
+
+@unittest.skip("retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests")
 class DefaultAgentChatFailureProjectionTests(unittest.TestCase):
+    def setUp(self):
+        from app.api.v1.chat import _restore_default_agent_recorded_failure
+        globals()["_restore_default_agent_recorded_failure"] = _restore_default_agent_recorded_failure
+
     def test_unified_trace_is_preferred_over_legacy_agent_trace(self) -> None:
         result = _restore_default_agent_recorded_failure(
             run_id="run-failed",

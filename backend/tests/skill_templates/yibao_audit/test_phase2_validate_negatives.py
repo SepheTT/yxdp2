@@ -4,8 +4,8 @@ I2（assemble 渲染所有权威硬反驳）、I3（resolve schema 缺表 clean 
 import sys, json, sqlite3, tempfile, os, shutil
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _base import SkillTestCase, SKILL_MODULES  # noqa: E402
-import fixtures  # noqa: E402
+from ._base import SkillTestCase, SKILL_MODULES  # noqa: E402
+from . import fixtures  # noqa: E402
 
 
 class TestValidateModeNegatives(SkillTestCase):

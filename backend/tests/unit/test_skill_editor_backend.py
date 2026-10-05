@@ -641,8 +641,17 @@ class TestApiListModels(unittest.TestCase):
 
         from app.api.v1.skill_test import router
 
+        for target, value in [("get_available_llm_models", ["model-a", "model-b", "model-c"] if self.__class__.__name__ == "TestApiListModels" else ["model-a", "model-b", "model-c", "deepseek-v4-flash"]), ("get_effective_llm_model", "model-b")]:
+            catalog_patch = patch("app.services.system_settings_service." + target, return_value=value)
+            catalog_patch.start()
+            self.addCleanup(catalog_patch.stop)
         app = FastAPI()
         app.include_router(router)
+        from app.api.deps import get_current_user, CurrentUser
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            user_id="testuser", role="admin", display_name="test actor", department=None,
+            is_department_head=False, access_profile="standard",
+            is_clinical_reviewer=False, auth_method="test")
         return TestClient(app, raise_server_exceptions=False)
 
     @patch("app.api.v1.skill_test.get_settings")
@@ -682,8 +691,17 @@ class TestApiUpdateSkill(unittest.TestCase):
 
         from app.api.v1.skill_test import router
 
+        for target, value in [("get_available_llm_models", ["model-a", "model-b", "model-c"] if self.__class__.__name__ == "TestApiListModels" else ["model-a", "model-b", "model-c", "deepseek-v4-flash"]), ("get_effective_llm_model", "model-b")]:
+            catalog_patch = patch("app.services.system_settings_service." + target, return_value=value)
+            catalog_patch.start()
+            self.addCleanup(catalog_patch.stop)
         app = FastAPI()
         app.include_router(router)
+        from app.api.deps import get_current_user, CurrentUser
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            user_id="testuser", role="admin", display_name="test actor", department=None,
+            is_department_head=False, access_profile="standard",
+            is_clinical_reviewer=False, auth_method="test")
         return TestClient(app, raise_server_exceptions=False)
 
     @patch("app.api.v1.skill_test.utc_now_iso", return_value="2026-01-01T00:00:00Z")
@@ -762,8 +780,17 @@ class TestApiTestPromptDeepAgent(unittest.TestCase):
 
         from app.api.v1.skill_test import router
 
+        for target, value in [("get_available_llm_models", ["model-a", "model-b", "model-c"] if self.__class__.__name__ == "TestApiListModels" else ["model-a", "model-b", "model-c", "deepseek-v4-flash"]), ("get_effective_llm_model", "model-b")]:
+            catalog_patch = patch("app.services.system_settings_service." + target, return_value=value)
+            catalog_patch.start()
+            self.addCleanup(catalog_patch.stop)
         app = FastAPI()
         app.include_router(router)
+        from app.api.deps import get_current_user, CurrentUser
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            user_id="testuser", role="admin", display_name="test actor", department=None,
+            is_department_head=False, access_profile="standard",
+            is_clinical_reviewer=False, auth_method="test")
         return TestClient(app, raise_server_exceptions=False)
 
     @patch("app.api.deps.get_settings")
@@ -1261,8 +1288,17 @@ class TestSandboxRunsLatest(unittest.TestCase):
 
         from app.api.v1.sandbox import router
 
+        for target, value in [("get_available_llm_models", ["model-a", "model-b", "model-c"] if self.__class__.__name__ == "TestApiListModels" else ["model-a", "model-b", "model-c", "deepseek-v4-flash"]), ("get_effective_llm_model", "model-b")]:
+            catalog_patch = patch("app.services.system_settings_service." + target, return_value=value)
+            catalog_patch.start()
+            self.addCleanup(catalog_patch.stop)
         app = FastAPI()
         app.include_router(router)
+        from app.api.deps import get_current_user, CurrentUser
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            user_id="testuser", role="admin", display_name="test actor", department=None,
+            is_department_head=False, access_profile="standard",
+            is_clinical_reviewer=False, auth_method="test")
         return TestClient(app, raise_server_exceptions=False)
 
     @patch("app.api.v1.sandbox.fetch_one")
@@ -1366,8 +1402,17 @@ class TestSandboxRunsCreate(unittest.TestCase):
 
         from app.api.v1.sandbox import router
 
+        for target, value in [("get_available_llm_models", ["model-a", "model-b", "model-c"] if self.__class__.__name__ == "TestApiListModels" else ["model-a", "model-b", "model-c", "deepseek-v4-flash"]), ("get_effective_llm_model", "model-b")]:
+            catalog_patch = patch("app.services.system_settings_service." + target, return_value=value)
+            catalog_patch.start()
+            self.addCleanup(catalog_patch.stop)
         app = FastAPI()
         app.include_router(router)
+        from app.api.deps import get_current_user, CurrentUser
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            user_id="testuser", role="admin", display_name="test actor", department=None,
+            is_department_head=False, access_profile="standard",
+            is_clinical_reviewer=False, auth_method="test")
         return TestClient(app, raise_server_exceptions=False)
 
     @patch("app.api.v1.sandbox.logger")

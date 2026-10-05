@@ -49,8 +49,8 @@ class TestAlertResolveToRollback(unittest.TestCase):
                 skill_id,
                 "rollback skill",
                 f"rollback_{uuid.uuid4().hex[:8]}",
-                "record",
-                "chart_qc_case_review",
+                "general",
+                "general_task",
                 "published",
                 "owner-1",
                 "owner-1",
@@ -253,53 +253,19 @@ class TestAlertResolveToRollback(unittest.TestCase):
             conn.rollback()
 
     def test_restricted_publish_requires_and_consumes_token(self) -> None:
+        from app.services.skill_service import publish_version
         with get_conn() as conn:
-            doc_id = self._insert_doc(conn, title="围手术期抗菌药指南")
-            result = preview_draft(
-                conn,
-                nl_description="病历质控：检查围手术期抗菌药使用是否规范",
-                source=SourceSpec(type="guideline_doc", doc_ids=[doc_id]),
-                applicable_review_type_hint="chart_qc_case_review",
-                updated_by="author-1",
-                owner_user_id="author-1",
-                user_id="author-1",
-                is_admin=True,
-                llm_intent_invoke=self._fake_intent("病历质控：检查围手术期抗菌药使用是否规范"),
-                llm_ir_invoke=self._fake_ir("病历质控：检查围手术期抗菌药使用是否规范"),
-            )
-            self._mark_dryrun_approved(conn, draft_id=result.draft_id, review_type="chart_qc_case_review")
-            execute(
-                conn,
-                "UPDATE skills SET publish_restricted = TRUE WHERE skill_id = %s",
-                (result.skill_id,),
-            )
-
-            with self.assertRaises(ValueError) as ctx:
-                publish_draft(
-                    conn,
-                    draft_id=result.draft_id,
-                    method_version="1.0.0",
-                    release_note="release",
-                    current_user_id="author-1",
-                    is_admin=True,
-                )
-            self.assertIn("publish_restricted_requires_approval_token", str(ctx.exception))
-
-            token = grant_approval_token(conn, skill_id=result.skill_id, granted_by="head-1")
-            publish_result = publish_draft(
-                conn,
-                draft_id=result.draft_id,
-                method_version="1.0.0",
-                release_note="release",
-                current_user_id="author-1",
-                is_admin=True,
-                approval_token_id=token["token_id"],
-            )
-            token_row = fetch_one(
-                conn,
-                "SELECT consumed_at FROM skill_publish_approval_tokens WHERE token_id = %s",
-                (token["token_id"],),
-            )
-            self.assertEqual(publish_result.status, "published")
+            skill_id, draft_id, _ = self._insert_version_pair(conn)
+            execute(conn, "UPDATE skills SET publish_restricted = TRUE WHERE skill_id = %s", (skill_id,))
+            execute(conn, "INSERT INTO sandbox_runs(sandbox_run_id, skill_version_id, run_mode, passed, response_json, created_at) VALUES (%s,%s,'synthetic_test',1,'{\"source\":\"synthetic-test-fixture\"}',%s)",
+                    (str(uuid.uuid4()), draft_id, utc_now_iso()))
+            with self.assertRaisesRegex(ValueError, "publish_restricted_requires_approval_token"):
+                publish_version(conn, skill_id, draft_id, "release", user_id="owner-1", is_admin=True)
+            token = grant_approval_token(conn, skill_id=skill_id, granted_by="head-1")
+            publish_version(conn, skill_id, draft_id, "release", user_id="owner-1", is_admin=True,
+                            approval_token_id=token["token_id"])
+            token_row = fetch_one(conn, "SELECT consumed_at FROM skill_publish_approval_tokens WHERE token_id = %s", (token["token_id"],))
+            version = fetch_one(conn, "SELECT is_published FROM skill_versions WHERE skill_version_id = %s", (draft_id,))
+            self.assertEqual(version["is_published"], 1)
             self.assertTrue(token_row["consumed_at"])
             conn.rollback()

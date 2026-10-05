@@ -4,6 +4,7 @@ import os
 import sys
 import unittest
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -41,8 +42,8 @@ class TestNLAuthoringEvidenceLinkMonitor(unittest.TestCase):
             finding_prod_without_evidence = str(uuid.uuid4())
             finding_dryrun = str(uuid.uuid4())
             evidence_id = str(uuid.uuid4())
-            future_day = "2026-04-20T09:30:00+00:00"
-            future_day_late = "2026-04-20T09:45:00+00:00"
+            future_day = datetime.now(timezone.utc).replace(hour=9, minute=30, second=0, microsecond=0).isoformat()
+            future_day_late = (datetime.fromisoformat(future_day) + timedelta(minutes=15)).isoformat()
 
             execute(
                 conn,

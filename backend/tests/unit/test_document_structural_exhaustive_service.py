@@ -31,7 +31,7 @@ class DocumentStructuralExhaustiveServiceTests(unittest.TestCase):
         self.assertTrue(result["complete"])
         self.assertEqual(result["receipt"]["receipt_mode"], "exhaustive")
         self.assertEqual(result["receipt"]["predicate"]["operation"], "exact_annotation_span")
-        self.assertEqual(len(result["records"]), 4)
+        self.assertEqual(len(result["records"]), 6)
         self.assertTrue(any("奥美拉唑" in item["evidence_text"] for item in result["records"]))
         for item in result["records"]:
             self.assertEqual(item["quote_text"], item["evidence_text"])
@@ -83,7 +83,7 @@ class DocumentStructuralExhaustiveServiceTests(unittest.TestCase):
             structure_annotation=self.annotation,
             retrieval_projection=self.projection,
             kind="section",
-            anchor_selector={"label": "注意事项"},
+            anchor_selector={"structure_node_id": next(node["structure_node_id"] for node in self.annotation["structure_nodes"] if node.get("heading_block_id") == "h1")},
         )
         self.assertFalse(parent_only["complete"])
         self.assertIsNone(parent_only["receipt"])

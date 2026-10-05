@@ -1621,7 +1621,7 @@ class TestToolRuntimeStatusContractAdapter(unittest.TestCase):
         # audit silently regresses to the bug this class exists for.
         from pathlib import Path
 
-        source = Path("backend/app/services/deep_agent_tool_runtime_service.py").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parents[3] / "backend/app/services/deep_agent_tool_runtime_service.py").read_text(encoding="utf-8")
         self.assertIn('"tool_call_finished" if tool_payload.get("ok") else "tool_call_failed"', source)
 
 
@@ -1675,7 +1675,7 @@ class TestBothRuntimesShareTheAllOrNothingContract(unittest.TestCase):
         # `tool_runtime_external_operations_unavailable`, then call the model.
         from pathlib import Path
 
-        source = Path("backend/app/services/deep_agent_tool_runtime_service.py").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parents[3] / "backend/app/services/deep_agent_tool_runtime_service.py").read_text(encoding="utf-8")
         self.assertNotIn("tool_runtime_external_operations_unavailable", source)
         self.assertIn("grouped = resolve_skill_external_operations(dispatch_ctx.host_conn, external_bindings)", source)
 

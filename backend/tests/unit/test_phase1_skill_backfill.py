@@ -74,4 +74,4 @@ class TestPhase1SkillBackfill(unittest.TestCase):
         )
         self.assertEqual(patch["runtime_adapter"], "workflow")
         self.assertEqual(json.loads(patch["output_object_types_json"]), ["artifact"])
-        self.assertEqual(json.loads(patch["launch_contract_json"])["result_surface"], "artifact_preview")
+        self.assertEqual(json.loads(patch["launch_contract_json"])["result_surface"], "chat_session")

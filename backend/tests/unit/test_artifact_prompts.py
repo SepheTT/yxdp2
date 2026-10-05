@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
+@unittest.skip("retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests")
 class TestChatArtifactInstruction(unittest.TestCase):
     """Verify _ARTIFACT_INSTRUCTION in chat.py contains required rules."""
 

@@ -1,7 +1,7 @@
 import sys, json
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _base import SkillTestCase
+from ._base import SkillTestCase
 
 class TestCollectEvidence(SkillTestCase):
     def setUp(self):

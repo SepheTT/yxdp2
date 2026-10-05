@@ -19,6 +19,7 @@ from backend.tests.unit.test_composable_delivery_boundary import DeliveryStateTr
 def accept(enabled):
     saved = {}
     def fetch(conn, sql, params):
+        if "SELECT frozen_target_json FROM agent_host_runs" in sql: return None
         if 'INSERT INTO chat_agent_turns' in sql:
             saved.update(json.loads(params[4]))
             return {'turn_id':params[0], 'dispatch_context_json':copy.deepcopy(saved)}
@@ -39,6 +40,7 @@ def host_freeze(dispatch, contract):
     binding={'state':'active','session_state':'active','runtime_profile':'default_agent_v1',
              'resource_kind':'chat_session','attempt_id':'a','session_id':'rt'}
     def fetch(conn, sql, params):
+        if "SELECT frozen_target_json FROM agent_host_runs" in sql: return None
         if 'dispatch_context_json' in sql:return row
         if 'INSERT INTO agent_host_runs' in sql:
             return {'frozen_target_json':json.loads(params[10]),'frozen_target_hash':params[11]}

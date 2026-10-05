@@ -1,4 +1,5 @@
 """R1-R4 regressions using real PDFs and captured OCR; no live OCR or app DB."""
+from tests.support.real_recording import require_real_recording
 from tests.support import test_env  # noqa: F401
 import copy
 import json
@@ -24,7 +25,7 @@ class PatientRecordReadingTests(unittest.TestCase):
         with patch('httpx.Client.post', side_effect=AssertionError('real OCR forbidden')):
             for n, numbers in ((3, [40, 58]), (1, [28])):
                 with patch.object(pages, 'parse_ocr_batch', side_effect=pages.ReplayOCR(
-                        FIXTURES / f's{n}_mineru_table_first.json')):
+                        require_real_recording(FIXTURES / f's{n}_mineru_table_first.json'))):
                     result = processing.parse_batch(sample(n), numbers, 'replay', policy())
                 cls.replays.update({(n, p.page_no): p for p in result.pages})
 

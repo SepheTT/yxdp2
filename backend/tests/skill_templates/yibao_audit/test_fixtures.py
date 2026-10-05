@@ -2,7 +2,8 @@ import sys, unittest
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import fixtures, tempfile
+from . import fixtures
+import tempfile
 
 class TestFixtures(unittest.TestCase):
     def test_build_enc_has_cases(self):

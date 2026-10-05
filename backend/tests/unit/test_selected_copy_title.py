@@ -123,7 +123,7 @@ class BuilderAndFrozenTests(unittest.TestCase):
                 row=dict(run_id='r',attempt_id='a',chat_session_id='s',subject_user_id='u',department_id='dept',
                          current_user_message='根据《借用制度》说明',model_name='offline',
                          dispatch_context_json={'kb_scope':scope,'runtime_file_ids':['f-d']})
-                with patch.object(host_service,'fetch_one',return_value=row), \
+                with patch.object(host_service,'fetch_one',side_effect=lambda conn,sql,params: None if 'SELECT frozen_target_json FROM agent_host_runs' in sql else row), \
                      patch.object(contracts,'load_controlled_publication_contract',return_value=None), \
                      patch.object(fixed,'load_document_binding',return_value=None), \
                      patch.object(host_service,'create_host_run',side_effect=lambda conn,**kw: kw):

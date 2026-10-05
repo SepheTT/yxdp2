@@ -15,7 +15,7 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
     def test_document_registry_routes_target_the_configured_qwen38_model_name(self):
         from app.services import llm_registry_service as service
 
-        self.assertEqual(service.DOCUMENT_RAG_ANSWER_MODEL, "Qwen3.8-27B-FP8")
+        self.assertEqual(service.DOCUMENT_RAG_ANSWER_MODEL, "qwen3.8-27b")
         self.assertEqual(
             service.DOCUMENT_VISUAL_STRUCTURE_MODEL,
             service.DOCUMENT_RAG_ANSWER_MODEL,

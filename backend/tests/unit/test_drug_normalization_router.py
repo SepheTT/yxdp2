@@ -386,7 +386,7 @@ class TestRouterIntegration(unittest.TestCase):
 
         hits, meta = search_kb_linearrag_with_meta(query="今天天气如何", doc_ids=["d1"])
         self.assertTrue(meta["fallback_reason"].startswith("router_rejected:"))
-        mock_hybrid.assert_called_once()
+        self.assertEqual([False, True], [call.kwargs["semantic_enabled"] for call in mock_hybrid.call_args_list])
 
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{"chunk_id": "hybrid-1"}])
     def test_why_query_falls_back(self, mock_hybrid):
@@ -524,7 +524,7 @@ class TestFallbackStability(unittest.TestCase):
                 query="阿司匹林的禁忌证有哪些", doc_ids=["d1"],
             )
             self.assertEqual(meta["fallback_reason"], "activation_error")
-            mock_hybrid.assert_called_once()
+            self.assertEqual([False, True], [call.kwargs["semantic_enabled"] for call in mock_hybrid.call_args_list])
             self.assertEqual(len(hits), 1)
 
     @patch("app.core.database.get_conn")
@@ -540,7 +540,7 @@ class TestFallbackStability(unittest.TestCase):
                 query="阿司匹林的不良反应", doc_ids=["d1"],
             )
             self.assertEqual(meta["fallback_reason"], "empty_passages")
-            mock_hybrid.assert_called_once()
+            self.assertEqual([False, True], [call.kwargs["semantic_enabled"] for call in mock_hybrid.call_args_list])
 
 
 class TestRouterDecisionAuditability(unittest.TestCase):
