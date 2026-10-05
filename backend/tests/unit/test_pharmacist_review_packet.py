@@ -276,8 +276,12 @@ class PacketTests(unittest.TestCase):
         self.assertEqual(compared[0]["row"][2], "分歧")
         self.assertIn("合成Claude理由60", compared[0]["row"][4])
         self.assertIn("合成工作流理由60", compared[0]["row"][6])
-        self.assertIn("合成指南；第9页", compared[0]["row"][8])
+        self.assertIn("剂量（不合理）", compared[0]["row"][6])
+        self.assertIn("合成指南；第9页", compared[0]["row"][7])
         self.assertIn("合成检查缺口", compared[0]["row"][6])
+        self.assertIn("合成工作流理由60", compared[0]["row"][11])
+        self.assertEqual(compared[-1]["row"][6], "无")
+        self.assertIn("剂量", compared[-1]["row"][8])
         html = packet.ppi_html(compared, "synthetic-fixture", synthetic=True)
         self.assertIn("合成测试数据", html)
         self.assertIn("Claude（暂定）", html)
@@ -412,8 +416,8 @@ class PacketTests(unittest.TestCase):
         # logical string remains unchanged and must never become a formula.
         self.assertEqual(sheet["E2"].value, "=SYNTHETIC()")
         self.assertEqual(sheet["E2"].data_type, "s")
-        self.assertIsNone(sheet["J2"].value)
-        self.assertEqual(sheet.auto_filter.ref, "A1:K61")
+        self.assertIsNone(sheet["M2"].value)  # 药师意见 starts blank
+        self.assertEqual(sheet.auto_filter.ref, "A1:N61")
         for row in sheet:
             for cell in row:
                 self.assertNotEqual(cell.data_type, "f")

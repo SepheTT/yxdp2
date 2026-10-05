@@ -27,7 +27,24 @@ PROFILE = "ppi_table_review/v1"
 REVIEW_CHOICES = ["同意", "不同意", "部分同意"]
 L7_HEADERS = ["样本", "问题编号", "问题点", "结论", "药师意见", "备注"]
 PPI_HEADERS = ["序号", "处方编号", "比较", "Claude判定", "Claude理由", "工作流判定",
-               "工作流理由", "工作流建议", "指南引用", "药师意见", "备注"]
+               "问题（不合理/需人工）", "指南依据", "已查无问题", "不适用", "工作流建议",
+               "13项完整明细", "药师意见", "备注"]
+CHECK_NAMES = {"indication": "适应证", "conditional_indication": "条件/预防适应证", "drug_choice": "药物选择",
+               "dose": "剂量", "frequency": "频次", "route": "途径", "duration": "疗程/供药天数",
+               "diluent_admin": "溶媒", "duplicate": "重复用药", "ddi_clopidogrel": "与氯吡格雷相互作用",
+               "ddi_other": "其他相互作用", "gastroprotection": "胃黏膜保护", "pediatric_special": "儿童用药"}
+
+
+def plain(value):
+    """Pharmacist-facing wording: no internal jargon."""
+    value = text(value).replace("宿主", "系统")
+    return re.sub(r"[；;，,]?\s*[（(]?院外/其他处方用药未知[）)]?", "", value).strip()
+
+
+def not_applicable(check):
+    reason = text(check.get("reason"))
+    return check.get("assessability") == "not_applicable" or any(
+        w in reason for w in ("不适用", "未开具相关药物", "无需溶媒", "无抗栓/NSAIDs"))
 
 # Presentation only: never change the persisted evidence/review verdicts.
 STATUS_LABELS = {
@@ -498,30 +515,42 @@ def compare_ppi(labels, ledger, expected_count=60):
             verdict = "待处理" if row else "缺少工作流条目"
         comparison = ("一致" if verdict == label["判定"] else "分歧" if verdict in
                       ("合理", "不合理", "需人工", "不适用（无PPI）") else "待比较")
-        reasons, recommendations, citations = [], [], []
+        reasons, problems, ok, na, recommendations, citations = [], [], [], [], [], []
         for check in checks:
-            prefix = f"[{text(check.get('check_key'))}] {text(check.get('verdict'))}"
-            reasons.append(prefix + "：" + text(check.get("reason")))
-            if check.get("gap_reasons"):
-                reasons.append("缺口：" + text(check["gap_reasons"]))
+            key = text(check.get("check_key"))
+            name = CHECK_NAMES.get(key, key)
+            verdict_text = text(check.get("verdict"))
+            reasons.append(f"[{name}] {verdict_text}：" + plain(check.get("reason")))
+            if verdict_text in ("不合理", "需人工"):
+                line = f"· {name}（{verdict_text}）：" + plain(check.get("reason"))
+                if check.get("gap_reasons"):
+                    line += "（缺口：" + plain(check["gap_reasons"]) + "）"
+                problems.append(line)
+                for ref in check.get("basis", []):
+                    cite = f"{name}：" + citation_text(ref)
+                    if cite not in citations:
+                        citations.append(cite)
+            elif not_applicable(check):
+                na.append(name)
+            else:
+                ok.append(name)
             if check.get("recommendation"):
-                recommendations.append(prefix + "：" + text(check["recommendation"]))
-            for ref in check.get("basis", []):
-                cite = citation_text(ref)
-                if cite not in citations:
-                    citations.append(cite)
+                recommendations.append(f"{name}：" + plain(check["recommendation"]))
         if row.get("error_code"):
-            reasons.append("错误代码：" + text(row["error_code"]))
+            problems.append("· 运行失败：" + text(row["error_code"]))
         if row.get("safe_reason"):
-            reasons.append(text(row["safe_reason"]))
+            problems.append("· " + text(row["safe_reason"]))
         if prescription.get("gaps"):
-            reasons.append("冻结处方缺口：" + text(prescription["gaps"]))
+            problems.append("· 处方数据缺口：" + text(prescription["gaps"]))
         compared.append({"serial": seq, "item_key": row.get("item_key"),
             "row": [seq, prescription.get("fields", {}).get("prescription_id", "未提供"),
                     comparison, label["判定"], text(label.get("理由")), verdict,
-                    "\n\n".join(reasons) or "未提供工作流理由",
-                    "\n\n".join(recommendations) or "未提供工作流建议",
-                    "\n\n".join(citations) or "指南引用未提供", "", ""]})
+                    "\n".join(problems) or "无",
+                    "\n".join(citations) or ("无（无不合理/需人工项）" if not problems else "未找到指南原文"),
+                    ("、".join(ok) + f"（共{len(ok)}项）") if ok else "无",
+                    "、".join(na) or "无",
+                    "\n".join(recommendations) or "无",
+                    "\n".join(reasons) or "未提供工作流明细", "", ""]})
     return sorted(compared, key=lambda item: ({"分歧": 0, "待比较": 1, "一致": 2}[item["row"][2]], item["serial"]))
 
 
@@ -541,8 +570,9 @@ def ppi_html(compared, run_id, synthetic=False):
         row = item["row"]
         body += f'<section class="issue"><h2>处方序号 {row[0]} — {h(row[2])}</h2>'
         body += f'<p>处方编号：{h(row[1])}；条目编号：{h(item["item_key"])}</p>'
-        body += table(["来源", "判定", "理由"], [["Claude（暂定）", row[3], row[4]], ["工作流", row[5], row[6]]])
-        body += f'<h3>工作流建议</h3><p>{h(row[7])}</p><h3>指南引用</h3><p>{h(row[8])}</p>'
+        body += table(["来源", "判定", "问题 / 理由"], [["Claude（暂定）", row[3], row[4]], ["工作流", row[5], row[6]]])
+        body += (f'<h3>指南依据</h3><p>{h(row[7])}</p><p>已查无问题：{h(row[8])}</p><p>不适用：{h(row[9])}</p>'
+                 f'<h3>工作流建议</h3><p>{h(row[10])}</p><details><summary>13项完整明细</summary><p>{h(row[11])}</p></details>')
         body += review_box() + '</section>'
     return page("PPI 处方药师比较" + ("（合成测试）" if synthetic else ""), body)
 
@@ -658,7 +688,7 @@ def write_workbook(path, headers, rows, sheet, preview=False):
             "rows": [[excel_text(c) for c in row] for row in rows], "output": str(path),
             "reviewColumn": len(headers) - 2,
             "widths": [12, 18, 42, 56, 18, 48] if headers == L7_HEADERS else
-                      [9, 18, 12, 14, 45, 18, 58, 45, 64, 18, 45],
+                      [9, 18, 10, 12, 40, 12, 60, 50, 30, 24, 36, 70, 18, 30],
             "preview": str(path.with_suffix(".preview.png")) if preview else None}
     # Builder and dependencies link contain no patient data. No temp material
     # escapes the output root, and no library output is relayed to the terminal.
