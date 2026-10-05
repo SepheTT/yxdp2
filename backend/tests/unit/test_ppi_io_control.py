@@ -313,8 +313,10 @@ class IOControlTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 self.f.model['checks'][0]['reason'] = reason
                 c = self.checks()['indication']
-                self.assertEqual(c['verdict'], '需人工')
-                self.assertIn(gap, c['gap_reasons'])
+                self.assertEqual(c['verdict'], '合理')
+                self.assertFalse(c['gap_reasons'])
+                self.assertIn(gap, c['model_fact_conflicts'])
+                self.assertIn('附注提示（理由中提及处方未见的', c['reason'])
                 self.assertEqual(self.checks()['dose']['verdict'], '合理')
         for reason in ('若合用氯吡格雷应核对。', '本处方未使用氯吡格雷。', '建议使用氯吡格雷。',
                        '指南建议胃溃疡患者使用PPI。', '本处方无胃溃疡。', '患者可疑胃溃疡。',
@@ -408,7 +410,10 @@ class IOControlTests(unittest.TestCase):
         c['reason'] = '患者诊断为十二指肠溃疡。'
         self.assertEqual(self.checks()['indication']['verdict'], '合理')
         c['reason'] = '患者诊断为十二指肠溃疡和胃溃疡。'
-        self.assertIn('asserted_diagnosis_absent_from_prescription', self.checks()['indication']['gap_reasons'])
+        checked = self.checks()['indication']
+        self.assertEqual(checked['verdict'], '合理')
+        self.assertFalse(checked['gap_reasons'])
+        self.assertIn('asserted_diagnosis_absent_from_prescription', checked['model_fact_conflicts'])
 
     def test_missing_or_invalid_check_container_uses_host_drafts_and_isolates_unassessed_dimensions(self):
         self.duration()

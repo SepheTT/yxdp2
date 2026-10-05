@@ -400,15 +400,19 @@ def retrieve_article19(ctx, document_id):
 
 
 def explicit_fact_conflicts(prescription, candidate, content):
+    return sorted({d['code'] for d in explicit_fact_conflict_details(prescription, candidate, content)})
+
+
+def explicit_fact_conflict_details(prescription, candidate, content, *, policy_facts=None):
     """Lexical assertion grammar + curated aliases; no semantic inference.
 
-    Only affirmative prescription-use/diagnosis assertions are inspected.
+    Only affirmative current-prescription assertions in the reason are inspected.
     Guideline quotes, suggestions, conditions, negations and generic mentions
     are not assertions that a drug/diagnosis exists in this prescription.
     Unknown names are outside this detector's vocabulary, never guessed.
     """
     import re
-    from app.services.ppi_review_content import CONTENT_ROOT, prescription_drug_classes
+    from app.services.ppi_review_content import CONTENT_ROOT, prescription_drug_classes, clinical_policy_facts
     root = CONTENT_ROOT.parents[1] / 'skills_runtime/prescription_review_engine/data/clinical_dictionaries'
     classes = json.loads((root / 'drug_classes.json').read_text())['classes']
     master = json.loads((root / 'drug_master.json').read_text())['entries']
@@ -426,11 +430,12 @@ def explicit_fact_conflicts(prescription, candidate, content):
     aliases = {a.casefold(): group for group, names in drug_groups.items() for a in names if a}
     def tokens(text):
         hits = []
-        compact = re.sub(r'\s+', '', text).casefold()
         for alias, group in aliases.items():
-            a = re.sub(r'\s+', '', alias)
-            pattern = r'(?<![a-z0-9])' + re.escape(a) + r'(?![a-z0-9])' if a.isascii() else re.escape(a)
-            hits.extend((m.start(), m.end(), group) for m in re.finditer(pattern, text.casefold() if a.isascii() else compact))
+            # One coordinate system for longest-match precedence; preserve
+            # English word boundaries in dosage-form names like drug tablets.
+            pattern = (r'(?<![a-z0-9])' + r'\s+'.join(re.escape(a) for a in alias.split()) + r'(?![a-z0-9])'
+                       if alias.isascii() else r'\s*'.join(re.escape(c) for c in re.sub(r'\s+', '', alias)))
+            hits.extend((m.start(), m.end(), group) for m in re.finditer(pattern, text.casefold()))
         return {g for start, end, g in hits if not any(s <= start and e >= end and e-s > end-start for s,e,_ in hits)}
     present_drugs = set().union(*(tokens(str(d['fields'].get('raw_name', ''))) for d in prescription['medications']))
     present_drugs.update('class:' + c for c in prescription_drug_classes(prescription))
@@ -438,9 +443,12 @@ def explicit_fact_conflicts(prescription, candidate, content):
     diagnosis_terms = set(terms['acute_terms'] + terms['chronic_terms'] + terms['non_indication_comorbidities'])
     concepts = json.loads((root / 'indication_concepts.json').read_text())['concepts']
     diagnosis_terms.update(t for c in concepts.values() for t in c.get('keywords', []))
-    raw_diagnoses = str(prescription['fields'].get('diagnoses', ''))
-    syntax = content['institution_policy']['diagnosis_syntax']
-    diagnosis_terms.update(d.strip() for d in re.split(syntax['separators'], raw_diagnoses) if d.strip())
+    # Use the same certainty/negation interpretation as the selected host policy.
+    # Raw cells with modifiers must not shadow shorter catalog disease identities.
+    policy = policy_facts if policy_facts is not None else clinical_policy_facts(
+        prescription, content.get('content_version', 'v3'))
+    present_diagnosis_texts = (policy.get('certain_diagnoses', policy.get('eligible_diagnoses', []))
+                              + policy.get('symptom_diagnoses', []))
     # Only disease concepts serve as diagnosis aliases; prophylaxis/risk
     # contexts are not diagnoses. This is the existing explicit vocabulary,
     # not an embedding match or model-generated equivalence.
@@ -461,27 +469,30 @@ def explicit_fact_conflicts(prescription, candidate, content):
             found.extend((m.start(), m.end(), token) for m in re.finditer(pattern, text.casefold()))
         longest = {t for start,end,t in found if not any(a <= start and b >= end and b-a > end-start for a,b,_ in found)}
         return set().union(*(diagnosis_aliases.get(t, {'literal:' + t}) for t in longest))
-    present_diagnoses = diagnosis_tokens(raw_diagnoses)
-    problems = set()
-    # Model fact_refs are intentionally excluded, regardless of their contents.
-    for sentence in re.split(r'[。；;\n]', candidate['reason'] + '；' + candidate['recommendation']):
-        # Split commas so a suggestion in another clause does not hide an assertion.
-        for clause in re.split(r'[，,]', sentence):
-            if re.search(r'若|如果|建议|考虑使用|可(?:以)?(?:使用|给予|联用)|指南|原文|不(?:存在|含|包含|合用|联用|使用|服用)|无|未|否认|排除|待排|可能|疑似|可疑', clause):
-                continue
-            drug = re.search(r'(?:(?:本处方|本方|处方中|本例|患者).{0,12}?(?:含有|包含|存在|开具|使用|服用|合用|联用|联合)|(?:合用|联用|联合使用|同时服用))(.+)', clause)
-            if drug and tokens(drug[1]) - present_drugs:
-                problems.add('asserted_drug_absent_from_prescription')
-            diagnosis = re.search(r'(?:本处方|本例|患者|处方|诊断).{0,10}?(?:诊断为|诊断含|诊断包含|确诊|患有|伴有|合并|诊断[:：为])(.+)', clause)
-            if diagnosis:
-                # Split listed diseases so one present diagnosis cannot hide
-                # a second absent assertion; test each explicit catalog token.
-                asserted = diagnosis[1]
-                hits = [t for t in diagnosis_terms if t.casefold() in asserted.casefold()]
-                hits = [t for t in hits if not any(t.casefold() in other.casefold() and len(other) > len(t) for other in hits)]
-                if any(not diagnosis_tokens(t) & present_diagnoses for t in hits):
-                    problems.add('asserted_diagnosis_absent_from_prescription')
-    return sorted(problems)
+    present_diagnoses = set().union(*(diagnosis_tokens(d) for d in present_diagnosis_texts))
+    details = []
+    # Only the governed clause is compared. A risk-factor list or recommendation
+    # is not an assertion of current use. A later negative clause cannot cancel
+    # an earlier affirmative assertion (or make it consume the negative's names).
+    clauses = re.split(r'[。；;\n，,]|(?:但是|然而|虽然|但)|(?:并且|且)(?=未|无|否认|不|建议|若|如果)',
+                       candidate['reason'])
+    for clause_index, clause in enumerate(clauses):
+        if re.search(r'若|如果|建议|考虑|避免|核实|是否|可(?:以)?(?:使用|给予|联用)|指南|原文|不(?:存在|含|包含|合用|联用|使用|服用)|无|未|否认|排除|待排|可能|疑似|可疑', clause):
+            continue
+        drug = re.search(r'(?:(?:本处方|本方|处方中|本例|患者).{0,12}?(?:含有|包含|存在|开具|使用|服用|合用|联用|联合)|^\s*(?:合用|联用|联合使用|同时服用))(.+)', clause)
+        if drug:
+            for token in sorted(tokens(drug[1]) - present_drugs):
+                details.append(dict(code='asserted_drug_absent_from_prescription',
+                                    token=token, name=token.split(':', 1)[-1], clause_index=clause_index))
+        diagnosis = re.search(r'(?:本处方|本例|患者|处方|诊断).{0,10}?(?:诊断为|诊断含|诊断包含|确诊|患有|伴有|合并|诊断[:：为])(.+)', clause)
+        if diagnosis:
+            # Keep each listed disease independent and use the same catalog
+            # identities in assertions and host-normalized facts.
+            for token in sorted(diagnosis_tokens(diagnosis[1]) - present_diagnoses):
+                details.append(dict(code='asserted_diagnosis_absent_from_prescription',
+                                    token=token, name=concepts[token]['keywords'][0] if token in concepts else token.split(':', 1)[-1],
+                                    clause_index=clause_index))
+    return details
 
 
 def validate_io_result(prescription, model_result, *, output, run_id, registry,
@@ -522,7 +533,9 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
     for specification in content['checks']:
         key = specification['check_key']
         candidate = by_key.get(key)
-        conflicts = explicit_fact_conflicts(prescription, candidate, content) if candidate else []
+        fact_details = explicit_fact_conflict_details(prescription, candidate, content,
+            policy_facts=policy) if candidate else []
+        conflicts = sorted({d['code'] for d in fact_details})
         policy_conflicts = host_policy_conflicts(candidate, policy) if candidate else []
         if key in drafts:
             draft = drafts[key]
@@ -534,6 +547,7 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
             candidate = draft
             repairs.append(key + ':host_deterministic_draft_applied')
             conflicts = []
+            fact_details = []
         elif key in host_na:
             na = host_na[key]
             output['checks'].append(dict(check_key=key, issue_type=key,
@@ -543,9 +557,7 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
                 model_host_conflict=bool(candidate and candidate['verdict'] != '合理'),
                 model_fact_conflicts=conflicts, model_policy_conflicts=policy_conflicts, fact_refs=deepcopy(display_refs),
                 host_facts=deepcopy(output['host_facts']), basis=[], basis_status='未引用指南',
-                gap_reasons=[] if content_at_least(content_version, 5) else conflicts))
-            if conflicts and not content_at_least(content_version, 5):
-                output['checks'][-1].update(verdict='需人工', assessability='missing')
+                gap_reasons=[]))
             continue
         if candidate is None:
             candidate = dict(check_key=key, verdict='需人工', assessability='not_checked',
@@ -556,7 +568,10 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
             candidate['model_policy_conflicts'] = policy_conflicts
             candidate['model_host_conflict'] = True
             candidate['reason'] = '模型事实陈述与宿主不一致，以宿主附列的供药天数、分类和确定诊断为准。'
-        reasons = list(conflicts)
+        # A lexical mention is not proof of a fabricated prescription fact.
+        # Keep them reviewable as notes, never override a clinical decision.
+        # Deterministic host policy and delivered-evidence gates remain separate.
+        reasons = []
         basis, check_repairs = [], []
         for claim in candidate.get('basis', []):
             if not isinstance(claim, dict) or not isinstance(claim.get('quote'), str):
@@ -599,6 +614,11 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
             fact_refs=deepcopy(display_refs), host_facts=deepcopy(output['host_facts']), basis=basis,
             basis_status='依据未核实' if '依据未核实' in reasons else '已引用指南' if basis else '未引用指南',
             gap_reasons=sorted(set(reasons)), io_repairs=sorted(set(check_repairs)))
+        if fact_details:
+            checked['model_fact_conflicts'] = conflicts
+            checked['fact_conflict_notes'] = fact_details
+            names = sorted({d['name'] for d in fact_details})
+            checked['reason'] += '；附注提示（理由中提及处方未见的' + '、'.join(names) + '）'
         # assessment/conflict fields are annotations, never additional downgrade gates.
         checked['model_reported_conflict'] = bool(checked.get('conflict'))
         checked['conflict'] = False
