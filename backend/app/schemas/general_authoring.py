@@ -214,7 +214,7 @@ class SkillDraftSpec(BaseModel):
         from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
         from app.services.material_blocks.templates import normalize_material_config
         config = normalize_material_config({'template':self.template, 'material_plan':self.material_plan},
-            self.input_schema.model_dump(), runtime_mode=self.runtime_mode, execution_protocol=self.execution_protocol or '')
+            self.input_schema.model_dump(), runtime_mode=self.runtime_mode, execution_protocol=self.execution_protocol or '', authoring=True)
         self.template = config.get('template')
         self.material_plan = config.get('material_plan')
         normalized = normalize_runtime_declarations(
@@ -346,6 +346,13 @@ class GeneralAuthoringModelDraft(BaseModel):
                 raise ValueError("ask/refuse cannot carry a draft")
         elif self.skill_spec is None or not self.display_name or not self.description:
             raise ValueError("skill draft requires identity and skill_spec")
+        if self.skill_spec and (self.skill_spec.template or {}).get('variant') == 'medication_review':
+            from app.services.material_blocks.templates import MEDICATION_TOPIC_QUERY
+            # Freeze the authoring purpose, never the runtime patient input.
+            # Custom declared queries remain authoritative and reviewable.
+            for block in (self.skill_spec.material_plan or {}).get('blocks', []):
+                if block.get('block') == 'knowledge.topic_search' and block.get('params', {}).get('queries') == [MEDICATION_TOPIC_QUERY]:
+                    block['params']['queries'] = [(str(self.description or '').strip() or MEDICATION_TOPIC_QUERY)[:300]]
         if any(not q.strip() for q in self.open_questions):
             raise ValueError("open questions must be nonempty")
         return self

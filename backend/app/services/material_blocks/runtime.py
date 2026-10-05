@@ -389,7 +389,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         prompt += notes
         report_prompt += notes
     if per_medication:
-        report_prompt += ('宿主已按药检索，不列检索主题。facts可用仅含fact_id的对象；issues.fact_ids引用的'
+        report_prompt += ('宿主已完成依据检索，不列检索主题。facts可用仅含fact_id的对象；issues.fact_ids引用的'
             '已交付事实可由宿主补入facts，再执行原文核验。只使用材料中带record_refs的fact_id；导航entry_id不是证据。'
             '不得为没有record_refs的药编造m_事实或原文范围。')
         report_prompt += ('格式、编号、占位标点及台账小错由宿主修复并保留具体诊断；不因格式重写整份报告。'

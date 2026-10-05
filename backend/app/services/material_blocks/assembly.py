@@ -321,6 +321,11 @@ def assemble(preparation, block, params, max_chars):
         if kind == 'topic_search':
             queries = params.get('queries', [])
             chosen = queries[:params.get('max_queries', 2)]
+            if p.available_tools is not None and 'search_skill_kb' not in p.available_tools:
+                # No readable bound references means no KB executor. Keep a
+                # named gap, as per-drug lookup does, without granting a tool.
+                chosen = []
+                result['gaps'].append(gap('lookup_unavailable'))
             for query in chosen:
                 # References resolve frozen inputs/earlier blocks, never model
                 # guessed synonyms. Keep whole terms and declare omissions.

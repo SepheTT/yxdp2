@@ -3,12 +3,11 @@ from copy import deepcopy
 from dataclasses import dataclass
 from app.services.material_blocks.run_budget import LIMITS
 
-# Flip only after L7 real acceptance evidence. Versions are otherwise immutable;
-# v1 was revised once during L7 (2026-10-03, still trial, nothing accepted):
-# no supplement rounds, and the model picks the guideline topics itself.
+# Keep trial until real acceptance; changing defaults never backfills stored plans.
 CHECK_ONE_RECORD_STATUS = 'trial'
 ORDER_GUIDANCE = '先写的材料优先保留；材料太多时，从最后一块开始减少。'
 TOPICS_JUDGEMENT = '先列出最多三个要查的指南主题，系统查好后一次交报告；不能调用工具，没有依据写“依据未核实”。'
+MEDICATION_TOPIC_QUERY = '用药检查 指南 适应证 给药时机 疗程'
 JUDGEMENT = (
     '只检查这次交付的材料，先看完整程度、质量和缺口；冲突并列，不替原病历作决定。',
     '按专业要点逐项检查；系统核对来源和覆盖，不代表临床判断正确。',
@@ -46,8 +45,11 @@ class Template:
         return dict(id=self.id, version=self.version, variant=self.variant)
 
     def default_plan(self):
-        return deepcopy(dict(schema_version='material_plan_v1', blocks=list(self.blocks),
+        plan = deepcopy(dict(schema_version='material_plan_v1', blocks=list(self.blocks),
             profiles=self.profiles or {}, ledger_mode=self.ledger_mode, limits=LIMITS))
+        if self.variant == 'medication_review':
+            plan['medication_kb_lookup'] = True
+        return plan
 
     def catalog(self, *, privileged=False):
         return dict(**self.reference(), label=self.label, status=CHECK_ONE_RECORD_STATUS,
@@ -68,7 +70,9 @@ TEMPLATES = (
         declaration('procedures', 'record.procedures'),
         declaration('labs', 'record.key_labs', profile='medication_review_core', focus={'input_ref':'focus_scope'}),
         declaration('math', 'compute.medication_math'),
-    ), '系统先备好一次就诊的用药、基本信息、诊断、手术和检验，算好用药时长和每公斤剂量，再让模型列出要查的指南主题并查好，最后按你填写的专业要点检查。',
+        declaration('guidelines', 'knowledge.topic_search', queries=[MEDICATION_TOPIC_QUERY],
+                    focus_ref={'input_ref':'focus_scope'}, max_queries=1, top_k=3),
+    ), '系统先备好一次就诊的用药、基本信息、诊断、手术和检验，算好用药时长和每公斤剂量，按药名和草稿中声明的关注主题查已绑定资料，最后按你填写的专业要点检查。',
        '逐药检查一次就诊的医嘱和出院带药。', '不用于多位病人、医保费用或自动判定治疗对错。',
        '选择一次住院就诊，检查剂量和疗程；需要指定页原文时，把它放在最后。',
        {'medication_review_core':['肌酐','尿素','肾小球','ALT','AST','转氨酶','钾','钠','血常规','CRP','培养']}),
@@ -101,7 +105,7 @@ def assert_template_selection(config, *, privileged):
             raise ValueError('material_template_trial_admin_required')
 
 
-def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent', execution_protocol='tool_runtime_v1'):
+def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', authoring=False):
     """Both package and Studio persist this exact declaration via skill_service."""
     from app.services.material_blocks.contracts import validate_plan
     result = deepcopy(config or {})
@@ -118,6 +122,21 @@ def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent'
     plan = result.get('material_plan')
     if template and plan is None:
         plan = template.default_plan()
+    if authoring and template and template.variant == 'medication_review' and isinstance(plan, dict):
+        # Generated candidates may copy the block list but omit the flag. Only
+        # new authoring candidates inherit it; stored versions stay unchanged.
+        plan.setdefault('medication_kb_lookup', True)
+        blocks = plan.get('blocks')
+        if isinstance(blocks, list) and not any(isinstance(b, dict) and b.get('block') == 'knowledge.topic_search' for b in blocks):
+            # Reuse the declarative host query owner; do not depend on the model
+            # returning a topic list instead of jumping straight to a report.
+            topic = deepcopy(template.blocks[-1])
+            keys = {b.get('key') for b in blocks if isinstance(b, dict)}
+            while topic['key'] in keys:
+                topic['key'] += '_topic'
+            if 'focus_scope' not in {f.get('key') for f in input_schema.get('fields', [])}:
+                topic['params'].pop('focus_ref')
+            blocks.append(topic)
     if plan is not None:
         plan = validate_plan(plan, input_schema, runtime_mode=runtime_mode, execution_protocol=execution_protocol)
         if template and plan['ledger_mode'] != template.ledger_mode:

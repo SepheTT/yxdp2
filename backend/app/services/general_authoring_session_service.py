@@ -506,13 +506,20 @@ def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
         "open_questions": candidate.get("open_questions", []),
     }
     try:
-        GeneralAuthoringModelDraft.model_validate(payload)
+        validated = GeneralAuthoringModelDraft.model_validate(payload)
     except Exception as exc:  # noqa: BLE001
         blocking.append(f"candidate_invalid: {type(exc).__name__}")
         for error in getattr(exc, "errors", lambda: [])():
             location = ".".join(str(part) for part in error.get("loc", ()))
             blocking.append(f"{location}: {error.get('msg')}")
         return blocking
+    # Keep authoring defaults visible in the reviewable candidate. Validation
+    # alone would discard the schema-normalized plan in conversational creation.
+    if validated.skill_spec is not None:
+        for key in ('template', 'material_plan'):
+            value = getattr(validated.skill_spec, key)
+            if value is not None:
+                candidate['skill_spec'][key] = deepcopy(value)
     spec = candidate.get("skill_spec") or {}
     if spec.get("runtime_mode") == "deep_agent":
         from app.services.general_authoring_service import _validate_bundle_files

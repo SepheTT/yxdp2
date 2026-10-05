@@ -145,6 +145,7 @@ class CreationPG(unittest.TestCase):
                 result=service.generate_authoring_draft(conn,payload=GenerateAuthoringDraftRequest(request_id='l5-known',object_type='skill',description='检查一份病历'),
                     user_id=self.owner,is_admin=True,store=GeneralAuthoringDraftStore(_FakeRedis()),llm_client=Fake())
                 self.assertEqual(result['skill_spec']['template'],TEMPLATES[0].reference())
+                self.assertTrue(result['skill_spec']['material_plan']['medication_kb_lookup'])
                 refused=service.generate_authoring_draft(conn,payload=GenerateAuthoringDraftRequest(request_id='l5-unknown',object_type='skill',description='未知材料需求'),
                     user_id=self.owner,is_admin=True,store=GeneralAuthoringDraftStore(_FakeRedis()),llm_client=Fake())
                 self.assertEqual(refused['turn_type'],'refuse')
@@ -175,6 +176,7 @@ class ConversationalFake(unittest.TestCase):
         with patch.object(catalog,'get_settings',return_value=settings),patch.object(catalog,'fetch_one',return_value={'role':'admin','access_profile':'standard','is_active':True}),patch('app.services.managed_external_connection_service.build_operation_catalog',return_value={}):
             value,summary,trace=sessions._run_skill_turn(MagicMock(),session={'session_id':'fixture','operation':'create','resources':[]},message='检查一份病历，还想看视频',resolved=MagicMock(),llm_client=Fake(),user_id='admin')
         self.assertEqual(value['skill_spec']['template'],TEMPLATES[0].reference())
+        self.assertTrue(value['skill_spec']['material_plan']['medication_kb_lookup'])
         self.assertTrue(all(d['block'] in {b['id'] for b in json.loads(calls[0]['messages'][1]['content'])['runtime_capability_catalog']['material_blocks']} for d in value['skill_spec']['material_plan']['blocks']))
         self.assertIn('缺口',summary);self.assertNotIn('video',json.dumps(value))
         self.assertNotIn('record.key_labs',sessions._SKILL_SYSTEM_PROMPT)

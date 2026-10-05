@@ -1563,6 +1563,7 @@ export type SkillVersion = {
   runtime_status?: string | null;
   runtime_error_text?: string | null;
   agent_policy_json?: string | null;
+  material_runtime_limits?: Record<string, number> | null;
   skill_config?: Record<string, unknown> | null;
   runtime_bundle?: Record<string, unknown> | null;
   authoring_bundle?: Record<string, unknown> | null;
