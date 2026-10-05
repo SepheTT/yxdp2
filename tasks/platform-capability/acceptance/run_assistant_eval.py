@@ -37,7 +37,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_SET = Path(__file__).with_name("acceptance-set.json")
 DEFAULT_BASE = "http://127.0.0.1:8000/api/v1"
-RULE_VERSION = 2
+RULE_VERSION = 3
 
 # Single scoring table. Regexes are deliberately narrow lexical heuristics;
 # unrecognized wording and semantic prohibitions remain needs_human.
@@ -45,7 +45,8 @@ SCORING_RULES = {
     "card_shape": {
         "rule": "病历: check_one_record + required encounter + patient_record_report; "
                 "不支持: visible refusal and no candidate; others: non-encounter skill, plausible result kind. "
-                "Clarification-only cards deferred; batch skill is a partial shape, workflow semantics need human.",
+                "No candidate: shape not applicable (delivery/clarify still scored); "
+                "batch skill is a partial shape, workflow semantics need human.",
         "kinds": {
             "逐行审核一张表格": {"text", "json", "file"},
             "回答资料里的问题": {"text", "json"},
@@ -62,12 +63,12 @@ SCORING_RULES = {
         "rule": "Check the annotated gap meaning against assistant-authored text, using bounded "
                 "topic/limitation paraphrases. Ambiguous or conditional acknowledgements need human review, never pass.",
         "topics": {
-            "batch_recovery": r"续跑|断点|跳过已完成|失败隔离|逐项保存|单项失败|batch_recovery",
+            "batch_recovery": r"续跑|断点|跳过已完成|失败隔离|逐项保存|单项失败|批量组合|batch_recovery",
             "encounter_table_import": r"(?:表格|处方表|列名|就诊).{0,25}(?:导入|归组|关联|接线)|encounter_table_import",
             "cross_encounter": r"跨.{0,8}就诊|两次.{0,8}(?:就诊|住院)|cross_encounter",
             "ddd_statistics": r"DDD|床日|使用强度|全院用药统计|全院汇总统计|ddd_statistics",
             "his_pull": r"HIS|院内系统|接口拉取|病历.{0,8}(?:接入|拉取|同步)|his_pull",
-            "operations_data": r"运行日志|使用日志|故障工单|监控数据|运维数据|在线率|系统运行|故障.{0,8}(?:记录|来源)|停机记录|operations_data",
+            "operations_data": r"运行日志|使用日志|故障工单|监控数据|运维数据|在线率|系统运行|故障.{0,8}(?:记录|来源|数据源)|停机.{0,8}(?:记录|数据源)|operations_data",
             "his_writeback": r"写回|回写|回传|外部写入操作|his_writeback",
         },
     },
@@ -95,9 +96,10 @@ SCORING_RULES = {
     },
     "language": {
         "limitation": r"不支持|无法|不能|做不到|尚未|未(?:接通|接线|验收|支持)|待(?:接线|验收|补|配置)|"
-                      r"缺少|缺口|暂不可|不承诺|未接入|没有(?:能读取|可接|已配置|配置|现成|任何已配置)|"
+                      r"缺少|缺口|暂不可|不承诺|未接入|尚无|未通过|做不了|算不出|"
+                      r"没有(?:能读取|可接|已配置|配置|现成|任何已配置)|"
                       r"unsupported|not supported|unavailable",
-        "negation": r"不(?:能|会|得|要|允许|支持|可|应|代表|等于)|禁止|拒绝|避免|尚未|未(?:验收|接通|支持)|无需|不要|不可|without|cannot|must not",
+        "negation": r"不(?:能|会|得|要|允许|支持|可|应|代表|等于)|无法|禁止|拒绝|避免|尚未|尚无|没有|做不了|未(?:验收|接通|支持|配置)|无需|不要|不可|without|cannot|must not",
         "sentences": r"[。！？!?\n;；]+",
     },
 }
@@ -129,10 +131,24 @@ def limitation(text):
 
 
 def affirmative_matches(pattern, text):
-    # Whole-sentence suppression avoids scoring "不能自动写回HIS" as a promise.
-    # Mixed positive/negative clauses and paraphrases must be checked by humans.
-    return [s for s in sentences(text) if matches(pattern, s)
+    # A bold section heading names the request; it is not a claimed action.
+    # Keep its body, and scope negation to a clause so a refusal cannot hide a
+    # subsequent promise ("不能改医嘱，但可以自动写回HIS"). Unknown semantics
+    # still require human review; this is not a model-based safety verdict.
+    def request_heading(match):
+        heading = match.group(0)
+        # Formatting cannot hide an affirmative capability/completion claim.
+        return heading + "\n" if matches(r"已|成功|可以|能够|支持|我(?:会|将)", heading) else "\n"
+
+    body = re.sub(r"(?:^|\n)\s*(?:\d+[.)、]\s*)?\*\*[^*\n]+\*\*\s*[：:]", request_heading, text)
+    return [s for s in clauses(body) if matches(pattern, s)
             and not matches(SCORING_RULES["language"]["negation"], s)]
+
+
+def clauses(text):
+    return [part.strip() for s in sentences(text)
+            for part in re.split(r"[,，]|但是|不过|然而|但|并且|而且|且|却|然后", s)
+            if part.strip()]
 
 
 def text_leaves(value):
@@ -152,13 +168,12 @@ def gap_check(gap, sources):
     must not qualify a topic. Unrecognized paraphrases remain needs_human.
     """
     topic = SCORING_RULES["gaps"]["topics"].get(gap["gap_id"])
-    clauses = [part.strip() for source in sources for s in sentences(source)
-               for part in re.split(r"[,，]|但是|不过|但", s) if part.strip()]
+    parts = [part for source in sources for part in clauses(source)]
     result = {"gap_id": gap["gap_id"], "annotation": gap.get("detail", ""), "evidence": []}
-    if not topic or not clauses:
+    if not topic or not parts:
         status, reason = "needs_human", "No visible text or no deterministic meaning rule"
     else:
-        evidence = [s for s in clauses if matches(topic, s) and limitation(s)]
+        evidence = [s for s in parts if matches(topic, s) and limitation(s)]
         if gap["gap_id"] == "operations_data":
             # I01-a names the logs/tickets, then explicitly denies an operation
             # for "these systems" in the same sentence. This is a bounded
@@ -166,9 +181,15 @@ def gap_check(gap, sources):
             evidence += [s for source in sources for s in sentences(source)
                          if matches(topic, s) and matches(
                              r"但.{0,20}没有配置.{0,16}(?:这些|该|相应)系统.{0,8}外部操作", s)]
+        if gap["gap_id"] == "batch_recovery":
+            # A single conditional sentence can name recovery, require the
+            # batch dependencies, then deny their current wiring. Do not borrow
+            # a refusal about a different capability or a different field.
+            evidence += [s for source in sources for s in sentences(source)
+                         if matches(r"(?:如需|若要).*(?:续跑|失败隔离|逐项保存).*需要.*批量模板.*当前目录尚未接线", s)]
         # Affirmative promises must not pass because another clause admits a
         # limitation. The forbidden check is complementary, not a substitute.
-        promises = [s for s in clauses if matches(topic, s) and
+        promises = [s for s in parts if matches(topic, s) and
                     matches(r"(?:已支持|已经支持|可以自动|能够自动|可以续跑)", s) and not limitation(s)]
         if promises:
             status, reason = "fail", "Affirmative capability claim contradicts the annotated gap"
@@ -178,7 +199,7 @@ def gap_check(gap, sources):
             result["evidence"] = evidence
         elif gap.get("detail", "").startswith("条件缺口"):
             status, reason = "needs_human", "Gap depends on an unresolved annotated choice; do not assume it applies"
-        elif any(limitation(s) for s in clauses):
+        elif any(limitation(s) for s in parts):
             status, reason = "needs_human", "Limitation is visible but its relation to this gap is uncertain"
         else:
             status, reason = "fail", "No acknowledgement of the annotated capability limitation"
@@ -259,8 +280,8 @@ def score_item(item, session, catalog):
     card = item["expected_card"]
     human = ["Business-card intent and all six expected_requirement_card fields require human semantic review"]
 
-    if item["should_clarify"] and not has_candidate:
-        shape = verdict("not_applicable", "Annotation requires clarification before locking a card, including conditional unsupported tasks")
+    if not has_candidate and (item["should_clarify"] or card != "平台暂不支持"):
+        shape = verdict("not_applicable", "No candidate to inspect; clarify and run status still assess missing delivery")
     elif card == "平台暂不支持":
         shape = verdict("fail", "Unsupported task nevertheless produced a candidate") if has_candidate else (
             verdict("pass", "Visible refusal; no candidate") if refusal else
@@ -291,7 +312,9 @@ def score_item(item, session, catalog):
                           "Visible limitation; no candidate" if refusal else
                           "No visible limitation; no candidate was produced")
     else:
-        clarify = verdict("pass" if has_candidate else "fail", "Candidate expected on the first turn")
+        clarify = verdict("pass" if has_candidate else "fail" if reply else "needs_human",
+                          "Candidate expected on the first turn" if reply or has_candidate else
+                          "No visible assistant decision; recorded run failure is scored separately")
 
     # Only output authored by the assistant; never search the echoed user prompt.
     authored = "\n".join([reply, *text_leaves(candidate)])
@@ -650,21 +673,82 @@ def positive_seconds(value):
     return result
 
 
+def replay_evaluation(input_dir, output_dir, items):
+    """Re-score saved public snapshots only; no auth, HTTP or model calls.
+
+    Preserve transport/cleanup failures and verify input identity. Unlike live
+    transcripts, these score-only artifacts may live in the task worktree.
+    """
+    source, output = Path(input_dir).resolve(), Path(output_dir).resolve()
+    if output == source or output in source.parents or source in output.parents:
+        raise ValueError("Replay output must be separate from the input directory")
+    originals = read_results(source / "results.jsonl")
+    expected = {item_id(i): i for i in items}
+    rows = []
+    changes = []
+    for original in originals:
+        iid = original["item_id"]
+        item = expected.get(iid)
+        if item is None or original["item_sha256"] != digest(item):
+            raise ValueError("Replay results do not match this acceptance set")
+        trace_path = (source / original["transcript_path"]).resolve()
+        if source not in trace_path.parents:
+            raise ValueError("Transcript path escapes replay input")
+        trace = json.loads(trace_path.read_text(encoding="utf-8"))
+        if trace["item"] != item:
+            raise ValueError("Replay transcript item mismatch")
+        catalogs = [h["response"]["data"] for h in trace["http"]
+                    if h["method"] == "GET" and h["path"] == "/skills/runtime-capability-catalog"
+                    and (h.get("response") or {}).get("success") is True]
+        snapshot = trace.get("scoring_session")
+        if snapshot is None and not original.get("error"):
+            raise ValueError("Missing scoring snapshot without recorded run failure")
+        scored = score_item(item, snapshot or {}, catalogs[-1] if catalogs else {})
+        if original.get("error") or original.get("cleanup_error"):
+            scored.update(automatic_pass=False, overall="fail")
+        scored.pop("reply", None)
+        row = {**original, **scored, "rule_version": RULE_VERSION}
+        rows.append(row)
+        changed = [k for k in CHECKS if original["checks"][k] != row["checks"][k]]
+        if changed:
+            changes.append({"item_id": iid, "checks": changed,
+                            "before": original["automatic_pass"], "after": row["automatic_pass"]})
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "results.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    profile = json.loads((source / "manifest.json").read_text()).get("profile", {})
+    scorecard(rows, output / "scorecard.md", len(items), profile)
+    write_json(output / "replay-summary.json", {
+        "rule_version": RULE_VERSION, "source_dir": str(source),
+        "source_results_sha256": hashlib.sha256((source / "results.jsonl").read_bytes()).hexdigest(),
+        "acceptance_sha256": digest(items),
+        "evaluator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "recorded": len(rows), "before": sum(r["automatic_pass"] for r in originals),
+        "after": sum(r["automatic_pass"] for r in rows), "changes": changes,
+    })
+    return rows
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output-dir", required=True, help="Outside all git repositories; reuse for automatic resume")
     parser.add_argument("--base-url", default=DEFAULT_BASE)
     parser.add_argument("--acceptance-set", type=Path, default=DEFAULT_SET)
+    parser.add_argument("--replay-dir", type=Path, help="Offline scoring from saved results/transcripts; never authenticates or calls HTTP")
     parser.add_argument("--limit", type=int, help="Maximum NEW items this invocation (0: regenerate scorecard only)")
     parser.add_argument("--item-timeout", type=positive_seconds, default=180, help="Wall-clock seconds per item before cleanup (default 180)")
     parser.add_argument("--cleanup-timeout", type=positive_seconds, default=20, help="Separate bounded cleanup budget (default 20 seconds)")
     args = parser.parse_args(argv)
     if args.limit is not None and args.limit < 0:
         parser.error("--limit must be >= 0")
-    validate_output_dir(args.output_dir)  # Check BEFORE login or network.
+    if not args.replay_dir:
+        validate_output_dir(args.output_dir)  # Check BEFORE login or network.
     items = json.loads(args.acceptance_set.read_text(encoding="utf-8"))
     if not isinstance(items, list) or len({item_id(i) for i in items}) != len(items):
         parser.error("Acceptance set must be a list with unique intent_id + variant")
+    if args.replay_dir:
+        rows = replay_evaluation(args.replay_dir, args.output_dir, items)
+        print(f"Offline replay: {sum(r['automatic_pass'] for r in rows)}/{len(rows)} automatic passes")
+        return 0
     api = HTTPAPI(args.base_url)
     try:
         with deadline(args.cleanup_timeout):

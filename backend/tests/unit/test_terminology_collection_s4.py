@@ -311,6 +311,10 @@ class InventoryPG(unittest.TestCase):
         import importlib.util
         spec = importlib.util.spec_from_file_location('s4_cli',Path(__file__).resolve().parents[3]/'scripts/collect_hospital_vocabulary.py')
         cli = importlib.util.module_from_spec(spec); spec.loader.exec_module(cli)
+        # Test the real inside/outside guard relative to a synthetic repository,
+        # so TMPDIR can itself be inside the task worktree without bypassing it.
+        root_scope = patch.object(cli, 'ROOT', Path(self.tmp.name).resolve() / 'repo')
+        root_scope.start(); self.addCleanup(root_scope.stop)
         manifest = Path(self.tmp.name)/'manifest.json'
         manifest.write_text(json.dumps([dict(version_id=self.version_id,generation_id=self.gid)]))
         output = Path(self.tmp.name)/'report.json'
@@ -325,7 +329,7 @@ class InventoryPG(unittest.TestCase):
         report = json.loads(output.read_text())
         self.assertEqual(report['mode'],'dry-run')
         self.assertTrue(report['top_unknown_terms'])
-        with self.assertRaises(Exception): cli.output_path(str(Path(__file__).resolve().parents[3]/'report.json'))
+        with self.assertRaises(Exception): cli.output_path(str(cli.ROOT/'report.json'))
 
         with patch.object(collect,'collect',return_value=inv), patch.object(collect,'record',side_effect=RuntimeError('synthetic')):
             self.assertEqual(cli.main(args+['--record-candidates']),1)

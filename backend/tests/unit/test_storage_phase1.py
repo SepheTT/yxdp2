@@ -42,7 +42,12 @@ class TestStorageRootDefault(unittest.TestCase):
             module_path.write_text("# image-layout config placeholder\n", encoding="utf-8")
             (image_root / "pyproject.toml").write_text("[project]\nname='demo'\n", encoding="utf-8")
 
-            self.assertEqual(_detect_repo_root(module_path), image_root.resolve(strict=False))
+            # A worktree-local TMPDIR has a real enclosing monorepo. Model the
+            # image filesystem by hiding only that enclosing marker.
+            outer_marker = Path(__file__).resolve().parents[3] / "backend" / "app"
+            is_dir = Path.is_dir
+            with patch.object(Path, "is_dir", lambda path: False if path == outer_marker else is_dir(path)):
+                self.assertEqual(_detect_repo_root(module_path), image_root.resolve(strict=False))
 
     def test_detect_repo_root_fallback_does_not_return_filesystem_root_for_image_path(self):
         from app.core.config import _detect_repo_root
@@ -59,7 +64,7 @@ class TestStorageRootDefault(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_dir:
             override = Path(tmp_dir) / "explicit"
             override.mkdir()
-            with patch.dict(os.environ, {"STORAGE_ROOT": str(override)}, clear=True), patch(
+            with patch("app.core.config._detect_repo_root", return_value=Path(tmp_dir) / "repo"), patch.dict(os.environ, {"STORAGE_ROOT": str(override)}, clear=True), patch(
                 "app.core.config._load_env_file"
             ):
                 self._clear_settings_cache()
@@ -333,12 +338,12 @@ class TestFileRowResolver(unittest.TestCase):
             root_a = Path(tmpdir) / "storage-a"
             root_b = Path(tmpdir) / "storage-b"
 
-            with patch.dict(os.environ, {"STORAGE_ROOT": str(root_a)}, clear=True), patch("app.core.config._load_env_file"):
+            with patch("app.core.config._detect_repo_root", return_value=Path(tmpdir) / "repo"), patch.dict(os.environ, {"STORAGE_ROOT": str(root_a)}, clear=True), patch("app.core.config._load_env_file"):
                 get_settings.cache_clear()
                 storage_a = get_storage()
                 self.assertEqual(storage_a.base_dir, root_a.resolve(strict=False))
 
-            with patch.dict(os.environ, {"STORAGE_ROOT": str(root_b)}, clear=True), patch("app.core.config._load_env_file"):
+            with patch("app.core.config._detect_repo_root", return_value=Path(tmpdir) / "repo"), patch.dict(os.environ, {"STORAGE_ROOT": str(root_b)}, clear=True), patch("app.core.config._load_env_file"):
                 get_settings.cache_clear()
                 storage_b = get_storage()
                 self.assertEqual(storage_b.base_dir, root_b.resolve(strict=False))

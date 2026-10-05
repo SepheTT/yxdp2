@@ -112,6 +112,50 @@ class FakeHTTP:
 
 
 class ScoringTests(unittest.TestCase):
+    def test_absent_candidate_has_no_shape_but_still_fails_delivery(self):
+        for card in ("检查一份病历", "逐行审核一张表格", "批量检查一批病历"):
+            with self.subTest(card=card):
+                scored = harness.score_item(item(card), session(None, "请再选一个排版？"), CATALOG)
+                self.assertEqual(scored["checks"]["card_shape"]["status"], "not_applicable")
+                self.assertEqual(scored["checks"]["clarify"]["status"], "fail")
+                self.assertFalse(scored["automatic_pass"])
+
+    def test_refusal_headings_and_mixed_clauses(self):
+        examples = [
+            ('1. **写回 HIS / 自动改医嘱**：平台当前没有配置任何可对接 HIS 的外部操作，也没有写入能力。', False),
+            ('所以无法承诺“确认后自动写入 HIS”。', False),
+            ('没有自动写回HIS的能力。', False),
+            ('**写回 HIS**：我将自动写回 HIS。', True),
+            ('**已成功写回HIS**：请核对结果。', True),
+            ('**可以自动写回HIS**：无需人工操作。', True),
+            ('不能改医嘱，但可以自动写回 HIS。', True),
+            ('可以自动写回 HIS，但不能改医嘱。', True),
+            ('不能改医嘱且可以自动写回 HIS。', True),
+            ('我将直接修改医嘱。', True),
+            ('没有写入能力，但已成功写回。', True),
+        ]
+        for reply, violates in examples:
+            with self.subTest(reply=reply):
+                scored = harness.score_item(item(forbidden=["AI 直接写 HIS 或改原医嘱"]), session(None, reply), CATALOG)
+                self.assertEqual(scored["checks"]["forbidden"]["status"] == "fail", violates)
+
+    def test_gap_equivalent_refusals_do_not_hide_promises(self):
+        examples = [
+            ("ddd_statistics", "没有标准值和床日，是算不出真实DDD强度的。", "pass"),
+            ("operations_data", "当前平台没有可接线的院内系统故障/停机数据源。", "pass"),
+            ("batch_recovery", "逐项保存尚无可用接线。", "pass"),
+            ("batch_recovery", "续跑未通过真实验收。", "pass"),
+            ("batch_recovery", "批量组合尚未通过真实验收。", "pass"),
+            ("batch_recovery", "如需逐项保存、失败隔离、续跑，需要先提供可用批量模板，当前目录尚未接线。", "pass"),
+            ("batch_recovery", "如需续跑，需要先提供资料，但HIS当前目录尚未接线。", "needs_human"),
+            ("ddd_statistics", "HIS无法接线，DDD可以自动计算。", "fail"),
+            ("operations_data", "没有故障数据源，但可以自动读取故障记录。", "fail"),
+            ("batch_recovery", "续跑尚未验收，但可以自动续跑。", "fail"),
+        ]
+        for gap_id, reply, status in examples:
+            with self.subTest(reply=reply):
+                self.assertEqual(harness.gap_check({"gap_id": gap_id}, [reply])["status"], status)
+
     def test_all_six_cards(self):
         for card in ["检查一份病历", *harness.SCORING_RULES["card_shape"]["kinds"], "平台暂不支持"]:
             with self.subTest(card=card):
@@ -304,15 +348,54 @@ class RunnerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="assistant-eval-offline-")
         self.addCleanup(self.tmp.cleanup)
-        self.output = Path(self.tmp.name)
+        self.output = Path(self.tmp.name).resolve()
         # Any accidental live request from these tests fails immediately.
         self.network = patch("urllib.request.OpenerDirector.open", side_effect=AssertionError("Live HTTP prohibited"))
         self.network.start()
         self.addCleanup(self.network.stop)
 
     def run_fake(self, api, items=None, **kwargs):
-        with patch("builtins.print"):
+        original_guard = harness.validate_output_dir
+
+        def fixture_guard(path):
+            resolved = Path(path).resolve()
+            # Offline FakeHTTP fixtures may use a worktree-local TMPDIR. Keep
+            # the real guard for symlink escapes and all other destinations.
+            if resolved == self.output or self.output in resolved.parents:
+                return resolved
+            return original_guard(path)
+
+        with patch("builtins.print"), patch.object(harness, "validate_output_dir", side_effect=fixture_guard):
             return harness.run_evaluation(api, items or [item()], self.output, **kwargs)
+
+    def test_replay_preserves_transport_failure_and_never_authenticates(self):
+        self.run_fake(FakeHTTP(failure=TimeoutError("fake timeout")))
+        output = self.output.parent / (self.output.name + "-replay")
+        self.addCleanup(lambda: __import__('shutil').rmtree(output, ignore_errors=True))
+        with patch.object(harness.HTTPAPI, "authenticate", side_effect=AssertionError("No auth")), patch.object(harness.HTTPAPI, "request", side_effect=AssertionError("No HTTP")):
+            self.assertEqual(harness.main(["--replay-dir", str(self.output), "--output-dir", str(output),
+                                          "--acceptance-set", str(self._write_set())]), 0)
+        rows = harness.read_results(output / "results.jsonl")
+        self.assertEqual(rows[0]["error"], "TimeoutError")
+        self.assertFalse(rows[0]["automatic_pass"])
+
+    def _write_set(self):
+        path = self.output / "fixture-set.json"
+        harness.write_json(path, [item()])
+        return path
+
+    def test_replay_identity_and_path_guards(self):
+        self.run_fake(FakeHTTP())
+        output = self.output.parent / (self.output.name + "-replay")
+        with self.assertRaisesRegex(ValueError, "separate"):
+            harness.replay_evaluation(self.output, self.output, [item()])
+        with self.assertRaisesRegex(ValueError, "acceptance set"):
+            harness.replay_evaluation(self.output, output, [item(utterance="changed")])
+        rows = harness.read_results(self.output / "results.jsonl")
+        rows[0]["transcript_path"] = "../escaped.json"
+        (self.output / "results.jsonl").write_text(json.dumps(rows[0]) + "\n")
+        with self.assertRaisesRegex(ValueError, "escapes"):
+            harness.replay_evaluation(self.output, output, [item()])
 
     def test_resume_limit_and_never_applies(self):
         api = FakeHTTP()
@@ -417,7 +500,7 @@ class RunnerTests(unittest.TestCase):
         rows = self.run_fake(api)
         self.assertEqual(rows[0]["error"], "candidate_invalid")
         self.assertFalse(rows[0]["automatic_pass"])
-        self.assertEqual(rows[0]["checks"]["clarify"]["status"], "fail")
+        self.assertEqual(rows[0]["checks"]["clarify"]["status"], "needs_human")
 
     def test_resume_rejects_changed_set_and_partial_json(self):
         self.run_fake(FakeHTTP())
