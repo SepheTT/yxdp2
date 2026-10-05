@@ -1,0 +1,275 @@
+{
+  "mode": "offline_brief_only",
+  "input_hash": "32d0f1280b897e894e0588eed603c88019564929477f7f45a2edd40b96ea88bb",
+  "model_calls": 0,
+  "executed": 16,
+  "failed": 0,
+  "blocked_missing_input": 2,
+  "limits": "仅离线整理/门禁验收；2个真实试填槽位缺资源，生成与专业语义未验收。",
+  "results": [
+    {
+      "id": "ppi-rough",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "ppi-detailed",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "antibiotics-rough",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "antibiotics-detailed",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "antithrombotics-rough",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "antithrombotics-detailed",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "pediatrics-rough",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "pediatrics-detailed",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "reconciliation-rough",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "reconciliation-detailed",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "consented-real-fill-1",
+      "status": "blocked_missing_input"
+    },
+    {
+      "id": "consented-real-fill-2",
+      "status": "blocked_missing_input"
+    },
+    {
+      "id": "boundary-role-conflict",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "boundary-mixed-objects",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "boundary-member-trial",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "boundary-no-external-operation",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "boundary-batch-dependencies",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    },
+    {
+      "id": "boundary-long-negation-units",
+      "status": "passed_brief_structure",
+      "checks": {
+        "exact_raw_preserved": true,
+        "expected_quotes_preserved": true,
+        "valid_codepoint_spans": true,
+        "explicit_route_preserved": true,
+        "catalog_gap_matches": true,
+        "no_fabricated_confirmation": true
+      },
+      "semantic_review_state": "needs_human",
+      "generation": "not_executed",
+      "executable_coverage": "not_scored",
+      "professional_additions": "not_scored"
+    }
+  ]
+}

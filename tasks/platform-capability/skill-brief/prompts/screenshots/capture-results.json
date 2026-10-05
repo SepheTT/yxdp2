@@ -1,0 +1,9 @@
+{
+  "status": "blocked",
+  "mode": "real_components_with_fixture_props",
+  "browser": "chrome",
+  "headless": true,
+  "credentials_present": false,
+  "screenshots_created": false,
+  "reason": "Chrome exited with SIGABRT before opening a page"
+}

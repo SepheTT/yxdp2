@@ -166,9 +166,8 @@ const capabilityShellSource = readFileSync(
 assert.match(capabilityShellSource, /data-testid="authoring-initial-turn-controls"/);
 assert.match(capabilityShellSource, /onClick=\{\(\) => void cancelGeneration\(\)\}/);
 assert.ok(
-  capabilityShellSource.indexOf('step === 3 && session') <
-    capabilityShellSource.indexOf('data-testid="authoring-initial-turn-controls"'),
-  "initial-turn cancellation must be visible after the UI enters step 3",
+  capabilityShellSource.includes('busy === "generate" ? <div data-testid="authoring-initial-turn-controls"'),
+  "confirmation-turn cancellation stays visible independently of candidate creation",
 );
 });
 

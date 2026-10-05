@@ -8,6 +8,8 @@ from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.schemas.general_authoring import (
+    SkillBriefEditRequest,
+    SkillBriefConfirmRequest,
     AuthoringApplyRequest,
     AuthoringCandidateRequest,
     AuthoringRevisionRequest,
@@ -43,6 +45,9 @@ from app.services.general_authoring_service import (
     update_authoring_draft,
 )
 from app.services.general_authoring_session_service import (
+    brief_options,
+    edit_brief,
+    confirm_brief,
     apply_session,
     authoring_readiness as session_readiness,
     cancel_turn,
@@ -298,6 +303,30 @@ def get_external_operation_catalog_endpoint(
     return ok(catalog_operation_view(conn, user_id=_current_user.user_id, role=_current_user.role))
 
 
+@router.get("/brief-options")
+def brief_options_endpoint(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
+    try:
+        return ok(brief_options(conn, user_id=current_user.user_id, is_admin=current_user.role == "admin"))
+    except Exception as exc:
+        _raise_session_error(exc)
+
+
+@router.put("/sessions/{session_id}/brief")
+def edit_brief_endpoint(session_id: str, payload: SkillBriefEditRequest, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
+    try:
+        return ok(edit_brief(conn, session_id=session_id, payload=payload.model_dump(), user_id=current_user.user_id, is_admin=current_user.role == "admin"))
+    except Exception as exc:
+        _raise_session_error(exc)
+
+
+@router.post("/sessions/{session_id}/brief/confirm")
+def confirm_brief_endpoint(session_id: str, payload: SkillBriefConfirmRequest, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
+    try:
+        return ok(confirm_brief(conn, session_id=session_id, payload=payload.model_dump(), user_id=current_user.user_id, is_admin=current_user.role == "admin"))
+    except Exception as exc:
+        _raise_session_error(exc)
+
+
 @router.post("/sessions")
 def create_session_endpoint(
     payload: CreateAuthoringSessionRequest,
@@ -441,6 +470,7 @@ def apply_session_endpoint(
                 session_id=session_id,
                 expected_revision=payload.expected_revision,
                 apply_request_id=payload.apply_request_id,
+                brief_review_hash=payload.brief_review_hash,
                 user_id=current_user.user_id,
                 is_admin=current_user.role == "admin",
             )

@@ -4515,11 +4515,59 @@ export type GeneralAuthoringDiffEntry = {
   after_lines?: number;
 };
 
+export type SkillBriefChoices = {
+  object: "single" | "batch" | "table" | "question" | "document";
+  source: "records" | "runtime" | "bound" | "undecided" | "operation";
+  operation?: { connection_id: string; operation_id: string } | null;
+  result: "text" | "json" | "file" | "report";
+  multiple_steps: boolean;
+  template_variant?: "medication_review" | "general_record_check" | null;
+};
+export type SkillBrief = {
+  schema_version: "skill_brief_v1";
+  revision: number;
+  original_text: string;
+  raw_text: string;
+  raw_text_hash: string;
+  content_hash: string;
+  choices: SkillBriefChoices;
+  points: Array<{ id: string; text: string; source_spans: Array<{ start: number; end: number; quote: string }> }>;
+  notices: string[];
+  platform_gaps: Array<{ point_ids: string[]; message: string }>;
+  route: { object_type: "skill" | "workflow"; catalog_revision: string; exact_entry_refs: CatalogEntryRef[]; binding_refs: string[] };
+  confirmation?: { brief_revision: number; content_hash: string; confirmed_by: string; confirmed_at: number } | null;
+};
+export type SkillBriefCoverage = {
+  brief_hash: string; candidate_hash: string;
+  structural_check: "passed" | "blocked";
+  semantic_review_state: "needs_human" | "user_reviewed";
+  items: Array<{ point_id: string; status: "retained" | "missing"; executable_targets: Array<{ path: string; quote: string; target_hash: string }> }>;
+};
+export type SkillBriefOptions = {
+  catalog_revision: string;
+  objects: Array<{ id: SkillBriefChoices["object"]; title: string; description: string; available: boolean; note: string }>;
+  templates: Array<{ variant: SkillBriefChoices["template_variant"]; label: string; selectable: boolean; catalog_status: string }>;
+  workflow_available: boolean;
+  operations: Array<{ connection_id: string; operation_id: string; label: string }>;
+};
+export function getSkillBriefOptions(): Promise<SkillBriefOptions> {
+  return requestJson("/general-authoring/brief-options");
+}
+export function editSkillBrief(sessionId: string, payload: { expected_revision: number; expected_brief_revision: number; raw_text: string; choices: SkillBriefChoices }): Promise<GeneralAuthoringSession> {
+  return requestJson(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/brief`, { method: "PUT", body: JSON.stringify(payload) });
+}
+export function confirmSkillBrief(sessionId: string, payload: { expected_revision: number; expected_brief_revision: number; content_hash: string; turn_id: string }, signal?: AbortSignal): Promise<GeneralAuthoringSession> {
+  return requestJson(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/brief/confirm`, { method: "POST", body: JSON.stringify(payload), signal });
+}
+
 export type GeneralAuthoringSession = {
   session_id: string;
   request_id: string;
   object_type: "skill" | "workflow";
   operation: "create" | "revise";
+  brief?: SkillBrief | null;
+  brief_phase?: "review" | "confirmed" | null;
+  coverage?: SkillBriefCoverage | null;
   state: "ready" | "modifying" | "applying" | "applied_unpublished" | "discarded";
   revision: number;
   base?: GeneralAuthoringSessionBase | null;
@@ -4569,6 +4617,7 @@ export type GeneralAuthoringCollection = {
 };
 
 export async function createGeneralAuthoringSession(payload: {
+  brief_choices?: SkillBriefChoices;
   request_id: string;
   object_type: "skill" | "workflow";
   operation: "create" | "revise";
@@ -4641,7 +4690,7 @@ export async function discardGeneralAuthoringSession(sessionId: string, expected
 
 export async function applyGeneralAuthoringSession(
   sessionId: string,
-  payload: { expected_revision: number; apply_request_id: string },
+  payload: { expected_revision: number; apply_request_id: string; brief_review_hash?: string },
 ): Promise<GeneralAuthoringSession> {
   return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/apply`, {
     method: "POST",

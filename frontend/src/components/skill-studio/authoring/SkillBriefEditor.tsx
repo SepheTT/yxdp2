@@ -1,0 +1,108 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { BookOpen, ChevronDown, FileText, ListChecks, MessageSquare, Stethoscope } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import type { SkillBriefChoices, SkillBriefOptions } from "@/lib/api";
+import type { BriefExamples } from "./skill-brief-examples";
+
+export type SkillBriefDraftChoices = Omit<SkillBriefChoices, "object"> & { object: SkillBriefChoices["object"] | null };
+export const initialBriefChoices: SkillBriefDraftChoices = { object: null, source: "runtime", result: "text", multiple_steps: false };
+const objects = [
+  { id: "single", title: "一次住院", description: "逐项检查一份病历", icon: Stethoscope },
+  { id: "batch", title: "一批住院", description: "逐份检查，再汇总", icon: ListChecks },
+  { id: "table", title: "独立表格", description: "核对表本身或两张表", icon: ListChecks },
+  { id: "question", title: "资料问答", description: "在指定资料里找答案", icon: MessageSquare },
+  { id: "document", title: "整理文档", description: "整理成你需要的内容", icon: FileText },
+] as const;
+const selectClass = "h-10 w-full rounded-sm border border-input bg-surface-raised px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+export function SkillBriefEditor({ value, onChange, choices, onChoicesChange, options, examples, examplesNotice, disabled, children }: {
+  value: string; onChange: (text: string) => void;
+  choices: SkillBriefDraftChoices; onChoicesChange: (value: SkillBriefDraftChoices) => void;
+  options: SkillBriefOptions | null; examples: BriefExamples; examplesNotice?: string;
+  disabled?: boolean; children?: React.ReactNode;
+}) {
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const [exampleId, setExampleId] = useState(examples.examples[0]?.id ?? "");
+  useEffect(() => {
+    const matching = examples.examples.find(e => e.topic === choices.object);
+    if (matching) setExampleId(matching.id);
+  }, [choices.object, examples]);
+  const example = examples.examples.find(e => e.id === exampleId) ?? examples.examples[0];
+  const selected = options?.objects.find(o => o.id === choices.object);
+  const clinical = choices.object === "single" || choices.object === "batch";
+  function chooseObject(object: SkillBriefChoices["object"]) {
+    const clinical = object === "single" || object === "batch";
+    onChoicesChange({ ...choices, object, source: clinical ? "records" : choices.source === "records" ? "runtime" : choices.source,
+      result: clinical ? "report" : choices.result === "report" ? "text" : choices.result,
+      multiple_steps: clinical ? false : choices.multiple_steps, template_variant: null });
+  }
+  function insertExample() {
+    // Append, never replace existing writing or silently change platform choices.
+    onChange(value + (value ? "\n\n" : "") + example.detailed);
+    requestAnimationFrame(() => { editor.current?.focus(); editor.current?.setSelectionRange(editor.current.value.length, editor.current.value.length); });
+  }
+  return (
+    <div className="space-y-5" data-testid="skill-brief-editor">
+      <section className="space-y-4 rounded-lg border border-border bg-card p-4 sm:p-5">
+        <fieldset disabled={disabled}>
+          <legend className="mb-3 text-sm font-medium">处理什么</legend>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+            {objects.map(({ id, title, description, icon: Icon }) => (
+              <button key={id} type="button" aria-pressed={choices.object === id} onClick={() => chooseObject(id)}
+                className={cn("min-w-0 rounded-md border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", choices.object === id ? "border-primary bg-accent" : "border-border bg-surface-raised hover:bg-accent")}>
+                <Icon aria-hidden="true" className={cn("mb-2 h-4 w-4", choices.object === id ? "text-primary" : "text-muted-foreground")} />
+                <span className="block text-sm font-medium">{title}</span>
+                <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{description}</span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        {selected && !selected.available ? <p role="status" className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-sm text-warning-fg">{selected.note}{choices.object === "batch" ? <a href="/patient-records" className="ml-2 underline">去病历中心</a> : null}</p> : null}
+        {!options ? <p className="text-xs text-muted-foreground">正在核对当前账号可用的处理路径；核对完成后才能继续。</p> : null}
+        {choices.object === "single" ? <div className="space-y-2"><Label htmlFor="brief-template">按你写明的要求选择检查方式</Label>
+          <select id="brief-template" className={selectClass} disabled={disabled} value={choices.template_variant ?? ""} onChange={e => onChoicesChange({ ...choices, template_variant: e.target.value as SkillBriefChoices["template_variant"] })}>
+            <option value="">请选择</option>{options?.templates.filter(t => t.selectable).map(t => <option key={t.variant} value={t.variant ?? ""}>{t.label}{t.catalog_status === "trial" ? "（试用）" : ""}</option>)}
+          </select></div> : null}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2"><Label htmlFor="brief-source">资料从哪里来</Label><select id="brief-source" className={selectClass} disabled={disabled || clinical} value={choices.source} onChange={e => onChoicesChange({ ...choices, source: e.target.value as SkillBriefChoices["source"] })}>
+            {clinical ? <option value="records">病历中心</option> : <><option value="runtime">运行时上传或提供资料</option><option value="bound">绑定已有资料</option><option value="undecided">还没决定</option>{options?.operations.length ? <option value="operation">信息中心已配置的取数操作</option> : null}</>}
+          </select><p className="text-xs text-muted-foreground">{clinical ? "运行时选择住院；患者补充资料不能当作普通知识绑定。" : choices.source === "bound" ? "下方绑定资料时，请区分判断依据与待检查的数据。" : "这一步不需要上传真实业务数据。"}</p></div>
+          <div className="space-y-2"><Label htmlFor="brief-result">希望拿到什么</Label><select id="brief-result" className={selectClass} disabled={disabled || clinical} value={choices.result} onChange={e => onChoicesChange({ ...choices, result: e.target.value as SkillBriefChoices["result"] })}>
+            {clinical ? <option value="report">{choices.object === "batch" ? "逐份检查报告与汇总" : "检查报告"}</option> : <><option value="text">页面文字</option><option value="json">分项列出的结构化结果</option><option value="file">可下载文件</option></>}
+          </select><p className="text-xs text-muted-foreground">{clinical ? "栏目要求可以写在下方；报告结构由系统核对。" : "具体栏目或文件格式写在需求里，草稿会说明可交付范围。"}</p></div>
+        </div>
+        {choices.source === "operation" ? <div className="space-y-2"><Label htmlFor="brief-operation">用哪个取数操作</Label><select id="brief-operation" className={selectClass} disabled={disabled} value={choices.operation ? JSON.stringify(choices.operation) : ""} onChange={e => onChoicesChange({ ...choices, operation: e.target.value ? JSON.parse(e.target.value) : null })}><option value="">请选择</option>{options?.operations.map(o => <option key={`${o.connection_id}:${o.operation_id}`} value={JSON.stringify({ connection_id: o.connection_id, operation_id: o.operation_id })}>{o.label}</option>)}</select><p className="text-xs text-muted-foreground">只展示平台当前可用的取数操作；需要什么业务参数，请写在需求里。</p></div> : null}
+        {!clinical && options?.workflow_available ? <label className="flex items-start gap-2 text-sm"><input type="checkbox" data-testid="authoring-create-workflow-card" className="mt-1 accent-primary" checked={choices.multiple_steps} disabled={disabled} onChange={e => onChoicesChange({ ...choices, multiple_steps: e.target.checked })} /><span>需要把多个步骤串起来<span className="mt-1 block text-xs text-muted-foreground">例如：先查资料，再整理结果。请在需求里写清先后关系。</span></span></label> : null}
+      </section>
+
+      <section className="space-y-4 rounded-lg border border-border bg-card p-4 sm:p-5">
+        <div><Label htmlFor="brief-text" className="text-base font-semibold">写下你的需求</Label><p id="brief-writing-help" className="mt-1 text-sm text-muted-foreground">像给同事交代工作一样写，顺序、篇幅由你决定。</p></div>
+        <div id="brief-quality-note" className="rounded-md border border-warning-border bg-warning-bg px-3 py-3 text-sm leading-relaxed text-warning-fg">
+          写得越具体，生成的能力越贴合你的要求。写得太简单、太粗略，效果通常不好；平台不会替你补专业判断。
+          <p className="mt-1 text-xs">没写判断标准或依据，只能形成待人工核对的提示，不能给出已核实结论。</p>
+        </div>
+        <Textarea ref={editor} id="brief-text" aria-describedby="brief-writing-help brief-quality-note brief-length" value={value} disabled={disabled} onChange={e => onChange(e.target.value)} rows={12} className="min-h-[20rem] resize-y leading-7" placeholder="写清要处理什么、怎么检查或整理、按什么依据、哪些情况例外，以及结果给谁看。可以分段写，也可以直接粘贴自己已有的说明。" />
+        <p id="brief-length" className="text-xs text-muted-foreground">已写 {Array.from(value).length} 字。{Array.from(value).length > 32000 ? "超过单次接收范围，请自行拆分；已输入内容未截断。" : "内容是否清楚不按字数评分。"}</p>
+        <details className="rounded-md border border-border bg-surface-raised">
+          <summary className="cursor-pointer px-3 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="inline-flex items-center gap-2"><BookOpen aria-hidden="true" className="h-4 w-4 text-primary" />仔细写是什么样子<ChevronDown aria-hidden="true" className="h-3.5 w-3.5" /></span></summary>
+          <div className="space-y-3 border-t border-border p-3 sm:p-4">
+            <p className="text-xs text-muted-foreground">仅示范描述的详细程度，请按自己的需要写；范例不是已核实的医学规则。</p>
+            {examplesNotice ? <p className="text-xs text-muted-foreground" role="status">{examplesNotice}</p> : null}
+            <Label htmlFor="brief-example">查看范例</Label><select id="brief-example" className={selectClass} value={example.id} onChange={e => setExampleId(e.target.value)}>{examples.examples.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}</select>
+            <div className="grid gap-3 md:grid-cols-[1fr_2fr]">
+              <div className="rounded-md border border-border bg-card p-3"><p className="mb-2 text-xs font-medium text-muted-foreground">写得太粗略</p><p className="text-sm leading-relaxed">{example.rough}</p></div>
+              <div className="rounded-md border border-border bg-card p-3"><p className="mb-2 text-xs font-medium text-primary">仔细写</p><p className="whitespace-pre-wrap break-words text-sm leading-7">{example.detailed}</p></div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" size="sm" disabled={disabled} onClick={insertExample}>把详细范例插到文末</Button><span className="text-xs text-muted-foreground">保留你已经写的内容，插入后请自行改写。</span></div>
+          </div>
+        </details>
+        {children}
+      </section>
+    </div>
+  );
+}
