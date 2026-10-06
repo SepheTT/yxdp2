@@ -32,11 +32,13 @@ def view(conn, doc_id):
     prefs = json.loads(setting['setting_value_json']) if setting else {'revision': 0, 'products': {}}
     # A readable card never exposes another file's product identity through settings.
     prefs['products'] = {key: value for key, value in prefs['products'].items() if value.get('doc_id') == doc_id}
-    return dict(doc_id=doc_id, revision=row['identity_card_revision'], state=state, card=card, draft=draft,
+    return dict(doc_id=doc_id, doc_title=row['doc_title'], revision=row['identity_card_revision'], state=state, card=card, draft=draft,
         source_snapshot=snapshot(row), confirmed_by=row.get('identity_confirmed_by'), confirmed_at=row.get('identity_confirmed_at'),
         formal={k: row.get(k) for k in ('doc_type', 'version_label', 'effective_date')},
+        access_scope={k:row.get(k) for k in ('kb_tier','visibility_scope','department_id','owner_user_id')},
         document_family_key=row.get('document_family_key') or doc_id, source_version_state=row['source_version_state'],
-        events=events, preferences=prefs)
+        replaced_by_doc_id=row.get('replaced_by_doc_id'), replacement_target_doc_id=row.get('replacement_target_doc_id'),
+        default_retrieval_excluded=row.get('default_retrieval_excluded', False), events=events, preferences=prefs)
 
 
 def _event(conn, row, *, operation_id, action, actor, reason, request_hash, after, extra=None):
@@ -182,7 +184,8 @@ def mutate(conn, doc_id, *, action, actor, expected_revision, operation_id, reas
         product_key = digest([hospital_id, product['generic_name'], product['dosage_form'], product['specifications']])
         if enabled:
             prefs['products'][product_key] = dict(hospital_id=hospital_id, doc_id=doc_id,
-                document_family_key=row.get('document_family_key') or doc_id, product=product,
+                access_scope={k:row.get(k) for k in ('kb_tier','visibility_scope','department_id','owner_user_id')},
+        document_family_key=row.get('document_family_key') or doc_id, product=product,
                 card_revision=row['identity_card_revision']+1, card_hash=digest(card), source_snapshot=snapshot(row), actor=actor, reason=reason, at=utc_now_iso())
         elif prefs['products'].get(product_key, {}).get('doc_id') == doc_id:
             prefs['products'].pop(product_key)

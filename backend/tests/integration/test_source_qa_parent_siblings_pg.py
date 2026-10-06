@@ -19,7 +19,7 @@ class ParentSiblingPostgresTests(unittest.TestCase):
         self.conn = psycopg.connect(get_settings().pg_dsn, row_factory=dict_row, connect_timeout=3)
         self.addCleanup(self.conn.close)
         self.conn.execute("CREATE TEMP TABLE users (user_id text, role text, is_active boolean)")
-        self.conn.execute("CREATE TEMP TABLE chat_sessions (session_id text, user_id text)")
+        self.conn.execute("CREATE TEMP TABLE chat_sessions (session_id text, user_id text, document_context_json text)")
         self.conn.execute("CREATE TEMP TABLE files (file_id text, lifecycle_status text)")
         self.conn.execute("""CREATE TEMP TABLE kb_documents (
             doc_id text, doc_title text, source_file_id text, is_searchable boolean,
@@ -36,7 +36,7 @@ class ParentSiblingPostgresTests(unittest.TestCase):
             evidence_text text, evidence_text_hash text, section_path_json text,
             source_ref_json text, chunk_kind text, chunk_text text)""")
         self.conn.execute("INSERT INTO users VALUES ('fixture-user','admin',true)")
-        self.conn.execute("INSERT INTO chat_sessions VALUES ('fixture-session','fixture-user')")
+        self.conn.execute("INSERT INTO chat_sessions(session_id,user_id) VALUES ('fixture-session','fixture-user')")
         self.conn.execute("""INSERT INTO kb_documents VALUES
             ('fixture-doc','Fixture CAP guideline',NULL,true,NULL,'user','fixture-user',
              'fixture-parse','fixture-projection','canonical',NULL,NULL)""")

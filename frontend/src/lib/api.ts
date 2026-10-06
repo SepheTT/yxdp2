@@ -13465,16 +13465,19 @@ export type DocumentIdentityCard = {
   drugs: string[];
   product: Record<string, string | string[] | null>;
   issues: string[];
-  provenance?: Record<string, Array<{ page_no: number | null }> | { manual_basis: string; actor: string }>;
+  provenance?: Record<string, Array<{ page_no: number | null }> | { manual_basis?: string; actor?: string; source?: string; value?: string }>;
   sections: Array<{ section_name: string; state: string; fragments: Array<{ page_no: number | null; chunk_id: string; source_unit_id: string; char_start: number; char_end: number }> }>;
   precheck?: { actor: string; label: string; at: string; uncertainties: string[] };
 };
 export type DocumentIdentityView = {
-  doc_id: string; revision: number; state: string;
+  doc_id: string; doc_title?: string; replacement_file_id?: string; revision: number; state: string;
   source_snapshot: Record<string, string | null>;
   card: DocumentIdentityCard | null; draft: DocumentIdentityCard | null;
   formal: DocumentIdentityCard['proposed_changes'];
   confirmed_by: string | null; confirmed_at: string | null;
+  document_family_key: string; source_version_state: string;
+  access_scope?: Record<string, string | null>;
+  replaced_by_doc_id: string | null; replacement_target_doc_id: string | null; default_retrieval_excluded: boolean;
   events: Array<{ action: string; actor: string; created_at: string; reason: string; payload_json?: { metadata?: { precheck?: DocumentIdentityCard['precheck'] } } }>;
   preferences: { revision: number; products: Record<string, { doc_id: string; hospital_id: string }> };
 };
@@ -13489,6 +13492,16 @@ export function getDocumentIdentity(fileId: string): Promise<DocumentIdentityVie
 }
 export function mutateDocumentIdentity(fileId: string, revision: number, body: DocumentIdentityMutation): Promise<DocumentIdentityView> {
   return requestJson(`/library/files/${encodeURIComponent(fileId)}/identity`, {
+    method: 'POST', headers: { ...libraryHeaders(), 'If-Match': String(revision) }, body: JSON.stringify(body),
+  });
+}
+
+export type SourceVersionMutation = {
+  action: 'stage' | 'publish' | 'undo' | 'family' | 'exclude';
+  operation_id: string; reason: string; target_file_id?: string; target_revision?: number; enabled?: boolean;
+};
+export function mutateDocumentSourceVersion(fileId: string, revision: number, body: SourceVersionMutation): Promise<DocumentIdentityView> {
+  return requestJson(`/library/files/${encodeURIComponent(fileId)}/identity-version`, {
     method: 'POST', headers: { ...libraryHeaders(), 'If-Match': String(revision) }, body: JSON.stringify(body),
   });
 }
