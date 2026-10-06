@@ -27,7 +27,7 @@ def packet(block, items):
 
 def fixture():
     return [packet('record.medications',[
-        dict(fact_id='m1',entry_id='a',name='头孢噻肟',dose='1.5',unit='g',frequency='bid',start_time='2026-02-25 14:13',stop_time='2026-02-28 08:28',_raw='头孢噻肟 1.5 g bid 2026-02-25 14:13 2026-02-28 08:28')]),
+        dict(fact_id='m1',entry_id='a',name='头孢曲松',dose='1.5',unit='g',frequency='bid',start_time='2026-02-25 14:13',stop_time='2026-02-28 08:28',_raw='头孢曲松 1.5 g bid 2026-02-25 14:13 2026-02-28 08:28')]),
         packet('record.basics',[dict(fact_id='w',fields=dict(name='体重',value='29 kg'),_raw='体重 29 kg')]),
         packet('record.procedures',[dict(fact_id='p',fields=dict(name='手术'),_raw='切皮时间：2026-02-25 15:00\n麻醉开始：2026-02-25 14:30\n手术开始：2026-02-25 14:45\n手术结束：2026-02-25 16:00\n手术时间：4 小时\n失血量：1600ml')])]
 
@@ -69,7 +69,7 @@ class DeterministicFacts(unittest.TestCase):
         a=fixture();prepare_consistency(a,REQ)
         self.assertEqual(compact_medication(a[0]['items'][0])['scope_screen']['status'],'in_scope')
         a=fixture();prepare_consistency(a,'PPI检查')
-        self.assertNotIn('scope_screen',a[0]['items'][0])
+        self.assertEqual(a[0]['items'][0]['scope_screen']['status'],'outside_scope')
 
     def test_no_invented_thresholds_or_date_only_precision(self):
         a=fixture();facts=prepare_consistency(a,'抗菌药物')
@@ -80,10 +80,11 @@ class DeterministicFacts(unittest.TestCase):
 
     def test_known_drug_scope_unknowns_and_different_requirement(self):
         self.assertEqual(screen('注射用甲泼尼龙琥珀酸钠（国采）',REQ)['category_code'],'outside_requirement')
-        self.assertEqual(screen('注射用头孢噻肟',REQ)['status'],'in_scope')
+        self.assertEqual(screen('注射用头孢曲松钠',REQ)['status'],'in_scope')
+        self.assertEqual(screen('头孢合成新药',REQ)['status'],'undetermined')
         self.assertEqual(screen('新药注射液',REQ)['status'],'undetermined')
         self.assertEqual(screen('奥美拉唑与未收录复方药',REQ)['status'],'undetermined')
-        self.assertEqual(screen('奥美拉唑','PPI检查')['status'],'undetermined')
+        self.assertEqual(screen('奥美拉唑','PPI检查')['status'],'in_scope')
 
     def test_only_delivered_inputs_can_support_host_numbers(self):
         a=fixture();prepare_consistency(a,REQ)
@@ -98,14 +99,18 @@ class DeterministicFacts(unittest.TestCase):
         a[2]['items']=[{**copy.deepcopy(a[2]['items'][0]),'fact_id':'p'+str(n)} for n in range(4)]
         before=estimate_tokens(a);facts=prepare_consistency(a,'围手术期抗菌药物；切皮前 0.5–1 小时；术后 24 小时')
         self.assertFalse(any(f['kind'].startswith('first_dose_to_') for f in facts))
-        self.assertLess(estimate_tokens(a)-before,12000)
+        # Model packets shed host-only asset provenance; the audit retains it.
+        from app.services.material_blocks.assembly import model_medication
+        presented=copy.deepcopy(a)
+        presented[0]['items']=[model_medication(i) for i in a[0]['items']]
+        self.assertLess(estimate_tokens(presented)-before,12000)
         self.assertTrue(any(f['kind']=='order_duration' and f['status']=='computed' for f in facts))
 
     def test_scope_gate_rejects_exemption_of_antibacterial(self):
         from tests.unit.test_patient_record_result_contract import fixture as contract_fixture
         context,source,registry,draft=contract_fixture()
         delivery=dict(ok=True,**{k:context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')},
-            items=[dict(entry_id='a',name='头孢',source_role='order',classification='drug',scope_screen=screen('头孢',REQ))])
+            items=[dict(entry_id='a',name='头孢曲松',source_role='order',classification='drug',scope_screen=screen('头孢曲松',REQ))])
         draft['ledger']=[dict(entry_id='a',verdict='not_applicable',category_code='basic_infusion',reason='无关')]
         with patch.object(gate.contexts,'start_run_context',return_value=(context,{},{})), patch.object(gate.contexts,'receipt_context',return_value=(context,{},{})), patch.object(gate.evidence,'lookup',return_value=source):
             result=gate.validate_report(None,'run',draft,registry,medication_deliveries=[delivery])

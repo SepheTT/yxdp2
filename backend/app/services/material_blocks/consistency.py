@@ -9,17 +9,7 @@ from collections import defaultdict
 from app.services.material_blocks.compute import _time, _core, MASS_TO_MG, FREQ_PER_DAY, _hours
 from app.services.terminology_vocabulary import project_per_day
 
-# Local literal drug-name categories, not a clinical judgement or a complete formulary.
-# Unknown names MUST remain undetermined. In particular an injectable is not an infusion.
-NON_ANTIBACTERIAL = frozenset(('注射用甲泼尼龙琥珀酸钠', '地塞米松磷酸钠注射液',
-    '注射用奥美拉唑钠', '奥美拉唑', '维生素C注射液', '维生素B6', '蒙脱石散',
-    '酪酸梭菌活菌散剂', '聚多卡醇注射液', '聚桂醇注射液', '注射用盐酸平阳霉素',
-    '开喉剑喷雾剂', '肠胃散'))
-ANTIBACTERIAL = ('头孢', '青霉素', '阿莫西林', '氨苄西林', '哌拉西林', '万古霉素',
-                '左氧氟沙星', '环丙沙星', '莫西沙星', '美罗培南', '亚胺培南', '克林霉素', '甲硝唑')
-EXEMPT_NAMES = {'5%葡萄糖注射液': 'solvent_or_carrier', '0.9%氯化钠注射液': 'solvent_or_carrier',
-                '氯化钠注射液': 'solvent_or_carrier', '碘克沙醇注射液': 'contrast_agent',
-                '苯扎氯铵溶液': 'topical_disinfectant'}
+from app.services.material_blocks.scope import screen, requirements as scope_requirements, scope_classes
 STAMP = r'\d{4}[-/]\d{1,2}[-/]\d{1,2}[ T]\d{1,2}:\d{2}(?::\d{2})?'
 
 
@@ -41,35 +31,17 @@ def bound(item, material, value):
                 and str(value).strip() and _literal_field(str(value).strip(), originals(item, material)))
 
 
-def screen(name, requirements):
-    name = _core(name)
-    if '抗菌药物' not in requirements or re.search(r'(?:不检查|不包括|不包含|排除)\s*抗菌药物', requirements):
-        return dict(status='undetermined', reason='需求未明确为抗菌药物范围')
-    rule = dict(requirement='抗菌药物', rule_source='material_blocks.consistency:v1 literal drug-name map')
-    if any(word in name for word in ANTIBACTERIAL):
-        return dict(status='in_scope', **rule, reason='药名命中抗菌药类别关键词')
-    if name in EXEMPT_NAMES:
-        return dict(status='outside_scope', category_code=EXEMPT_NAMES[name], **rule,
-                    reason='需求限定抗菌药物；药名命中溶媒/造影/消毒剂字面表')
-    if name in NON_ANTIBACTERIAL:
-        return dict(status='outside_scope', category_code='outside_requirement', **rule,
-                    reason='需求限定抗菌药物；药名命中其他药类别字面表')
-    return dict(status='undetermined', **rule, reason='药名未命中本地类别表，需人工核对；不得按注射剂猜基础输液')
-
-
 def prepare_checks(materials, plan, version_meta, *, encounter_medications=None):
     """Run once after originals/supplements are ready, including rebuilt batches."""
-    requirements = version_meta.get('record_check_requirements') or version_meta.get('logic_notes') or version_meta.get('clinical_intent') or ''
-    confirmed = re.search(r'【用户已确认的专业要求[^】]*】(.*?)【用户要求结束】', requirements, re.S)
-    if confirmed:
-        requirements = confirmed[1]
+    requirements = scope_requirements(version_meta)
     if plan and any(d['block'] == 'compute.medication_math' for d in plan['blocks']):
         prepare_consistency(materials, requirements, encounter_medications=encounter_medications)
-    elif '抗菌药物' in requirements and not re.search(r'(?:不检查|不包括|不包含|排除)\s*抗菌药物', requirements):
+    else:
         for material in materials:
             if material['block_id'] == 'record.medications':
                 for item in material['items']:
-                    item['scope_screen'] = screen(item.get('name'), requirements)
+                    if scope_classes(requirements):
+                        item['scope_screen'] = screen(item.get('name'), requirements)
 
 
 def prepare_consistency(materials, requirements, *, encounter_medications=None):
@@ -101,7 +73,7 @@ def prepare_consistency(materials, requirements, *, encounter_medications=None):
         i.pop('computed',None)
         if span:
             i['computed'] = dict(same_drug_span=span)
-        if '抗菌药物' in requirements and not re.search(r'(?:不检查|不包括|不包含|排除)\s*抗菌药物', requirements):
+        if scope_classes(requirements):
             i['scope_screen'] = screen(i.get('name'),requirements)
         start = _time(i.get('start_time')) if re.fullmatch(STAMP, str(i.get('start_time') or '')) else None
         stop = _time(i.get('stop_time')) if re.fullmatch(STAMP, str(i.get('stop_time') or '')) else None

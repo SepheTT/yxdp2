@@ -324,6 +324,8 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
 def render_report(report):
     lines = ['病历分析报告', '临床状态：待药师审核',
              '病历引用状态：' + report['record_evidence_status']]
+    if report.get('scope_summary'):
+        lines.append('需求范围结论：' + report['scope_summary']['text'])
     if 'removed_issue_count' in report:
         lines.extend('信息缺口：' + gap['detail'] for gap in report['gaps']
                      if gap.get('code') == 'coverage_incomplete'
@@ -443,6 +445,7 @@ def ledger_shape_diagnostics(rows):
 
 def _validate_ledger(report, draft, deliveries, run_id, context, audit):
     """Use host tool envelopes delivered to the model, never model coverage claims."""
+    from app.services.material_blocks.scope import exemption
     rows = draft.get('ledger', [])
     audit['ledger_shape_diagnostics'] = ledger_shape_diagnostics(rows)
     if audit['ledger_shape_diagnostics']:
@@ -476,13 +479,18 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
         errors = []
         if entry_id not in entries: errors.append('unknown_entry_id')
         if entry_id in seen: errors.append('duplicate_entry_id')
+        exempt = exemption(row, entries.get(entry_id, {}))
+        if exempt:
+            row.pop('dimensions', None)
+            row.update(exempt)
+            verdict = row['verdict']
         if row.get('category_code') == 'outside_requirement' and not entries.get(entry_id, {}).get('scope_screen'):
             errors.append('outside_requirement_without_host_rule')
         if verdict == 'not_applicable' and entry_id in entries and entries[entry_id].get('scope_screen'):
             screen = entries[entry_id]['scope_screen']
-            if screen['status'] != 'outside_scope':
+            if screen['status'] != 'outside_scope' and not exempt:
                 errors.append('not_applicable_scope_unconfirmed')
-            else:
+            elif screen['status'] == 'outside_scope':
                 row['category_code'] = screen['category_code']
                 row['reason'] = screen['reason']
         if verdict == 'not_applicable':
@@ -531,7 +539,11 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
         host = {'entry_id': entry_id, 'name': entry.get('name') or entry.get('name_raw') or entry_id,
                 'source_role': entry['source_role']}
         if entry_id not in seen:
-            report['ledger_missing_entries'].append(host)
+            exempt = exemption({}, entry)
+            if exempt:
+                report['ledger'].append({**host, **exempt})
+            else:
+                report['ledger_missing_entries'].append(host)
             continue
         row = dict(seen[entry_id])
         if entry_id in invalid:
