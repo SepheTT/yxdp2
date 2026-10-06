@@ -106,7 +106,7 @@ def build_document_ir(
 ) -> dict[str, Any]:
     parse_strategy = _effective_parse_strategy(manifest, parsed)
     plan = (getattr(parsed, "metadata", None) or {}).get("parse_plan") or {}
-    if parse_strategy in STRUCTURED_PARSE_STRATEGIES and plan.get("parser_contract_version") == "kb_parser/v15":
+    if parse_strategy in STRUCTURED_PARSE_STRATEGIES and plan.get("parser_contract_version") in {"kb_parser/v15", "kb_parser/v16"}:
         manifest = {**manifest, "mineru_content_policy": mineru_ir.MINERU_CONTENT_POLICY}
     native_document_packet = _native_document_packet_from_parse(parsed)
     structured = _structured_content_from_parse(parsed) if parse_strategy in STRUCTURED_PARSE_STRATEGIES else None
@@ -292,7 +292,7 @@ def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str,
     ir["ir_hash"] = canonical_hash(
         {
             **{key: ir[key] for key in (
-                "mineru_content_policy", "mineru_table_admission", "program_recognition"
+                "mineru_content_policy", "mineru_table_admission", "program_recognition", "page_coverage"
             ) if key in ir},
             "schema_version": ir["schema_version"],
             "source_file_sha256": ir["source_file_sha256"],
