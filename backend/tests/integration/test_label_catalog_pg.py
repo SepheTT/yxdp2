@@ -2,6 +2,8 @@
 from tests.support import test_env  # noqa: F401
 import json
 import os
+import threading
+import time
 import unittest
 import uuid
 import psycopg
@@ -11,6 +13,7 @@ from app.services.material_blocks import label_catalog as cards
 from app.services.material_blocks.label_sections import LabelReader
 from app.services.document_retrieval_gateway import AuthorizationContext,RequestedScope,resolve_retrieval_scope
 from app.services.knowledge_source_projection_service import HostReceiptRegistry
+from app.services.document_identity_extractor import load_document
 from tests.unit.test_label_catalog import document
 
 
@@ -137,3 +140,131 @@ class CatalogPg(unittest.TestCase):
         self.freeze();result=self.read()
         self.assertEqual(result['selection']['selection_reason'],'hospital_preferred_product')
         self.assertEqual(result['selection']['preferences_revision'],3)
+
+    def connection(self):
+        return psycopg.connect(os.environ['TEST_PG_DSN'], row_factory=dict_row,
+            options=f'-csearch_path={self.schema} -cstatement_timeout=5000', connect_timeout=2)
+
+    def test_three_open_run_transactions_read_same_two_cards(self):
+        # Distinct runs share two confirmed cards. All readers must finish
+        # while every host transaction remains open, including its freeze.
+        doc, _, hit = document('d2', name='另药口服溶液',
+            text='【用法用量】每日核对。\n【儿童用药】核对体重。\n【禁忌】过敏。')
+        for section in doc['card']['sections']:
+            for anchor in section['fragments']:
+                anchor['chunk_id'] = 'c2'
+        self.conn.execute('''INSERT INTO kb_documents SELECT 'd2',doc_title,doc_type,source_file_id,is_searchable,
+            kb_tier,owner_user_id,department_id,visibility_scope,active_parse_run_id,active_retrieval_projection_id,
+            active_projection_hash,retrieval_tier,lifecycle_identity,lifecycle_hash,version_label,
+            source_version_state,identity_card_state,identity_card_revision,%s::jsonb,NULL FROM kb_documents WHERE doc_id='d' ''',
+            (json.dumps(doc['card']),))
+        self.conn.execute('''INSERT INTO kb_chunks SELECT 'c2','d2',parse_run_id,projection_id,retrieval_tier,
+            lifecycle_identity,lifecycle_hash,source_unit_id,page_no,paragraph_id,chunk_order,semantic_parent_id,
+            child_order_in_parent,%s,%s,section_path_json,%s,chunk_kind FROM kb_chunks WHERE kb_chunk_id='c' ''',
+            (hit['text'],hit['evidence_text_hash'],json.dumps(hit['source_ref'])))
+        rows = [self.row, {**self.row, 'name':'另药口服溶液'}]
+        runs = ['run-1','run-2','run-3']
+        for run in runs:
+            self.conn.execute("INSERT INTO general_runs SELECT %s,user_id,status,skill_id,skill_version_id,run_purpose,'{}',inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id='run'", (run,))
+        self.conn.commit()
+        start = threading.Barrier(3, timeout=3)
+        release = threading.Event()
+        finished = [threading.Event() for _ in runs]
+        errors, results, pids = [], [], []
+        def read(index, run):
+            try:
+                with self.connection() as conn:
+                    pids.append(conn.info.backend_pid)
+                    cards.freeze(conn, run, 'actor', rows)
+                    reader = LabelReader(conn, run, 'actor', HostReceiptRegistry(request_id=run,run_id=run))
+                    start.wait()
+                    results.append([reader(row) for row in rows])
+                    finished[index].set()
+                    if not release.wait(5):
+                        raise TimeoutError('host release deadline')
+                    conn.rollback()
+            except BaseException as exc:
+                errors.append(type(exc).__name__)
+                finished[index].set()
+        threads = [threading.Thread(target=read,args=(i,run),daemon=True) for i,run in enumerate(runs)]
+        before = time.monotonic()
+        for thread in threads:
+            thread.start()
+        try:
+            for done in finished:
+                self.assertTrue(done.wait(3), 'concurrent card read did not finish')
+            self.assertEqual(errors, [])
+            self.assertEqual(len(results), 3)
+            self.assertLess(time.monotonic()-before, 3)
+            for pair in results:
+                self.assertEqual([r['matched_doc_ids'] for r in pair], [['d'],['d2']])
+                for result in pair:
+                    self.assertEqual(result['reason_codes'], [])
+                    self.assertTrue(result['results'])
+            with self.connection() as monitor:
+                self.assertEqual(monitor.execute('SELECT pid FROM pg_stat_activity WHERE pid=ANY(%s) AND cardinality(pg_blocking_pids(pid))>0', (pids,)).fetchall(), [])
+        finally:
+            release.set()
+            for thread in threads:
+                thread.join(6)
+            self.assertTrue(all(not t.is_alive() for t in threads))
+
+    def test_legacy_exclusive_document_lock_has_real_blocker_and_bounded_failure(self):
+        self.freeze(); self.conn.commit()
+        entered = threading.Event()
+        pids, errors = [], []
+        def read():
+            try:
+                with self.connection() as conn:
+                    pids.append(conn.info.backend_pid)
+                    entered.set()
+                    LabelReader(conn,'run','actor',HostReceiptRegistry(request_id='blocked',run_id='run'))(self.row)
+            except Exception as exc:
+                errors.append(type(exc))
+        with self.connection() as owner, self.connection() as monitor:
+            load_document(owner, 'd', lock=True)  # Old LabelReader lock, or an administrator edit.
+            thread = threading.Thread(target=read, daemon=True)
+            before = time.monotonic()
+            thread.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                deadline = time.monotonic()+.8
+                observed = False
+                while time.monotonic()<deadline:
+                    row = monitor.execute('SELECT wait_event,pg_blocking_pids(pid) AS blockers FROM pg_stat_activity WHERE pid=%s',(pids[0],)).fetchone()
+                    monitor.commit()
+                    if row and row['wait_event']=='transactionid' and owner.info.backend_pid in row['blockers']:
+                        observed = True
+                        break
+                    time.sleep(.01)
+                self.assertTrue(observed, 'missing PostgreSQL transactionid blocker evidence')
+                thread.join(3)
+                self.assertFalse(thread.is_alive())
+                self.assertEqual(errors, [psycopg.errors.LockNotAvailable])
+                self.assertLess(time.monotonic()-before, 3)
+            finally:
+                owner.rollback()
+                thread.join(6)
+
+    def test_read_protects_card_and_file_but_allows_document_fk_writes(self):
+        self.conn.execute('ALTER TABLE kb_documents ADD PRIMARY KEY (doc_id)')
+        self.conn.execute('CREATE TABLE label_reference(doc_id text REFERENCES kb_documents(doc_id))')
+        self.freeze(); self.conn.commit()
+        self.assertEqual(self.read()['reason_codes'], [])
+        with self.connection() as other:
+            other.execute("SET LOCAL lock_timeout='100ms'")
+            other.execute("INSERT INTO label_reference VALUES ('d')")
+            other.commit()
+            for update in ["UPDATE kb_documents SET identity_card_revision=3 WHERE doc_id='d'",
+                           "UPDATE kb_documents SET active_retrieval_projection_id='new' WHERE doc_id='d'",
+                           "UPDATE kb_documents SET source_version_state='superseded' WHERE doc_id='d'",
+                           "UPDATE files SET file_sha256='new' WHERE file_id='f'"]:
+                with self.subTest(update=update):
+                    other.execute("SET LOCAL lock_timeout='100ms'")
+                    with self.assertRaises(psycopg.errors.LockNotAvailable):
+                        other.execute(update)
+                    other.rollback()
+            self.conn.rollback()
+            other.execute("UPDATE kb_documents SET identity_card_revision=3 WHERE doc_id='d'")
+            other.commit()
+        self.assertEqual(self.read()['reason_codes'], ['label_source_changed'])

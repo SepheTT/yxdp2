@@ -27,8 +27,15 @@ def snapshot(row):
 
 
 def load_document(conn, doc_id, *, lock=False):
+    """Use lock=True for mutations; lock='share' for consistent concurrent reads.
+
+    KEY SHARE alone would permit non-key card/revision/projection updates.
+    Both locking paths also protect the backing file hash from modification.
+    The caller owns the transaction and releases these locks at its boundary.
+    """
+    lock_clause = {False: '', True: ' FOR UPDATE OF d', 'share': ' FOR SHARE OF d'}[lock]
     row = fetch_one(conn, '''SELECT d.*, f.file_sha256, to_jsonb(f)->>'original_name' AS source_filename FROM kb_documents d
-        LEFT JOIN files f ON f.file_id=d.source_file_id WHERE d.doc_id=%s''' + (' FOR UPDATE OF d' if lock else ''), (doc_id,))
+        LEFT JOIN files f ON f.file_id=d.source_file_id WHERE d.doc_id=%s''' + lock_clause, (doc_id,))
     if not row:
         raise ValueError('IDENTITY_DOCUMENT_NOT_FOUND')
     if lock and row.get('source_file_id'):
