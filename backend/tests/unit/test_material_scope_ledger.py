@@ -109,13 +109,59 @@ class ScopeLedger(unittest.TestCase):
                        '该药为抗菌药物，不属于抗菌药物检查范围'):
             with self.subTest(reason=reason):
                 result = self.validate([dict(entry_id='0', verdict='not_checked', reason=reason)])
-                self.assertEqual(result['output_object']['ledger'][0]['verdict'], 'not_checked')
+                self.assertEqual(result['output_object']['ledger'][0]['verdict'],
+                    'class_confirmation_required' if '类别不明' in reason else 'not_checked')
 
     def test_known_target_cannot_be_exempted_by_model(self):
         self.entries([('头孢曲松', '抗菌药物')])
         result = self.validate([dict(entry_id='0', verdict='not_applicable', category_code='outside_requirement', reason='该药不是抗菌药物，属于检查范围外')])
         self.assertEqual(result['output_object']['ledger'][0]['verdict'], 'not_checked')
         self.assertIn('not_applicable_scope_unconfirmed', [e['reason'] for e in result['audit']['ledger_errors']])
+
+    def test_model_probiotic_declaration_overrides_host_unknown_not_clinical_basis_gap(self):
+        self.entries([('新药片', '抗菌药物')])
+        reason = '宿主药名类别未确定；该药为益生菌制剂，知识库检索未返回围手术期条款'
+        row = self.validate([dict(entry_id='0', verdict='not_checked', reason=reason)])['output_object']['ledger'][0]
+        self.assertEqual(row['verdict'], 'not_applicable')
+        self.assertEqual(row['scope_decision']['reason'], reason)
+
+    def test_model_traditional_spray_needs_no_perioperative_basis_and_no_dimensions(self):
+        self.entries([('新药片', '抗菌药物')])
+        reason = '该药为中成药喷剂，不属于抗菌药物范围；知识库未返回围手术期条款'
+        for verdict in ('not_checked', 'not_applicable'):
+            row = self.validate([dict(entry_id='0', verdict=verdict, reason=reason,
+                dimensions={'dose':dict(verdict='not_checked', reason='未返回围手术期条款', basis_not_found='围手术期条款')})])['output_object']['ledger'][0]
+            self.assertEqual(row['verdict'], 'not_applicable')
+            self.assertNotIn('dimensions', row)
+
+    def test_genuinely_unknown_class_separate_from_unchecked_and_not_completed(self):
+        self.entries([('新药片', '抗菌药物')])
+        for verdict in ('not_checked', 'class_confirmation_required'):
+            with self.subTest(verdict=verdict):
+                result = self.validate([dict(entry_id='0', verdict=verdict, reason='药名类别未确定，无法判断类别；知识库无围手术期条款')])
+                row = result['output_object']['ledger'][0]
+                self.assertEqual(row['verdict'], 'class_confirmation_required')
+                self.assertNotIn('dimensions', row)
+                self.assertTrue(row['scope_decision']['pharmacist_review_required'])
+                result = runtime.annotate_report(result, self.delivery, [], RunBudget())
+                self.assertEqual(result['output_object']['analysis_completion'], 'partial')
+                self.assertIn('需人工确认药物类别', result['output'])
+                self.assertNotIn('全部未检查', result['output'])
+
+    def test_class_confirmation_cannot_override_known_in_scope_or_checked_dimensions(self):
+        self.entries([('头孢曲松', '抗菌药物')])
+        row = self.validate([dict(entry_id='0', verdict='class_confirmation_required', reason='类别不明')])['output_object']['ledger'][0]
+        self.assertEqual(row['verdict'], 'not_checked')
+        self.entries([('新药片', '抗菌药物')])
+        row = self.validate([dict(entry_id='0', verdict='not_checked', reason='该药类别不明',
+            dimensions={'dose':dict(verdict='checked', reason='已查')})])['output_object']['ledger'][0]
+        self.assertEqual(row['verdict'], 'partial_checked')
+
+    def test_model_class_in_scope_missing_basis_is_unchecked_not_class_confirmation(self):
+        self.entries([('新药片', '抗菌药物')])
+        row = self.validate([dict(entry_id='0', verdict='not_checked', reason='宿主药名类别未确定；药物为抗菌药物，缺少该药剂量依据')])['output_object']['ledger'][0]
+        self.assertEqual(row['verdict'], 'not_checked')
+        self.assertIsNone(exemption(dict(verdict='not_checked', reason='该药不是益生菌，剂量依据缺失'), self.delivery.expected['0']))
 
     def test_local_bad_row_does_not_void_other_scope_decisions(self):
         self.entries([('新药片', '抗菌药物'), ('奥美拉唑', '抗菌药物')])

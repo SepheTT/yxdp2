@@ -24,6 +24,7 @@ LABELS = {
     'glucocorticoid': ('糖皮质激素', '激素', 'glucocorticoid'),
     'immunosuppressant': ('免疫抑制剂', '免疫抑制药'),
     'traditional': ('中成药', '中药制剂'),
+    'probiotic': ('益生菌', '微生态制剂'),
     'vitamin': ('维生素', 'vitamin'),
     'mineral': ('钙剂', '补钙药', '补钙', '钙补充', '电解质'),
     'antihypertensive': ('降压药', '抗高血压药'),
@@ -190,6 +191,17 @@ def screen(name, text):
                 reason='需求范围：' + '、'.join(target) + '；资产药类：' + '、'.join(classes), **base)
 
 
+def declared_classes(reason):
+    """Current-drug assertions only, excluding questions/other-drug clauses."""
+    def declared(word):
+        for match in re.finditer(r'(?:为|属于|系|是|属)\s*(?:一种|一类|常用|口服|外用|局部|辅助|治疗性|活性|补充)?' + re.escape(word), reason, re.I):
+            prefix = reason[max(0, match.start()-12):match.start()]
+            if not re.search(r'是否|能否|可能|疑似|如果|假如|不能排除|合用|联用|其他药|另一药|患者|不是|不属于|(?:不|非)$', prefix):
+                return True
+        return False
+    return {c for c, words in LABELS.items() if any(declared(w) for w in words)}
+
+
 def model_outside(row, host):
     """Specific scope explanations are reviewable model judgements, not facts."""
     scope = host.get('scope_screen') or {}
@@ -204,14 +216,9 @@ def model_outside(row, host):
     explicit |= bool(re.search(r'(?:不在|不属于|超出|不属).{0,16}(?:需求|检查|专业|本次|本技能).{0,8}范围', reason))
     # A named alternative class is a specific explanation even if the model
     # put "not_checked" in every irrelevant dimension for missing class guidance.
-    def declared(word):
-        for match in re.finditer(r'(?:为|属于|系|是|属)\s*(?:一种|一类|常用|口服|外用|局部|辅助|治疗性|活性|补充)?' + re.escape(word), reason, re.I):
-            prefix = reason[max(0, match.start()-12):match.start()]
-            if not re.search(r'是否|能否|可能|疑似|如果|假如|合用|联用|其他药|另一药|患者|不是|不属于|非$', prefix):
-                return True
-        return False
-    alternative = {c for c, words in LABELS.items() if c not in target and any(declared(w) for w in words)}
-    target_assertion = any(re.search(r'(?:本药|该药)\s*(?:为|属于|是)\s*' + re.escape(w), reason)
+    declared = declared_classes(reason)
+    alternative = declared - set(target)
+    target_assertion = bool(declared & set(target)) or any(re.search(r'(?:本药|该药)\s*(?:为|属于|是)\s*' + re.escape(w), reason)
                            for c in target for w in class_labels(c))
     classified = (bool(alternative) and not target_assertion and not any(c.startswith('literal:') for c in target)
                   and relation(alternative, target) == 'outside_scope')
@@ -232,6 +239,27 @@ def exemption(row, host):
                                         requirement_hash=scope.get('requirement_hash'),
                                         reason=row['reason'], pharmacist_review_required=True))
     return None
+
+
+def decision(row, host):
+    """Scope judgement precedes clinical checking; unknown class is separate."""
+    exempt = exemption(row, host)
+    if exempt:
+        return exempt
+    scope = host.get('scope_screen') or {}
+    reason = row.get('reason', '').strip()
+    dimensions = row.get('dimensions') if isinstance(row.get('dimensions'), dict) else {}
+    unknown = re.search(r'类别.{0,6}(?:未确定|不明|未知|不确定|无法|不能)|(?:无法|不能|未能).{0,8}(?:判断|确定|识别|确认).{0,4}(?:药物|药名)?类别', reason)
+    if (scope.get('status') != 'undetermined' or not scope.get('scope_classes') or not reason
+            or row.get('verdict') not in ('not_checked', 'class_confirmation_required')
+            or not (unknown or row.get('verdict') == 'class_confirmation_required')
+            or relation(declared_classes(reason), scope['scope_classes']) == 'in_scope'
+            or any(isinstance(d, dict) and (d.get('verdict') == 'checked' or str(d.get('verdict', '')).startswith('issue:')) for d in dimensions.values())):
+        return None
+    return dict(verdict='class_confirmation_required', reason=reason,
+        scope_decision=dict(source='model_unresolved', requirement=scope.get('requirement'),
+            requirement_hash=scope.get('requirement_hash'), reason=reason,
+            pharmacist_review_required=True))
 
 
 def summarize(report, delivery):
