@@ -1,6 +1,9 @@
+import type { OriginalSource } from "./ReportSources";
+
 export type BatchResource = { encounter_id: string; version_id: string };
 export type BatchIssue = {
   issue_id: string; problem: string; trigger: string; reasoning: string; recommendation: string;
+  original_sources?: OriginalSource[];
   record_evidence_status: string; basis_status: string; clinical_review_status: string;
 };
 export type BatchItem = BatchResource & {
