@@ -1455,6 +1455,7 @@ def run_skill_sync(
     parent_run_id: str | None = None,
     transient_event_callback: Any | None = None,
     frozen_encounter_run_id: str | None = None,
+    execution_check: Any | None = None,
 ) -> dict:
     """Synchronous skill execution with mandatory audit record.
 
@@ -2026,6 +2027,7 @@ def run_skill_sync(
                 file_role_context=file_role_context,
                 sample_data_context=sample_data_context,
                 receipt_registry=grounding_registry,
+                **({'execution_check': execution_check} if execution_check is not None else {}),
             )
 
         _validate_general_authoring_result_contract(version, result)
@@ -3508,6 +3510,7 @@ def _build_skill_runtime_tools(
                         or (hit.get("source_identity") or {}).get("evidence_text_hash")
                     ),
                     channel="search_skill_kb",
+                    origin_run_id=receipt_registry.run_id,
                 )
             except ValueError:
                 return None
@@ -4521,8 +4524,10 @@ def _execute_default(
     file_role_context: str = "",
     sample_data_context: str = "",
     receipt_registry: HostReceiptRegistry | None = None,
+    execution_check: Any | None = None,
 ) -> dict:
     """Execute default prompt-based LLM call with an optional runtime tool loop."""
+    if execution_check is not None: execution_check()
     tool_names = frozenset(t["function"]["name"] for t in (tools or []))
     system_prompt = _build_system_prompt(version, conn=conn, available_tools=tool_names)
     if receipt_registry is not None and tool_names & _GROUNDING_RECEIPT_TOOLS:
@@ -4550,6 +4555,7 @@ def _execute_default(
                 "general_run_id": run_id,
             },
         )
+        if execution_check is not None: execution_check()
         return _finalize_default_result(
             output,
             linearrag_trace=linearrag_trace,
@@ -4612,6 +4618,7 @@ def _execute_default(
     _emit_progress("开始执行", "正在分析任务...")
 
     for _round in range(_DEFAULT_MAX_TOOL_ROUNDS):
+        if execution_check is not None: execution_check()
         stop_reason = loop_budget.stop_reason(messages, tools, llm_kwargs) or "max_rounds"
         if stop_reason != "max_rounds":
             break
@@ -4619,6 +4626,7 @@ def _execute_default(
         try:
             with loop_budget.activate():
                 response = _call_llm_with_tools(messages, tools, **llm_kwargs)
+            if execution_check is not None: execution_check()
             # Keep the same boundary active when tests or future callers mock
             # the provider wrapper and return an unvalidated response.
             response = validate_tool_call_response(response)
@@ -4731,6 +4739,7 @@ def _execute_default(
 
         parsed_tool_args = response.get("parsed_tool_args") or []
         for tool_call, tool_args in zip(tool_calls, parsed_tool_args):
+            if execution_check is not None: execution_check()
             function = tool_call.get("function", {})
             tool_name = function.get("name", "")
 
@@ -4783,8 +4792,10 @@ def _execute_default(
             )
 
     _emit_progress("正在收尾", "工具预算已耗尽，基于已检索资料生成答复")
+    if execution_check is not None: execution_check()
     closing = loop_budget.finalize(messages, call_model=_call_llm_with_tools,
                                    kwargs=llm_kwargs, reason=stop_reason)
+    if execution_check is not None: execution_check()
     result = _finalize_default_result(
         closing["output"],
         warnings=[*runtime_warnings, f"tool_loop_{stop_reason}_reached"],

@@ -63,6 +63,11 @@ def read_access(conn, run_id, user_id):
         resolver = DbDependencyResolver(conn, user_id=user_id, is_admin=actor.role == 'admin')
         for source in marker.get('sources',[]):
             resolver._readable_document(source['doc_id'])
+        if marker['kind']=='user_table_review/v1':
+            for item in store.items(conn, run_id):
+                saved = loads_json(item['result_json'], {}) or {}
+                for source in (saved.get('child_run') or {}).get('source_refs', []):
+                    resolver._readable_document(source['document_id'])
     except (HTTPException, ValueError, NodeFailure, DependencyUnavailable):
         return True, 'TABLE_REVIEW_ACCESS_DENIED'
     return True, None
@@ -598,7 +603,8 @@ def invoke_model(ctx, invoke):
 def continue_table(conn, run_id, *, user_id):
     _, marker = authorize(conn,run_id,user_id)
     if marker['kind']=='user_table_review/v1':
-        raise HTTPException(409,'USER_TABLE_NEW_RUN_REQUIRED')
+        from app.services.user_table_review import continue_table as continue_user_table
+        return continue_user_table(conn, run_id, user_id=user_id)
     from app.services import general_task_service as tasks
     from app.services.batch_check_service import recently_active
     tasks._ensure_skill_runs_create_accept()
@@ -679,11 +685,12 @@ def cancel_table(conn, run_id, *, user_id):
 def active_long_table(row, now=None):
     from app.services.batch_check_service import recently_active
     marker = loads_json(row.get('inputs_json'), {}).get('_table_review')
-    if not marker or marker.get('kind') != PROFILE or row['status'] != 'running':
+    if not marker or marker.get('kind') not in (PROFILE, 'user_table_review/v1') or row['status'] != 'running':
         return False
     try:
         elapsed = ((now or datetime.now(timezone.utc)) - datetime.fromisoformat(marker['started_at'])).total_seconds()
-        return marker['budget_seconds'] == budget(marker['item_count']) and elapsed < marker['budget_seconds'] and recently_active(row, now)
+        expected = marker['item_count'] * 480 + 600 if marker['kind'] == 'user_table_review/v1' else budget(marker['item_count'])
+        return marker['budget_seconds'] == expected and elapsed < marker['budget_seconds'] and recently_active(row, now)
     except (TypeError, ValueError, KeyError):
         return False
 

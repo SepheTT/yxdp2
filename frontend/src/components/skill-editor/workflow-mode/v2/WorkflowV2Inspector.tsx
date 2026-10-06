@@ -31,6 +31,7 @@ import {
 } from "./workflow-v2-definition";
 import { nodeVisual } from "./workflow-v2-node-visuals";
 import { RENDERER_COVERAGE_BLOCKED_MESSAGE, nodeIsRenderable } from "./workflow-v2-renderers";
+import { callTableReviewer, tableReviewer, tableReviewerInput, defaultTableResultFormat } from './table-review-call-skill';
 
 export type InspectorContext = {
   definition: WorkflowV2Definition;
@@ -250,8 +251,18 @@ function NodeForm(props: Props) {
   switch (node.type) {
     case "table_prepare":
       return <p className="text-sm text-muted-foreground">运行时上传审核表，确认列对应和分组键；此步骤保留平台的文件与对象校验。</p>;
-    case "table_review_result":
-      return <p className="text-sm text-muted-foreground">核验本对象真实返回的依据原文；缺依据、引用未核实的判断列为需人工。业务判断请在生成步骤说明。</p>;
+    case "table_review_result": {
+      const fmt = config<typeof defaultTableResultFormat>(node, 'result_format', defaultTableResultFormat);
+      return <section className="space-y-3"><p className="text-sm text-muted-foreground">核验本对象真实返回的依据原文；缺依据、引用未核实的判断列为需人工。</p>
+        {node.config.review_mode === 'call_skill' ? <>
+          <Label>子能力输出的结论标题</Label><Input aria-label="结论标题" value={fmt.conclusion_label} disabled={readOnly}
+            onChange={e=>set({result_format:{...fmt,conclusion_label:e.target.value}})} />
+          <Label>结论词表（每行：用户结论=合理/不合理/需人工）</Label>
+          <Textarea aria-label="结论词表" disabled={readOnly} value={Object.entries(fmt.verdict_map).map(([k,v])=>`${k}=${v}`).join('\n')}
+            onChange={e=>set({result_format:{...fmt,verdict_map:Object.fromEntries(e.target.value.split('\n').map(line=>line.split('=').map(s=>s.trim())).filter(pair=>pair.length===2))}})} />
+          <p className="text-xs text-muted-foreground">默认提取「总体结论：X」一行；完整理由与原文出处保留在结果中。无法识别结论时列为需人工。</p>
+        </> : null}</section>;
+    }
     case "start_input": {
       const fields = config<Array<Record<string, unknown>>>(node, "fields", []);
       return (
@@ -709,7 +720,8 @@ function NodeForm(props: Props) {
     }
 
     case "skill": {
-      const capabilities = props.resources?.capabilities ?? [];
+      const tableBody = definition.nodes.some(n=>n.type==='table_review_result' && n.config.mode==='user_table_review/v1' && n.config.review_mode==='call_skill');
+      const capabilities = (props.resources?.capabilities ?? []).filter(c=>!tableBody || tableReviewerInput(c)!==null);
       const selectedId = config<string>(node, "skill_id", "");
       const selected = capabilities.find((item) => item.skill_id === selectedId) ?? null;
       return (
@@ -721,7 +733,12 @@ function NodeForm(props: Props) {
               className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
               value={selectedId}
               disabled={readOnly}
-              onChange={(event) => set({ skill_id: event.target.value, input_mapping: {} })}
+              onChange={(event) => {
+                const next=capabilities.find(c=>c.skill_id===event.target.value);
+                const key=next && tableBody ? tableReviewerInput(next) : null;
+                set({ skill_id:event.target.value, skill_version_id:tableBody ? next?.version_id : undefined,
+                  input_mapping:key ? {[key]:{scope:'node',node_id:'render',output_key:'text',path:[]}} : {} });
+              }}
             >
               <option value="">请选择一个已发布能力</option>
               {capabilities.map((capability) => (
@@ -931,6 +948,18 @@ function NodeForm(props: Props) {
     case "iteration":
       return (
         <section className="space-y-3">
+          {node.id === 'review_objects' && definition.nodes.some(n=>n.type==='table_prepare' && n.config.mode==='user_table_review/v1') ?
+            <div className="space-y-2"><Label htmlFor="table-reviewer">逐对象审核者</Label>
+              <select id="table-reviewer" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                value={tableReviewer(node)} disabled={readOnly || props.resourcesLoading} onChange={e=>{
+                  const selected=props.resources?.capabilities.find(c=>c.skill_id===e.target.value);
+                  if(selected) onChange(callTableReviewer(node,selected));
+                }}>
+                <option value="" disabled>现有固定检索与判断（选择能力即可切换）</option>
+                {(props.resources?.capabilities || []).filter(c=>tableReviewerInput(c)!==null).map(c=><option key={c.skill_id} value={c.skill_id}>{c.display_name}</option>)}
+              </select>
+              <p className="text-xs text-muted-foreground">调用能力：把同组全部行逐行传入已发布的单对象能力，由它自主查资料。结果节点可设置结论标题和词表。</p>
+            </div> : null}
           <ValueRefField
             label="要逐项处理的列表"
             definition={definition}

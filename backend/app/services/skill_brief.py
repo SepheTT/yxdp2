@@ -253,6 +253,9 @@ def executable_prompts(candidate):
     if qualified_definition(graph):
         loop=next(n for n in nodes if n['id']==ITERATION_ID)
         judge=next(n for n in loop['config']['body']['nodes'] if n['id']=='judge')
+        if judge['type'] == 'skill':
+            render = next(n for n in loop['config']['body']['nodes'] if n['id'] == 'render')
+            return [('workflow_spec.workflow_definition.review_objects.render.template', render['config'], 'template')]
         return [('workflow_spec.workflow_definition.review_objects.judge.prompt_template',judge['config'],'prompt_template')]
     # Only steps on a start -> output path qualify. A detached or dead node is
     # not evidence that the runtime will ever see these requirements.

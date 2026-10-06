@@ -277,7 +277,7 @@ CONTRACT_SNAPSHOT.update({
         'output_resolution': 'static', 'side_effect': 'read', 'supports_sample_test': True,
         'retryable_error_codes': [], 'error_codes': ['workflow_table_input_invalid', 'workflow_table_freeze_drift']},
     'table_review_result': {'user_label': '核验表格结论', 'category': 'transform',
-        'config_keys': ['mode', 'prescription_ref', 'result_ref'], 'required_config_keys': ['prescription_ref', 'result_ref'],
+        'config_keys': ['mode', 'prescription_ref', 'result_format', 'result_ref', 'review_mode'], 'required_config_keys': ['prescription_ref', 'result_ref'],
         'input_ports': ['control'], 'output_ports': ['default'],
         'output_schema': [{'key': 'object', 'type': 'object', 'nullable': False, 'user_label': '结构化结果'}],
         'output_resolution': 'static', 'side_effect': 'none', 'supports_sample_test': True,

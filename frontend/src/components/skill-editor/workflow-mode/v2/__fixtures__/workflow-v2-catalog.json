@@ -1414,9 +1414,17 @@
             "kind": "value_ref",
             "required": true
           },
+          "result_format": {
+            "kind": "object",
+            "required": false
+          },
           "result_ref": {
             "kind": "value_ref",
             "required": true
+          },
+          "review_mode": {
+            "kind": "string",
+            "required": false
           }
         },
         "type": "object"

@@ -796,6 +796,8 @@ _NODE_SPECS += tuple(NodeSpec(
     ("table_review_result", "transform", "核验表格结论", "核验本对象真实交付的依据原文；无依据的问题结论降为需人工。",
      {"prescription_ref": {"kind": "value_ref", "required": True},
       "result_ref": {"kind": "value_ref", "required": True},
+      "review_mode": {"kind": "string", "required": False},
+      "result_format": {"kind": "object", "required": False},
       "mode": {"kind": "string", "required": False}},
      (OutputField("object", TYPE_OBJECT),), SIDE_EFFECT_NONE),
 ))

@@ -6,15 +6,20 @@ from copy import copy, deepcopy
 from collections import Counter
 import json
 import time
+import re
+import threading
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
 from fastapi import HTTPException
-from app.core.database import dumps_json, loads_json, execute, fetch_one
+from app.core.database import dumps_json, loads_json, execute, fetch_one, utc_now_iso
 from app.services.general_workflow_v2_executors import NodeFailure, RuntimeValue, NodeResult, WorkflowReceiptRegistry
 from app.services.table_review_result_contract import bind_guideline_delivery, TableReviewProtocolError, _normalized
 
 PROFILE = 'user_table_review/v1'
 ITERATION_ID = 'review_objects'
 MAX_ITEMS = 60
+DEFAULT_RESULT_FORMAT = {'conclusion_label': '总体结论',
+                         'verdict_map': {'合理': '合理', '不合理': '不合理', '需人工': '需人工'}}
 RESULT_SCHEMA = {'type': 'object', 'properties': {
     'result_json': {'type': 'string'}, 'used_source_refs': {'type': 'array', 'items': {'type': 'string'}}},
     'required': ['result_json']}
@@ -22,7 +27,8 @@ RESULT_PROMPT = '''\n【平台结果合同】返回JSON对象，result_json是JS
 全部结构化结论放入findings，每项可增加用户要求的字段。无法完成或拿不准时verdict=需人工；有问题、不合理的判断verdict=不合理，并提供本次本对象工具返回的依据原文。不得把常识或用户输入当作工具依据。没有依据时需人工。每个对象至少返回一项，逐项遵守用户说明。'''
 
 
-def definition(instructions, scope_refs=(), *, query_template='{{object}}'):
+def definition(instructions, scope_refs=(), *, query_template='{{object}}', reviewer=None,
+               result_format=None, max_concurrency=None):
     def ref(n, k): return dict(scope='node', node_id=n, output_key=k, path=[])
     def item(k): return dict(scope='iteration', output_key='item', path=[k])
     def node(i, t, c): return dict(id=i, type=t, node_version=1, config=c, error_policy={'mode':'stop','max_attempts':1})
@@ -39,11 +45,23 @@ def definition(instructions, scope_refs=(), *, query_template='{{object}}'):
               'output':{'mode':'object','json_schema':deepcopy(RESULT_SCHEMA)},
               'generation':{'temperature':0,'max_tokens':8192}}),
              node('result','table_review_result',{'mode':PROFILE,'prescription_ref':item('object'),'result_ref':ref('judge','object')})]
+    if reviewer:
+        skill_config = {'skill_id': reviewer['skill_id'],
+                        'input_mapping': {reviewer.get('input_key', 'input'): ref('render', 'text')}}
+        if reviewer.get('skill_version_id'):
+            skill_config['skill_version_id'] = reviewer['skill_version_id']
+        body = [node('render', 'template_transform', {'template': instructions + '\n审核对象：{{object}}',
+                                                    'inputs': {'object': item('material')}}),
+                node('judge', 'skill', skill_config),
+                node('result', 'table_review_result', {'mode': PROFILE, 'prescription_ref': item('object'),
+                    'result_ref': ref('judge', 'text'), 'review_mode': 'call_skill',
+                    'result_format': deepcopy(result_format or DEFAULT_RESULT_FORMAT)})]
+    concurrency = max_concurrency if max_concurrency is not None else (3 if reviewer else 1)
     return dict(format='general_workflow_v2',schema_version=1,nodes=[
         node('start','start_input',{'fields':[{'key':'file','label':'审核表格','type':'file','required':True},
                                              {'key':'mapping','label':'已确认列对应','type':'text','required':True}]}),
         node('prepare','table_prepare',{'mode':PROFILE,'file_ref':ref('start','file'),'mapping_ref':ref('start','mapping')}),
-        node(ITERATION_ID,'iteration',{'items_ref':ref('prepare','items'),'max_concurrency':1,
+        node(ITERATION_ID,'iteration',{'items_ref':ref('prepare','items'),'max_concurrency':concurrency,
               'body':{'nodes':body,'edges':edges([n['id'] for n in body]),'output_ref':ref('result','object')}}),
         node('output','output',{'fields':[{'key':'reports','label':'逐对象审核结果','value_ref':ref(ITERATION_ID,'items'),'primary':True,'nullable':False}]})],
         edges=edges(['start','prepare',ITERATION_ID,'output']))
@@ -59,15 +77,52 @@ def qualified_definition(graph):
         loop = next(n for n in graph['nodes'] if n['id'] == ITERATION_ID)
         body = loop['config']['body']['nodes']
         judge = next(n for n in body if n['id']=='judge')
+        concurrency = loop['config']['max_concurrency']
+        if type(concurrency) is not int or not 1 <= concurrency <= 4:
+            return False
+        if judge['type'] == 'skill':
+            render = next(n for n in body if n['id'] == 'render')
+            result = next(n for n in body if n['id'] == 'result')
+            keys = list(judge['config']['input_mapping'])
+            if len(keys) != 1 or not isinstance(judge['config']['skill_id'], str) or not judge['config']['skill_id'].strip():
+                return False
+            fmt = result['config']['result_format']
+            validate_result_format(fmt)
+            expected = definition('', reviewer={**judge['config'], 'input_key': keys[0]},
+                                  result_format=fmt, max_concurrency=concurrency)
+            expected['nodes'][2]['config']['body']['nodes'][0]['config']['template'] = render['config']['template']
+            return isinstance(render['config']['template'], str) and bool(render['config']['template'].strip()) and compute_execution_definition_hash(graph) == compute_execution_definition_hash(expected)
         retrieval = next((n for n in body if n['id']=='guidelines'), None)
         query = next((n for n in body if n['id']=='query'), None)
         expected = definition('', retrieval['config']['scope_refs'] if retrieval else (),
-                              query_template=query['config']['template'] if query else '{{object}}')
+                              query_template=query['config']['template'] if query else '{{object}}',
+                              max_concurrency=concurrency)
         expected_loop = expected['nodes'][2]
         next(n for n in expected_loop['config']['body']['nodes'] if n['id']=='judge')['config']['prompt_template'] = judge['config']['prompt_template']
         return bool(judge['config']['prompt_template'].strip()) and compute_execution_definition_hash(graph)==compute_execution_definition_hash(expected)
     except (KeyError, TypeError, StopIteration, ValueError):
         return False
+
+
+def validate_result_format(fmt):
+    if (not isinstance(fmt, dict) or set(fmt) != {'conclusion_label', 'verdict_map'}
+            or not isinstance(fmt['conclusion_label'], str) or not 1 <= len(fmt['conclusion_label'].strip()) <= 80
+            or '\n' in fmt['conclusion_label'] or not isinstance(fmt['verdict_map'], dict)
+            or not 1 <= len(fmt['verdict_map']) <= 30
+            or any(not isinstance(k, str) or not k.strip() or len(k) > 80 or '\n' in k
+                   or v not in ('合理', '不合理', '需人工') for k, v in fmt['verdict_map'].items())):
+        raise ValueError('user_table_result_format_invalid')
+
+
+def render_object(obj):
+    """Keep all user fields on every row, including repeats in a group."""
+    lines = [f"对象：{obj['item_key']}", f"分组键：{obj.get('group_key') or ''}"]
+    for row in obj['rows']:
+        lines.append(f"原表第 {row['row']} 行：")
+        lines.extend(f"{key}：{value}" for key, value in row['fields'].items())
+        if row.get('calculations'):
+            lines.append('计算结果：' + dumps_json(row['calculations']))
+    return '\n'.join(lines)
 
 
 def read_material(conn, inputs, user_id):
@@ -95,19 +150,27 @@ def prepare(ctx, inputs):
         if expected and expected != digest(material):
             raise NodeFailure('workflow_table_freeze_drift','表格已变化，请重新预览确认')
         marker = {'kind':PROFILE,'inputs':inputs,'material_hash':digest(material),
+                  'started_at': utc_now_iso(),
                   'item_count':len(material['objects']), 'budget_seconds':len(material['objects'])*480+600,
                   'sources':[{'doc_id':d} for d in sorted({d for s in ctx.manifest.get('knowledge_scopes',{}).values() for d in s.get('resolved_doc_ids',[])})]}
         # Immutable item inputs and the run marker are committed before dispatch.
-        if store.items(conn,ctx.parent_run_id):
-            raise NodeFailure('workflow_table_freeze_drift','请新建表格审核运行')
-        for index,obj in enumerate(material['objects']):
-            store.insert_table(conn,ctx.parent_run_id,index,obj,profile=PROFILE,iteration_node_id=ITERATION_ID)
         original=fetch_one(conn,'SELECT inputs_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
+        prior = store.items(conn,ctx.parent_run_id)
+        if prior:
+            old_marker = loads_json(original['inputs_json'], {}).get('_table_review') or {}
+            if (not ctx.runtime_options.get('_user_table_resume') or old_marker.get('material_hash') != marker['material_hash']
+                    or old_marker.get('skills', {}) != ctx.manifest.get('skills', {})
+                    or [loads_json(r['frozen_input_json'], {}) for r in prior] != material['objects']):
+                raise NodeFailure('workflow_table_freeze_drift','请新建表格审核运行')
+        else:
+            for index,obj in enumerate(material['objects']):
+                store.insert_table(conn,ctx.parent_run_id,index,obj,profile=PROFILE,iteration_node_id=ITERATION_ID)
+        marker['skills'] = deepcopy(ctx.manifest.get('skills', {}))
         execute(conn,'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
                 (dumps_json({**loads_json(original['inputs_json'],{}),'_table_review':marker}),ctx.parent_run_id))
         conn.commit()
     ctx.deadline = time.monotonic()+marker['budget_seconds']
-    return NodeResult(outputs={'items':RuntimeValue([{'object':o,'material':dumps_json(o),'query':' '.join(dict.fromkeys(k+':'+v for r in o['rows'] for k,v in r['fields'].items() if v))} for o in material['objects']]),
+    return NodeResult(outputs={'items':RuntimeValue([{'object':o,'material':render_object(o),'query':' '.join(dict.fromkeys(k+':'+v for r in o['rows'] for k,v in r['fields'].items() if v))} for o in material['objects']]),
                                'preview':RuntimeValue(material['structure_preview'])},trace={'item_count':len(material['objects'])})
 
 
@@ -162,24 +225,106 @@ def validate_result(obj, result, *, registry, run_id, deliveries):
     return dict(verdict=verdict,findings=findings,item_key=obj['item_key'],pharmacist_review_status='pending')
 
 
+def capture_child(ctx, conn, *, child_run_id, frozen):
+    """Consume the child's sealed, adopted receipts, never re-read a KB chunk.
+
+    Parent KB bindings are unrelated to the reviewer's own knowledge scope.
+    These receipts stay attached to the child and cannot enter the parent ledger.
+    """
+    from app.services.chat_artifact_service import validate_knowledge_grounding
+    from app.services.knowledge_source_projection_service import verify_persisted_source_receipt_seal
+    row = fetch_one(conn, '''SELECT status,parent_run_id,skill_id,skill_version_id,trace_json,output AS output_text
+        FROM general_runs WHERE run_id=%s''', (child_run_id,))
+    if (not row or row['parent_run_id'] != ctx.parent_run_id or row['skill_id'] != frozen['skill_id']
+            or row['skill_version_id'] != frozen['skill_version_id']):
+        raise NodeFailure('workflow_skill_source_invalid', '子运行身份无法验证')
+    trace = loads_json(row.get('trace_json'), {}) or {}
+    agent = trace.get('agent_trace') or {}
+    grounding = validate_knowledge_grounding(trace.get('knowledge_grounding'))
+    sources = []
+    rejected = []
+    for source in (grounding or {}).get('sources', []):
+        if (not verify_persisted_source_receipt_seal(source)
+                or source.get('origin_run_id') != child_run_id or not source.get('excerpt')):
+            rejected.append({'source_ref': source.get('source_ref'), 'reason': 'child_receipt_invalid'})
+        else:
+            sources.append(source)
+    if trace.get('knowledge_grounding') and grounding is None:
+        rejected.append({'reason': 'child_grounding_invalid'})
+    if isinstance(agent, dict):
+        audit = agent.get('knowledge_grounding_audit') or {}
+        rejected.extend(audit.get('rejected_citations') or [])
+    else:
+        agent = {}
+    warnings = trace.get('warnings') or []
+    if any(w in ('tool_runtime_kb_citation_unverified', 'chat_visible_citation_removed') for w in warnings):
+        rejected.append({'reason': 'child_citation_rejected'})
+    from app.services.tool_runtime.kb_citation_audit import audit_kb_citations
+    visible_audit = audit_kb_citations(row.get('output_text') or '', [{'status': 'success', 'results': [
+        {'doc_title': s['document_name'], 'page_no': s['page_no']} for s in sources]}])
+    if visible_audit.warnings:
+        rejected.append({'reason': 'child_visible_citation_rejected'})
+    ctx.user_table_child.update(status=row['status'], source_refs=sources,
+                                rejected_citations=rejected, tool_calls=agent.get('tool_calls') or [],
+                                output_text=row.get('output_text') or '')
+    ctx.user_table_calls.extend(ctx.user_table_child['tool_calls'])
+    return ctx.user_table_child
+
+
+def extract_child_result(obj, text, child, fmt):
+    validate_result_format(fmt)
+    sources = child.get('source_refs') or []
+    rejected = child.get('rejected_citations') or []
+    clean = re.sub(r'\*\*|__|`', '', str(text or ''))
+    values = re.findall(r'^\s*(?:#{1,6}\s*)?' + re.escape(fmt['conclusion_label']) + r'\s*[:：]\s*(.*?)\s*$', clean, re.M)
+    mapped = []
+    for value in values:
+        match = next((v for k, v in sorted(fmt['verdict_map'].items(), key=lambda kv: -len(kv[0]))
+                      if value == k or (value.startswith(k) and value[len(k):len(k)+1] in '（(，,。；;：: ')), None)
+        mapped.append(match)
+    verdict = mapped[0] if mapped and all(v == mapped[0] for v in mapped) else None
+    gaps = []
+    if verdict is None: gaps.append('conclusion_missing_or_ambiguous')
+    if verdict == '不合理' and not sources: gaps.append('basis_missing')
+    if rejected: gaps.append('citation_rejected')
+    if obj.get('gaps'): gaps.append('input_gap')
+    if child.get('status') != 'success': gaps.append('child_run_failed')
+    if gaps: verdict = '需人工'
+    # The complete output keeps each explanation, quoted passage and user field.
+    # Basis is exclusively host-returned text, not prose extracted from the model.
+    basis = [dict(source_ref=s['source_ref'], quote=s['excerpt'], document_id=s['document_id'],
+                  document_name=s['document_name'], page_no=s['page_no'], child_run_id=child['run_id']) for s in sources]
+    return dict(verdict=verdict, findings=[dict(verdict=verdict, reason=str(text or ''), basis=basis,
+                gap_reasons=gaps, rejected_citations=rejected)], item_key=obj['item_key'],
+                child_run_id=child['run_id'], child_output=str(text or ''),
+                extracted_conclusion=values, pharmacist_review_status='pending')
+
+
 def result_node(ctx,node,resolver):
     obj=resolver.resolve(node['config']['prescription_ref'],field_name='prescription_ref').value
     if ctx.user_table_item is None or obj['item_key']!=ctx.user_table_item['item_key']:
         raise NodeFailure('workflow_table_result_invalid','审核对象身份不一致')
     try:
-        value=validate_result(obj,resolver.resolve(node['config']['result_ref'],field_name='result_ref').value,
-                              registry=ctx.registry,run_id=ctx.parent_run_id,deliveries=ctx.user_table_deliveries)
+        raw = resolver.resolve(node['config']['result_ref'],field_name='result_ref').value
+        if node['config'].get('review_mode') == 'call_skill':
+            value = extract_child_result(obj, raw, ctx.user_table_child, node['config']['result_format'])
+        else:
+            value=validate_result(obj,raw,registry=ctx.registry,run_id=ctx.parent_run_id,deliveries=ctx.user_table_deliveries)
     except (ValueError,KeyError,TypeError) as exc:
         raise NodeFailure('workflow_table_result_invalid','结构化审核结论不符合平台合同') from exc
-    return NodeResult(outputs={'object':RuntimeValue(value,refs=frozenset(b['source_ref'] for f in value['findings'] for b in f['basis']))},
+    refs = frozenset() if node['config'].get('review_mode') == 'call_skill' else frozenset(b['source_ref'] for f in value['findings'] for b in f['basis'])
+    return NodeResult(outputs={'object':RuntimeValue(value,refs=refs)},
                       trace={'item_count':1})
 
 
 def execute_items(ctx, callback):
     from app.services import workflow_v2_iteration_store as store
-    values=[]
     with ctx.conn_factory() as conn: rows=store.items(conn,ctx.parent_run_id)
-    for row in rows:
+    def run_row(row):
+        if row['status'] == 'success':
+            return {'item_index': row['item_index'], 'status': 'success', **loads_json(row['result_json'], {})}
+        if row['attempt'] >= 3:
+            return {'item_index': row['item_index'], 'status': 'failed', 'error_code': 'workflow_table_attempts_exhausted'}
         ctx.check_budget()
         with ctx.conn_factory() as conn: row=store.update_table(conn,row,status='running',retry=True)
         item_ctx=copy(ctx)
@@ -190,6 +335,15 @@ def execute_items(ctx, callback):
         item_ctx.table_item_deadline=time.monotonic()+480
         item_ctx.user_table_passages=()
         item_ctx.user_table_deliveries=()
+        item_ctx.user_table_child={}
+        item_ctx.user_table_stop=threading.Event()
+        def check_item():
+            ctx.check_budget()
+            if item_ctx.user_table_stop.is_set() or time.monotonic() >= item_ctx.table_item_deadline:
+                raise NodeFailure('workflow_node_timeout', '对象审核超过允许的执行时间')
+        item_ctx.check_budget = check_item
+        parent_probe = ctx.cancel_probe
+        item_ctx.cancel_probe = lambda: item_ctx.user_table_stop.is_set() or time.monotonic() >= item_ctx.table_item_deadline or bool(parent_probe and parent_probe())
         if ctx.llm_invoke_factory:
             item_ctx.llm_invoke=ctx.llm_invoke_factory(item_ctx)
         item_ctx.user_table_calls=[{'tool':'compute_supply_days','row':r['row'],'result':r['calculations']} for r in loads_json(row['frozen_input_json'],{}).get('rows',[]) if r.get('calculations')]
@@ -200,17 +354,48 @@ def execute_items(ctx, callback):
             if failure: raise NodeFailure(failure.get('error_code','workflow_table_item_failed'),'对象审核失败')
             if not isinstance(value,dict) or value.get('item_key')!=row['item_key']: raise NodeFailure('workflow_table_result_invalid')
             saved={'result':value,'tool_calls':item_ctx.user_table_calls,
-                   'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries]}
+                   'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
+                   'child_run':item_ctx.user_table_child}
             with ctx.conn_factory() as conn: store.update_table(conn,row,status='success',result=saved)
-            values.append({'item_index':row['item_index'],'status':'success',**saved})
+            return {'item_index':row['item_index'],'status':'success',**saved}
         except Exception as exc:
             # A persistence failure stops dispatch. Never return an unsaved success.
             with ctx.conn_factory() as conn:
                 store.update_table(conn,row,status='failed',error_code=getattr(exc,'code','workflow_table_item_failed'),
-                                   result={'tool_calls':item_ctx.user_table_calls,'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries]})
-            values.append({'item_index':row['item_index'],'status':'failed','error_code':getattr(exc,'code','workflow_table_item_failed')})
-            if not isinstance(exc,NodeFailure): raise
-    return values
+                                   result={'tool_calls':item_ctx.user_table_calls,'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
+                                           'child_run':deepcopy(item_ctx.user_table_child)})
+            # Execution failures belong to this object; persistence exceptions
+            # from the UPDATE above still stop the table rather than fake success.
+            from app.services.general_workflow_v2_executors import RunCancelled
+            if isinstance(exc, RunCancelled): raise
+            return {'item_index':row['item_index'],'status':'failed','error_code':getattr(exc,'code','workflow_table_item_failed')}
+        finally:
+            item_ctx.user_table_stop.set()
+    loop = next(n for n in ctx.user_table_definition['nodes'] if n['id'] == ITERATION_ID)
+    concurrency = loop['config']['max_concurrency']
+    values = []
+    queued = iter(rows)
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        pending = set()
+        def dispatch():
+            while len(pending) < concurrency:
+                row = next(queued, None)
+                if row is None: break
+                ctx.check_budget()
+                pending.add(pool.submit(run_row, row))
+        dispatch()
+        last_heartbeat = 0.0
+        while pending:
+            done, pending = wait(pending, timeout=1, return_when=FIRST_COMPLETED)
+            # Only the table coordinator drains parent events and checkpoints.
+            if ctx.table_journal_drain is not None: ctx.table_journal_drain()
+            if time.monotonic() - last_heartbeat >= 5:
+                from app.services.batch_check_service import heartbeat
+                with ctx.conn_factory() as conn: heartbeat(conn, ctx.parent_run_id)
+                last_heartbeat = time.monotonic()
+            values.extend(future.result() for future in done)
+            dispatch()
+    return sorted(values, key=lambda value: value['item_index'])
 
 
 def summary(conn,run_id,*,user_id):
@@ -226,6 +411,45 @@ def summary(conn,run_id,*,user_id):
         counts['total']+=1; counts[status]+=1
         items.append(dict(item_index=r['item_index'],item_key=r['item_key'],group_key=obj.get('group_key'),
                           row_indices=obj['row_indices'],status=status,execution_status=r['status'],attempt=r['attempt'],
-                          result=result,tool_calls=saved.get('tool_calls',[]),deliveries=saved.get('deliveries',[]),error_code=r['error_code']))
+                          result=result,tool_calls=saved.get('tool_calls',[]),deliveries=saved.get('deliveries',[]),
+                          child_run=saved.get('child_run'),error_code=r['error_code']))
     return dict(kind=PROFILE,run_id=run_id,status=row['status'],counts=dict(counts),items=items,
                 unfinished=any(i['execution_status'] in ('pending','running') for i in items))
+
+
+def continue_table(conn, run_id, *, user_id):
+    from app.services.table_review_service import authorize, read_access
+    from app.services import workflow_v2_iteration_store as store, general_task_service as tasks
+    tasks._ensure_skill_runs_create_accept()
+    row, marker = authorize(conn, run_id, user_id)
+    conn.commit()
+    with store.executor_lock(conn, run_id) as free:
+        row, marker = authorize(conn, run_id, user_id)
+        if not free or row['status'] in ('queued', 'running'):
+            return {'run_id': run_id, 'status': row['status'], 'executor_active': True}
+        _, error = read_access(conn, run_id, user_id)
+        if error: raise HTTPException(403, error)
+        rows = store.items(conn, run_id)
+        if not any(r['status'] != 'success' and r['attempt'] < 3 for r in rows):
+            raise HTTPException(409, 'TABLE_REVIEW_NO_RETRYABLE_ITEMS')
+        # Do not overlap a timed-out child that has not settled yet.
+        for item in rows:
+            child = (loads_json(item['result_json'], {}) or {}).get('child_run') or {}
+            if child.get('run_id'):
+                current = fetch_one(conn, 'SELECT status FROM general_runs WHERE run_id=%s', (child['run_id'],))
+                if current and current['status'] in ('queued', 'running'):
+                    raise HTTPException(409, 'TABLE_REVIEW_CHILD_STILL_RUNNING')
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
+        payload = {'skill_id': row['skill_id'], 'input_text': row['input_text'],
+                   'input_files': loads_json(row['input_files_json'], []),
+                   'options': {**loads_json(row['options_json'], {}), '_workflow_inputs': marker['inputs'],
+                               '_user_table_resume': True}}
+        execute(conn, "UPDATE general_runs SET status='queued',cancel_requested_at=NULL,ended_at=NULL,error_text=NULL,error_stage=NULL WHERE run_id=%s", (run_id,))
+        conn.commit()
+    try:
+        tasks._EXECUTOR.submit(tasks._run_task, run_id, payload, dict(version))
+    except Exception:
+        execute(conn, "UPDATE general_runs SET status='failed',error_text='executor submit failed' WHERE run_id=%s AND status='queued'", (run_id,))
+        conn.commit()
+        raise
+    return {'run_id': run_id, 'status': 'queued', 'executor_active': False}

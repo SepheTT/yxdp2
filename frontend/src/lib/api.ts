@@ -4940,6 +4940,7 @@ export type WorkflowV2KnowledgeCollection = WorkflowV2KnowledgeDocument & {
 
 export type WorkflowV2CapabilityEntry = CatalogSliceMetadata & {
   skill_id: string;
+  version_id?: string | null;
   display_name: string;
   callable: boolean;
   not_callable_reason?: string | null;

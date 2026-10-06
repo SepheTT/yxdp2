@@ -201,6 +201,8 @@ class ExecutionContext:
     user_table_passages: tuple = ()
     user_table_deliveries: tuple = ()
     user_table_calls: list = field(default_factory=list)
+    user_table_child: dict = field(default_factory=dict)
+    user_table_stop: threading.Event | None = None
     table_definition: dict | None = None
     table_marker: dict | None = None
     table_model_snapshot: dict | None = None
@@ -1922,6 +1924,9 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
     ctx.check_budget()
 
     child_run_id = str(uuid.uuid4())
+    if ctx.user_table_item is not None:
+        ctx.user_table_child = {'run_id': child_run_id, 'skill_id': frozen['skill_id'],
+                                'skill_version_id': frozen['skill_version_id'], 'status': 'running'}
     with ctx.conn_factory() as conn:
         child_version = _accessible_frozen_child(
             conn,
@@ -1976,13 +1981,14 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                     user_id=ctx.user_id,
                     is_admin=ctx.is_admin,
                     safe_mode=ctx.safe_mode,
-                    runtime_file_ids=list(ctx.runtime_file_ids),
+                    runtime_file_ids=[] if ctx.user_table_item is not None else list(ctx.runtime_file_ids),
                     run_id_override=child_run_id,
                     parent_run_id=ctx.parent_run_id,
                     # The parent froze this exact version while it was published; a
                     # later child release must not retarget or invalidate it.
                     lifecycle_enforcement="allow_non_active",
                     run_purpose=ctx.run_purpose,
+                    **({'execution_check': ctx.check_budget} if ctx.user_table_item is not None else {}),
                     options_override={
                         "_source": "workflow_v2",
                         "workflow_parent_run_id": ctx.parent_run_id,
@@ -2013,7 +2019,24 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         if child.get("error_stage") == QUOTA_CODE:
             raise ProviderQuotaExhausted()
         if str(child.get("status") or "success") != "success":
+            if ctx.user_table_item is not None:
+                from app.services.user_table_review import capture_child
+                capture_child(ctx, conn, child_run_id=child_run_id, frozen=frozen)
             raise NodeFailure("workflow_skill_run_failed", "该能力没有成功完成")
+
+        if ctx.user_table_item is not None:
+            from app.services.user_table_review import capture_child
+            audit = capture_child(ctx, conn, child_run_id=child_run_id, frozen=frozen)
+            # Sources remain in the child's sealed ledger. Importing them into
+            # the parent would incorrectly require the parent's KB bindings and
+            # could turn a full KB chunk into text the child had actually read.
+            return NodeResult(outputs={
+                'text': RuntimeValue(audit['output_text']),
+                'object': RuntimeValue(child.get('output_object')),
+                'artifacts': RuntimeValue([]),
+                'source_refs': RuntimeValue([s['source_ref'] for s in audit['source_refs']]),
+            }, trace={'child_run_id': child_run_id, 'terminal_status': audit['status'],
+                      'source_ref_count': len(audit['source_refs'])})
 
         if encounter_child:
             # Medical sources stay in the bound child's canonical report. The

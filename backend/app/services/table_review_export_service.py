@@ -81,15 +81,16 @@ def user_workbook_bytes(projection):
     book=Workbook(); records=book.active; records.title='逐对象'
     def value(v): return json.dumps(v,ensure_ascii=False) if isinstance(v,(dict,list)) else v
     def append(sheet,values): sheet.append([text_cell(value(v)) for v in values])
-    append(records,['序号','分组键','原行','状态','技术错误'])
+    append(records,['序号','分组键','原行','状态','技术错误','子运行','审核能力版本'])
     details=book.create_sheet('结论明细')
     fields=sorted({k for i in projection['items'] for f in (i.get('result') or {}).get('findings',[]) for k in f})
     append(details,['对象序号',*fields])
-    audit=book.create_sheet('工具与引用'); append(audit,['对象序号','工具调用','真实交付'])
+    audit=book.create_sheet('工具与引用'); append(audit,['对象序号','工具调用','真实交付','子运行与来源回执'])
     for i in projection['items']:
-        append(records,[i['item_index']+1,i.get('group_key'),i['row_indices'],i['status'],i.get('error_code')])
+        child=i.get('child_run') or {}
+        append(records,[i['item_index']+1,i.get('group_key'),i['row_indices'],i['status'],i.get('error_code'),child.get('run_id'),child.get('skill_version_id')])
         for f in (i.get('result') or {}).get('findings',[]): append(details,[i['item_index']+1,*[f.get(k) for k in fields]])
-        append(audit,[i['item_index']+1,i.get('tool_calls',[]),i.get('deliveries',[])])
+        append(audit,[i['item_index']+1,i.get('tool_calls',[]),i.get('deliveries',[]),child])
     totals=book.create_sheet('统计'); append(totals,['状态','数量'])
     for key,count in projection['counts'].items(): append(totals,[key,count])
     return finish_workbook(book)
