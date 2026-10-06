@@ -159,11 +159,13 @@ def _ensure_test_database(dsn: str) -> None:
         # Existing test databases need no connection to the maintenance DB.
         with psycopg.connect(dsn, connect_timeout=2):
             return
-    except psycopg.errors.InvalidCatalogName:
-        pass
-    parts["dbname"] = "postgres"
-    with psycopg.connect(make_conninfo(**parts), autocommit=True, connect_timeout=2) as admin:
-        if admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (dbname,)).fetchone() is None:
+    except (psycopg.errors.InvalidCatalogName, psycopg.OperationalError):
+        # libpq can report a startup FATAL (missing database) as OperationalError
+        # without a SQLSTATE. Verify absence instead of guessing from error text.
+        parts["dbname"] = "postgres"
+        with psycopg.connect(make_conninfo(**parts), autocommit=True, connect_timeout=2) as admin:
+            if admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (dbname,)).fetchone() is not None:
+                raise  # An existing database's connection failure is not repairable here.
             admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(dbname)))
 
 

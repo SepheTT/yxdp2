@@ -65,3 +65,14 @@ def issue_fields(report,issue):
         text=MARKER.sub('', '\n'.join(lines))
         result[field]=re.sub(r'\n{3,}','\n\n',text).strip()
     return dict(**result,original_sources=sources+detached)
+
+
+def summary_note_text(report, note):
+    """Render explicit notes and historical host-moved issues without recategorizing."""
+    if 'issue' in note:
+        fields = issue_fields(report, note['issue'])
+        return '；'.join(fields[k] for k in FIELDS if fields[k])
+    text = note.get('text', '')
+    if note.get('unverified_fact_ids'):
+        text += '（引用事实未核实：' + '、'.join(note['unverified_fact_ids']) + '）'
+    return text

@@ -196,15 +196,16 @@ class ScopeLedger(unittest.TestCase):
             self.assertEqual(result['status'], 'success')
             self.assertEqual(result['output_object']['ledger'][0]['verdict'], 'not_applicable')
 
-    def test_complete_na_is_judgement_absence_and_irrelevant_missing_material_are_summary(self):
+    def test_complete_na_is_judgement_explicit_notes_are_summary(self):
         self.entries([('奥美拉唑', '抗菌药物')])
+        self.draft['notes'] = [dict(text='本次住院未识别出任何抗菌药物'),
+                              dict(text='未提供手术切口类型，无法核对预防用药')]
         result = self.validate([]); report = result['output_object']
-        report['issues'] = [dict(issue_id='I1', problem='本次住院未识别出任何抗菌药物', trigger='', reasoning='需核对', prose_check='verified'),
-                            dict(issue_id='I2', problem='未提供手术切口类型', trigger='', reasoning='缺少预防用药判断材料', prose_check='verified')]
         result = runtime.annotate_report(result, self.delivery, [], RunBudget())
         self.assertEqual(result['output_object']['analysis_completion'], 'completed')
         self.assertEqual(report['issues'], [])
-        self.assertEqual(report['scope_summary']['absence_issue_count'], 2)
+        self.assertEqual(len(report['summary_notes']), 2)
+        self.assertIn('未提供手术切口类型，无法核对预防用药', result['output'])
         self.assertIn('无相关用药/不适用', result['output'])
 
     def test_omitted_indicated_treatment_is_not_suppressed_and_incomplete_scope_no_absence_claim(self):

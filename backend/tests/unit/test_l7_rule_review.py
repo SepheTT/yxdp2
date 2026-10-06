@@ -50,6 +50,36 @@ class LocalReviewTests(unittest.TestCase):
         self.assertTrue(result['audit']['repairs'])
         self.assertTrue(next(s for s in steps if s['step'] == 'material_draft_check')['repairs'])
 
+    def test_explicit_notes_survive_local_review_and_do_not_become_issues(self):
+        self.draft['facts'] = []  # A note-only citation must bind an exact delivered fact.
+        self.draft['issues'] = [self.issue()]
+        self.draft['issues'][0]['problem'] = '有指征却漏用，应给予治疗'
+        self.draft['notes'] = [dict(text='体重缺失，剂量无法核对', fact_ids=['m_m1']),
+            dict(text='部分材料未交付', fact_ids=['missing'])]
+        result, _ = self.run_draft()
+        report = result['output_object']
+        self.assertEqual(len(report['issues']), 1)
+        self.assertEqual(report['issues'][0]['problem'], '有指征却漏用，应给予治疗')
+        self.assertEqual(len(report['summary_notes']), 2)
+        self.assertEqual(report['summary_notes'][0]['record_evidence_status'], 'verified')
+        self.assertEqual(report['summary_notes'][1]['unverified_fact_ids'], ['missing'])
+        self.assertIn('体重缺失，剂量无法核对', result['output'])
+
+    def test_note_only_fact_binding_and_invalid_note_are_local(self):
+        self.draft.update(facts=[], issues=[], notes=[dict(text='范围说明', fact_ids=['m_m1']), {'text': ''}])
+        result, _ = self.run_draft()
+        report = result['output_object']
+        self.assertEqual(len(report['summary_notes']), 1)
+        self.assertEqual(report['summary_notes'][0]['record_evidence_status'], 'verified')
+        self.assertIn('m_m1', {f['fact_id'] for f in report['facts']})
+        self.assertEqual(len(result['audit']['note_rejections']), 1)
+
+    def test_null_notes_are_normalized_without_crashing_pre_review_binding(self):
+        self.draft.update(issues=[self.issue()], notes=None)
+        result, _ = self.run_draft()
+        self.assertEqual(len(result['output_object']['issues']), 1)
+        self.assertEqual(result['output_object']['summary_notes'], [])
+
     def test_wrong_ref_and_offsets_relocate_by_delivered_fact_id(self):
         for claim in (dict(source_ref='wrong'), dict(source_ref='record', subrange=dict(start=999, end=1000))):
             with self.subTest(claim=claim):

@@ -1,0 +1,1786 @@
+{
+  "source_run_id": "6f726af3-a593-4190-a0be-a42d2a441b28",
+  "read_only_verified": true,
+  "replay_boundary": "persisted output projection; original evidence and patient values redacted; no receipt validation",
+  "report": {
+    "encounter_ref": {
+      "encounter_id": "offline_encounter_1",
+      "version_id": "offline_version_1"
+    },
+    "facts": [
+      {
+        "fact_id": "fact_1",
+        "dimension": "procedure",
+        "record_refs": [
+          {
+            "end": 366,
+            "start": 123,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 28,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_1",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:28.803611+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          }
+        ],
+        "assertion": "[脱敏原文：本 fixture 不用于原文回执校验]",
+        "raw_fields": {},
+        "model_text_status": "not_provided",
+        "record_evidence_status": "verified",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      },
+      {
+        "fact_id": "fact_2",
+        "dimension": "medication",
+        "record_refs": [
+          {
+            "end": 366,
+            "start": 123,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 28,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_1",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:28.803611+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          },
+          {
+            "end": 428,
+            "start": 175,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 28,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_1",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:28.803611+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          }
+        ],
+        "assertion": "[脱敏原文：本 fixture 不用于原文回执校验]",
+        "raw_fields": {},
+        "model_text_status": "not_provided",
+        "record_evidence_status": "verified",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      },
+      {
+        "fact_id": "fact_3",
+        "dimension": "medication",
+        "record_refs": [
+          {
+            "end": 669,
+            "start": 418,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 29,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_2",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:28.861521+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          },
+          {
+            "end": 716,
+            "start": 467,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 29,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_2",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:28.861521+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          },
+          {
+            "end": 768,
+            "start": 516,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 29,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_2",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:28.861521+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          },
+          {
+            "end": 815,
+            "start": 569,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 29,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_2",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:28.861521+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          },
+          {
+            "end": 862,
+            "start": 616,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 29,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_2",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:28.861521+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          },
+          {
+            "end": 915,
+            "start": 661,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 29,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_2",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:28.861521+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          },
+          {
+            "end": 966,
+            "start": 715,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 29,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_2",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:28.861521+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          },
+          {
+            "end": 1014,
+            "start": 766,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 29,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_2",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:28.861521+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          }
+        ],
+        "assertion": "[脱敏原文：本 fixture 不用于原文回执校验]",
+        "raw_fields": {},
+        "model_text_status": "not_provided",
+        "record_evidence_status": "verified",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      },
+      {
+        "fact_id": "fact_4",
+        "dimension": "other",
+        "record_refs": [
+          {
+            "end": 17,
+            "start": 0,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 1,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "structure_quality": "not_applicable",
+              "transcription_status": "transcribed"
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_3",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:29.204534+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "8d3fact_439c-1ad2-4c1d-b009-085a83cdd3db",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "full_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "0a4dd33cacc[脱敏编号]d50b1e194bb7055fact_37b50bafc1fact_4b[脱敏编号]ab7330edad"
+          },
+          {
+            "end": 12,
+            "start": 0,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 3,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "structure_quality": "not_applicable",
+              "transcription_status": "transcribed"
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_4",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T15:25:29.245247+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "6f726afact_3-a593-4190-a0be-a42d2a441b28",
+            "representation": "full_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "22a8efact_34e[脱敏编号]a11aee[脱敏编号]fact_40efact_27e244ea7237a4b218fcae85b09ca26b9"
+          }
+        ],
+        "assertion": "[脱敏原文：本 fixture 不用于原文回执校验]",
+        "raw_fields": {},
+        "model_text_status": "not_provided",
+        "record_evidence_status": "verified",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      }
+    ],
+    "issues": [
+      {
+        "problem": "本次住院围手术期抗菌药物预防用药检查无法完成：病历未交付任何手术记录（手术名称、日期、切口类别均缺失），且全部已交付医嘱中未发现任何抗菌药物，无法核对预防用药时机、品种选择、疗程、术中追加及儿童剂量等6项内容。",
+        "trigger": "手术信息块 expected_count=22 但 delivered_count=0；用药清单21条中无一条属于抗菌药物类别",
+        "reasoning": "本次检查范围为围手术期抗菌药物预防用药的6项核对。首先需确认是否存在手术及使用了何种抗菌药物。病历手术信息块显示预期22条手术记录但实际交付0条，所有手术时间（切皮、开始、结束）均标记为缺失或冲突。用药清单共21条已交付，经逐一分类判断：肠胃散（中成药外用）、酪酸梭菌活菌散剂（益生菌）、5%葡萄糖注射液×4（溶媒）、注射用甲泼尼龙琥珀酸钠（糖皮质激素）、维生素C注射液（维生素）、开喉剑喷雾剂（中成药外用）、碘克沙醇注射液（造影剂）、注射用盐酸平阳霉素（抗肿瘤药/抗代谢）、聚多卡醇注射液（硬化剂）、聚桂醇注射液（硬化剂）、苯扎氯铵溶液（消毒剂）、地塞米松磷酸钠注射液（糖皮质激素）、氯化钠注射液冲洗用（溶媒）、维生素B6（维生素）、0.9%氯化钠注射液（溶媒）、注射用奥美拉唑钠（PPI）、蒙脱石散（胃肠黏膜保护剂）。以上均非抗菌药物，因此本次住院未使用任何围手术期预防性抗菌药物。由于手术信息完全缺失，无法确认是否存在需要预防用药的手术，也无法排除存在未交付的手术记录。依据未核实——知识库检索未返回《抗菌药物临床应用指导原则（2015年版）》或新生儿儿童腹部/高风险手术抗菌预防共识（2022）中关于围手术期预防用药的具体条款原文。待药师审核。",
+        "recommendation": "请药师审核：(1)确认本次住院是否确实存在手术（手术记录块22条均未交付）；(2)若存在手术，需补充手术名称、切口类别、切皮时间、手术时长、失血量等信息后重新检查；(3)当前用药清单中未见任何抗菌药物，若手术确需预防用药则提示可能遗漏，若为介入操作（如瘤体内注射）则可能无需常规预防用药，需临床确认。",
+        "fact_ids": [
+          "fact_1",
+          "fact_2",
+          "fact_3",
+          "fact_4"
+        ],
+        "basis_refs": [],
+        "issue_id": "I1",
+        "record_evidence_status": "partial",
+        "prose_check": "unreferenced_mentions",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      },
+      {
+        "problem": "患者体重信息未在病历中明确记录，computed_facts中使用的8.5kg来源未核实，影响儿童剂量核对能力。",
+        "trigger": "basics_90-14（体重）标记为 required_fact_not_delivered，detail: round_input_budget；original_label_absent",
+        "reasoning": "患者年龄7月5天（{fact:fact_4}），属婴儿，若涉及抗菌药物预防用药需按体重核对单次剂量。但体重字段在基本信息块中标记为未交付（round_input_budget），且原始标签缺失（original_label_absent）。computed_facts中多次引用 basics_90-14 计算 mg/kg 剂量（如肠胃散 235.29 mg/kg、酪酸梭菌 58.82 mg/kg），但该体重值本身无原文出处可验证。若后续补充手术和抗菌药物信息，体重缺失将阻断剂量维度检查。待药师审核。",
+        "recommendation": "请药师审核：请从原始病历中核实患儿入院体重，以支持后续可能的儿童抗菌药物剂量核对。",
+        "fact_ids": [
+          "fact_4"
+        ],
+        "basis_refs": [],
+        "issue_id": "I2",
+        "record_evidence_status": "partial",
+        "prose_check": "unreferenced_mentions",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      }
+    ],
+    "gaps": [
+      {
+        "code": "record_evidence_missing",
+        "fact_ids": [
+          "fact_1"
+        ]
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": []
+      },
+      {
+        "code": "coverage_incomplete",
+        "fact_ids": [
+          "fact_4"
+        ]
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_1"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_2"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_3",
+          "entry_5"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_6"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_7"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_8"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_9"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_10"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_11"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_12"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_13"
+        ],
+        "detail": "精确产品说明书缺口：无该药对应厂家、剂型或规格的说明书",
+        "reason": "no_exact_product_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_14"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_15"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_16"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_17"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_18"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_19"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_20"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_21"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_1"
+        ],
+        "detail": "按药依据未完整交付：肠胃散；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_2"
+        ],
+        "detail": "按药依据未完整交付：酪酸梭菌活菌散剂（宝乐安）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_3",
+          "entry_5"
+        ],
+        "detail": "按药依据未完整交付：5%葡萄糖注射液、5%葡萄糖注射液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_4"
+        ],
+        "detail": "按药依据未完整交付：注射用甲泼尼龙琥珀酸钠（国采）；input_budget",
+        "reason": "input_budget",
+        "delivered_count": 2,
+        "pending_count": 86
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_6"
+        ],
+        "detail": "按药依据未完整交付：维生素C注射液（省集采）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_7"
+        ],
+        "detail": "按药依据未完整交付：开喉剑喷雾剂；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_8"
+        ],
+        "detail": "按药依据未完整交付：碘克沙醇注射液（国采）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_9"
+        ],
+        "detail": "按药依据未完整交付：注射用盐酸平阳霉素；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_10"
+        ],
+        "detail": "按药依据未完整交付：聚多卡醇注射液(安束喜)；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_11"
+        ],
+        "detail": "按药依据未完整交付：聚桂醇注射液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_12"
+        ],
+        "detail": "按药依据未完整交付：苯扎氯铵溶液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_13"
+        ],
+        "detail": "按药依据未完整交付：地塞米松磷酸钠注射液（国采）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_14"
+        ],
+        "detail": "按药依据未完整交付：氯化钠注射液（冲洗用）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_15"
+        ],
+        "detail": "按药依据未完整交付：5%葡萄糖注射液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_16"
+        ],
+        "detail": "按药依据未完整交付：5%葡萄糖注射液（科伦）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_17"
+        ],
+        "detail": "按药依据未完整交付：维生素B6；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_18"
+        ],
+        "detail": "按药依据未完整交付：0.9%氯化钠注射液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_19"
+        ],
+        "detail": "按药依据未完整交付：注射用奥美拉唑钠（国采）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_20"
+        ],
+        "detail": "按药依据未完整交付：蒙脱石散；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_21"
+        ],
+        "detail": "按药依据未完整交付：肠胃散；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      }
+    ],
+    "record_evidence_status": "partial",
+    "basis_status": "not_found",
+    "clinical_review_status": "pending_pharmacist_review",
+    "unreferenced_issue_count": 2,
+    "ledger": [
+      {
+        "entry_id": "entry_1",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：traditional；不属于本次需求范围。肠胃散为中成药外用制剂，不属于抗菌药物，不在围手术期预防用药检查范围内",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "traditional"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "traditional"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "肠胃散为中成药外用制剂，不属于抗菌药物，不在围手术期预防用药检查范围内"
+        },
+        "name": "肠胃散",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_2",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：probiotic；不属于本次需求范围。酪酸梭菌活菌散剂（宝乐安）为益生菌制剂，不属于抗菌药物，不在围手术期预防用药检查范围内",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "probiotic"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "probiotic"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "酪酸梭菌活菌散剂（宝乐安）为益生菌制剂，不属于抗菌药物，不在围手术期预防用药检查范围内"
+        },
+        "name": "酪酸梭菌活菌散剂（宝乐安）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_3",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent；不属于本次需求范围。5%葡萄糖注射液为静脉输液溶媒，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液为静脉输液溶媒，不属于抗菌药物"
+        },
+        "name": "5%葡萄糖注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_4",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "glucocorticoid"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "注射用甲泼尼龙琥珀酸钠（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_5",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent；不属于本次需求范围。5%葡萄糖注射液为静脉输液溶媒，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液为静脉输液溶媒，不属于抗菌药物"
+        },
+        "name": "5%葡萄糖注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_6",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：vitamin；不属于本次需求范围。维生素C注射液为维生素补充剂，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "vitamin"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "vitamin"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "维生素C注射液为维生素补充剂，不属于抗菌药物"
+        },
+        "name": "维生素C注射液（省集采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_7",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：traditional；不属于本次需求范围。开喉剑喷雾剂为中成药口腔外用制剂，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "traditional"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "traditional"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "开喉剑喷雾剂为中成药口腔外用制剂，不属于抗菌药物"
+        },
+        "name": "开喉剑喷雾剂",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_8",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：contrast；不属于本次需求范围。碘克沙醇注射液为碘造影剂，用于术中造影，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "contrast"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "contrast"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "碘克沙醇注射液为碘造影剂，用于术中造影，不属于抗菌药物"
+        },
+        "name": "碘克沙醇注射液（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_9",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：antineoplastic；不属于本次需求范围。注射用盐酸平阳霉素（博来霉素）为抗肿瘤药/抗代谢药，用于瘤体内注射，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "antineoplastic"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "antineoplastic"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "注射用盐酸平阳霉素（博来霉素）为抗肿瘤药/抗代谢药，用于瘤体内注射，不属于抗菌药物"
+        },
+        "name": "注射用盐酸平阳霉素",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_10",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：sclerosant；不属于本次需求范围。聚多卡醇注射液（安束喜）为血管硬化剂/泡沫硬化治疗用药，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "sclerosant"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "聚多卡醇注射液（安束喜）为血管硬化剂/泡沫硬化治疗用药，不属于抗菌药物"
+        },
+        "name": "聚多卡醇注射液(安束喜)",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_11",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：sclerosant；不属于本次需求范围。聚桂醇注射液为血管硬化剂，用于瘤体内注射，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "sclerosant"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "聚桂醇注射液为血管硬化剂，用于瘤体内注射，不属于抗菌药物"
+        },
+        "name": "聚桂醇注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_12",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：disinfectant；不属于本次需求范围。苯扎氯铵溶液为外用消毒剂，不属于系统性抗菌药物，不在围手术期预防用药检查范围内",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "disinfectant"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "disinfectant"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "苯扎氯铵溶液为外用消毒剂，不属于系统性抗菌药物，不在围手术期预防用药检查范围内"
+        },
+        "name": "苯扎氯铵溶液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_13",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：glucocorticoid",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "glucocorticoid"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_master.json:glucocorticoid_dexamethasone_kb_v0"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "地塞米松磷酸钠注射液（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_14",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent；不属于本次需求范围。氯化钠注射液（冲洗用）为管路冲洗液/基础输液，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "氯化钠注射液（冲洗用）为管路冲洗液/基础输液，不属于抗菌药物"
+        },
+        "name": "氯化钠注射液（冲洗用）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_15",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent；不属于本次需求范围。5%葡萄糖注射液为术前静脉输液溶媒，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液为术前静脉输液溶媒，不属于抗菌药物"
+        },
+        "name": "5%葡萄糖注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_16",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent；不属于本次需求范围。5%葡萄糖注射液（科伦）为静脉输液溶媒，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液（科伦）为静脉输液溶媒，不属于抗菌药物"
+        },
+        "name": "5%葡萄糖注射液（科伦）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_17",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：vitamin；不属于本次需求范围。维生素B6为维生素补充剂，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "vitamin"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "vitamin"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "维生素B6为维生素补充剂，不属于抗菌药物"
+        },
+        "name": "维生素B6",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_18",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent；不属于本次需求范围。0.9%氯化钠注射液为静脉输液溶媒，不属于抗菌药物",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "0.9%氯化钠注射液为静脉输液溶媒，不属于抗菌药物"
+        },
+        "name": "0.9%氯化钠注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_19",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：GI、PPI",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "PPI"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "GI",
+            "PPI"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:PPI",
+            "clinical_dictionaries/drug_master.json:ppi_omeprazole_kb_v0",
+            "drug_names.txt:GI"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：GI、PPI",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "注射用奥美拉唑钠（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_20",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：GI",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "GI"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "GI"
+          ],
+          "class_sources": [
+            "drug_names.txt:GI"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：GI",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "蒙脱石散",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_21",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：traditional；不属于本次需求范围。肠胃散为中成药外用制剂，不属于抗菌药物，不在围手术期预防用药检查范围内",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "traditional"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "drug_classes": [
+            "traditional"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "肠胃散为中成药外用制剂，不属于抗菌药物，不在围手术期预防用药检查范围内"
+        },
+        "name": "肠胃散",
+        "source_role": "order"
+      }
+    ],
+    "ledger_status": "complete",
+    "ledger_missing_entries": [],
+    "scope_summary": {
+      "status": "not_applicable",
+      "text": "无相关用药/不适用",
+      "scope_classes": [
+        "antibiotics"
+      ],
+      "count": 21,
+      "in_scope_count": 0,
+      "class_confirmation_entry_ids": [],
+      "class_confirmation_count": 0,
+      "absence_issue_count": 0,
+      "pharmacist_review_required": true
+    },
+    "analysis_completion": "completed",
+    "material_coverage": {
+      "expected_count": 21,
+      "delivered_count": 21,
+      "pending_count": 0,
+      "expected_complete": true
+    },
+    "scope_screening": [
+      {
+        "entry_id": "entry_1",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_2",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_3",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_4",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_5",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_6",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_7",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_8",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_9",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_10",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_11",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_12",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_13",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_master.json:glucocorticoid_dexamethasone_kb_v0"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_14",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_15",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_16",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_17",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_18",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_19",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "GI",
+            "PPI"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:PPI",
+            "clinical_dictionaries/drug_master.json:ppi_omeprazole_kb_v0",
+            "drug_names.txt:GI"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：GI、PPI",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_20",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "GI"
+          ],
+          "class_sources": [
+            "drug_names.txt:GI"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：GI",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_21",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "66faebb7d944b6bff5b992dd0c[脱敏编号]c4ee[脱敏编号]c8c15e873b4b5da80fact_2fact_4",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      }
+    ]
+  }
+}

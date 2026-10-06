@@ -387,7 +387,9 @@ class RuntimeTests(unittest.TestCase):
             if name=='search_skill_kb':return {'ok':True,'results':[{'source_ref':'kb1','content':'指南'*250}]*3}
             return base(name,args)
         self.dispatch=dispatch
-        self.meta['skill_config_json']['material_plan']=plan(limits={'max_prompt_tokens':16000})
+        # Leave room for the additive notes contract as well as the guidelines;
+        # the production cap/selection policy is unchanged.
+        self.meta['skill_config_json']['material_plan']=plan(limits={'max_prompt_tokens':17000})
         rounds=[]
         def model(messages,schemas,**kw):
             materials=json.loads(next(m['content'] for m in messages if 'prepared_materials' in m['content']))

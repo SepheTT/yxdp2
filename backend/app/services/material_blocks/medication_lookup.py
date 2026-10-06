@@ -238,7 +238,8 @@ def bind_delivered_facts(draft, delivery):
             f = deepcopy(delivery.facts[f['fact_id']])
         facts.append(f)
     included = {f.get('fact_id') for f in facts if isinstance(f, dict)}
-    needed = {fid for issue in draft['issues'] if isinstance(issue, dict) and isinstance(issue.get('fact_ids'),list)
+    notes = draft.get('notes') if isinstance(draft.get('notes'), list) else []
+    needed = {fid for issue in [*draft['issues'], *notes] if isinstance(issue, dict) and isinstance(issue.get('fact_ids'),list)
               for fid in issue['fact_ids'] if isinstance(fid, str)}
     for fid in sorted(needed - included):
         if fid in delivery.facts:
