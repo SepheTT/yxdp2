@@ -110,7 +110,7 @@ class NoObjectNormalization(unittest.TestCase):
         self.assertEqual(self.report, old)
 
     def test_medication_fact_or_ledger_issue_and_indicated_omission_are_preserved(self):
-        for issue in (self.issue('体重未记录，无法核对儿童单次剂量', ['m_a']),
+        for issue in (self.issue('体重未记录，无法核对儿童单次剂量', ['m_unknown']),
                       self.issue('未使用抗菌药物，有预防用药指征，应给予预防治疗'),
                       self.issue('血红蛋白未记录，无法检查贫血'),
                       self.issue('检查无法开展'),
@@ -138,11 +138,11 @@ class NoObjectNormalization(unittest.TestCase):
         kept = self.issue('漏用有指征的抗菌药物')
         kept.update(issue_id='I2', basis_status='unverified')
         self.report.update(issues=[removed, kept], basis_status='not_found')
-        self.report['ledger'][0].update(verdict='issue:I2', reason='见 I2')
+        self.report['ledger'][0].update(reason='见 I2')
         summarize(self.report, self.delivery)
         self.assertEqual(self.report['issues'][0]['issue_id'], 'I1')
         self.assertEqual(self.report['basis_status'], 'unverified')
-        self.assertEqual(self.report['ledger'][0]['verdict'], 'issue:I1')
+        self.assertEqual(self.report['ledger'][0]['verdict'], 'class_confirmation_required')
         self.assertEqual(self.report['ledger'][0]['reason'], '见 I1')
 
     def test_recorded_delivered_list_explanation_is_no_object(self):
@@ -153,12 +153,87 @@ class NoObjectNormalization(unittest.TestCase):
         self.assertEqual(self.report['issues'], [])
 
     def test_medication_raw_field_and_fact_placeholder_preserve_issue(self):
-        self.report['facts'].append(dict(fact_id='alias', dimension='other', raw_fields={'drug_name': '新药片'}))
+        self.report['facts'].extend([
+            dict(fact_id='alias', dimension='medication', raw_fields={'drug_name': '另一种新药'}),
+            dict(fact_id='other', dimension='other', raw_fields={'drug_name': '另一种新药'})])
         for issue in (self.issue('体重未记录，无法核对儿童剂量', ['alias']),
-                      self.issue('体重未记录，无法核对儿童剂量 {fact:m_a}')):
+                      self.issue('体重未记录，无法核对儿童剂量', ['other']),
+                      self.issue('体重未记录，无法核对儿童剂量 {fact:m_unknown}')):
             self.report['issues'] = [issue]
             summarize(self.report, self.delivery)
             self.assertEqual(self.report['issues'], [issue])
+
+    def test_outside_and_pending_medication_facts_do_not_create_check_objects(self):
+        for name in ('奥美拉唑', '新药片'):
+            for binding in ('id', 'raw', 'merged_id', 'placeholder'):
+                with self.subTest(name=name, binding=binding):
+                    self.setUp()
+                    self.entry['name'] = name
+                    self.entry['scope_screen'] = screen(name, '抗菌药物检查')
+                    self.report['ledger'][0]['verdict'] = ('not_applicable' if name == '奥美拉唑'
+                        else 'class_confirmation_required')
+                    fid = dict(id='m_a', raw='alias', merged_id='b2_m_a', placeholder='m_a')[binding]
+                    self.report['facts'].append(dict(fact_id=fid, dimension='medication',
+                        raw_fields={'drug_name': name} if binding == 'raw' else {}))
+                    issue = self.issue('体重未记录，无法核对儿童剂量', [] if binding == 'placeholder' else [fid])
+                    if binding == 'placeholder':
+                        issue['trigger'] = '{fact:m_a}'
+                    self.report['issues'] = [deepcopy(issue)]
+                    summarize(self.report, self.delivery)
+                    self.assertEqual(self.report['issues'], [])
+                    self.assertEqual(self.report['summary_notes'][0]['issue'], issue)
+                    self.assertEqual(self.report['summary_notes'][0]['referenced_drug_entry_ids'], ['a'])
+
+    def test_procedure_check_gaps_and_absence_with_delivered_list_reasoning(self):
+        for problem in (
+            '围手术期用药清单中未识别到任何抗菌药物，无法完成6项检查',
+            '手术信息不完整：切口类别、切皮时间、手术持续时间、出血量等未记录，无法核对预防用药时机和术中追加指征',
+            '手术关键时间信息缺失，无法判断首剂给药时机、术中追加指征及疗程',
+        ):
+            with self.subTest(problem=problem):
+                self.setUp()
+                issue = self.issue(problem, ['patient'])
+                issue['reasoning'] = '手术资料已交付，但药物类别未完全确认。'
+                self.report['issues'] = [deepcopy(issue)]
+                summarize(self.report, self.delivery)
+                self.assertEqual(self.report['issues'], [])
+                self.assertEqual(self.report['summary_notes'][0]['issue'], issue)
+
+    def test_actual_clinical_dimensions_anywhere_prevent_absence_claim(self):
+        for verdict in ('checked', 'partial_checked', 'issue:I2', 'not_checked'):
+            with self.subTest(verdict=verdict):
+                self.setUp()
+                self.report['ledger'][0]['verdict'] = verdict
+                self.report['issues'] = [self.issue('切皮时间未记录，无法核对给药时机', ['patient'])]
+                old = deepcopy(self.report)
+                summarize(self.report, self.delivery)
+                self.assertEqual(self.report, old)
+
+    def test_pending_recheck_is_visible_even_without_model_issues(self):
+        summarize(self.report, self.delivery)
+        summary = self.report['scope_summary']
+        self.assertIn('若下列待确认药物属于抗菌药物/需求范围，需重新检查', summary['text'])
+        self.assertEqual(summary['class_confirmation_entry_ids'], ['a'])
+        self.report['ledger'][0]['verdict'] = 'not_applicable'
+        summarize(self.report, self.delivery)
+        self.assertNotIn('需重新检查', self.report['scope_summary']['text'])
+
+
+class VitaminScope(unittest.TestCase):
+    def test_vitamin_d_names_share_explicit_class_mapping(self):
+        for name in ('维生素D', '维生素 D', '维生素Ｄ', '维生素D滴剂'):
+            with self.subTest(name=name):
+                value = screen(name, '抗菌药物检查')
+                self.assertEqual(value['status'], 'outside_scope')
+                self.assertEqual(value['drug_classes'], ['vitamin'])
+                self.assertTrue(value['class_sources'])
+                self.assertEqual(screen(name, '维生素检查')['status'], 'in_scope')
+
+    def test_compound_ingredients_and_unclassified_traditional_drugs_stay_unknown(self):
+        for name in ('复方维生素D滴剂', '维生素D（另一成分）', '维生素D类似物',
+                     '痰热清注射液', '金振口服液', '槐杞黄颗粒（还尔金）'):
+            with self.subTest(name=name):
+                self.assertEqual(screen(name, '抗菌药物检查')['status'], 'undetermined')
 
 
 if __name__ == '__main__':
