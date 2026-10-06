@@ -10,6 +10,7 @@ from app.services.material_blocks.run_budget import BudgetExceeded
 from app.services.tool_runtime.kb_delivery import delivered_text
 
 MATERIAL_FETCH = ContextVar('patient_record_material_fetch', default=False)
+MATERIAL_CACHE = ContextVar('patient_record_material_cache', default=None)
 ABNORMAL_FLAGS = ('h', 'l', '↑', '↓', '异常', '偏高', '偏低', 'high', 'low', 'abnormal')
 # Operational knowledge-search outcomes, never authorization or identity
 # failures: they become a visible gap instead of failing the whole run.
@@ -130,6 +131,9 @@ class Preparation:
         self.available_tools = available_tools
         self.cancelled = cancelled
         self.original_cache = {}
+        self.projection_cache = {}
+        self.medication_rows = None
+        self.defer_medication_evidence = False
         self.computed_texts = []
         # Basics labels with their outcome and original length; no values.
         self.diagnostics = []
@@ -143,9 +147,11 @@ class Preparation:
         self.budget.remaining()
         if name == 'search_skill_kb': self.budget.kb()
         token = MATERIAL_FETCH.set(prefetch)
+        cache_token = MATERIAL_CACHE.set(self.projection_cache)
         try:
             result = self.dispatch(name, params)
         finally:
+            MATERIAL_CACHE.reset(cache_token)
             MATERIAL_FETCH.reset(token)
         payload = result.payload if hasattr(result, 'payload') else result
         if payload.get('ok') is False:
@@ -373,6 +379,9 @@ def assemble(preparation, block, params, max_chars):
             result['required_fact_ids'] = []
             present = set()
             def selected_rows():
+                if kind == 'medications' and p.medication_rows is not None:
+                    yield from p.medication_rows
+                    return
                 # Labs are read in full: listed terms only set priority below.
                 words = names if kind=='basics' else []
                 seen = set()
@@ -388,7 +397,7 @@ def assemble(preparation, block, params, max_chars):
                     enumerated.append((row,payload))
                     if row.get('classification')=='drug' and row.get('source_role') in ('order','discharge_medication'):
                         p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS}
-                enumeration_complete = True
+                enumeration_complete = p.delivery.expected_complete
                 # Reserve every ledger row before admitting any original text.
                 result['items'] = [compact_medication(row) for row, _ in enumerated
                     if row['entry_id'] in p.delivery.expected]
@@ -472,6 +481,9 @@ def assemble(preparation, block, params, max_chars):
                         result['gaps'].append(gap('required_fact_not_delivered', field=name, fact_id=identity, detail='block_budget'))
                     elif kind == 'key_labs' and any(t.casefold() in name.casefold() for t in terms):
                         result['gaps'].append(gap('required_fact_not_delivered', field=name, fact_id=identity, detail='block_budget'))
+                    continue
+                if kind == 'medications' and p.defer_medication_evidence:
+                    add(item)
                     continue
                 item.update(linked(row, identity, DIMENSION[kind]))
                 added = add(item)
