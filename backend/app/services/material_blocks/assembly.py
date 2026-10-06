@@ -30,7 +30,7 @@ def compact_medication(row):
     """Whole navigation fields only; this projection never mints evidence."""
     fields = ('entry_id', 'name', 'dose', 'unit', 'frequency', 'route', 'start_time', 'stop_time',
               'order_type', 'source_role', 'classification', 'quality', 'issues', 'reference_only',
-              'name_raw', 'route_raw', 'frequency_raw', 'terminology', 'terminology_ref')
+              'name_raw', 'route_raw', 'frequency_raw', 'terminology', 'terminology_ref', 'scope_screen')
     item = {k: row.get(k) for k in fields}
     if item.get('terminology'):
         from app.services.patient_record_terminology import compact_matches
@@ -116,6 +116,10 @@ class DeliverySet:
             for item in material['items']:
                 if item.get('fact_id') and item.get('record_refs'):
                     self.facts[item['fact_id']] = {k:item[k] for k in ('fact_id','dimension','record_refs')}
+        self.computed_texts = list(dict.fromkeys(text for material in materials
+            for fact in material.get('computed_facts', []) if fact.get('status') == 'computed'
+            and all(identity in self.facts for identity in fact['fact_ids'])
+            for text in [fact['text']]))
 
     def allows(self, ref, start, end):
         return any(a <= start < end <= b for a,b in self.ranges.get(ref, []))

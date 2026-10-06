@@ -61,6 +61,8 @@ def judgement_prompt(prompt, planned=False, phase='topics'):
     return prompt + steps + ('等级、分类照抄原文。'
         '输出紧凑JSON（不缩进、不换行）；facts每项只写fact_id、dimension、record_refs，'
         '不写raw_fields和assertion（系统会补原文）；台账只写有结论的维度，省略的维度宿主补not_checked／模型未判断；'
+        'scope_screen 是宿主按需求范围预分；异议必须写具体理由，未知类别不得宣称无关。'
+        'issues 正文只写结论、触发、解释和建议，不粘贴原文表格、摘录或内部引用标记，出处仅放 fact_ids/basis_refs。'
         '已知缺口保留原因和basis_not_found，不为缩短输出丢弃已形成的结论。')
 
 
@@ -243,6 +245,10 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
     report['material_coverage'] = dict(expected_count=len(universe), delivered_count=len(delivered_ids),
                                       pending_count=len(set(universe)-delivered_ids), expected_complete=delivery.expected_complete,
                                       blocks=material_gaps)
+    report['deterministic_checks'] = [deepcopy(f) for m in materials for f in m.get('computed_facts', [])
+        if f.get('fact_ids') and all(identity in delivery.facts for identity in f['fact_ids'])]
+    report['scope_screening'] = [{k:i[k] for k in ('entry_id','scope_screen')}
+        for page in delivery.medications for i in page.get('items',[]) if i.get('scope_screen')]
     if incomplete or not judged:
         report['gaps'].append(dict(code='coverage_incomplete',fact_ids=[],
             detail=('报告阶段重复返回检索主题，未完成报告。' if budget.reason == 'topics_after_lookup' else '') +
@@ -406,7 +412,17 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
         from app.services.material_blocks import supplements
         if not cancelled(): materials.extend(supplements.prepare(conn, run_id, budget))
-        computed_texts = list(preparation.computed_texts)
+        from app.services.material_blocks.consistency import prepare_consistency
+        requirements = version_meta.get('record_check_requirements') or version_meta.get('logic_notes') or version_meta.get('clinical_intent') or ''
+        confirmed = re.search(r'【用户已确认的专业要求[^】]*】(.*?)【用户要求结束】', requirements, re.S)
+        if confirmed: requirements = confirmed[1]
+        if plan and any(d['block'] == 'compute.medication_math' for d in plan['blocks']):
+            prepare_consistency(materials, requirements)
+        elif '抗菌药物' in requirements and not re.search(r'(?:不检查|不包括|不包含|排除)\s*抗菌药物', requirements):
+            from app.services.material_blocks.consistency import screen
+            for material in materials:
+                if material['block_id'] == 'record.medications':
+                    for item in material['items']: item['scope_screen'] = screen(item.get('name'), requirements)
         topics_left = (budget.limits['max_kb_queries_total'] - budget.kb_queries) if 'search_skill_kb' in tool_set.executors else 0
         # Unknown future KB payloads do not consume a guessed reservation.
         # Re-fit actual report packets below, keeping required facts ahead of
@@ -524,7 +540,6 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 # still refuse a larger final payload or fail before sending.
                 if not model_saw_materials:
                     delivery.activate(round_materials); model_saw_materials = True
-                    delivery.computed_texts = computed_texts
                 else:
                     # Later packets may differ under the input budget. Only
                     # actual transmitted ranges become citable.

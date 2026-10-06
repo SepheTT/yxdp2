@@ -240,12 +240,14 @@ async function run() {
   assert.ok(screen.getByRole("heading", { name: "逐药检查台账" }));
   for (const name of ["未见可疑", "见问题", "未检查"]) assert.ok(screen.getByRole("table", { name }));
   const missing = screen.getByRole("alert");
-  assert.match(missing.textContent || "", /缺失合成药（missing-m4）/);
+  assert.match(missing.textContent || "", /缺失合成药/);
   assert.ok(missing.classList.contains("text-red-600"));
   assert.ok(missing.compareDocumentPosition(screen.getByRole("table", { name: "未见可疑" })) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.equal(screen.getByRole("link", { name: "见问题 I1" }).getAttribute("href"), "#patient-record-issue-I1");
   assert.ok(document.getElementById("patient-record-issue-I1"));
   assert.match(document.body.textContent || "", /模型填写的原文字段未核实/);
+  assert.equal(document.body.textContent?.includes("missing-m4"), false);
+  assert.equal(document.querySelector('[title="missing-m4"]')?.textContent, "缺失合成药");
   assert.match(document.body.textContent || "", /逐药检查未完整覆盖/);
   cleanup();
   const supplementReport = {...report, facts:[{...report.facts[0],source_type:"supplemental_patient_data",record_refs:[{

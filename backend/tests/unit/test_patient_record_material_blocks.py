@@ -532,6 +532,8 @@ class RuntimeTests(unittest.TestCase):
             if name=='patient_record_medication_list':
                 payload['items'][0].update(dose='1.5',unit='g',frequency='bid',start_time='2026-02-26 09:00',stop_time='2026-02-28 08:28')
             return payload
+        text = self.source['excerpt'] + ' 1.5 g bid 2026-02-26 09:00 2026-02-28 08:28'
+        self.source.update(excerpt=text, end=len(text), content_hash=gate.evidence.digest(text))
         self.dispatch=dispatch
         self.meta['skill_config_json']['material_plan']=plan([declaration('record.medications'),declaration('compute.medication_math',key='math')])
         draft=copy.deepcopy(self.draft);draft['issues']=[dict(problem='疗程可能偏长',trigger='{fact:f1}',

@@ -21,23 +21,27 @@ class VerdictTests(unittest.TestCase):
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
 
-    def validate(self, code='solvent_or_carrier', reason='同组溶媒，不是独立治疗目标'):
+    def validate(self, code='solvent_or_carrier', reason='同组溶媒，不是独立治疗目标', *, host_rule=False):
         draft = self.fixture.id_only()
         draft['issues'] = []
         draft['ledger'] = [dict(entry_id='m1', verdict='not_applicable', category_code=code, reason=reason),
                            dict(entry_id='m2', verdict='not_checked', reason='治疗药未查完')]
-        return self.fixture.validate(draft, deliveries=self.fixture.deliveries())
+        deliveries = self.fixture.deliveries()
+        if host_rule:
+            deliveries[0]['items'][0]['scope_screen'] = dict(status='outside_scope',
+                category_code='outside_requirement', reason='需求只检查抗菌药物；宿主按药类别判定范围外')
+        return self.fixture.validate(draft, deliveries=deliveries)
 
     def test_allowed_codes_and_separate_rendering(self):
         for code in gate.NOT_APPLICABLE_CATEGORIES:
-            result = self.validate(code)
+            result = self.validate(code, host_rule=code == 'outside_requirement')
             self.assertEqual(result['output_object']['ledger'][0]['verdict'], 'not_applicable')
             self.assertIn('不适用（溶媒/造影剂等）', result['output'])
             self.assertNotIn('见问题 plicable', result['output'])
             self.assertEqual(result['output_object']['ledger_status'], 'partial')
 
     def test_invalid_category_or_reason_degrades_to_not_checked(self):
-        for code, reason in [('other', '原因'), (None, '原因'), ('basic_infusion', ''),
+        for code, reason in [('outside_requirement', '模型自行免查但没有宿主规则'), ('other', '原因'), (None, '原因'), ('basic_infusion', ''),
                              ('basic_infusion', ' '*5)]:
             result = self.validate(code, reason)
             self.assertEqual(result['output_object']['ledger'][0]['verdict'], 'not_checked')
