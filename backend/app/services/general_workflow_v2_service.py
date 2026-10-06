@@ -1472,11 +1472,12 @@ def validate_general_workflow_v2_definition(
             validator.fail(CODE_GRAPH_INVALID, f"steps cannot reach 输出: {', '.join(dead)}")
 
     from app.services.ppi_review_workflow import qualified_definition
-    validator.table_profile = qualified_definition(workflow)
+    from app.services.user_table_review import qualified_definition as user_table_definition
+    validator.table_profile = qualified_definition(workflow) or user_table_definition(workflow)
     if (any(n.get('type') in ('table_prepare', 'table_review_result') for n in node_map.values())
             or any(c.get('type') in ('table_prepare', 'table_review_result') for n in node_map.values()
                    for c in ((n.get('config') or {}).get('body') or {}).get('nodes', []))) and not validator.table_profile:
-        validator.fail(CODE_GRAPH_INVALID, 'table bindings require the exact controlled PPI composition')
+        validator.fail(CODE_GRAPH_INVALID, 'table bindings require a controlled PPI or generic user table composition')
     scope = _Scope(name="top", node_map=node_map, outputs={}, upstream=upstream)
     validator.node_execution_estimate = len(node_map)
     for node_id in topo:

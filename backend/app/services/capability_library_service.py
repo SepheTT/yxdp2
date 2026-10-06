@@ -263,6 +263,8 @@ def _workflow_requires_fixed_view(version: dict[str, Any]) -> bool:
             config = node.get("config") or {}
             if not isinstance(config, dict):
                 return True
+            if node.get("type") in {"table_prepare","table_review_result"} and config.get("mode") != "user_table_review/v1":
+                return True
             fields = config.get("fields", [])
             if not isinstance(fields, list):
                 return True

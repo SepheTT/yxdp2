@@ -2310,10 +2310,20 @@ def run_turn(
 
     try:
         should_continue()
+        table_brief = session.get("brief") and session["brief"]["choices"]["object"] == "table"
         batch_brief = session.get("brief") and session["brief"]["choices"]["object"] == "batch"
-        resolved = None if batch_brief else _assert_route_stable(conn, session)
-        client = None if batch_brief else llm_client or LLMClient()
-        if batch_brief:
+        resolved = None if batch_brief or table_brief else _assert_route_stable(conn, session)
+        client = None if batch_brief or table_brief else llm_client or LLMClient()
+        if table_brief:
+            from app.services.user_table_review import definition
+            from app.services.skill_brief import retained_block
+            refs=[{'kind':'document','id':d} for d in sorted(_planned_doc_ids(session))]
+            refs += [{'kind':'collection','id':d} for d in sorted(_planned_collection_ids(session))]
+            candidate=dict(object_type='workflow',display_name='表格逐对象审核',description='按用户说明审核运行时上传的表格。',
+                workflow_spec=dict(format=GENERAL_WORKFLOW_V2_FORMAT,workflow_definition=definition(retained_block(session['brief']),refs)),
+                resources=deepcopy(session.get('resources') or []),environment_requirements=[],open_questions=[])
+            summary,trace='已保留你的原文并生成通用表格审核草稿；核对后试跑、发布。',[]
+        elif batch_brief:
             from app.services.skill_brief import build_batch_candidate
             candidate = build_batch_candidate(conn, brief=session["brief"], user_id=user_id)
             summary, trace = "已生成固定批量草稿；需试跑、管理员核对并人工发布。", []

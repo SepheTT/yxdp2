@@ -778,9 +778,6 @@ _NODE_SPECS: tuple[NodeSpec, ...] = (
     ),
 )
 
-# The existing business form/inspectors cover these ordinary node specs.
-# Fixed table workflow nodes below are executable but have no editable form.
-FORM_EDITABLE_NODE_TYPES = frozenset(spec.type for spec in _NODE_SPECS)
 
 _NODE_SPECS += tuple(NodeSpec(
     type=kind, node_version=1, category=category, user_label=label,
@@ -791,15 +788,21 @@ _NODE_SPECS += tuple(NodeSpec(
     error_codes=("workflow_table_input_invalid", "workflow_table_freeze_drift"),
     trace_projection=("item_count",),
 ) for kind, category, label, description, fields, outputs, effect in (
-    ("table_prepare", "material", "准备处方表", "确定性还原整张处方与供药天数。",
+    ("table_prepare", "material", "准备审核表", "按列对应准备审核对象；通用模式使用用户指定的分组键。",
      {"file_ref": {"kind": "value_ref", "required": True},
-      "mapping_ref": {"kind": "value_ref", "required": True}},
+      "mapping_ref": {"kind": "value_ref", "required": True},
+      "mode": {"kind": "string", "required": False}},
      (OutputField("items", "list<object>"), OutputField("preview", TYPE_OBJECT)), SIDE_EFFECT_READ),
-    ("table_review_result", "transform", "核验处方初评", "核验逐问题本项指南交付与事实绑定；无依据降为需人工。",
+    ("table_review_result", "transform", "核验表格结论", "核验本对象真实交付的依据原文；无依据的问题结论降为需人工。",
      {"prescription_ref": {"kind": "value_ref", "required": True},
-      "result_ref": {"kind": "value_ref", "required": True}},
+      "result_ref": {"kind": "value_ref", "required": True},
+      "mode": {"kind": "string", "required": False}},
      (OutputField("object", TYPE_OBJECT),), SIDE_EFFECT_NONE),
 ))
+
+# Forms can display both table host gates. Legacy fixed compositions remain
+# view-only; the editor entry owner checks their mode before granting editing.
+FORM_EDITABLE_NODE_TYPES = frozenset(spec.type for spec in _NODE_SPECS)
 
 NODE_SPECS: dict[str, NodeSpec] = {spec.type: spec for spec in _NODE_SPECS}
 NODE_TYPES: frozenset[str] = frozenset(NODE_SPECS)

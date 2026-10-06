@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { AnswerSources } from "@/components/knowledge-sources/AnswerSources";
 import { knowledgeSourceForRef } from "@/lib/knowledge-grounding";
 import EnhancedFilePicker, { type SelectedFileWithRole } from "@/components/skill-editor/EnhancedFilePicker";
+import { TableReviewPrepare } from '@/components/skill-run/TableReviewPrepare';
 import TestRunner from "@/components/skill-editor/TestRunner";
 import {
   cancelSavedVersionPreview,
@@ -206,6 +207,8 @@ export function WorkflowV2TestWorkbench({
 }: WorkflowV2TestWorkbenchProps) {
   const fields = useMemo(() => startFields(definition), [definition]);
   const [inputs, setInputs] = useState<Record<string, string>>({});
+  const genericTable=definition.nodes.some(n=>n.type==='table_prepare' && n.config.mode==='user_table_review/v1');
+  const [tableInput,setTableInput]=useState<{fileId:string;materialHash:string} | null>(null);
   const [inputErrors, setInputErrors] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<SelectedFileWithRole[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -513,7 +516,7 @@ export function WorkflowV2TestWorkbench({
   }, [runId]);
 
   const runtimeOptions = useMemo(() => {
-    const base: Record<string, unknown> = { external_write_test_mode: writeMode ?? "sample" };
+    const base: Record<string, unknown> = { external_write_test_mode: writeMode ?? "sample", ...(genericTable && tableInput ? {table_material_hash:tableInput.materialHash} : {}) };
     if (scopeRef.current === "selected" && selectedNodeId) {
       base.workflow_v2_test_scope = "selected_step";
       base.workflow_v2_target_node_id = selectedNodeId;
@@ -529,7 +532,7 @@ export function WorkflowV2TestWorkbench({
     return base;
     // `runToken` is the trigger: the options are read when a run starts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [failure?.nodeId, runToken, selectedNodeId, writeMode]);
+  }, [failure?.nodeId, runToken, selectedNodeId, writeMode, genericTable, tableInput]);
 
   return (
     <div className="space-y-3">
@@ -628,6 +631,7 @@ export function WorkflowV2TestWorkbench({
           role="tab"
           data-test-scope="selected"
           aria-selected={scope === "selected"}
+          disabled={genericTable}
           onClick={() => setScope("selected")}
           className={cn(
             "rounded-md border px-3 py-1.5 text-sm",
@@ -645,7 +649,8 @@ export function WorkflowV2TestWorkbench({
         <section className="space-y-3 rounded-lg border border-border bg-card p-4" aria-label="测试输入">
           <h3 className="text-sm font-semibold">测试输入</h3>
           {fields.length === 0 ? <p className="text-sm text-muted-foreground">这个流程不需要填写内容。</p> : null}
-          {fields.map((field) => (
+          {genericTable ? <TableReviewPrepare generic skillId={skillId} versionId={versionId} canRun={!running} onPrepared={value=>{setTableInput(value); setInputs(value ? {file:value.fileId,mapping:JSON.stringify(value.mapping)} : {});}} /> : null}
+          {(genericTable ? [] : fields).map((field) => (
             <div key={field.key} className="space-y-1.5">
               <Label htmlFor={`test-input-${field.key}`}>
                 {field.label}{field.required ? " *" : ""}
@@ -803,7 +808,7 @@ export function WorkflowV2TestWorkbench({
           <TestRunner
             promptTemplate=""
             inputs={inputs}
-            inputFiles={files.map((item) => item.file.file_id)}
+            inputFiles={genericTable && tableInput ? [tableInput.fileId] : files.map((item) => item.file.file_id)}
             modelConfig={{ model: "", temperature: 0, max_tokens: 512 }}
             skillId={skillId}
             skillVersionId={versionId}

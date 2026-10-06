@@ -32,8 +32,8 @@ TOOL_TEXT = {
     'search_skill_kb': ('需要查找指南或说明书依据时。', '不能证明患者事实；相邻上下文不可引用。', '查询已绑定资料中的给药时机。'),
 }
 NODE_TEXT = {
-    'table_prepare': ('已确认列对应的处方表需要按整张处方准备时。', '不能把药品物理行当处方；结构冲突须核对。', '还原多行处方并计算本处方供药天数。'),
-    'table_review_result': ('核验固定PPI流程的逐处方初评时。', '不能用未交付指南或跨处方来源支持不合理。', '缺少指南回执时降为需人工并注明依据未核实。'),
+    'table_prepare': ('已确认列对应的CSV/XLSX需要逐行或按用户分组键审核时。', '不能猜测空分组键或把输入当作判断依据。', '确定性准备完整审核对象；旧PPI模式保持处方还原。'),
+    'table_review_result': ('核验表格审核对象的结构化结论时。', '不能用未交付原文或跨对象来源支持问题结论。', '无真实返回依据的硬结论降为需人工。'),
     'start_input': ('收集一次运行的表单或上传文件时。', '不提供病历中心的就诊绑定。', '让用户上传要整理的文档。'),
     'document_extract': ('需要从已上传文件取文本时。', '抽出的文字不自动证明完整或医学正确。', '读取上传的说明文件。'),
     'grounded_structure_extract': ('需要可回查原文的结构化事实时。', '不把普通检索自动变成结构化抽取。', '从上传文件提取带出处的字段。'),
@@ -145,6 +145,12 @@ def read_definitions(*, settings, role, access_profile, conn=None):
                 selectable_as=['workflow_v2.start_input.fields', 'workflow_v2.value_types'],
                 gate_refs=['guarantee.encounter_binding'],
                 inputs={'field_type': value}, outputs={'value_type': value}, evidence_boundary=boundary)]
+    value='file'
+    result.append(_definition('input_value_types','input:file','input.file','input','input_type','运行时文件',
+        ['上传运行时资料。','表格审核上传CSV或XLSX。','文件须通过本次访问权限检查。','确认列对应后逐对象审核。'],
+        '输入不自动成为已核验的依据。',
+        _binding('input.file:workflow_v2',reason=workflow_reason,runtime_mode='general_workflow_v2',protocol='general_workflow_v2',
+            selectable_as=['workflow_v2.start_input.fields'],inputs={'field_type':'file'},outputs={'value_type':'file'},evidence_boundary='文件仅作为输入；判断依据须真实返回并核验。')))
     value = 'list<encounter>'
     identity = 'input.' + value
     label, *text = INPUT_TEXT[value]

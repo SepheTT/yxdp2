@@ -14,7 +14,7 @@ export const initialBriefChoices: SkillBriefDraftChoices = { object: null, sourc
 const objects = [
   { id: "single", title: "一次住院", description: "逐项检查一份病历", icon: Stethoscope },
   { id: "batch", title: "一批住院", description: "逐份检查，再汇总", icon: ListChecks },
-  { id: "table", title: "独立表格", description: "核对表本身或两张表", icon: ListChecks },
+  { id: "table", title: "独立表格", description: "逐行或按分组核对表格", icon: ListChecks },
   { id: "question", title: "资料问答", description: "在指定资料里找答案", icon: MessageSquare },
   { id: "document", title: "整理文档", description: "整理成你需要的内容", icon: FileText },
 ] as const;
@@ -40,7 +40,7 @@ export function SkillBriefEditor({ value, onChange, choices, onChoicesChange, op
   function chooseObject(object: SkillBriefChoices["object"]) {
     const clinical = object === "single" || object === "batch";
     onChoicesChange({ ...choices, object, source: clinical ? "records" : choices.source === "records" ? "runtime" : choices.source,
-      result: clinical ? "report" : choices.result === "report" ? "text" : choices.result,
+      result: object === "table" ? "json" : clinical ? "report" : choices.result === "report" ? "text" : choices.result,
       multiple_steps: object === "batch" ? true : clinical ? false : choices.multiple_steps, template_variant: null, batch_child: null });
   }
   function insertExample() {
@@ -82,8 +82,8 @@ export function SkillBriefEditor({ value, onChange, choices, onChoicesChange, op
           <div className="space-y-2"><Label htmlFor="brief-source">资料从哪里来</Label><select id="brief-source" className={selectClass} disabled={disabled || clinical} value={choices.source} onChange={e => onChoicesChange({ ...choices, source: e.target.value as SkillBriefChoices["source"] })}>
             {clinical ? <option value="records">病历中心</option> : <><option value="runtime">运行时上传或提供资料</option><option value="bound">绑定已有资料</option><option value="undecided">还没决定</option>{options?.operations.length ? <option value="operation">信息中心已配置的取数操作</option> : null}</>}
           </select><p className="text-xs text-muted-foreground">{clinical ? "运行时选择住院；患者补充资料不能当作普通知识绑定。" : choices.source === "bound" ? "下方绑定资料时，请区分判断依据与待检查的数据。" : "这一步不需要上传真实业务数据。"}</p></div>
-          <div className="space-y-2"><Label htmlFor="brief-result">希望拿到什么</Label><select id="brief-result" className={selectClass} disabled={disabled || clinical} value={choices.result} onChange={e => onChoicesChange({ ...choices, result: e.target.value as SkillBriefChoices["result"] })}>
-            {clinical ? <option value="report">{choices.object === "batch" ? "逐份检查报告与汇总" : "检查报告"}</option> : <><option value="text">页面文字</option><option value="json">分项列出的结构化结果</option><option value="file">可下载文件</option></>}
+          <div className="space-y-2"><Label htmlFor="brief-result">希望拿到什么</Label><select id="brief-result" className={selectClass} disabled={disabled || clinical || choices.object === "table"} value={choices.result} onChange={e => onChoicesChange({ ...choices, result: e.target.value as SkillBriefChoices["result"] })}>
+            {choices.object === "table" ? <option value="json">逐对象结构化结论与 Excel 导出</option> : clinical ? <option value="report">{choices.object === "batch" ? "逐份检查报告与汇总" : "检查报告"}</option> : <><option value="text">页面文字</option><option value="json">分项列出的结构化结果</option><option value="file">可下载文件</option></>}
           </select><p className="text-xs text-muted-foreground">{clinical ? "栏目要求可以写在下方；报告结构由系统核对。" : "具体栏目或文件格式写在需求里，草稿会说明可交付范围。"}</p></div>
         </div>
         {choices.source === "operation" ? <div className="space-y-2"><Label htmlFor="brief-operation">用哪个取数操作</Label><select id="brief-operation" className={selectClass} disabled={disabled} value={choices.operation ? JSON.stringify(choices.operation) : ""} onChange={e => onChoicesChange({ ...choices, operation: e.target.value ? JSON.parse(e.target.value) : null })}><option value="">请选择</option>{options?.operations.map(o => <option key={`${o.connection_id}:${o.operation_id}`} value={JSON.stringify({ connection_id: o.connection_id, operation_id: o.operation_id })}>{o.label}</option>)}</select><p className="text-xs text-muted-foreground">只展示平台当前可用的取数操作；需要什么业务参数，请写在需求里。</p></div> : null}

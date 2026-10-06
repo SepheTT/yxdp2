@@ -103,13 +103,13 @@ def index_projection(conn, parent_run_id):
                 if row['error_code'] else {})} for row in rows]
 
 
-def insert_table(conn, parent_run_id, index, prescription):
+def insert_table(conn, parent_run_id, index, prescription, *, profile='ppi_table_review/v1', iteration_node_id='review_prescriptions'):
     now = utc_now_iso()
     execute(conn, '''INSERT INTO workflow_v2_iteration_items
         (parent_run_id,iteration_node_id,item_index,profile,item_key,frozen_input_json,
          status,attempt,attempts_json,created_at,updated_at)
-        VALUES(%s,'review_prescriptions',%s,'ppi_table_review/v1',%s,%s,'pending',0,'[]',%s,%s)''',
-        (parent_run_id, index, prescription['item_key'], dumps_json(prescription), now, now))
+        VALUES(%s,%s,%s,%s,%s,%s,'pending',0,'[]',%s,%s)''',
+        (parent_run_id, iteration_node_id, index, profile, prescription['item_key'], dumps_json(prescription), now, now))
 
 
 def update_table(conn, item, *, status, retry=False, quota_pause=False, result=None, cost=None, error_code=None,

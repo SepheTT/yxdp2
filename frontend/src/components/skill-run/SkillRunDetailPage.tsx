@@ -1050,7 +1050,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
   }
 
   const analysis = getSkillRunAnalysisResult(detail);
-  const tableReview = (analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'ppi_table_review/v1';
+  const tableReview = ['ppi_table_review/v1','user_table_review/v1'].includes(String((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind || ''));
   const batchCheck = (analysis.batch_check_summary as Record<string, unknown> | undefined)?.kind === 'encounter_batch_summary_v1';
   // Dedicated summaries are required result views even when the execution UI is disabled.
   if (executionViewEnabled || tableReview || batchCheck) {

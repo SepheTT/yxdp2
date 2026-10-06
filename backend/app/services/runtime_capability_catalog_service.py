@@ -108,6 +108,7 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
         'material_blocks/compute.py', 'material_blocks/run_budget.py', 'material_blocks/contracts.py',
         'general_workflow_v2_registry.py', 'general_workflow_v2_executors.py', 'general_workflow_v2_service.py',
         'general_workflow_v2_runtime.py', 'agent_controlled_excerpt_contract_service.py',
+        'user_table_review.py', 'table_prescription_material.py', 'table_review_result_contract.py', 'table_supply_days.py',
     ]
     import hashlib
     dependencies = {name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest() for name in dependency_paths}

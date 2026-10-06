@@ -11,6 +11,8 @@ STATUS_LABELS = {'skipped': '无PPI跳过', 'technical_failures': '技术失败'
 
 
 def workbook_bytes(projection):
+    if projection.get('kind')=='user_table_review/v1':
+        return user_workbook_bytes(projection)
     book = Workbook()
     records = book.active
     records.title = '逐处方'
@@ -52,6 +54,10 @@ def workbook_bytes(projection):
                 ('total', 'ppi_prescriptions', 'skipped', '合理', '不合理', '需人工', 'technical_failures', 'pending')]])
     for group in projection['by_issue_type']:
         append(totals, ['问题类型（受影响处方数，含需人工）', group['label'], group['prescriptions']])
+    return finish_workbook(book)
+
+
+def finish_workbook(book):
     for sheet in book:
         sheet.freeze_panes = 'A2'
         sheet.auto_filter.ref = sheet.dimensions
@@ -68,3 +74,22 @@ def workbook_bytes(projection):
 
 def export_table(conn, run_id, *, user_id):
     return workbook_bytes(summary(conn, run_id, user_id=user_id))
+
+
+def user_workbook_bytes(projection):
+    import json
+    book=Workbook(); records=book.active; records.title='逐对象'
+    def value(v): return json.dumps(v,ensure_ascii=False) if isinstance(v,(dict,list)) else v
+    def append(sheet,values): sheet.append([text_cell(value(v)) for v in values])
+    append(records,['序号','分组键','原行','状态','技术错误'])
+    details=book.create_sheet('结论明细')
+    fields=sorted({k for i in projection['items'] for f in (i.get('result') or {}).get('findings',[]) for k in f})
+    append(details,['对象序号',*fields])
+    audit=book.create_sheet('工具与引用'); append(audit,['对象序号','工具调用','真实交付'])
+    for i in projection['items']:
+        append(records,[i['item_index']+1,i.get('group_key'),i['row_indices'],i['status'],i.get('error_code')])
+        for f in (i.get('result') or {}).get('findings',[]): append(details,[i['item_index']+1,*[f.get(k) for k in fields]])
+        append(audit,[i['item_index']+1,i.get('tool_calls',[]),i.get('deliveries',[])])
+    totals=book.create_sheet('统计'); append(totals,['状态','数量'])
+    for key,count in projection['counts'].items(): append(totals,[key,count])
+    return finish_workbook(book)

@@ -201,7 +201,7 @@ class GuidelineDelivery:
 
 def bind_guideline_delivery(*, registry, run_id: str, item_key: str,
                             source_ref: str, delivered_text: str,
-                            allowed_document_ids: frozenset[str], citation_id: str = '') -> GuidelineDelivery:
+                            allowed_document_ids: frozenset[str], citation_id: str = '', generic: bool = False) -> GuidelineDelivery:
     """Host-only; catalogue entries/parent context cannot extend a receipt."""
     receipt = registry.get(source_ref)
     if (not run_id or not item_key or registry.run_id != run_id or receipt is None
@@ -211,7 +211,7 @@ def bind_guideline_delivery(*, registry, run_id: str, item_key: str,
             or receipt.retrieval_tier != "canonical"
             or not receipt.parse_run_id or not receipt.projection_id
             or not receipt.page_no or not receipt.excerpt
-            or receipt.document_name in load_content()["excluded_sources"]):
+            or (not generic and receipt.document_name in load_content()["excluded_sources"])):
         raise TableReviewProtocolError("guideline_receipt_identity_invalid")
     if (not isinstance(delivered_text, str) or not delivered_text.strip()
             or _normalized(delivered_text) not in _normalized(receipt.excerpt)):
@@ -219,7 +219,7 @@ def bind_guideline_delivery(*, registry, run_id: str, item_key: str,
     return GuidelineDelivery(run_id, item_key, registry.registry_id, source_ref, delivered_text, citation_id)
 
 
-def render_guideline_passages(*, registry, run_id, item_key, hits, allowed_document_ids, max_chars):
+def render_guideline_passages(*, registry, run_id, item_key, hits, allowed_document_ids, max_chars, generic=False):
     """Label only returned, receipt-covered text; truncate between whole entries.
 
     The exact JSON objects rendered here are checked again in the final judge
@@ -230,7 +230,7 @@ def render_guideline_passages(*, registry, run_id, item_key, hits, allowed_docum
         ref, text = hit['source_ref'], hit['excerpt']
         try:
             bind_guideline_delivery(registry=registry, run_id=run_id, item_key=item_key,
-                source_ref=ref, delivered_text=text, allowed_document_ids=allowed_document_ids)
+                source_ref=ref, delivered_text=text, allowed_document_ids=allowed_document_ids, generic=generic)
         except TableReviewProtocolError:
             continue
         receipt = registry.get(ref)

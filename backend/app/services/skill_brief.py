@@ -14,7 +14,7 @@ from copy import deepcopy
 OBJECTS = (
     ("single", "检查一次住院", "围绕一个患者的一次住院，逐项检查。", "encounter"),
     ("batch", "检查一批住院", "按同一套要求逐份检查，再汇总。", "list<encounter>"),
-    ("table", "核对独立表格", "检查表本身，也可以与另一张表比对。", "file"),
+    ("table", "核对独立表格", "按你的说明逐行或按分组键审核表格，汇总并导出。", "file"),
     ("question", "回答资料里的问题", "从你指定的资料里找答案，说明出处。", "text"),
     ("document", "整理文档", "把文档整理成你需要的内容。", "file"),
 )
@@ -88,6 +88,9 @@ def options_from_catalog(catalog):
         entry = next((e for e in catalog["entries"] if e["id"] == "input." + input_type), None)
         available = bool(entry and entry.get("selectable"))
         note = "" if available else "当前账号没有可用的处理路径。"
+        if key == "table":
+            available = available and all(any(n.get("selectable") and n.get("type")==kind for n in catalog.get("nodes",[])) for kind in ("start_input","table_prepare","iteration","llm","table_review_result","output"))
+            note = "上传CSV/XLSX，确认列对应和分组键，按你的说明逐对象审核并导出Excel。" if available else "当前账号的表格处理步骤尚未开放。"
         if key == "single":
             available = available and any(t.get("selectable") for t in catalog.get("templates", []) if t.get("id") == "check_one_record")
             if not available:
@@ -113,13 +116,15 @@ def options_from_catalog(catalog):
 def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collections=None, original_text=None):
     if not raw_text.strip() and choices["object"] != "batch":
         raise ValueError("请先写下你的需求。")
-    route_type = "workflow" if choices.get("multiple_steps") or choices["object"] == "batch" else "skill"
+    route_type = "workflow" if choices.get("multiple_steps") or choices["object"] in ("batch","table") else "skill"
     option = next((o for o in options_from_catalog(catalog)["objects"] if o["id"] == choices["object"]), None)
     gaps, refs, bindings = [], [], []
     if not option or not option["available"]:
         gaps.append(dict(point_ids=[], message=(option or {}).get("note", "请选择处理对象。")))
     if route_type == "workflow" and choices["object"] != "batch" and not options_from_catalog(catalog)["workflow_available"]:
         gaps.append(dict(point_ids=[], message="当前账号没有可用的多步骤流程路径。"))
+    if choices["object"] == "table" and choices["result"] != "json":
+        gaps.append(dict(point_ids=[], message="表格审核提供逐对象结构化结论与Excel导出，请选择结构化结果。"))
     if choices["object"] == "single":
         route_type = "skill"
         if choices["result"] != "report" or choices["source"] != "records" or choices.get("multiple_steps"):
@@ -139,6 +144,11 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
                      for k in ("skill_id", "skill_version_id"))), None)
         if not child:
             gaps.append(dict(point_ids=[], message="请先选择已发布的单份检查。没有合适版本时，请先创建单份、试跑、核对并发布，再回来选择。"))
+    elif choices["object"] == "table":
+        if choices["source"] not in ("runtime","bound"):
+            gaps.append(dict(point_ids=[],message="审核表格在运行时上传；判断依据可在下方绑定。"))
+        if choices["result"] not in ("json","file"):
+            gaps.append(dict(point_ids=[],message="表格审核提供结构化结果和Excel，请选择对应结果。"))
     elif choices["source"] == "records":
         gaps.append(dict(point_ids=[], message="病历中心用于住院检查；表格和文档请使用独立资料。"))
     if choices["source"] == "undecided":
@@ -239,6 +249,11 @@ def executable_prompts(candidate):
         return [(f"skill_spec.{key}", spec, key)]
     graph = (candidate.get("workflow_spec") or {}).get("workflow_definition") or {}
     nodes = graph.get("nodes") or []
+    from app.services.user_table_review import qualified_definition, ITERATION_ID
+    if qualified_definition(graph):
+        loop=next(n for n in nodes if n['id']==ITERATION_ID)
+        judge=next(n for n in loop['config']['body']['nodes'] if n['id']=='judge')
+        return [('workflow_spec.workflow_definition.review_objects.judge.prompt_template',judge['config'],'prompt_template')]
     # Only steps on a start -> output path qualify. A detached or dead node is
     # not evidence that the runtime will ever see these requirements.
     edges = graph.get("edges") or []
@@ -305,6 +320,20 @@ def choice_errors(brief, candidate):
     """Selection is a binding contract, not advice the model can silently drop."""
     ch = brief["choices"]
     errors = []
+    if ch["object"] == "table":
+        from app.services.user_table_review import qualified_definition
+        graph=(candidate.get('workflow_spec') or {}).get('workflow_definition') or {}
+        if ch.get('result','json')!='json' or candidate.get('object_type')!='workflow' or not qualified_definition(graph):
+            return ['brief_route_changed','brief_result_not_connected']
+        from app.services.user_table_review import ITERATION_ID
+        body=next(n for n in graph['nodes'] if n['id']==ITERATION_ID)['config']['body']['nodes']
+        scopes=[s for n in body if n['type']=='knowledge_retrieval' for s in n['config']['scope_refs']]
+        if any({'kind':'collection','id':r['collection_id']} not in scopes for r in brief.get('collection_refs',[])):
+            errors.append('brief_source_not_connected')
+        chosen={(r.get('file_id'),r.get('role')) for r in brief.get('resource_refs',[])}
+        attached={(r.get('file_id'),r.get('role')) for r in candidate.get('resources',[])}
+        if not chosen <= attached: errors.append('brief_source_not_connected')
+        return errors
     if ch["object"] == "batch":
         return [] if batch_target(brief, candidate) else ["brief_route_changed", "brief_result_not_connected"]
     needs_runtime_input = ch["object"] in ("single", "question") or ch["source"] == "runtime"

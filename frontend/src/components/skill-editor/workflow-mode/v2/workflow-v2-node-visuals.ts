@@ -39,6 +39,8 @@ export const NODE_VISUALS: Record<WorkflowV2NodeType, { icon: LucideIcon; tone: 
   merge: { icon: GitMerge, tone: "border-warning-border bg-warning-bg text-warning-fg" },
   iteration: { icon: Repeat, tone: "border-warning-border bg-warning-bg text-warning-fg" },
   external_action: { icon: Globe, tone: "border-primary/30 bg-primary/5 text-primary" },
+  table_prepare: { icon: FileText, tone: "border-border-faint bg-secondary text-foreground" },
+  table_review_result: { icon: ScanSearch, tone: "border-success-border bg-success-bg text-success-fg" },
   output: { icon: FileOutput, tone: "border-warning-border bg-warning-bg text-warning-fg" },
 };
 

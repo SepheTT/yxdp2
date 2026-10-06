@@ -248,6 +248,10 @@ function NodeForm(props: Props) {
   const set = (next: Record<string, unknown>) => onChange(patch(node, next));
 
   switch (node.type) {
+    case "table_prepare":
+      return <p className="text-sm text-muted-foreground">运行时上传审核表，确认列对应和分组键；此步骤保留平台的文件与对象校验。</p>;
+    case "table_review_result":
+      return <p className="text-sm text-muted-foreground">核验本对象真实返回的依据原文；缺依据、引用未核实的判断列为需人工。业务判断请在生成步骤说明。</p>;
     case "start_input": {
       const fields = config<Array<Record<string, unknown>>>(node, "fields", []);
       return (

@@ -37,7 +37,7 @@ def authorize(conn, run_id, user_id):
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
     row, marker = marker_for(conn, run_id)
-    if not marker or marker.get('kind') != PROFILE:
+    if not marker or marker.get('kind') not in (PROFILE,'user_table_review/v1'):
         raise HTTPException(409, 'TABLE_REVIEW_REQUIRED')
     if row['user_id'] != actor.user_id and actor.role != 'admin':
         raise HTTPException(403, 'TABLE_REVIEW_ACCESS_DENIED')
@@ -51,12 +51,17 @@ def read_access(conn, run_id, user_id):
         return False, None
     try:
         authorize(conn, run_id, user_id)
-        read_material(conn, marker['inputs'], user_id, marker)
+        if marker['kind']=='user_table_review/v1':
+            from app.services.user_table_review import read_material as read_user_material
+            if digest(read_user_material(conn,marker['inputs'],user_id)) != marker['material_hash']:
+                raise ValueError('table_changed')
+        else:
+            read_material(conn, marker['inputs'], user_id, marker)
         from app.services.general_workflow_v2_service import DbDependencyResolver
         from app.services.patient_record_run_context import load_user
         actor = load_user(conn, user_id)
         resolver = DbDependencyResolver(conn, user_id=user_id, is_admin=actor.role == 'admin')
-        for source in marker['sources']:
+        for source in marker.get('sources',[]):
             resolver._readable_document(source['doc_id'])
     except (HTTPException, ValueError, NodeFailure, DependencyUnavailable):
         return True, 'TABLE_REVIEW_ACCESS_DENIED'
@@ -591,6 +596,9 @@ def invoke_model(ctx, invoke):
 
 
 def continue_table(conn, run_id, *, user_id):
+    _, marker = authorize(conn,run_id,user_id)
+    if marker['kind']=='user_table_review/v1':
+        raise HTTPException(409,'USER_TABLE_NEW_RUN_REQUIRED')
     from app.services import general_task_service as tasks
     from app.services.batch_check_service import recently_active
     tasks._ensure_skill_runs_create_accept()
@@ -647,6 +655,9 @@ def continue_table(conn, run_id, *, user_id):
 
 def summary(conn, run_id, *, user_id):
     row, marker = authorize(conn, run_id, user_id)
+    if marker['kind']=='user_table_review/v1':
+        from app.services.user_table_review import summary as user_summary
+        return user_summary(conn,run_id,user_id=user_id)
     _, error = read_access(conn, run_id, user_id)
     if error:
         raise HTTPException(403, error)

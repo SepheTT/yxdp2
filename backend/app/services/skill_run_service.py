@@ -425,6 +425,9 @@ def get_run_config_v2(
 
     from app.services.ppi_review_workflow import qualified_definition, PROFILE
     table_profile = PROFILE if version and qualified_definition(loads_json(version.get('compiled_dsl_json'), {})) else None
+    from app.services.user_table_review import qualified_definition as user_table_definition, PROFILE as USER_TABLE_PROFILE
+    if version and user_table_definition(loads_json(version.get('compiled_dsl_json'),{})):
+        table_profile=USER_TABLE_PROFILE
 
     return {
         "skill_id": skill["skill_id"],

@@ -85,7 +85,7 @@ export function CapabilityAuthoringShell({ onChooseClinical }: { onChooseClinica
     if (choices.multiple_steps && !workflowAvailable) { setError(WORKFLOW_ENTRY_DISABLED_TEXT); return; }
     setBusy("review"); setError(null);
     try {
-      const next = await createGeneralAuthoringSession({ request_id: newRequestId(), object_type: choices.object === "batch" || choices.multiple_steps ? "workflow" : "skill", operation: "create",
+      const next = await createGeneralAuthoringSession({ request_id: newRequestId(), object_type: choices.object === "batch" || choices.object === "table" || choices.multiple_steps ? "workflow" : "skill", operation: "create",
         description, brief_choices: { ...choices, object: choices.object }, resources: choices.source === "bound" ? resources : [],
         ...(choices.source === "bound" && collectionsSupported && collectionIds.length ? { collections: authoringCollectionPayload(collectionIds) } : {}),
       });

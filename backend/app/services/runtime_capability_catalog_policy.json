@@ -9310,9 +9310,9 @@
       "verdict": "canonical"
     },
     {
-      "binding_scope": "support",
-      "canonical_ref": "source.input_value_types/input:file",
-      "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
+      "binding_scope": "implementation",
+      "canonical_ref": "input.file",
+      "decision_ref": "tasks/platform-capability/prompts/user-table-review-route.report.md; user-authorized-2026-10-07",
       "excluded_reason": null,
       "source_key": {
         "contract_revision": null,
@@ -13355,6 +13355,9 @@
     "input.encounter": {
       "scope": "implementation"
     },
+    "input.file": {
+      "scope": "implementation"
+    },
     "input.list<encounter>": {
       "scope": "implementation"
     },
@@ -13689,9 +13692,6 @@
       "scope": "support"
     },
     "source.input_value_types/input:enum": {
-      "scope": "support"
-    },
-    "source.input_value_types/input:file": {
       "scope": "support"
     },
     "source.input_value_types/input:list<file>": {
