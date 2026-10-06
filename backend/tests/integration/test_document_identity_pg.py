@@ -167,7 +167,7 @@ class IdentityPgTests(unittest.TestCase):
         self.conn.commit()
         before=self.conn.execute('SELECT * FROM kb_documents').fetchone()
         output=Path('.codex-out')/('candidate-test-'+uuid.uuid4().hex+'.json')
-        spec=importlib.util.spec_from_file_location('identity_preview_script',Path('scripts/document_identity_candidates.py'))
+        spec=importlib.util.spec_from_file_location('identity_preview_script',Path(__file__).resolve().parents[3]/'scripts'/'document_identity_candidates.py')
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         dsn=make_conninfo(os.environ['TEST_PG_DSN'],options='-csearch_path='+self.schema)
         try:
