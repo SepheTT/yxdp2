@@ -179,6 +179,10 @@ class BriefTests(TestCase):
             self.store.create_session(user_id='u1', request_id='req_testtest', session=s)
 
     def test_confirm_build_uses_existing_validator_and_retains_prompt(self):
+        from dataclasses import replace
+        from app.core.config import get_settings
+        self.enterContext(patch('app.services.runtime_capability_catalog_service.get_settings',
+            return_value=replace(get_settings(), feature_general_engine=True, deep_agent_tool_runtime_enabled=True)))
         from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
         real_catalog = build_runtime_capability_catalog(None, user_id='u1', role='member')
         b = make_brief(self.brief['raw_text'], choices(), real_catalog)
@@ -190,10 +194,10 @@ class BriefTests(TestCase):
              patch('app.services.general_authoring_session_service.route_provenance', return_value=self.session['authoring_model_provenance']), \
              patch('app.services.general_authoring_session_service._run_skill_turn', return_value=(_skill_snapshot(), '已生成', [])) as build:
             s = confirm_brief(None, session_id='gas_test', payload=payload, user_id='u1', is_admin=False, store=self.store, llm_client=MagicMock())
-        build.assert_called_once()
+        build.assert_not_called()
         self.assertEqual(s['revision'], 1)
         self.assertEqual(s['validation']['blocking'], [])
-        self.assertIn(self.brief['raw_text'], s['current']['skill_spec']['prompt_template'])
+        self.assertIn(self.brief['raw_text'], s['current']['skill_spec']['system_prompt'])
         self.assertEqual(s['coverage']['structural_check'], 'passed')
         self.assertEqual(s['coverage']['semantic_review_state'], 'needs_human')
 

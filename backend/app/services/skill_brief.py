@@ -273,6 +273,37 @@ def retained_block(brief):
     return "\n\n【用户已确认的专业要求，逐项保留，不补专业判断】\n" + brief["raw_text"] + "\n【用户要求结束】"
 
 
+def can_build_question_candidate(session):
+    """Only the confirmed, single text-in/text-out creation combination."""
+    brief = session.get("brief") or {}
+    choices = brief.get("choices") or {}
+    return (session.get("operation") == "create" and session.get("object_type") == "skill"
+            and choices.get("object") == "question" and choices.get("result") == "text"
+            and choices.get("source") in ("runtime", "bound") and not choices.get("multiple_steps"))
+
+
+def build_question_candidate(session):
+    """Compile the active host-tool runtime without a model-generated graph.
+
+    Resources still pass the session ACL/catalog validator and the ordinary
+    Apply binding owner. This is a composition, not a new runtime or template.
+    """
+    if not can_build_question_candidate(session):
+        raise ValueError("brief_route_changed")
+    assert_confirmed(session)
+    return dict(object_type="skill", display_name="资料问答", description="按用户要求处理每次输入的文字，依据已绑定资料回答。",
+        skill_spec=dict(runtime_mode="deep_agent", execution_protocol="tool_runtime_v1",
+            input_schema=dict(source="prompt_editor", fields=[dict(key="question", label="本次输入文字", type="text", required=True)]),
+            output_schema=dict(source="prompt_editor", fields=[], result_contract=dict(kind="text", description="页面文字回答")),
+            system_prompt="按用户已确认的要求处理本次输入文字。\n"
+                "需要资料依据时，使用平台提供的工具检索已绑定资料，说明实际返回的出处。"
+                "未绑定资料或返回内容不足时，明确列出缺口，不把常识或输入当成已核实依据；判断待人工核对。"
+                + retained_block(session["brief"]),
+            evidence_required=True, tool_runtime_tools=["search_skill_kb"],
+            bundle_files=[dict(path="references/method.md", content=retained_block(session["brief"]))]),
+        resources=deepcopy(session.get("resources") or []), environment_requirements=[], open_questions=[])
+
+
 def bind_requirements(candidate, brief):
     candidate = deepcopy(candidate)
     if brief["choices"]["object"] == "batch":

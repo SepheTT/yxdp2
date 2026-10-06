@@ -75,6 +75,8 @@ def resolve_authoring_route(conn) -> Any:
 def route_identity(conn, resolved: Any) -> dict[str, Any]:
     """Return a credential-free identity whose fingerprint ignores global config churn."""
 
+    if resolved is None:
+        raise ProviderNotConfigured("route_unavailable")
     technical = qualification_model_configuration_fingerprint(
         conn,
         provider_id=str(resolved.provider_id or ""),

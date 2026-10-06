@@ -3115,9 +3115,9 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
             policy = {}
     execution_protocol = str(version.get("execution_protocol") or "code_block_v1").strip()
 
-    # Patient-record tools execute in the host; Tool Runtime starts a sandbox
+    # Patient-record tools and bound-KB search execute in the host; Tool Runtime starts a sandbox
     # lazily only if a sandbox tool is dispatched. Do not require Docker merely
-    # to apply a record-reading candidate. Script/code/Node requirements still
+    # to apply a record-reading or knowledge-only candidate. Script/code/Node requirements still
     # use the original sandbox preflight, including for encounter skills.
     host_record_runtime = False
     input_schema = loads_json(version.get("input_schema_json"), {})
@@ -3146,7 +3146,7 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
             has_scripts = bool(bundle_root and (Path(bundle_root) / "scripts").is_dir()
                                and any((Path(bundle_root) / "scripts").rglob("*")))
             host_record_runtime = bool(
-                declared and set(declared["enabled_tools"]) & PATIENT_RECORD_TOOL_NAMES
+                declared and set(declared["enabled_tools"]) & (PATIENT_RECORD_TOOL_NAMES | {"search_skill_kb"})
                 and not _referenced_skill_scripts(version.get("logic_notes"))
                 and not has_scripts
                 and not any(cap in {"code_execution", "node_runtime"} or str(cap).startswith("script:")
