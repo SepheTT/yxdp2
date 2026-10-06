@@ -175,9 +175,10 @@ class LabelReader:
         from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, fetch_evidence
         from app.services.document_retrieval_projection_service import chunk_text_hash
         from app.services.document_identity_extractor import load_document, snapshot, digest
-        # Lock the card and backing file in the existing host transaction; a card
-        # edit, replacement or activation cannot race the read/receipt mint.
-        live = load_document(self.conn, doc['doc_id'], lock=True)
+        # Share card/file locks across run readers and FK references. Preserve
+        # the read/receipt consistency against edits, replacement or activation
+        # without making concurrent child checks wait for another host run.
+        live = load_document(self.conn, doc['doc_id'], lock='share')
         if cards.qualifies(live) or live['identity_card_revision'] != doc['card_revision'] or digest(live['identity_card_json']) != doc['card_hash'] or snapshot(live) != doc['source_snapshot']:
             raise ValueError('label_source_changed')
         with cards._host_read(self.run_id, self.actor):
