@@ -1,3 +1,4 @@
+from tests.support.document_source_qualification import mock_current_sources
 """Offline regression: local test PostgreSQL only; no model/provider calls."""
 import time
 from dataclasses import replace
@@ -101,6 +102,9 @@ class DeadlineCompositionTests(unittest.TestCase):
         conn.execute('ROLLBACK TO SAVEPOINT document_retrieval_deadline_1')
 
 class RetrievalTelemetryTests(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     def test_skipped_semantic_is_not_qdrant_timeout(self):
         tags = gateway._deadline_limitations('lexical_sql', {'semantic_attempted':False})
         self.assertIn('semantic_not_attempted_deadline', tags)

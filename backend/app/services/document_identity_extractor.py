@@ -12,7 +12,7 @@ from functools import lru_cache
 from app.retrieval.linearrag.medical_ner import _load_dictionary_sections
 from app.services.document_retrieval_projection_service import chunk_text_hash
 
-EXTRACTOR_VERSION = 'document_identity/v2'
+EXTRACTOR_VERSION = 'document_identity/v3'
 PRODUCT_FIELDS = ('generic_name', 'brand_name', 'manufacturer', 'marketing_authorization_holder',
                   'ingredient_qualifier', 'dosage_form', 'specifications', 'approval_number', 'revision_date')
 
@@ -27,7 +27,7 @@ def snapshot(row):
 
 
 def load_document(conn, doc_id, *, lock=False):
-    row = fetch_one(conn, '''SELECT d.*, f.file_sha256 FROM kb_documents d
+    row = fetch_one(conn, '''SELECT d.*, f.file_sha256, to_jsonb(f)->>'original_name' AS source_filename FROM kb_documents d
         LEFT JOIN files f ON f.file_id=d.source_file_id WHERE d.doc_id=%s''' + (' FOR UPDATE OF d' if lock else ''), (doc_id,))
     if not row:
         raise ValueError('IDENTITY_DOCUMENT_NOT_FOUND')
@@ -245,6 +245,40 @@ def _tags(card, text, spans, sections, row, is_label):
             card['issues'].append(field+'_unknown')
 
 
+def classify_title(row):
+    title = row['doc_title']
+    if re.search(r'平台.*(?:参考依据|样板)|表格批量规则筛查参考依据', title, re.I):
+        return 'other', 'platform_internal_candidate'
+    if re.search(r'部门规章|管理办法|国家基本药物目录', title):
+        return 'policy', None
+    if re.search(r'共识|consensus', title, re.I):
+        return 'consensus', None
+    if re.search(r'指南|guideline', title, re.I):
+        return 'guideline', None
+    if re.search(r'说明书|\blabel\b|prescribing', title, re.I):
+        return 'drug_label', None
+    return row['doc_type'], None
+
+
+def title_years(row):
+    found = []
+    for field in ('doc_title', 'source_filename'):
+        title = row.get(field) or ''
+        for m in re.finditer(r'(?<!\d)((?:19|20)\d{2})(?!\d)', title):
+            found.append((int(m[1]), dict(source='title' if field == 'doc_title' else 'filename',
+                field=field, value=title, char_start=m.start(1), char_end=m.end(1))))
+    return found
+
+
+def _title_publication(card, row):
+    years = title_years(row)
+    if len({y for y, _ in years}) == 1:
+        card['publication_year'] = years[0][0]
+        card['provenance']['publication_year'] = years[0][1]
+    elif years:
+        card['issues'].append('ambiguous_publication_year')
+
+
 def _publication(card, text, spans, row):
     end = _front_range(text, spans)
     front = text[:end]
@@ -262,11 +296,21 @@ def _publication(card, text, spans, row):
     years += list(re.finditer(r'(?m)^([^\n]{0,60}(?:杂志|学报|Journal)[^\n]{0,60}?)\b((?:19|20)\d{2})\s*[,，;；]\s*\d+\s*[(（]', front, re.I))
     year_values = [(m[2] if m.lastindex == 2 else m[1], m.start(2) if m.lastindex == 2 else m.start(1),
                     m.end(2) if m.lastindex == 2 else m.end(1)) for m in years]
-    if len({v[0] for v in year_values}) == 1:
-        value, a, b = year_values[0]
-        _store(card, 'publication_year', int(value), spans, a, b, row)
-    elif year_values:
+    title_values = title_years(row)
+    all_years = {int(v[0]) for v in year_values} | {y for y, _ in title_values}
+    card['publication_year'] = None
+    card['provenance'].pop('publication_year', None)
+    if len(all_years) == 1:
+        if title_values:
+            card['publication_year'] = title_values[0][0]
+            card['provenance']['publication_year'] = title_values[0][1]
+        else:
+            value, a, b = year_values[0]
+            _store(card, 'publication_year', int(value), spans, a, b, row)
+    elif all_years:
         card['issues'].append('ambiguous_publication_year')
+        if title_values and year_values:
+            card['issues'].append('title_body_publication_year_conflict')
     publishers = list(re.finditer(r'(?:发布机构|发行者|发布单位|出版单位|出版社|版权所有)\s*[:：]\s*([^\n【]+)', front))
     values = {m[1].strip() for m in publishers}
     if len(values) == 1:
@@ -287,12 +331,17 @@ def extract(row, chunks):
         publication_year=None, publisher=None, authority_level='unknown', applicable_departments=[], diseases=[], drugs=[],
         product={k: [] if k == 'specifications' else None for k in PRODUCT_FIELDS},
         sections=[], provenance={}, issues=[])
+    category, issue = classify_title(row)
+    card['proposed_changes']['doc_type'] = category
+    if category != row['doc_type']:
+        card['provenance']['proposed_changes.doc_type'] = dict(source='title', value=row['doc_title'])
+    if issue:
+        card['issues'].append(issue)
+    _title_publication(card, row)
     if not row.get('active_parse_run_id') or not row.get('active_retrieval_projection_id') or not chunks:
         card['issues'].append('canonical_source_unavailable')
         return card
-    is_label = row['doc_type'] == 'drug_label' or bool(re.search(r'说明书|label|prescribing', row['doc_title'], re.I))
-    if is_label:
-        card['proposed_changes']['doc_type'] = 'drug_label'
+    is_label = category == 'drug_label'
     if any(not isinstance(h.get('text'), str) for h in chunks):
         card['issues'].append('projection_evidence_text_missing')
         return card

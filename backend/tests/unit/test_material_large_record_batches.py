@@ -255,7 +255,7 @@ class LargeRecordTests(unittest.TestCase):
         from app.services.material_blocks.assembly import DeliverySet
         self.rows = self.rows[:100]
         for n, row in enumerate(self.rows):
-            row.update(name='头孢噻肟', frequency='bid', start_time='2026-01-01 00:00',
+            row.update(name='头孢曲松', frequency='bid', start_time='2026-01-01 00:00',
                 stop_time=(datetime(2026,1,1)+timedelta(days=n+1)).strftime('%Y-%m-%d %H:%M'))
             source = self.sources[f'synthetic-{n}']
             text = f"头孢噻肟 1 mg bid {row['start_time']} {row['stop_time']}"
@@ -351,7 +351,7 @@ class LargeRecordTests(unittest.TestCase):
 
     def test_batch_scope_screening_without_math_uses_confirmed_requirement(self):
         self.rows = self.rows[:100]
-        names = ('注射用奥美拉唑钠', '头孢噻肟', '新药注射液')
+        names = ('注射用奥美拉唑钠', '头孢曲松', '新药注射液')
         statuses = ('outside_scope', 'in_scope', 'undetermined')
         for n, row in enumerate(self.rows):
             row['name'] = names[n%3]

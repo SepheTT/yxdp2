@@ -11,6 +11,7 @@ export type BatchItem = BatchResource & {
   execution_status: string; status: 'success' | 'not_applicable' | 'partial' | 'not_completed' | 'failed' | 'not_run';
   report_url: string | null; issue_count: number | null; blocked_issue_count: number | null;
   not_checked_count: number | null; analysis_completion: string | null; ledger_status: string | null;
+  class_confirmation_count?: number | null;
   expected_complete: boolean | null; record_evidence_status: string | null; basis_status: string | null;
   clinical_review_status: string | null; safe_reason: string | null; issues: BatchIssue[];
 };

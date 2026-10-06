@@ -106,17 +106,18 @@ KB_VERSION_PAIR_BATCH_SIZE = 64
 
 def _resolve_kb_version_scope(conn: Any, doc_ids: list[str]):
     from app.services.document_version_scope_service import resolve_document_version_scope
+    from app.services.document_source_version_service import _HISTORY_CONTEXT
 
     if not doc_ids:
         from app.services.document_version_scope_service import DocumentVersionScope
 
         return DocumentVersionScope()
     if conn is not None:
-        return resolve_document_version_scope(conn, doc_ids)
+        return resolve_document_version_scope(conn, doc_ids, historical_doc_ids=_HISTORY_CONTEXT.get())
     from app.core.database import get_conn
 
     with get_conn() as owned:
-        return resolve_document_version_scope(owned, doc_ids)
+        return resolve_document_version_scope(owned, doc_ids, historical_doc_ids=_HISTORY_CONTEXT.get())
 
 
 def _pair_batches(pairs: tuple[tuple[str, str], ...]) -> list[list[tuple[str, str]]]:
@@ -466,6 +467,10 @@ def search_document_source_hybrid(
     return _merge_hybrid_hits(lexical, semantic, top_k=top_k), semantic_meta
 
 
+from app.services.document_source_version_service import source_qualified_retrieval
+
+
+@source_qualified_retrieval
 def search_kb_hybrid(
     *,
     query: str,
@@ -971,6 +976,7 @@ def enrich_kb_search_hits(
     return enriched
 
 
+@source_qualified_retrieval
 def search_kb_linearrag_with_meta(
     *,
     query: str,

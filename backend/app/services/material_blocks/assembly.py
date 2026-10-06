@@ -49,6 +49,9 @@ def compact_medication(row):
 def model_medication(row):
     """Project after host arithmetic; vocabulary coverage is not record coverage."""
     item = deepcopy(row)
+    if item.get('scope_screen'):
+        item['scope_screen'] = {k:v for k,v in item['scope_screen'].items()
+                                if k in ('status', 'requirement', 'scope_classes', 'drug_classes', 'reason')}
     terminology = item.get('terminology')
     if not terminology:
         return item  # Legacy packets have no vocabulary state to disambiguate.
@@ -114,9 +117,11 @@ class DeliverySet:
                 # Same L3 ranges, but never register references as KB content.
             self.receive('material', material)
             if material['block_id'] == 'record.medications':
+                items = [{**i, **({'scope_screen': deepcopy(self.expected[i['entry_id']]['scope_screen'])}
+                         if self.expected.get(i['entry_id'], {}).get('scope_screen') else {})} for i in material['items']]
                 self.receive('patient_record_medication_list', dict(ok=True,
                     **{k:self.context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')},
-                    items=material['items']))
+                    items=items))
             for item in material['items']:
                 if item.get('fact_id') and item.get('record_refs'):
                     self.facts[item['fact_id']] = {k:item[k] for k in ('fact_id','dimension','record_refs')}

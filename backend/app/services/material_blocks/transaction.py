@@ -1,21 +1,26 @@
 """Planned material reads and report gates share the host's freeze transaction."""
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from contextvars import ContextVar
+import time
 
 from psycopg.errors import LockNotAvailable
 
 HOST_CONNECTION = ContextVar('patient_record_material_host_connection', default=None)
+CANCELLED = ContextVar('patient_record_material_cancelled', default=lambda: False)
 LOCK_WAIT_MS = 1000
 
 
 @contextmanager
-def material_connection_scope(conn):
+def material_connection_scope(conn, cancelled=None):
     """Select the host connection without owning its transaction lifecycle."""
     token = HOST_CONNECTION.set(conn)
+    cancel_token = CANCELLED.set(cancelled) if cancelled is not None else None
     try:
         yield
     finally:
         HOST_CONNECTION.reset(token)
+        if cancel_token is not None:
+            CANCELLED.reset(cancel_token)
 
 
 @contextmanager
@@ -44,15 +49,50 @@ def bounded_lock_wait(conn):
             conn.execute("SELECT set_config('lock_timeout', %s, true)", (f'{wait_ms}ms',))
             yield
             conn.execute("SELECT set_config('lock_timeout', %s, true)", (previous,))
-    except LockNotAvailable as exc:
-        # Fail this encounter check, never turn a failed freeze into evidence
-        # or a successful omission report. No patient text in the error.
-        raise RuntimeError('PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: '
-                           '病历检查等待数据库锁超时（上限1秒，且受剩余运行预算约束）；'
-                           '本项失败，请待并发事务结束后重试') from exc
+    except LockNotAvailable:
+        raise  # The operation wrapper retries after the savepoint rolls back.
+
+
+def retry_locked(conn, operation):
+    """Retry only DB operations, never model calls or the caller's transaction.
+
+    Each failed attempt rolls back all receipt writes in its savepoint. The
+    original run clock is shared by batches; backoff is cancel-aware. Without
+    an active run budget there is no authority to keep retrying indefinitely.
+    """
+    from app.services.material_blocks.run_budget import ACTIVE
+    budget = ACTIVE.get()
+    attempt = 0
+    last_error = None
+    def remaining():
+        return budget.limits['max_run_seconds'] - (budget.clock()-budget.started) if budget else 0
+    def stop_reason():
+        if CANCELLED.get()():
+            return 'cancelled'
+        if remaining() <= 0:
+            return 'time_cap' if budget else 'no_run_budget'
+        return None
+    while True:
+        if attempt:
+            reason = stop_reason()
+            if reason:
+                raise RuntimeError('PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: '
+                    '病历正在被系统整理/占用，请稍后重试；'
+                    f'本项未完成（{reason}；锁等待尝试{attempt}次）') from last_error
+        try:
+            with bounded_lock_wait(conn):
+                return operation()
+        except LockNotAvailable as exc:
+            last_error = exc
+            attempt += 1
+        # Bounded exponential backoff, polling cancellation also during sleep.
+        until = time.monotonic() + min(.1 * 2**min(attempt-1, 4), 1., max(0, remaining()))
+        while time.monotonic() < until and not stop_reason():
+            time.sleep(min(.05, max(0, until-time.monotonic())))
 
 
 def validate_report(conn, *args, **kwargs):
     from app.services import patient_record_result_contract as gate
-    with bounded_lock_wait(conn) if HOST_CONNECTION.get() is conn else nullcontext():
-        return gate.validate_report(conn, *args, **kwargs)
+    if conn is not None and HOST_CONNECTION.get() is conn:
+        return retry_locked(conn, lambda: gate.validate_report(conn, *args, **kwargs))
+    return gate.validate_report(conn, *args, **kwargs)

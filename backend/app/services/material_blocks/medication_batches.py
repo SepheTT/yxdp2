@@ -189,6 +189,7 @@ def run_batches(*, materials, preparation, budget, steps, report_prompt, report_
         delivered = DeliverySet(agent_args['context'])
         delivered.expected = {row['entry_id']: deepcopy(row) for row, _ in pairs}
         delivered.expected_complete = union.expected_complete
+        delivered.scope_universe = union.expected
         delivered.ledger_mode = 'medication_entries'
         prep = Preparation(agent_args['tool_set'].dispatch, child, delivered, plan.get('profiles'),
                            set(agent_args['tool_set'].executors), agent_args['cancelled'])
@@ -214,6 +215,9 @@ def run_batches(*, materials, preparation, budget, steps, report_prompt, report_
                 medication['computed_note'] = global_medications['computed_note']
             from app.services.material_blocks.consistency import prepare_checks
             prepare_checks(batch, plan, agent_args['version_meta'], encounter_medications=global_medications)
+            for item in medication['items']:
+                if item.get('scope_screen'):
+                    delivered.expected[item['entry_id']]['scope_screen'] = deepcopy(item['scope_screen'])
             # Check the actual medicine packet before the old fitter can shed
             # evidence. Oversized groups split, never fail the whole encounter.
             control = dict(instruction=REPORT_INSTRUCTION)

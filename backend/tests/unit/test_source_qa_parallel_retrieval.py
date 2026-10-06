@@ -1,3 +1,4 @@
+from tests.support.document_source_qualification import mock_current_sources
 """No providers: real test PostgreSQL for cancellation; deterministic channel inputs."""
 import json
 import gzip
@@ -16,6 +17,9 @@ from app.retrieval.deadline import RetrievalDeadlineExceeded
 from app.services import document_retrieval_gateway as gw
 
 class ParallelRetrievalTests(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     def run_search(self, **kwargs):
         return stack.search_kb_hybrid(query='问题',doc_ids=['d'],doc_projection_triples=[('d','r','p')],
             query_vector=[.1,.2],query_vector_is_authoritative=True,parallel_retrieval=True,
@@ -29,11 +33,11 @@ class ParallelRetrievalTests(unittest.TestCase):
             self.assertEqual(kw['query_vector'],[.1,.2])
             self.assertEqual(kw['scope'].canonical_triples,(('d','r','p'),))
             ready.set();self.assertTrue(release.wait(1))
-            return [{'chunk_id':'s','_semantic_score':1}]
+            return [{'doc_id': 'd', 'chunk_id':'s','_semantic_score':1}]
         def lexical(*args, **kw):
             self.assertEqual(threading.get_ident(),caller);self.assertIs(kw['conn'],conn)
             self.assertTrue(ready.wait(1));release.set()
-            return [{'chunk_id':'l','_lexical_score':1}]
+            return [{'doc_id': 'd', 'chunk_id':'l','_lexical_score':1}]
         with patch.object(stack,'_grouped_lexical_candidates',side_effect=lexical),patch.object(stack,'_grouped_semantic_candidates',side_effect=semantic),patch.object(stack,'enrich_kb_search_hits',side_effect=lambda c,h,**k:h):
             self.assertEqual({h['chunk_id']for h in self.run_search(conn=conn)}, {'l','s'})
 
@@ -47,7 +51,7 @@ class ParallelRetrievalTests(unittest.TestCase):
             def enrich(c,h,**k):
                 self.assertEqual(c.execute('SELECT 42 AS n').fetchone()['n'],42)
                 return h
-            with patch.object(stack,'_grouped_lexical_candidates',side_effect=lexical),patch.object(stack,'_grouped_semantic_candidates',return_value=[{'chunk_id':'s','_semantic_score':1}]),patch.object(stack,'enrich_kb_search_hits',side_effect=enrich):
+            with patch.object(stack,'_grouped_lexical_candidates',side_effect=lexical),patch.object(stack,'_grouped_semantic_candidates',return_value=[{'doc_id': 'd', 'chunk_id':'s','_semantic_score':1}]),patch.object(stack,'enrich_kb_search_hits',side_effect=enrich):
                 hits=self.run_search(conn=outer,lexical_conn=sql_conn,lexical_deadline_monotonic=cutoff,retrieval_trace=trace)
             self.assertEqual([h['chunk_id']for h in hits],['s'])
             self.assertTrue(trace['lexical_deadline_exceeded']);self.assertIsNone(outer._budget.cancelled_stage)
@@ -55,7 +59,7 @@ class ParallelRetrievalTests(unittest.TestCase):
 
     def test_lexical_failure_keeps_semantic(self):
         trace={}
-        with patch.object(stack,'_grouped_lexical_candidates',side_effect=ValueError('bad SQL')),patch.object(stack,'_grouped_semantic_candidates',return_value=[{'chunk_id':'s','_semantic_score':1}]):
+        with patch.object(stack,'_grouped_lexical_candidates',side_effect=ValueError('bad SQL')),patch.object(stack,'_grouped_semantic_candidates',return_value=[{'doc_id': 'd', 'chunk_id':'s','_semantic_score':1}]):
             self.assertEqual(self.run_search(retrieval_trace=trace)[0]['chunk_id'],'s')
         self.assertEqual(trace['lexical_error'],'ValueError')
 
@@ -64,7 +68,7 @@ class ParallelRetrievalTests(unittest.TestCase):
             with self.subTest(error=type(error).__name__):
                 trace={}
                 with self.assertLogs(stack.logger, level="ERROR") if isinstance(error, ValueError) else self.assertNoLogs(stack.logger, level="ERROR") as captured:
-                    with patch.object(stack,"_grouped_lexical_candidates",side_effect=error),patch.object(stack,"_grouped_semantic_candidates",return_value=[{"chunk_id":"s","_semantic_score":1}]):
+                    with patch.object(stack,"_grouped_lexical_candidates",side_effect=error),patch.object(stack,"_grouped_semantic_candidates",return_value=[{'doc_id': 'd', "chunk_id":"s","_semantic_score":1}]):
                         self.assertEqual(self.run_search(retrieval_trace=trace)[0]["chunk_id"],"s")
                 if isinstance(error, ValueError):
                     self.assertEqual(trace["lexical_error"],"ValueError")
@@ -78,13 +82,13 @@ class ParallelRetrievalTests(unittest.TestCase):
 
     def test_semantic_failure_keeps_lexical(self):
         trace={}
-        with patch.object(stack,'_grouped_lexical_candidates',return_value=[{'chunk_id':'l','_lexical_score':1}]),patch.object(stack,'_grouped_semantic_candidates',side_effect=ValueError('network')):
+        with patch.object(stack,'_grouped_lexical_candidates',return_value=[{'doc_id': 'd', 'chunk_id':'l','_lexical_score':1}]),patch.object(stack,'_grouped_semantic_candidates',side_effect=ValueError('network')):
             self.assertEqual(self.run_search(retrieval_trace=trace)[0]['chunk_id'],'l')
         self.assertEqual(trace['semantic_error'],'ValueError')
 
     def test_semantic_timeout_keeps_lexical(self):
         trace={}
-        with patch.object(stack,'_grouped_lexical_candidates',return_value=[{'chunk_id':'l','_lexical_score':1}]),patch.object(stack,'_grouped_semantic_candidates',side_effect=RetrievalDeadlineExceeded('qdrant_query')):
+        with patch.object(stack,'_grouped_lexical_candidates',return_value=[{'doc_id': 'd', 'chunk_id':'l','_lexical_score':1}]),patch.object(stack,'_grouped_semantic_candidates',side_effect=RetrievalDeadlineExceeded('qdrant_query')):
             self.assertEqual(self.run_search(retrieval_trace=trace)[0]['chunk_id'],'l')
         self.assertTrue(trace['qdrant_timed_out'])
 
@@ -94,7 +98,7 @@ class ParallelRetrievalTests(unittest.TestCase):
 
     def test_expired_lexical_skips_sql_but_starts_semantic(self):
         trace={}
-        with patch.object(stack,'_grouped_lexical_candidates') as lex,patch.object(stack,'_grouped_semantic_candidates',return_value=[{'chunk_id':'s','_semantic_score':1}]):
+        with patch.object(stack,'_grouped_lexical_candidates') as lex,patch.object(stack,'_grouped_semantic_candidates',return_value=[{'doc_id': 'd', 'chunk_id':'s','_semantic_score':1}]):
             self.assertEqual(self.run_search(lexical_deadline_monotonic=time.monotonic()-1,retrieval_trace=trace)[0]['chunk_id'],'s')
         lex.assert_not_called();self.assertTrue(trace['lexical_deadline_exceeded'])
 
@@ -106,7 +110,7 @@ class ParallelRetrievalTests(unittest.TestCase):
         self.assertGreater(sem.call_args.kwargs['deadline_monotonic'],cutoff)
 
     def test_authoritative_failed_embedding_does_not_reembed(self):
-        with patch.object(stack,'_grouped_lexical_candidates',return_value=[{'chunk_id':'l'}]),patch.object(vector,'_embed',side_effect=AssertionError('no implicit embedding')):
+        with patch.object(stack,'_grouped_lexical_candidates',return_value=[{'doc_id': 'd', 'chunk_id':'l'}]),patch.object(vector,'_embed',side_effect=AssertionError('no implicit embedding')):
             hits=stack.search_kb_hybrid(query='x',doc_ids=['d'],doc_projection_triples=[('d','r','p')],parallel_retrieval=True,query_vector=None,query_vector_is_authoritative=True,query_embedding_status='error',semantic_enabled=False,deadline_monotonic=time.monotonic()+2)
         self.assertEqual(hits[0]['chunk_id'],'l')
 
@@ -116,7 +120,7 @@ class ParallelRetrievalTests(unittest.TestCase):
             done.wait(1);kw['retrieval_trace']['late']=True;return []
         start=time.monotonic()
         try:
-            with patch.object(stack,'_grouped_lexical_candidates',return_value=[{'chunk_id':'l'}]),patch.object(stack,'_grouped_semantic_candidates',side_effect=sem):
+            with patch.object(stack,'_grouped_lexical_candidates',return_value=[{'doc_id': 'd', 'chunk_id':'l'}]),patch.object(stack,'_grouped_semantic_candidates',side_effect=sem):
                 stack.search_kb_hybrid(query='x',doc_ids=['d'],doc_projection_triples=[('d','r','p')],query_vector=[1],query_vector_is_authoritative=True,parallel_retrieval=True,deadline_monotonic=start+.08,retrieval_trace=trace)
             self.assertLess(time.monotonic()-start,.5)
         finally:done.set()
@@ -135,6 +139,9 @@ class ParallelRetrievalTests(unittest.TestCase):
                 self.assertEqual([x['chunk_id']for x in parallel],row['expected_ids'])
 
 class GatewayPartialChannelTests(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     def test_real_table_hydration_survives_lexical_deadline(self):
         from app.services.document_version_scope_service import CanonicalDocumentScope, DocumentVersionScope
         scope=gw.ResolvedRetrievalScope(
