@@ -9,6 +9,7 @@ Covers:
 - Fallback to hybrid stability
 """
 from __future__ import annotations
+from tests.support.document_source_qualification import mock_current_sources
 
 import json
 import sys
@@ -379,8 +380,11 @@ class TestQueryRouterNegative(unittest.TestCase):
 
 class TestRouterIntegration(unittest.TestCase):
     """Router gates LinearRAG in search_kb_linearrag_with_meta."""
+    def setUp(self):
+        mock_current_sources(self)
 
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{"chunk_id": "hybrid-1"}])
+
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{'doc_id': 'd1', "chunk_id": "hybrid-1"}])
     def test_generic_query_falls_back_to_hybrid(self, mock_hybrid):
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
@@ -388,7 +392,7 @@ class TestRouterIntegration(unittest.TestCase):
         self.assertTrue(meta["fallback_reason"].startswith("router_rejected:"))
         self.assertEqual([False, True], [call.kwargs["semantic_enabled"] for call in mock_hybrid.call_args_list])
 
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{"chunk_id": "hybrid-1"}])
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{'doc_id': 'd1', "chunk_id": "hybrid-1"}])
     def test_why_query_falls_back(self, mock_hybrid):
         """'为什么用阿司匹林' should fall back — no relation keyword."""
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
@@ -399,7 +403,7 @@ class TestRouterIntegration(unittest.TestCase):
         self.assertTrue(meta["fallback_reason"].startswith("router_rejected:"))
 
     @patch("app.core.database.get_conn")
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{"chunk_id": "hybrid-1"}])
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{'doc_id': 'd1', "chunk_id": "hybrid-1"}])
     @patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({}, None))
     def test_relation_query_activates_linearrag(self, mock_activate, mock_hybrid, mock_conn):
         """'阿司匹林的禁忌' should activate LinearRAG (then fall back due to no entities)."""
@@ -414,7 +418,7 @@ class TestRouterIntegration(unittest.TestCase):
         self.assertEqual(meta["fallback_reason"], "no_activated_entities")
 
     @patch("app.core.database.get_conn")
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{"chunk_id": "hybrid-1"}])
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{'doc_id': 'd1', "chunk_id": "hybrid-1"}])
     @patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({}, None))
     def test_alias_only_drug_activates_linearrag(self, mock_activate, mock_hybrid, mock_conn):
         """'诺欣妥联合用药' — alias-only drug should pass router and reach activation."""
@@ -512,9 +516,12 @@ class TestQueryCanonicalMatching(unittest.TestCase):
 
 class TestFallbackStability(unittest.TestCase):
     """LinearRAG failures still fall back to hybrid safely."""
+    def setUp(self):
+        mock_current_sources(self)
+
 
     @patch("app.core.database.get_conn")
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{"chunk_id": "fb"}])
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{'doc_id': 'd1', "chunk_id": "fb"}])
     def test_activation_exception_falls_back(self, mock_hybrid, mock_conn):
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
@@ -528,7 +535,7 @@ class TestFallbackStability(unittest.TestCase):
             self.assertEqual(len(hits), 1)
 
     @patch("app.core.database.get_conn")
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{"chunk_id": "fb"}])
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{'doc_id': 'd1', "chunk_id": "fb"}])
     def test_empty_passages_falls_back(self, mock_hybrid, mock_conn):
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 

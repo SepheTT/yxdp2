@@ -5,6 +5,7 @@ entry points gate through the readable document resolver and that PG FTS / Qdran
 push down lifecycle + searchable filters.
 """
 from __future__ import annotations
+from tests.support.document_source_qualification import mock_current_sources
 
 import asyncio
 import json
@@ -822,6 +823,7 @@ class TestPgQdrantStackPassthrough(unittest.TestCase):
     """search_kb_hybrid must default to active/searchable retrieval."""
 
     def setUp(self):
+        mock_current_sources(self)
         patcher = patch(
             "app.retrieval.pg_qdrant_stack._resolve_kb_version_scope",
             side_effect=lambda conn, doc_ids: _legacy_kb_scope(doc_ids),

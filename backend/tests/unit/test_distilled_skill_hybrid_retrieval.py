@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import json
 import re
+from tests.support.document_source_qualification import mock_current_sources
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -259,6 +260,9 @@ class DistilledSemanticSearchTest(unittest.TestCase):
 
 
 class DistilledHybridRoutingTest(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     @patch("app.core.database.fetch_all")
     def test_linearrag_enrichment_drops_non_searchable_distilled_doc(self, fetch_all) -> None:
         from app.retrieval.pg_qdrant_stack import enrich_kb_search_hits
@@ -472,6 +476,9 @@ class DistilledHybridRoutingTest(unittest.TestCase):
 
 
 class DistilledHybridCloseoutTest(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     def test_committed_closeout_is_source_safe_and_does_not_overclaim(self) -> None:
         root = Path(__file__).resolve().parents[3]
         path = root / "tasks" / "document-distillation-skill-hybrid-retrieval-closeout-2026-07-14.json"

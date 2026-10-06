@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from tests.support.document_source_qualification import mock_current_sources
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -16,6 +17,9 @@ from app.services.agent_controlled_excerpt_contract_service import COMPOSABLE_RE
 
 
 class FindNavigationTests(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     def find(self, text, keyword):
         self.row = reading_fixtures._row(text=text)
         return reading.find_bound_units(

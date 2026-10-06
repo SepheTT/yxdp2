@@ -218,6 +218,7 @@ def _filter_formal_sources(
         SELECT d.doc_id,
                d.doc_title,
                d.index_status,
+               to_jsonb(d) AS source_state,
                d.source_channel AS doc_channel,
                f.source_channel AS file_channel
         FROM kb_documents d
@@ -241,6 +242,11 @@ def _filter_formal_sources(
             continue
         if str(row.get("index_status") or "").strip() != "success":
             excluded["not_indexed"] = excluded.get("not_indexed", 0) + 1
+            continue
+        from app.services.document_source_version_service import eligibility_reason
+        source_reason = eligibility_reason(row.get('source_state') or row)
+        if source_reason:
+            excluded[source_reason] = excluded.get(source_reason, 0) + 1
             continue
         doc_channel = str(row.get("doc_channel") or "").strip().lower()
         file_channel = str(row.get("file_channel") or "").strip().lower()
