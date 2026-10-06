@@ -4,7 +4,7 @@ import json
 import logging
 import os
 import time
-from app.core.database import get_conn, fetch_all, fetch_one, execute
+from app.core.database import bounded_run_connection, get_conn, fetch_all, fetch_one, execute
 from app.services import patient_record_sourceqa_reading as reading
 from app.services import patient_record_sourceqa_index as index
 from app.services.patient_record_models import MODEL
@@ -109,7 +109,7 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
     execution={'deadline_epoch':time.time()+frozen['deadline_seconds'],'sources':{},'calls':0}
     token=run_id
     def checkpoint(_turn,_token,*,audit_only=False,progress=None,**values):
-        with get_conn() as conn:
+        with bounded_run_connection(get_conn) as conn:
             row=fetch_one(conn,'SELECT cancel_requested,state_json FROM patient_record_qa_runs WHERE qa_run_id=%s FOR UPDATE',(run_id,))
             if not row or json.loads(row['state_json'])['status']!='running':raise ValueError('source_qa_cancelled_or_expired')
             if not audit_only:
@@ -122,7 +122,7 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
             conn.commit()
         return execution
     def finish(_turn,_token,answer,*,error=None):
-        with get_conn() as conn:
+        with bounded_run_connection(get_conn) as conn:
             row=fetch_one(conn,'SELECT cancel_requested,state_json FROM patient_record_qa_runs WHERE qa_run_id=%s FOR UPDATE',(run_id,))
             if not row or json.loads(row['state_json'])['status']!='running':return
             result=dict(kind='patient_record_qa',engine='source_qa',qa_run_id=run_id,version_id=context['version_id'],
@@ -194,7 +194,7 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
 async def execute_general_run(run_id, question, *, execute_source_qa_fn=None):
     """QA consumer without chat acceptance, history, or message writes."""
     from app.services.patient_record_run_context import new_qa_context, revalidate
-    with get_conn() as conn:
+    with bounded_run_connection(get_conn) as conn:
         context,version,_=new_qa_context(conn,run_id)
         state=dict(status='running',question=question,recent=[],accepted_at=time.time(),
                    upload_sequence=version['upload_sequence'],uploaded_at=version['created_at'])
@@ -205,7 +205,7 @@ async def execute_general_run(run_id, question, *, execute_source_qa_fn=None):
         await execute_run(None,None,context['qa_run_id'],(context,state,{}),execute_source_qa_fn=execute_source_qa_fn)
     except Exception as exc:
         # A failed adapter must leave a durable terminal QA run, never a draft.
-        with get_conn() as conn:
+        with bounded_run_connection(get_conn) as conn:
             from app.services.patient_record_qa_store import write_terminal
             state.update(status='failed',result=dict(kind='patient_record_qa',engine='source_qa',
                 status='failed',qa_run_id=context['qa_run_id'],general_run_id=run_id,
@@ -213,7 +213,7 @@ async def execute_general_run(run_id, question, *, execute_source_qa_fn=None):
                 gaps=[{'reason':getattr(exc,'detail',None) or type(exc).__name__}]))
             write_terminal(conn,context['qa_run_id'],state)
             conn.commit()
-    with get_conn() as conn:
+    with bounded_run_connection(get_conn) as conn:
         revalidate(conn,context,lock=True)  # Outer tool delivery, after QA publication.
         row=fetch_one(conn,'SELECT state_json FROM patient_record_qa_runs WHERE qa_run_id=%s AND general_run_id=%s',
                       (context['qa_run_id'],run_id))

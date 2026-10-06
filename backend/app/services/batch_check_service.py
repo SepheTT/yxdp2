@@ -191,8 +191,10 @@ def child_row(conn, child_id):
 
 
 def request_child_cancel(conn, child_id):
-    execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
-        WHERE run_id=%s AND status IN ('queued','running')''', (utc_now_iso(), child_id))
+    from app.services.material_blocks.transaction import bounded_lock_wait
+    with bounded_lock_wait(conn):
+        execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
+            WHERE run_id=%s AND status IN ('queued','running')''', (utc_now_iso(), child_id))
     conn.commit()
 
 
@@ -447,7 +449,9 @@ def require_saved_report(row):
 def authorized_parent(conn, run_id, user_id, *, lock=True):
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
-    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s' + (' FOR UPDATE' if lock else ''), (run_id,))
+    from app.services.material_blocks.transaction import bounded_lock_wait
+    with bounded_lock_wait(conn):
+        row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s' + (' FOR UPDATE' if lock else ''), (run_id,))
     if not row:
         raise HTTPException(404, 'BATCH_NOT_FOUND')
     marker = loads_json(row.get('inputs_json'), {}).get('_batch_check')
@@ -704,15 +708,17 @@ def continue_batch(conn, run_id, *, user_id):
 
 def cancel_batch(conn, run_id, *, user_id):
     row, _ = authorized_parent(conn, run_id, user_id)
-    if row['status'] in ('queued', 'running'):
-        execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s),
-            status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END WHERE run_id=%s''',
-            (utc_now_iso(), run_id))
-        for item in store.items(conn, run_id):
-            if item['child_run_id']:
-                execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
-                    WHERE run_id=%s AND status='running' ''', (utc_now_iso(), item['child_run_id']))
-    current = fetch_one(conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
+    from app.services.material_blocks.transaction import bounded_lock_wait
+    with bounded_lock_wait(conn):
+        if row['status'] in ('queued', 'running'):
+            execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s),
+                status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END WHERE run_id=%s''',
+                (utc_now_iso(), run_id))
+            for item in store.items(conn, run_id):
+                if item['child_run_id']:
+                    execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
+                        WHERE run_id=%s AND status='running' ''', (utc_now_iso(), item['child_run_id']))
+        current = fetch_one(conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
     conn.commit()
     return {'run_id': run_id, 'status': current['status'], 'cancel_requested': bool(current['cancel_requested_at'])}
 

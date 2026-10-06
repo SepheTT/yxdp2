@@ -4571,9 +4571,11 @@ def _execute_default(
         if not run_id:
             return
         try:
-            from app.core.database import get_conn as _gc
+            from app.core.database import bounded_run_connection
             from app.services.general_run_event_service import append_general_run_event
-            with _gc() as _c:
+            # Keep progress independently visible to SSE, but never wait
+            # indefinitely on a run/seq row owned by this runtime.
+            with bounded_run_connection() as _c:
                 append_general_run_event(
                     _c, run_id,
                     event_type=event_type,
@@ -4582,9 +4584,8 @@ def _execute_default(
                     detail=detail,
                     payload=payload or {},
                 )
-                _c.commit()
         except Exception:
-            pass  # progress is best-effort, never block execution
+            logger.warning('GENERAL_RUN_PROGRESS_STORAGE_FAILED run_id=%s', run_id)
 
     _emit_progress("开始执行", "正在分析任务...")
 
@@ -5576,7 +5577,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 workflow_trace=getattr(exc, "workflow_trace", None),
                 error_stage=error_stage,
             )
-            with get_conn() as err_conn:
+            from app.core.database import bounded_run_connection
+            with bounded_run_connection(get_conn) as err_conn:
                 won = fetch_one(
                     err_conn,
                     """UPDATE general_runs

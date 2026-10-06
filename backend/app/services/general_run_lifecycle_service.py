@@ -25,7 +25,7 @@ import threading
 from contextlib import asynccontextmanager, contextmanager, suppress
 from typing import Any, AsyncIterator, Iterator, Literal, Optional
 
-from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.core.database import bounded_run_connection, execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.services.general_run_event_service import append_general_run_event
 
 logger = logging.getLogger(__name__)
@@ -86,7 +86,7 @@ def mark_run_terminal(
 
     # Step 1: terminal UPDATE in its own transaction. Pool context exit
     # commits on success.
-    with get_conn() as conn:
+    with bounded_run_connection(get_conn) as conn:
         row = fetch_one(
             conn,
             """
@@ -106,7 +106,7 @@ def mark_run_terminal(
     # only loses the run_progress event row.
     if changed:
         try:
-            with get_conn() as event_conn:
+            with bounded_run_connection(get_conn) as event_conn:
                 append_general_run_event(
                     event_conn,
                     run_id,
@@ -131,11 +131,13 @@ MAX_CANCEL_CASCADE_DEPTH = 20
 def _update_heartbeat_sync(run_id: str, conn: Any | None = None) -> None:
     """Bump last_heartbeat_at for a running general_run. No-op for terminal runs."""
     if conn is None:
-        with get_conn() as managed:
+        with bounded_run_connection(get_conn) as managed:
             _update_heartbeat_sync(run_id, managed)
         return
-    execute(conn, "UPDATE general_runs SET last_heartbeat_at = NOW() "
-            "WHERE run_id = %s AND status = 'running'", (run_id,))
+    from app.services.material_blocks.transaction import bounded_lock_wait
+    with bounded_lock_wait(conn):
+        execute(conn, "UPDATE general_runs SET last_heartbeat_at = NOW() "
+                "WHERE run_id = %s AND status = 'running'", (run_id,))
 
 
 def _docker_run(args: list[str], *, timeout: int = DOCKER_CLI_TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:
@@ -247,15 +249,17 @@ def append_sandbox_force_close_events(conn: Any, docker_results: list[dict[str, 
             continue
         event_type = "sandbox_force_closed" if status == "removed" else "sandbox_force_close_failed"
         try:
-            append_general_run_event(
-                conn,
-                rid,
-                event_type=event_type,
-                status="error" if status != "removed" else "done",
-                label="沙箱资源已释放" if status == "removed" else "沙箱资源释放失败",
-                detail=reason,
-                payload=item,
-            )
+            from app.services.material_blocks.transaction import bounded_lock_wait
+            with bounded_lock_wait(conn):
+                append_general_run_event(
+                    conn,
+                    rid,
+                    event_type=event_type,
+                    status="error" if status != "removed" else "done",
+                    label="沙箱资源已释放" if status == "removed" else "沙箱资源释放失败",
+                    detail=reason,
+                    payload=item,
+                )
         except Exception:
             logger.debug("failed to append sandbox cleanup event for run_id=%s", rid, exc_info=True)
 
@@ -306,26 +310,29 @@ def request_cancel_cascade(
 
     now = utc_now_iso()
     for rid in run_ids:
-        execute(
-            conn,
-            """
-            UPDATE general_runs
-               SET cancel_requested_at = COALESCE(cancel_requested_at, %s)
-             WHERE run_id = %s
-               AND status IN ('queued', 'running')
-            """,
-            (now, rid),
-        )
-        try:
-            append_general_run_event(
+        from app.services.material_blocks.transaction import bounded_lock_wait
+        with bounded_lock_wait(conn):
+            execute(
                 conn,
-                rid,
-                event_type="cancel_requested",
-                status="running",
-                label="已请求取消",
-                detail=reason,
-                payload={"reason": reason, "source_run_id": root_run_id},
+                """
+                UPDATE general_runs
+                   SET cancel_requested_at = COALESCE(cancel_requested_at, %s)
+                 WHERE run_id = %s
+                   AND status IN ('queued', 'running')
+                """,
+                (now, rid),
             )
+        try:
+            with bounded_lock_wait(conn):
+                append_general_run_event(
+                    conn,
+                    rid,
+                    event_type="cancel_requested",
+                    status="running",
+                    label="已请求取消",
+                    detail=reason,
+                    payload={"reason": reason, "source_run_id": root_run_id},
+                )
         except Exception:
             logger.debug("failed to append cancel_requested event for run_id=%s", rid, exc_info=True)
 
@@ -394,7 +401,7 @@ def run_heartbeat_sync(
                 if conn_factory is None:
                     _update_heartbeat_sync(run_id)
                 else:
-                    with conn_factory() as conn:
+                    with bounded_run_connection(conn_factory) as conn:
                         _update_heartbeat_sync(run_id, conn)
                         conn.commit()
             except Exception:
