@@ -5668,7 +5668,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
-    def test_tool_runtime_task_snapshot_is_added_to_failure_partial_trace(
+    def test_tool_runtime_task_snapshot_survives_failed_budget_finalization(
         self,
         mock_settings,
         mock_call_llm,
@@ -5719,20 +5719,22 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 },
             ]
 
-            with self.assertRaises(DeepAgentError) as ctx:
-                run_tool_runtime_agent(
-                    run_id="run-task-tools-fail",
-                    system_prompt="system",
-                    user_input="请拆解并执行",
-                    bound_files=[],
-                    agent_policy={"max_steps": 1, "task_tools_enabled": True},
-                    version_meta={"bundle_root_path": "/bundle"},
-                )
+            result = run_tool_runtime_agent(
+                run_id="run-task-tools-fail",
+                system_prompt="system",
+                user_input="请拆解并执行",
+                bound_files=[],
+                agent_policy={"max_steps": 1, "task_tools_enabled": True},
+                version_meta={"bundle_root_path": "/bundle"},
+            )
 
-        self.assertIn("exceeded max_steps", str(ctx.exception))
-        self.assertEqual(ctx.exception.partial_trace["tasks"][0]["subject"], "读取输入")
-        self.assertEqual(ctx.exception.partial_trace["tasks"][0]["status"], "pending")
-        self.assertEqual(ctx.exception.partial_trace["steps"][0]["tool"], "task_create")
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("finalize_returned_tool_calls", result["error"])
+        self.assertTrue(result["output"])
+        self.assertEqual(mock_call_llm.call_args.args[1], [])
+        self.assertEqual(result["trace"]["tasks"][0]["subject"], "读取输入")
+        self.assertEqual(result["trace"]["tasks"][0]["status"], "pending")
+        self.assertEqual(result["trace"]["steps"][0]["tool"], "task_create")
 
     def test_general_run_cancel_requested_treats_terminal_status_as_cancelled(self):
         from app.services.deep_agent_tool_runtime_service import _general_run_cancel_requested

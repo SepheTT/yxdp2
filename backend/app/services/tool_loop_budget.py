@@ -1,0 +1,159 @@
+"""Generic native-loop admission and a single, evidence-preserving final call."""
+from __future__ import annotations
+
+import copy
+import json
+import re
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+from app.services.material_blocks.run_budget import estimate_tokens
+
+ACTIVE_TOOL_LOOP_BUDGET = ContextVar("native_tool_loop_budget", default=None)
+_TEXT_FIELDS = frozenset({"content", "text", "snippet", "excerpt", "quote_text", "parent_context",
+                          "stdout", "stderr", "output", "result", "body"})
+_FINAL_INSTRUCTION = (
+    "[宿主收尾] 工具预算已耗尽（{reason}），禁止继续调用工具。"
+    "请立即基于本次已经真实返回的资料给出最终答复，完成能完成的部分；"
+    "资料不足或未完成的部分明确标为“需人工”，不得声称任务全部完成。"
+    "沿用原有引用格式，只能引用本次工具真实返回的出处和原文，"
+    "不得为已删去的段落补造内容或引用。"
+)
+
+
+class ToolLoopBudgetExceeded(RuntimeError):
+    def __init__(self, reason):
+        self.reason = reason
+        super().__init__(reason)
+
+
+def _positive(value, default):
+    # Mock settings often expose arbitrary Mock attributes; don't coerce those.
+    return value if isinstance(value, (int, float)) and value > 0 else default
+
+
+class ToolLoopBudget:
+    def __init__(self, settings, *, started=None, clock=None):
+        self.clock = clock or time.monotonic
+        self.started = self.clock() if started is None else started
+        self.max_input = int(_positive(getattr(settings, "skill_tool_loop_max_input_tokens", None), 60000))
+        self.max_seconds = _positive(getattr(settings, "skill_tool_loop_max_seconds", None), 900)
+        self.reserve_seconds = min(self.max_seconds, _positive(
+            getattr(settings, "skill_tool_loop_finalize_reserve_seconds", None), 120))
+        self.finalizing = False
+
+    def remaining(self):
+        return self.max_seconds - (self.clock() - self.started)
+
+    def payload(self, messages, tools, kwargs):
+        payload = {"messages": messages, "model": kwargs.get("model", ""),
+                   "max_tokens": kwargs.get("max_tokens"), "temperature": kwargs.get("temperature")}
+        if tools:
+            payload.update(tools=tools, tool_choice="auto", stream=True,
+                           stream_options={"include_usage": True})
+        return payload
+
+    def stop_reason(self, messages, tools, kwargs):
+        if self.remaining() <= self.reserve_seconds:
+            return "time_cap"
+        if estimate_tokens(self.payload(messages, tools, kwargs)) > self.max_input:
+            return "input_cap"
+        return None
+
+    def admit(self, payload):
+        """Recheck the complete payload after model resolution/request options."""
+        if self.remaining() <= (0 if self.finalizing else self.reserve_seconds):
+            raise ToolLoopBudgetExceeded("time_cap")
+        if estimate_tokens(payload) > self.max_input:
+            raise ToolLoopBudgetExceeded("input_cap")
+
+    @contextmanager
+    def activate(self):
+        token = ACTIVE_TOOL_LOOP_BUDGET.set(self)
+        try:
+            yield
+        finally:
+            ACTIVE_TOOL_LOOP_BUDGET.reset(token)
+
+    def finalize(self, messages, *, call_model, kwargs, reason):
+        """Never send oversized input or execute a tool during finalization."""
+        final_messages = copy.deepcopy(messages)
+        final_messages.append({"role": "system", "content": _FINAL_INSTRUCTION.format(reason=reason)})
+        before = estimate_tokens(self.payload(final_messages, [], kwargs))
+        audit = {"reason": reason, "input_tokens_before": before, "compressed_results": 0}
+        try:
+            # Earlier results are reduced first. Protocol pairs and host metadata
+            # remain intact; referenced evidence objects are never truncated.
+            protected = "\n".join(str(m.get("content") or "") for m in messages
+                                  if m.get("role") == "assistant")
+            for limit in (2000, 1000, 400, 0):
+                for index, message in enumerate(final_messages):
+                    if estimate_tokens(self.payload(final_messages, [], kwargs)) <= self.max_input:
+                        break
+                    if message.get("role") != "tool":
+                        continue
+                    original = str(messages[index].get("content") or "")
+                    reduced = _compact_result(original, limit, protected)
+                    if reduced != message.get("content"):
+                        message["content"] = reduced
+                        audit["compressed_results"] += 1
+            audit["input_tokens_after"] = estimate_tokens(self.payload(final_messages, [], kwargs))
+            self.finalizing = True
+            self.admit(self.payload(final_messages, [], kwargs))
+            with self.activate():
+                response = call_model(final_messages, [], **kwargs)
+            content = str(response.get("content") or "").strip()
+            if response.get("tool_calls"):
+                raise ToolLoopBudgetExceeded("finalize_returned_tool_calls")
+            if not content:
+                raise ToolLoopBudgetExceeded("finalize_empty_output")
+            if response.get("finish_reason") == "length":
+                raise ToolLoopBudgetExceeded("finalize_output_truncated")
+            return {"output": content, "audit": audit}
+        except Exception as exc:
+            # Do not publish unvalidated partial model text or echo provider
+            # error bodies (which may contain private request content).
+            code = exc.reason if isinstance(exc, ToolLoopBudgetExceeded) else type(exc).__name__
+            audit["failure"] = code
+            return {"status": "failed", "error": f"tool_loop_finalize_failed:{code}",
+                    "output": f"本轮未能完成收尾（{code}）；已停止工具调用，需人工复核已检索资料。",
+                    "audit": audit}
+        finally:
+            self.finalizing = False
+
+
+def _compact_result(content, limit, protected):
+    """Lossy text reduction, never a generated summary or new evidence."""
+    def compact(value, key=""):
+        if isinstance(value, dict):
+            # Any identifier already cited in assistant history protects its
+            # original object, including the original text and host receipt.
+            identifiers = (str(v) for k, v in value.items()
+                           if k in {"source_ref", "chunk_id", "source_chunk_id", "ref_id",
+                                    "evidence_token", "evidence_token_id", "token_id"} and v)
+            if any(identifier in protected for identifier in identifiers):
+                return value
+            return {k: (v if "receipt" in k else compact(v, k)) for k, v in value.items()}
+        if isinstance(value, list):
+            return [compact(v, key) for v in value]
+        if isinstance(value, str) and key in _TEXT_FIELDS and len(value) > limit:
+            # Keep exact paragraphs quoted in prior reasoning, even without a
+            # source marker. No substring/LLM rewriting of those paragraphs.
+            used = [p for p in re.split(r"\n+", value) if p.strip() and p in protected]
+            prefix = value[:limit]
+            return "\n".join(dict.fromkeys([prefix, *used, "[未引用长段落已省略；需人工补查]"]))
+        return value
+
+    try:
+        parsed = json.loads(content)
+    except (TypeError, ValueError):
+        # Unstructured results can carry locators/receipts in arbitrary lines.
+        # Preserve those lines and any already-used raw paragraphs verbatim.
+        kept = [line for line in content.splitlines() if
+                re.search(r"source_ref|\[\[source:|receipt|chunk_id|doc_id|document_id|page_no|evidence_token", line)
+                or (line.strip() and line in protected)]
+        if len(content) <= limit:
+            return content
+        return "\n".join(dict.fromkeys([content[:limit], *kept, "[未引用长段落已省略；需人工补查]"]))
+    return json.dumps(compact(parsed), ensure_ascii=False)

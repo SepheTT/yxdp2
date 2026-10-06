@@ -4021,6 +4021,9 @@ def _finalize_default_result(
         "artifacts": artifacts or [],
         "warnings": warnings or [],
     }
+    if not output.strip():
+        result.update(status="failed", error="tool_loop_empty_output",
+                      output="本轮未生成有效答复，需人工复核或重试。")
     if grounding is not None:
         result["knowledge_grounding"] = grounding
     trace_data: dict = {}
@@ -4342,12 +4345,24 @@ def _call_llm_with_tools(
     req_hash = request_hash(payload)
 
     from app.services.material_blocks.run_budget import ACTIVE
+    from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudgetExceeded
+    loop_budget = ACTIVE_TOOL_LOOP_BUDGET.get()
+    if loop_budget:
+        loop_budget.admit(payload)
+        if loop_budget.finalizing:
+            attempts = 1
     material_budget = ACTIVE.get() if patient_record_run_id else None
     request_timeout = max(settings.llm_timeout_seconds, 360) if patient_record_run_id else settings.llm_timeout_seconds
     with httpx.Client(timeout=httpx.Timeout(request_timeout, connect=10.0)) as client:
         for attempt in range(attempts):
+            if loop_budget:
+                loop_budget.admit(payload)
             reserved = material_budget.reserve(payload, outer=True) if material_budget else None
             request_options = {}
+            if loop_budget:
+                remaining = loop_budget.remaining()
+                allowed = remaining if loop_budget.finalizing else remaining - loop_budget.reserve_seconds
+                request_options["timeout"] = httpx.Timeout(min(request_timeout, allowed), connect=min(10.0, allowed))
             if material_budget:
                 remaining = material_budget.remaining()
                 request_options["timeout"] = httpx.Timeout(min(request_timeout, remaining), connect=min(10.0, remaining))
@@ -4445,6 +4460,8 @@ def _call_llm_with_tools(
                     error=exc,
                     generation_params=generation_params,
                 )
+                if loop_budget and not loop_budget.finalizing and loop_budget.remaining() <= loop_budget.reserve_seconds:
+                    raise ToolLoopBudgetExceeded("time_cap") from exc
                 if attempt >= attempts - 1:
                     break
                 backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
@@ -4548,7 +4565,12 @@ def _execute_default(
     protocol_trace: list[dict[str, Any]] = []
     runtime_warnings: list[str] = []
     protocol_errors = 0
-    _TOOL_RESULT_HISTORY_LIMIT = 2000  # Truncate older tool results in message history
+    from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
+    loop_budget = ToolLoopBudget(get_settings())
+    llm_kwargs = dict(model=model, temperature=temperature, max_tokens=max_tokens,
+                      source_context={"source_kind": "general_run", "source_id": run_id or "unknown",
+                                      "general_run_id": run_id})
+    stop_reason = "max_rounds"
 
     # ── Tool-name → human-readable label for progress events ──
     _TOOL_LABELS: dict[str, str] = {
@@ -4590,29 +4612,19 @@ def _execute_default(
     _emit_progress("开始执行", "正在分析任务...")
 
     for _round in range(_DEFAULT_MAX_TOOL_ROUNDS):
-        # Compress old tool results to keep context manageable.
-        # Only the most recent tool results are kept in full; older ones are truncated.
-        if _round > 0:
-            for msg in messages[:-2]:  # Don't touch the latest 2 messages
-                if msg.get("role") == "tool" and len(msg.get("content", "")) > _TOOL_RESULT_HISTORY_LIMIT:
-                    msg["content"] = msg["content"][:_TOOL_RESULT_HISTORY_LIMIT] + "\n...[历史结果已压缩]"
+        stop_reason = loop_budget.stop_reason(messages, tools, llm_kwargs) or "max_rounds"
+        if stop_reason != "max_rounds":
+            break
 
         try:
-            response = _call_llm_with_tools(
-                messages,
-                tools,
-                model=model,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                source_context={
-                    "source_kind": "general_run",
-                    "source_id": run_id or "unknown",
-                    "general_run_id": run_id,
-                },
-            )
+            with loop_budget.activate():
+                response = _call_llm_with_tools(messages, tools, **llm_kwargs)
             # Keep the same boundary active when tests or future callers mock
             # the provider wrapper and return an unvalidated response.
             response = validate_tool_call_response(response)
+        except ToolLoopBudgetExceeded as exc:
+            stop_reason = exc.reason
+            break
         except ToolCallProtocolError as exc:
             protocol_errors += 1
             error_metadata = exc.audit_metadata()
@@ -4723,7 +4735,12 @@ def _execute_default(
             tool_name = function.get("name", "")
 
             executor = executors.get(tool_name)
-            if executor is None:
+            # Close all protocol pairs, but don't execute the rest of a batch
+            # after input/time admission has failed.
+            batch_stop = loop_budget.stop_reason(messages, tools, llm_kwargs)
+            if batch_stop:
+                tool_result = _json.dumps({"error": f"tool_loop_stopped:{batch_stop}", "needs_manual": True})
+            elif executor is None:
                 tool_result = _json.dumps(
                     {"error": f"未知工具: {tool_name}"},
                     ensure_ascii=False,
@@ -4765,25 +4782,19 @@ def _execute_default(
                 }
             )
 
-    response = _call_llm_with_tools(
-        messages,
-        [],
-        model=model,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        source_context={
-            "source_kind": "general_run",
-            "source_id": run_id or "unknown",
-            "general_run_id": run_id,
-        },
-    )
+    _emit_progress("正在收尾", "工具预算已耗尽，基于已检索资料生成答复")
+    closing = loop_budget.finalize(messages, call_model=_call_llm_with_tools,
+                                   kwargs=llm_kwargs, reason=stop_reason)
     result = _finalize_default_result(
-        response.get("content", ""),
-        warnings=[*runtime_warnings, "tool_loop_max_rounds_reached"],
+        closing["output"],
+        warnings=[*runtime_warnings, f"tool_loop_{stop_reason}_reached"],
         linearrag_trace=linearrag_trace,
         tool_trace=tool_trace,
         receipt_registry=receipt_registry,
     )
+    if closing.get("status") == "failed":
+        result.update(status="failed", error=closing["error"])
+    result.setdefault("trace", {})["tool_loop_budget"] = closing["audit"]
     if protocol_trace:
         result.setdefault("trace", {})["tool_call_protocol"] = protocol_trace
     return result
