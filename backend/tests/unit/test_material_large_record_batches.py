@@ -1,5 +1,6 @@
 """250 synthetic orders through real assembly, budgets and receipt gate; fake model."""
 from tests.support import test_env  # noqa: F401
+from contextlib import nullcontext
 import copy
 from datetime import datetime, timedelta
 import json
@@ -389,6 +390,7 @@ class LargeRecordTests(unittest.TestCase):
         from app.services.material_blocks.runtime import run_record_agent
         from app.services.material_blocks import supplements, drafts
         with patch.object(supplements, 'prepare', return_value=[]), patch.object(supplements, 'frozen_inputs', return_value=[]), \
+             patch('app.services.material_blocks.transaction.bounded_lock_wait', return_value=nullcontext()), \
              patch.object(drafts, 'persist', return_value=True) as persist:
             result, _ = run_record_agent(conn=Mock(), run_id='run', context=self.runtime.context, version_meta=self.runtime.meta,
                 prompt=gate.report_prompt(self.runtime.context), user_input='合成检查', tool_set=self.tools,
