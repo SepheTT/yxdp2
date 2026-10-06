@@ -27,14 +27,14 @@ def workbook_bytes(projection):
     book = Workbook()
     records = book.active
     records.title = '逐份汇总'
-    records.append(['序号', '就诊', '就诊ID', '病历版本', '状态', '执行状态', '子报告链接',
+    records.append(['序号', '就诊', '入院日期', '医院', '状态', '执行状态', '子报告链接',
         '问题提示数', '阻断问题数', '未检查数', '台账状态', '范围是否确定', '病历引用状态',
         '依据状态', '药师审核状态', '安全原因', '问题点', '触发条件', '推理链路', '建议动作', '不适用条目数', '未见可疑条目数'])
     for item in projection['items']:
         def issue_text(key):
             return '\n\n'.join(f"{i['issue_id']} [{i['record_evidence_status']} / {i['basis_status']}]\n{i.get(key) or ''}"
                                for i in item['issues'])
-        values = [item['item_index'] + 1, item['record_label'], item['encounter_id'], item['version_id'],
+        values = [item['item_index'] + 1, item['record_label'], (item.get('record_identity') or {}).get('admission_date'), (item.get('record_identity') or {}).get('hospital'),
             STATUS_LABELS[item['status']], item['execution_status'], item['report_url'],
             item['issue_count'], item['blocked_issue_count'],
             '不适用' if item['ledger_status'] == 'not_applicable' else item['not_checked_count'],
@@ -54,6 +54,18 @@ def workbook_bytes(projection):
     totals.append(['批次状态', projection['status']])
     totals.append(['尚未完成', '是' if projection['unfinished'] else '否'])
     totals.append(['状态口径', '无相关用药/不适用：用药范围已确定、材料全部交付、台账全部不适用且无问题；检查已完成，无需继续检查。未完成检查：材料未交付或未形成检查结论。执行成功仅表示报告已保存；临床结论待药师审核。'])
+    sources = [ (item, issue, ref) for item in projection['items'] for issue in item['issues']
+        for ref in issue.get('original_sources', []) ]
+    if sources:
+        source_sheet = book.create_sheet('原文出处')
+        source_sheet.append(['病历', '问题', '来源', '页码', '原页链接', '摘录', '引用状态'])
+        for item, issue, ref in sources:
+            excerpt = ref.get('excerpt') or ''
+            for start in range(0, max(1,len(excerpt)), 30000):
+                source_sheet.append([text_cell(v) for v in [item['record_label'], issue['issue_id'],
+                    ref.get('document_name') or ref.get('source_kind'), ref.get('page_no'),
+                    ref.get('original_page_url'), excerpt[start:start+30000], ref.get('record_evidence_status')]])
+                if ref.get('original_page_url'): source_sheet.cell(source_sheet.max_row,5).hyperlink = ref['original_page_url']
     for sheet in book:
         sheet.freeze_panes = 'A2'
         sheet.auto_filter.ref = sheet.dimensions

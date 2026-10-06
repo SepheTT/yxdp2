@@ -1,5 +1,6 @@
 "use client";
 
+import { ReportSources, type OriginalSource } from "./ReportSources";
 import React, { useState } from "react";
 import { getSupplementSource, downloadSupplementSource, type SupplementSource } from "@/lib/api";
 import { recordReportStatus } from "@/lib/patient-record-report";
@@ -13,8 +14,10 @@ type Fact = Statuses & { fact_id: string; dimension: string; assertion: string; 
 type BasisRef = Partial<SupplementSource> & { source_ref: string; document_name: string; page_no: number; excerpt: string };
 type Mention = { field: string; start: number; end: number; text: string };
 type Issue = Statuses & { issue_id?: string; problem: string; trigger: string; reasoning: string; recommendation: string;
+  display_fields?: { problem: string; trigger: string; reasoning: string; recommendation: string; original_sources: OriginalSource[] };
   fact_ids: string[]; basis_refs: BasisRef[]; unreferenced_mentions: Mention[] };
 export type PatientRecordReportValue = Statuses & {
+  record_identity?: { label: string };
   encounter_ref: { encounter_id: string; version_id: string };
   facts: Fact[]; issues: Issue[]; gaps: { code: string; fact_ids: string[]; detail?: string; entry_ids?: string[] }[];
   supplement_conflicts?: {field: string; record_fact_id: string; record_value: string; supplement_fact_id: string; supplement_value: string}[];
@@ -55,6 +58,7 @@ function StatusLine({ value }: { value: Statuses }) {
 }
 
 function issueText(report: PatientRecordReportValue, issue: Issue, field: "problem" | "trigger" | "reasoning" | "recommendation") {
+  if (issue.display_fields) return issue.display_fields[field];
   // S3 offsets count Unicode code points (Python), not JavaScript UTF-16 units.
   const chars = Array.from(issue[field]);
   for (const mention of [...(issue.unreferenced_mentions || [])].filter((m) => m.field === field).sort((a, b) => b.start - a.start)) {
@@ -63,10 +67,10 @@ function issueText(report: PatientRecordReportValue, issue: Issue, field: "probl
   return chars.join("").replace(/\{(fact|basis):([^{}]+)\}/g, (_match, kind: string, id: string) => {
     if (kind === "fact") {
       const fact = report.facts.find((f) => f.fact_id === id && f.record_evidence_status === "verified");
-      return fact ? `[${id}] ${fact.assertion}` : "【未核实】";
+      return fact ? "（见原文出处）" : "【未核实】";
     }
     const basis = issue.basis_refs.find((r) => r.source_ref === id);
-    return basis ? `${basis.document_name}（${sourceLocation(basis)}）：${basis.excerpt}` : "【未核实】依据";
+    return basis ? "（见原文出处）" : "【未核实】依据";
   });
 }
 
@@ -75,12 +79,13 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
   const issues = report.issues.filter((i) => i.record_evidence_status !== "blocked");
   const blocked = report.facts.length - verified.length + report.issues.length - issues.length;
   return <div className="space-y-5" data-testid="patient-record-report">
+    <p className="font-medium">{report.record_identity?.label || "病案号未确认"}</p>
     <StatusLine value={report} />
     <section className="space-y-3" aria-label="已核实原文事实">
       <h2 className="text-base font-semibold text-primary">已核实原文事实</h2>
       <p className="text-sm text-muted-foreground">仅核对字面来源；原文识别的不确定性仍需人工核对。</p>
       {!verified.length ? <p>暂无已核实原文事实。</p> : verified.map((fact) => <article key={fact.fact_id} className="space-y-2 rounded-md border border-border p-3 text-sm">
-        <p className="whitespace-pre-wrap">[{fact.fact_id}] {fact.assertion}</p>
+        <p title={fact.fact_id} className="whitespace-pre-wrap">{fact.assertion}</p>
         {fact.model_text_status === "unverified" ? <p className="text-amber-700">模型填写的原文字段未核实；这里展示宿主补齐的原文。</p> : null}
         <dl className="space-y-1">{Object.entries(fact.raw_fields).map(([key, value]) => <div key={key}><dt className="inline font-medium">{key}：</dt><dd className="inline">{value}</dd></div>)}</dl>
         {fact.source_type === "supplemental_patient_data" && <p>补充病人事实（独立列出，未合并病历中心）</p>}
@@ -111,8 +116,8 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
     </section>
     {(report.supplement_conflicts || []).map((conflict, index) => <div key={index} role="status" className="rounded border p-3 text-sm">
       <p>冲突待人工核对：{conflict.field}</p>
-      <p>病历中心 [{conflict.record_fact_id}]：{conflict.record_value}</p>
-      <p>补充资料 [{conflict.supplement_fact_id}]：{conflict.supplement_value}</p>
+      <p title={conflict.record_fact_id}>病历中心：{conflict.record_value}</p>
+      <p title={conflict.supplement_fact_id}>补充资料：{conflict.supplement_value}</p>
     </div>)}
     <section className="space-y-3" aria-label="模型分析（待药师审核）">
       <h2 className="text-base font-semibold text-primary">模型分析（待药师审核）</h2>
@@ -121,7 +126,7 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
         <StatusLine value={issue} />
         {([['problem', '问题点'], ['trigger', '触发条件'], ['reasoning', '推理链路'], ['recommendation', '建议动作']] as const).map(([field, label]) =>
           <p key={field} className="whitespace-pre-wrap"><span className="font-medium">{label}：</span>{issueText(report, issue, field)}</p>)}
-        <p>事实引用：{issue.fact_ids.join('、')}</p>
+        <ReportSources sources={issue.display_fields?.original_sources || issue.fact_ids.flatMap((id) => report.facts.find((f) => f.fact_id === id)?.record_refs || [])} encounterRef={report.encounter_ref} />
         {issue.basis_refs.map((ref) => ref.channel === "supplement_reference" ? <div key={ref.source_ref}>
           <SupplementSourceControl source={ref} /><p>依据：{ref.excerpt}</p>
         </div> : <p key={ref.source_ref}>依据：{ref.document_name}（第 {ref.page_no} 页） · {ref.excerpt}</p>)}
@@ -131,7 +136,7 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
       <h2 className="text-base font-semibold text-primary">逐药检查台账</h2>
       {(report.ledger_missing_entries || []).length ? <div role="alert" className="text-red-600">
         <p>缺失台账条目，报告仅部分覆盖：</p>
-        <ul>{report.ledger_missing_entries!.map((entry) => <li key={entry.entry_id}>{entry.name}（{entry.entry_id}）</li>)}</ul>
+        <ul>{report.ledger_missing_entries!.map((entry) => <li key={entry.entry_id}><span title={entry.entry_id}>{entry.name}</span></li>)}</ul>
       </div> : null}
       {!report.ledger_status || report.ledger_status === "not_applicable" ? <p>台账不适用（N/A）</p> :
         ([['issue', '见问题'], ['partial_checked', '部分检查'], ['no_concern', '未见可疑'], ['not_checked', '未检查'], ['not_applicable', '不适用']] as const).map(([group, label]) => {
@@ -139,7 +144,7 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
           return <div key={group} className="space-y-2"><h3 className="font-medium">{label}（{rows.length}）</h3>
             <table className="w-full text-left text-sm" aria-label={label}><thead><tr><th>药品 / 条目</th><th>分区</th><th>结论</th><th>原因</th></tr></thead>
               <tbody>{rows.map((row) => <tr key={row.entry_id} className="border-t border-border">
-                <td>{row.name}<br /><span className="text-muted-foreground">{row.entry_id}</span></td>
+                <td title={row.entry_id}>{row.name}</td>
                 <td>{row.source_role === 'order' ? '医嘱' : '出院带药'}</td>
                 <td>{group === 'issue' ? <a className="text-primary underline" href={`#patient-record-issue-${row.verdict.slice(6)}`}>见问题 {row.verdict.slice(6)}</a> : label}</td>
                 <td className="whitespace-pre-wrap">{row.reason}</td>

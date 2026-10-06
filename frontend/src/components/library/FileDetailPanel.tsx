@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { DocumentIdentitySection } from "@/components/library/DocumentIdentitySection";
 import { Download, Eye, Loader2 } from "lucide-react";
 import { statusBadgeVariant } from "@/lib/badge-styles";
 import { Button } from "@/components/ui/button";
@@ -192,6 +193,7 @@ export default function FileDetailPanel({
   const [newName, setNewName] = useState("");
   const [moving, setMoving] = useState(false);
   const [targetFolder, setTargetFolder] = useState<string | null>(null);
+  const [identityPage, setIdentityPage] = useState(1);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [indexDiagnosticsOpen, setIndexDiagnosticsOpen] = useState(false);
   const [parsedContentOpen, setParsedContentOpen] = useState(false);
@@ -1186,7 +1188,10 @@ export default function FileDetailPanel({
         </div>
       </details>
 
+      {file.doc_id && <DocumentIdentitySection key={file.file_id} fileId={file.file_id} isAdmin={user?.role === "admin"} onChanged={onFileChanged}
+        onPreviewPage={page => { setIdentityPage(page); setPreviewOpen(true); }} />}
       <LibraryFilePreviewDialog
+        initialPage={identityPage}
         open={previewOpen}
         onOpenChange={setPreviewOpen}
         file={file}

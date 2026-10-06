@@ -2,6 +2,42 @@
 import re
 
 
+def temperature_header(header):
+    """Finite printed labels, never a fuzzy match or a bare English axis."""
+    label = re.sub(r'\s+', '', header)
+    match = re.fullmatch(
+        r'(?:生命体征)?体温(?:T|\(T\)|（T）)?'
+        r'(?:(℃|°C|℉|°F)|\((℃|°C|℉|°F)\)|（(℃|°C|℉|°F)）)?', label)
+    if match is None:
+        return None
+    return next((unit for unit in match.groups() if unit), '')
+
+
+def nursing_temperature_column(header, document_type):
+    if document_type != '护理记录':
+        return None
+    # A second site/axis, even one we cannot map, defeats unique ownership.
+    axes = [i for i, h in enumerate(header) if re.search(r'体温|口温|腋温|肛温', h)
+            or re.fullmatch(r'T(?:[（(]?(?:℃|°C|℉|°F)[）)]?)?', re.sub(r'\s+', '', h))]
+    times = [i for i, h in enumerate(header) if re.sub(r'\s+', '', h) in
+             {'日期时间', '时间', '年月日时分'}]
+    if len(axes) != 1 or len(times) != 1 or temperature_header(header[axes[0]]) is None:
+        return None
+    return axes[0]
+
+
+def temperature_cell(value, header):
+    """One raw number; a unit must be in this cell or this column's label."""
+    match = re.fullmatch(r'\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(℃|°\s*C|℉|°\s*F)?\s*', value)
+    if match is None:
+        return None
+    raw, unit = match.groups()
+    printed = temperature_header(header)
+    if unit and printed and re.sub(r'\s+', '', unit).replace('℃', '°C').replace('℉', '°F') != printed.replace('℃', '°C').replace('℉', '°F'):
+        return None
+    return {'value': raw, **({'unit': unit or printed} if unit or printed else {})}
+
+
 def composite_homepage(header, document_type):
     labels=[re.sub(r'\s+', '', h) for h in header]
     return ('病案首页' in document_type and labels ==
@@ -75,8 +111,17 @@ def literal_mapping(header,document_type=""):
     patterns=r'(意识|体温|心率/脉搏|心率|脉搏|呼吸|血压|血氧饱和度|入量|出量)(°C|℃|次/分|mmHg|%|ml|mL)?'
     matches=[(i,re.fullmatch(patterns,h)) for i,h in enumerate(labels)]
     matches=[(i,m) for i,m in matches if m]
-    if len(times)!=1 or len(matches)<2: return None
+    temperature=nursing_temperature_column(header,document_type)
+    if document_type=='护理记录':
+        matches=[(i,m) for i,m in matches if m[1]!='体温']
+    if len(times)!=1 or (len(matches)<2 and temperature is None): return None
     series=[]; used=set(times)
+    if temperature is not None:
+        constants={'name':'体温'}
+        unit=temperature_header(header[temperature])
+        if unit: constants['unit']=unit
+        series.append({'dimension':'vital_sign','columns':{'value':temperature,'time':times[0]},'constants':constants})
+        used.add(temperature)
     for i,m in matches:
         name,unit=m.groups()
         # Intake/output must identify a volume column, never the fluid name.

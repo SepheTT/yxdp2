@@ -11,6 +11,7 @@ from app.services.patient_record_output_budget import encoded, size
 from app.services import patient_record_result_contract as gate
 from app.services.material_blocks import report_json
 from app.services.material_blocks import medication_lookup
+from app.services.material_blocks.transaction import material_connection_scope, validate_report
 
 SUPPLEMENT_TOOLS = frozenset(('patient_record_read_original', 'patient_record_qa', 'search_skill_kb'))
 # Supplement limits that still leave room for one tool-free final report.
@@ -61,6 +62,8 @@ def judgement_prompt(prompt, planned=False, phase='topics'):
     return prompt + steps + ('等级、分类照抄原文。'
         '输出紧凑JSON（不缩进、不换行）；facts每项只写fact_id、dimension、record_refs，'
         '不写raw_fields和assertion（系统会补原文）；台账只写有结论的维度，省略的维度宿主补not_checked／模型未判断；'
+        'scope_screen 是宿主按需求范围预分；异议必须写具体理由，未知类别不得宣称无关。'
+        'issues 正文只写结论、触发、解释和建议，不粘贴原文表格、摘录或内部引用标记，出处仅放 fact_ids/basis_refs。'
         '已知缺口保留原因和basis_not_found，不为缩短输出丢弃已形成的结论。')
 
 
@@ -243,6 +246,10 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
     report['material_coverage'] = dict(expected_count=len(universe), delivered_count=len(delivered_ids),
                                       pending_count=len(set(universe)-delivered_ids), expected_complete=delivery.expected_complete,
                                       blocks=material_gaps)
+    report['deterministic_checks'] = [deepcopy(f) for m in materials for f in m.get('computed_facts', [])
+        if f.get('fact_ids') and all(identity in delivery.facts for identity in f['fact_ids'])]
+    report['scope_screening'] = [{k:i[k] for k in ('entry_id','scope_screen')}
+        for page in delivery.medications for i in page.get('items',[]) if i.get('scope_screen')]
     if incomplete or not judged:
         report['gaps'].append(dict(code='coverage_incomplete',fact_ids=[],
             detail=('报告阶段重复返回检索主题，未完成报告。' if budget.reason == 'topics_after_lookup' else '') +
@@ -322,7 +329,7 @@ def salvage_report(conn, run_id, raw, failed, registry, delivery, steps):
         elif row['verdict'] in numbering:
             row['verdict'] = numbering[row['verdict']]
     # The report gate normalises model gaps against the remaining facts.
-    checked = gate.validate_report(conn, run_id, reduced, registry,
+    checked = validate_report(conn, run_id, reduced, registry,
         medication_deliveries=delivery.medications, model_delivery=delivery)
     reasons = sorted({r['reason'] for r in rejections})
     count = len(removed_issues)
@@ -341,7 +348,7 @@ def salvage_report(conn, run_id, raw, failed, registry, delivery, steps):
 
 def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input, tool_set,
                      registry, call_model, llm_kwargs, source_context, cancelled=lambda:False,
-                     progress=None, clock=None, started_at=None):
+                     progress=None, clock=None, started_at=None, _prepared=None, _draft_round_offset=0):
     config = version_meta.get('skill_config_json') or {}
     config = json.loads(config) if isinstance(config,str) else config
     input_schema = version_meta.get('input_schema_json') or {}
@@ -350,6 +357,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     config = normalize_material_config(config, input_schema,
         runtime_mode=version_meta.get('runtime_mode') or 'deep_agent',
         execution_protocol=version_meta.get('execution_protocol') or 'tool_runtime_v1')
+    agent_prompt = prompt
     report_base_prompt = prompt
     if config.get('template'):
         prompt += '\n' + '\n'.join(JUDGEMENT)
@@ -360,6 +368,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     # Initialise BEFORE prefetch. The delivery set is never reset after assembly.
     delivery = DeliverySet(context)
     delivery.ledger_mode = plan['ledger_mode'] if plan else None
+    if _prepared is not None:
+        _, delivery, budget, _, _ = _prepared
     from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
     allowed_tools = SUPPLEMENT_TOOLS if plan else PATIENT_RECORD_TOOL_NAMES | {'search_skill_kb'}
     # The planned path never offers tools, so their schemas take no input budget.
@@ -401,25 +411,53 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     report_topics_attempts = 0
     kb_candidates = []; kb_omissions = []; actual_kb = []; actual_kb_omissions = []
     repaired_rounds = []
-    with budget_scope(budget):
+    with material_connection_scope(conn if planned else None), budget_scope(budget):
         if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
-        if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
         from app.services.material_blocks import supplements
-        if not cancelled(): materials.extend(supplements.prepare(conn, run_id, budget))
-        computed_texts = list(preparation.computed_texts)
+        from app.services.material_blocks import medication_batches
+        large = False
+        if _prepared is not None:
+            materials, _, _, computed_texts, prepared_kb = _prepared
+        else:
+            if plan and plan['ledger_mode'] == 'medication_entries' and not cancelled():
+                medication_batches.enumerate_medications(preparation)
+                # Two original locations per medication can consume the 128
+                # response window before one full ledger is prepared. Keep
+                # existing small packets (including 40-row regressions) intact.
+                large = (len(preparation.delivery.expected) > medication_batches.ENTRY_TARGET and
+                    2*len(preparation.delivery.expected)+budget.responses > budget.limits['max_prefetch_responses'])
+                if large:
+                    # Shared background gets its own preparation window; the
+                    # encounter wall deadline never resets.
+                    preparation.defer_medication_evidence = True
+                    preparation.budget = medication_batches.batch_budget(budget)
+            if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
+            if not cancelled(): materials.extend(supplements.prepare(conn, run_id, preparation.budget))
+            from app.services.material_blocks.consistency import prepare_checks
+            prepare_checks(materials, plan, version_meta)
+            computed_texts = list(preparation.computed_texts)
+            prepared_kb = None
+            if per_medication and not large and len(preparation.delivery.expected) > 1:
+                fitted = select_materials(materials, report_prompt, user_input, [], budget,
+                    reserve_tokens=schema_tokens)
+                visible = {i['entry_id']:i for m in fitted if m['block_id']=='record.medications' for i in m['items']}
+                large = any(i.get('record_refs') and not visible.get(i['entry_id'], {}).get('record_refs')
+                    for m in materials if m['block_id']=='record.medications' for i in m['items'])
         topics_left = (budget.limits['max_kb_queries_total'] - budget.kb_queries) if 'search_skill_kb' in tool_set.executors else 0
         # Unknown future KB payloads do not consume a guessed reservation.
         # Re-fit actual report packets below, keeping required facts ahead of
         # optional material in every round.
-        if not per_medication:
+        if not per_medication and not large:
             materials = select_materials(materials, prompt, user_input, schemas, budget,
                                          reserve_tokens=schema_tokens)
         if per_medication:
-            if 'search_skill_kb' in tool_set.executors:
+            if prepared_kb is not None:
+                kb_candidates = prepared_kb
+            elif not large and 'search_skill_kb' in tool_set.executors:
                 from app.services.material_blocks.label_sections import LabelReader
                 reader = LabelReader(conn,run_id,context['user_id'],registry,checkpoint=budget.remaining) if conn is not None and registry is not None else None
                 kb_candidates = medication_lookup.lookup(materials, tool_set, budget, cancelled, label_reader=reader)
-            else:
+            elif not large:
                 kb_candidates = [dict(tool='search_skill_kb', entry_ids=[i['entry_id']],
                     payload=dict(ok=False, error_code='lookup_unavailable', results=[]), elapsed_seconds=0)
                     for m in materials if m['block_id']=='record.medications' for i in m['items'] if i.get('classification')=='drug']
@@ -439,6 +477,16 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                          coverage=m['coverage'], item_names=item_names(m)) for m in materials],
             basics_outcomes=preparation.diagnostics, basics_windows=preparation.window_diagnostics))
         if progress: progress('prepared',{'first_input_tokens_estimate':initial_tokens})
+        if large:
+            return medication_batches.run_batches(
+                materials=materials, preparation=preparation, budget=budget, steps=steps,
+                report_prompt=report_prompt, report_format=report_format if schema_enabled else None,
+                per_medication=per_medication, inputs=inputs, plan=plan,
+                agent_args=dict(conn=conn, run_id=run_id, context=context, version_meta=version_meta,
+                    prompt=agent_prompt,
+                    user_input=user_input, tool_set=tool_set, registry=registry, call_model=call_model,
+                    llm_kwargs=llm_kwargs, source_context=source_context, cancelled=cancelled,
+                    progress=progress, clock=clock, started_at=budget.started))
         control = None
         has_supplements = bool(supplements.frozen_inputs(conn, run_id))
         phase = 'report'
@@ -524,7 +572,6 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 # still refuse a larger final payload or fail before sending.
                 if not model_saw_materials:
                     delivery.activate(round_materials); model_saw_materials = True
-                    delivery.computed_texts = computed_texts
                 else:
                     # Later packets may differ under the input budget. Only
                     # actual transmitted ranges become citable.
@@ -545,10 +592,10 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 from app.services.material_blocks import drafts
                 saved_draft = conn is not None and per_medication and phase == 'report'
                 if saved_draft:
-                    drafts.persist(run_id,budget.outer_attempts,response.get('content') or '')
+                    drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,response.get('content') or '')
                 if cancelled():
                     if saved_draft:
-                        drafts.persist(run_id,budget.outer_attempts,status='cancelled_before_review')
+                        drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,status='cancelled_before_review')
                     cancelled_run = True; bounded = True; break
                 content = strip_code_fence(response.get('content') or '')
                 requests = []
@@ -607,7 +654,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     bounded = True
                     report_topics_attempts += 1
                     if saved_draft:
-                        drafts.persist(run_id,budget.outer_attempts,status='failed',audit=dict(rejections=[dict(path='report',reason='topics_after_lookup')]))
+                        drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,status='failed',audit=dict(rejections=[dict(path='report',reason='topics_after_lookup')]))
                     steps.append(dict(step='material_draft_check', round=budget.outer_attempts, final_only=False,
                         status='failed', content_chars=len(content), rejections=[dict(path='report', reason='topics_after_lookup')]))
                     if report_topics_attempts >= 2:
@@ -618,17 +665,17 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 if planned:
                     requests = []   # no tools and no supplement rounds on the planned path
                 if saved_draft and raw is None:
-                    drafts.persist(run_id,budget.outer_attempts,status='failed',audit=dict(rejections=[dict(path='report',reason='empty_model_report')]))
+                    drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,status='failed',audit=dict(rejections=[dict(path='report',reason='empty_model_report')]))
                 if raw is not None:
                     if per_medication:
                         raw = medication_lookup.bind_delivered_facts(raw, delivery)
-                    checked = gate.validate_report(conn,run_id,raw,registry,
+                    checked = validate_report(conn,run_id,raw,registry,
                         medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None,
                         local_review=per_medication)
                     if json_repaired:
                         checked['audit']['json_repaired'] = True
                     if saved_draft:
-                        drafts.persist(run_id,budget.outer_attempts,status=checked['status'],audit=checked['audit'])
+                        drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,status=checked['status'],audit=checked['audit'])
                     # Reasons only, never the model text: why each draft passed or not.
                     steps.append(dict(step='material_draft_check', round=budget.outer_attempts, final_only=final_only,
                         status=checked['status'], content_chars=len(content), json_repaired=json_repaired,
@@ -746,7 +793,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             salvaged = salvage_report(conn,run_id,failing_draft,evidence_failure,registry,delivery,steps) if planned else None
             final = annotate_report(salvaged,delivery,materials,budget,bounded=True) if salvaged else evidence_failure
         if final is None:
-            final = gate.validate_report(conn,run_id,last_draft if last_draft is not None else no_judgement(context,delivery),
+            final = validate_report(conn,run_id,last_draft if last_draft is not None else no_judgement(context,delivery),
                 registry, medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None,
                 local_review=per_medication)
             if plan or has_supplements or bounded or last_draft is None:

@@ -37,7 +37,7 @@ export function RunResultRenderer({ detail }: { detail: SkillRunDetail }) {
   const statusMeta = getSkillRunStatusMeta(detail.status);
   const hasOutput = output !== undefined && output !== null && output !== "";
   const patientReport = analysis.patient_record_report && analysis.output_object
-    ? analysis.output_object as PatientRecordReportValue : null;
+    ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue : null;
 
   if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'ppi_table_review/v1') {
     return <TableReviewSummary runId={detail.run_id} />;

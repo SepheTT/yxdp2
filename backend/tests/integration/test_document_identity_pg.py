@@ -1,0 +1,197 @@
+"""Real PG transactions in a disposable schema within TEST_PG_DSN only."""
+from tests.support import test_env  # noqa: F401
+import concurrent.futures
+import json
+import os
+import unittest
+import uuid
+import psycopg
+from psycopg import sql
+from psycopg.rows import dict_row
+from sqlalchemy.schema import CreateTable
+from sqlalchemy.dialects.postgresql import dialect
+from app.core.database_pg import migrate_document_identity_cards, kb_document_identity_events
+from app.services.document_identity_service import mutate, view, IdentityError
+from backend.tests.unit.test_document_identity_extractor import chunk
+
+
+class Adapter:
+    def __init__(self,conn): self.conn=conn
+    def execute(self,statement): return self.conn.execute(str(statement))
+
+
+class IdentityPgTests(unittest.TestCase):
+    def setUp(self):
+        self.schema='identity_'+uuid.uuid4().hex
+        self.conn=psycopg.connect(os.environ['TEST_PG_DSN'],row_factory=dict_row)
+        self.conn.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(self.schema)))
+        self.conn.execute(sql.SQL('SET search_path TO {}').format(sql.Identifier(self.schema)))
+        self.conn.execute('''CREATE TABLE files(file_id text PRIMARY KEY,file_sha256 text);
+            CREATE TABLE kb_documents(doc_id text PRIMARY KEY,source_file_id text,doc_title text,doc_type text,
+            version_label text,effective_date text,active_parse_run_id text,active_retrieval_projection_id text,active_projection_hash text);
+            CREATE TABLE kb_chunks(kb_chunk_id text,doc_id text,parse_run_id text,projection_id text,evidence_text text,
+                source_ref_json text,source_unit_id text,page_no int,evidence_text_hash text,chunk_order int);
+            CREATE TABLE system_settings(setting_key text PRIMARY KEY,setting_value_json text,updated_at text,updated_by text);
+            INSERT INTO files VALUES ('f','hash');
+            INSERT INTO kb_documents VALUES ('d','f','某药片说明书','paper',NULL,NULL,'p','r','h');''')
+        self.before=self.conn.execute('SELECT * FROM kb_documents').fetchone()
+        migrate_document_identity_cards(Adapter(self.conn))
+        migrate_document_identity_cards(Adapter(self.conn))
+        self.conn.execute(str(CreateTable(kb_document_identity_events).compile(dialect=dialect())))
+        c=chunk('【药品名称】通用名称：某药片\n【规格】5mg\n【生产企业】企业名称：甲厂\n【用法用量】每日一次')
+        self.conn.execute('INSERT INTO kb_chunks VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+            ('c','d','p','r',c['text'],json.dumps(c['source_ref']),'u',1,c['evidence_text_hash'],0))
+        self.conn.commit()
+
+    def tearDown(self):
+        self.conn.rollback()
+        self.conn.execute(sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(self.schema)))
+        self.conn.commit();self.conn.close()
+
+    def act(self,action,**kw):
+        rev=view(self.conn,'d')['revision']
+        actor=kw.pop('actor','admin')
+        with self.conn.transaction():
+            return mutate(self.conn,'d',action=action,actor=actor,expected_revision=rev,
+                operation_id=uuid.uuid4().hex,reason='核对原文',**kw)
+
+    def test_additive_schema_leaves_existing_columns_unchanged(self):
+        after=self.conn.execute('SELECT * FROM kb_documents').fetchone()
+        self.assertEqual({k:after[k] for k in self.before},self.before)
+        self.assertEqual(after['identity_card_revision'],0)
+        self.assertIsNone(after['identity_card_json'])
+        self.assertIsNone(after['document_family_key'])
+        self.assertEqual(after['source_version_state'],'current')
+
+    def test_precheck_confirm_and_preferences_are_distinct_audited_actions(self):
+        self.act('extract')
+        self.assertEqual(view(self.conn,'d')['formal']['doc_type'],'paper')
+        pre=self.act('precheck',reviewer_kind='claude_delegate',uncertainties=['厂家待药剂科确认'])
+        self.assertIsNone(pre['card'])
+        self.assertEqual(pre['draft']['precheck']['label'],'Claude 代核')
+        self.assertEqual(pre['draft']['precheck']['actor'],'admin')
+        v=self.act('confirm',actor='pharmacist')
+        self.assertEqual(v['formal']['doc_type'],'drug_label')
+        self.assertEqual(v['confirmed_by'],'pharmacist')
+        self.assertEqual(v['card']['precheck']['actor'],'admin')
+        self.assertEqual(v['card']['precheck']['uncertainties'],['厂家待药剂科确认'])
+        self.act('preference',preferences_revision=0,hospital_id='hospital-a')
+        v=view(self.conn,'d');self.assertEqual(v['preferences']['revision'],1)
+        self.assertEqual(len(v['preferences']['products']),1)
+        with self.assertRaisesRegex(IdentityError,'PREFERENCES_REVISION_CONFLICT'):
+            self.act('preference',preferences_revision=0,hospital_id='hospital-a')
+        self.act('preference',preferences_revision=1,hospital_id='hospital-a',enabled=False)
+        self.assertEqual(view(self.conn,'d')['preferences']['products'],{})
+        self.assertEqual([e['action'] for e in view(self.conn,'d')['events']],['preference','preference','confirm','precheck','extract'])
+
+    def test_cas_dedup_and_operation_binding(self):
+        kw=dict(action='extract',actor='admin',expected_revision=0,operation_id='op')
+        mutate(self.conn,'d',**kw)
+        mutate(self.conn,'d',**kw)
+        self.assertEqual(view(self.conn,'d')['revision'],1)
+        self.act('extract');self.assertEqual(view(self.conn,'d')['revision'],1)
+        with self.assertRaisesRegex(IdentityError,'IDENTITY_REVISION_CONFLICT'):
+            mutate(self.conn,'d',action='confirm',actor='admin',expected_revision=0,operation_id='x',reason='checked')
+        with self.assertRaisesRegex(IdentityError,'IDENTITY_OPERATION_CONFLICT'):
+            mutate(self.conn,'d',**{**kw,'actor':'another-admin'})
+        self.assertEqual(len(view(self.conn,'d')['events']),1)
+
+    def test_source_drift_rejects_stale_confirmation_and_keeps_confirmed_values(self):
+        self.act('extract');self.act('confirm')
+        old=view(self.conn,'d')['card']
+        self.conn.execute("UPDATE kb_documents SET active_retrieval_projection_id='new' WHERE doc_id='d'")
+        self.assertEqual(view(self.conn,'d')['state'],'needs_review')
+        self.act('extract')
+        self.assertEqual(view(self.conn,'d')['card'],old)
+        self.conn.execute("UPDATE files SET file_sha256='changed'")
+        with self.assertRaisesRegex(IdentityError,'IDENTITY_SOURCE_CHANGED'):
+            self.act('confirm')
+        self.assertEqual(view(self.conn,'d')['confirmed_by'],'admin')
+
+    def test_edit_preserves_anchors_and_invalidates_precheck(self):
+        self.act('extract');self.act('precheck',reviewer_kind='claude_delegate')
+        before=view(self.conn,'d')['draft']['sections']
+        v=self.act('edit',patch={'product':{'manufacturer':'乙厂'}})
+        self.assertNotIn('precheck',v['draft'])
+        self.assertEqual(v['draft']['sections'],before)
+        with self.assertRaisesRegex(IdentityError,'INVALID_IDENTITY_PATCH'):
+            self.act('edit',patch={'source_snapshot':{}})
+        self.assertEqual(view(self.conn,'d')['formal']['doc_type'],'paper')
+        self.assertEqual(v['draft']['provenance']['product.manufacturer']['actor'],'admin')
+
+    def test_two_connections_only_one_revision_wins(self):
+        self.act('extract');self.conn.commit()
+        rev=view(self.conn,'d')['revision'];self.conn.commit()
+        def worker(n):
+            with psycopg.connect(os.environ['TEST_PG_DSN'],row_factory=dict_row) as conn:
+                conn.execute(sql.SQL('SET search_path TO {}').format(sql.Identifier(self.schema)))
+                try:
+                    mutate(conn,'d',action='confirm',actor=f'admin-{n}',expected_revision=rev,
+                        operation_id=f'confirm-{n}',reason='核对')
+                    return 'ok'
+                except IdentityError as exc:
+                    return str(exc)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            results=list(pool.map(worker,[1,2]))
+        self.assertCountEqual(results,['ok','IDENTITY_REVISION_CONFLICT'])
+        self.assertEqual(len(view(self.conn,'d')['events']),2)
+
+    def test_revisiting_source_pair_reuses_candidate_without_duplicate_extraction(self):
+        self.act('extract'); self.act('confirm')
+        self.conn.execute("UPDATE kb_documents SET active_retrieval_projection_id='new' WHERE doc_id='d'")
+        self.act('extract')
+        self.conn.execute("UPDATE kb_documents SET active_retrieval_projection_id='r' WHERE doc_id='d'")
+        v=self.act('extract')
+        self.assertEqual(v['draft']['source_snapshot']['projection_id'],'r')
+        self.assertEqual([e['action'] for e in v['events']].count('extract'),2)
+        self.assertEqual(v['events'][0]['action'],'extract_reuse')
+        self.act('confirm')
+
+    def test_missing_fields_may_confirm_but_cannot_set_hospital_preference(self):
+        self.act('extract');self.act('edit',patch={'product':{'manufacturer':None}});self.act('confirm')
+        self.assertIn('missing_manufacturer',view(self.conn,'d')['card']['issues'])
+        with self.assertRaisesRegex(IdentityError,'EXACT_PRODUCT_FIELDS_REQUIRED'):
+            self.act('preference',preferences_revision=0,hospital_id='hospital-a')
+
+    def test_view_does_not_leak_other_documents_hospital_products(self):
+        self.conn.execute("INSERT INTO system_settings VALUES ('drug_label_preferences_v1',%s,'now','admin')", (json.dumps({'revision':3,'products':{'private':{'doc_id':'hidden','manufacturer':'secret'},'own':{'doc_id':'d','hospital_id':'here'}}}),))
+        prefs=view(self.conn,'d')['preferences']
+        self.assertEqual(prefs['revision'],3)
+        self.assertEqual(list(prefs['products']),['own'])
+
+    def test_readonly_candidate_cli_does_not_persist_or_confirm(self):
+        import importlib.util
+        from pathlib import Path
+        from unittest.mock import patch
+        from psycopg.conninfo import make_conninfo
+        self.conn.commit()
+        before=self.conn.execute('SELECT * FROM kb_documents').fetchone()
+        output=Path('.codex-out')/('candidate-test-'+uuid.uuid4().hex+'.json')
+        spec=importlib.util.spec_from_file_location('identity_preview_script',Path(__file__).resolve().parents[3]/'scripts'/'document_identity_candidates.py')
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        dsn=make_conninfo(os.environ['TEST_PG_DSN'],options='-csearch_path='+self.schema)
+        try:
+            with patch('sys.argv',['preview','--dsn',dsn,'--expected-count','1','--output',str(output)]),patch('app.core.config._load_env_file',side_effect=AssertionError('must not read .env')):
+                module.main()
+            result=json.loads(output.read_text())
+            self.assertTrue(result['read_only']);self.assertEqual(result['confirmed'],0)
+            self.assertEqual(result['total'],1)
+            self.assertEqual(self.conn.execute('SELECT * FROM kb_documents').fetchone(),before)
+            self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM kb_document_identity_events').fetchone()['n'],0)
+        finally:
+            output.unlink(missing_ok=True)
+
+    def test_confirmed_card_has_one_formal_owner_and_can_open_revision_draft(self):
+        self.act('extract');self.act('confirm')
+        stored=self.conn.execute("SELECT identity_card_json FROM kb_documents WHERE doc_id='d'").fetchone()['identity_card_json']
+        self.assertNotIn('proposed_changes',stored)
+        before=view(self.conn,'d')['card']
+        self.act('edit')
+        v=view(self.conn,'d')
+        self.assertEqual(v['card'],before)
+        self.assertIsNotNone(v['draft'])
+        self.assertEqual(v['state'],'needs_review')
+        self.act('edit',patch={'proposed_changes':{'version_label':'v2'},'product':{'manufacturer':'乙厂'}})
+        self.assertEqual(view(self.conn,'d')['formal']['version_label'],None)
+        self.act('confirm')
+        self.assertEqual(view(self.conn,'d')['formal']['version_label'],'v2')
