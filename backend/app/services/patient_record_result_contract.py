@@ -327,6 +327,10 @@ def render_report(report):
              '病历引用状态：' + report['record_evidence_status']]
     if report.get('scope_summary'):
         lines.append('需求范围结论：' + report['scope_summary']['text'])
+    for note in report.get('summary_notes', []):
+        from app.services.patient_record_report_presentation import issue_fields
+        fields = issue_fields(report, note['issue'])
+        lines.append('摘要说明（无对象可查，不计问题）：' + '；'.join(fields[k] for k in ISSUE_FIELDS if fields[k]))
     if 'removed_issue_count' in report:
         lines.extend('信息缺口：' + gap['detail'] for gap in report['gaps']
                      if gap.get('code') == 'coverage_incomplete'
@@ -411,7 +415,7 @@ def _dimension_verdict(dimensions):
 
 
 def ledger_incomplete(row):
-    return row['verdict'] in ('not_checked', 'partial_checked', 'class_confirmation_required') or any(
+    return row['verdict'] in ('not_checked', 'partial_checked') or any(
         d['verdict'] == 'not_checked' for d in row.get('dimensions', {}).values())
 
 

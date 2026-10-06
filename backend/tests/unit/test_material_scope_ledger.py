@@ -144,7 +144,7 @@ class ScopeLedger(unittest.TestCase):
                 self.assertNotIn('dimensions', row)
                 self.assertTrue(row['scope_decision']['pharmacist_review_required'])
                 result = runtime.annotate_report(result, self.delivery, [], RunBudget())
-                self.assertEqual(result['output_object']['analysis_completion'], 'partial')
+                self.assertEqual(result['output_object']['analysis_completion'], 'completed')
                 self.assertIn('需人工确认药物类别', result['output'])
                 self.assertNotIn('全部未检查', result['output'])
 

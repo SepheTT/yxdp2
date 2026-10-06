@@ -79,6 +79,8 @@ def merge(results, delivery, materials, budget):
     report = final['output_object']
     for key in ('facts', 'issues', 'ledger', 'gaps'):
         report[key] = []
+    report.pop('scope_summary', None)
+    report['summary_notes'] = []
     facts, issue_keys, gaps, rows = {}, {}, {}, {}
     warnings, audits, checks = [], [], {}
     for batch_no, result in enumerate(results, 1):
@@ -94,6 +96,15 @@ def merge(results, delivery, materials, budget):
             mapping[original['fact_id']] = fid
             facts.setdefault(fid, fact)
         numbering = {}
+        for original in current.get('summary_notes', []):
+            note = deepcopy(original)
+            issue = note['issue']
+            issue['fact_ids'] = [mapping.get(fid, fid) for fid in issue.get('fact_ids', [])]
+            for field in gate.ISSUE_FIELDS:
+                issue[field] = re.sub(r'\{fact:([\w-]+)\}',
+                    lambda m: '{fact:' + mapping.get(m[1], m[1]) + '}', issue.get(field, ''))
+            if note not in report['summary_notes']:
+                report['summary_notes'].append(note)
         for original in current['issues']:
             issue = deepcopy(original)
             issue['fact_ids'] = [mapping.get(fid, fid) for fid in issue['fact_ids']]

@@ -71,11 +71,12 @@ def reject_io(*args, **kwargs):
 def baseline(stack, sha):
     """Evaluate only selected original functions in memory; no checkout/copy."""
     from app.services import patient_record_result_contract as gate
-    from app.services.material_blocks import consistency, l7_report, runtime, scope
+    from app.services.material_blocks import consistency, l7_report, runtime, scope, medication_batches
     for module, functions in (
         (consistency, ('screen', 'prepare_checks', 'prepare_consistency')),
-        (gate, ('_validate_ledger',)), (l7_report, ('_repair_ledger',)),
-        (runtime, ('annotate_report',)), (scope, ('model_outside', 'exemption'))):
+        (gate, ('_validate_ledger', 'ledger_incomplete', 'render_report')), (l7_report, ('_repair_ledger',)),
+        (runtime, ('annotate_report',)), (medication_batches, ('merge',)),
+        (scope, ('model_outside', 'exemption', 'decision', 'summarize'))):
         relative = Path(module.__file__).resolve().relative_to(REPO)
         if module is scope and subprocess.run(['git', 'cat-file', '-e', f'{sha}:{relative}'],
                 cwd=REPO, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
@@ -166,7 +167,9 @@ def replay_one(frozen, projection):
 def replay(folder, original=None):
     from app.services.patient_record_medication_service import compute_medication_list
     from app.services.patient_record_medication_projection import catalog_from_text
-    from app.services.material_blocks.scope import RESOURCES
+    from app.services.material_blocks.scope import RESOURCES, screen, requirements
+    from app.services.material_blocks import report_json
+    from app.services.patient_record_medication_tool import slim_list, MedicationInput
     from app.services.patient_record_result_contract import ISSUE_FIELDS
     import psycopg
     catalog = catalog_from_text((RESOURCES / 'drug_names.txt').read_text(), (RESOURCES / 'drug_aliases.txt').read_text())
@@ -178,6 +181,7 @@ def replay(folder, original=None):
             baseline(stack, original)
         for path in sorted(folder.glob('round*-case*.json')):
             frozen = json.loads(path.read_text()); identity = frozen['context']['generation_id']
+            requirement = requirements(json.loads(frozen['run']['skill_version_snapshot_json']))
             if identity not in projections:
                 projections[identity] = compute_medication_list(frozen['medication_snapshot'], catalog, computed_at='frozen-replay')
             result = replay_one(frozen, projections[identity]); report = result['output_object']
@@ -187,12 +191,29 @@ def replay(folder, original=None):
                                       for i in value['issues']]
             applicable = lambda value: {r['entry_id']: {k:r.get(k) for k in ('verdict', 'dimensions')}
                                         for r in value['ledger'] if r['verdict'].startswith('issue:')}
-            summaries.append(dict(sample=path.stem, input_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+            recorded_rows = {r['entry_id']: r for d in frozen['drafts']
+                for r in report_json.unwrap_single(json.loads(d['model_content'])).get('ledger', [])}
+            confirmations = [r for r in report['ledger'] if r['verdict'] == 'class_confirmation_required']
+            notes = report.get('summary_notes', [])
+            source_issues = [i for d in frozen['drafts'] for i in
+                report_json.unwrap_single(json.loads(d['model_content'])).get('issues', [])]
+            summaries.append(dict(sample=path.stem, run_id=frozen['run']['run_id'],
+                input_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                frozen_generation_id=identity, recorded_attempt_count=len(frozen['drafts']),
+                host_in_scope_count=sum(screen(e.get('name', ''), requirement)['status'] == 'in_scope' for e in
+                    slim_list(projections[identity], MedicationInput(detail=True, page_size=100))['items']),
+                confirmation_reasons_preserved=all(r['reason'] == recorded_rows[r['entry_id']]['reason'] for r in confirmations),
+                summary_note_count=len(notes),
+                summary_notes_preserve_recorded_issues=all(any(all(n['issue'].get(k) == i.get(k) for k in (*ISSUE_FIELDS, 'fact_ids')) for i in source_issues) for n in notes),
+                no_object_summary_visible=not notes or '摘要说明（无对象可查，不计问题）' in result['output'],
                 stored_states=state(stored), replay_states=state(report),
                 stored_issue_count=len(stored['issues']), replay_issue_count=len(report['issues']),
                 analysis_completion=report['analysis_completion'], scope_summary=report.get('scope_summary'),
                 scope_decision_sources=dict(Counter(r.get('scope_decision', {}).get('source', 'none') for r in report['ledger'])),
                 clinical_issues_unchanged=clinical(stored) == clinical(report),
+                issue_objects_exactly_unchanged=stored['issues'] == report['issues'],
+                issue_objects_sha256=hashlib.sha256(json.dumps(report['issues'], sort_keys=True, ensure_ascii=False).encode()).hexdigest(),
+                issue_ledger_sha256=hashlib.sha256(json.dumps(applicable(report), sort_keys=True, ensure_ascii=False).encode()).hexdigest(),
                 in_scope_issue_ledger_unchanged=applicable(stored) == applicable(report),
                 ledger_errors=dict(Counter(e['reason'] for a in result['audit'].get('batch_audits', [result['audit']]) for e in a.get('ledger_errors', []))),
                 baseline_states_match=state(stored) == state(report)))
