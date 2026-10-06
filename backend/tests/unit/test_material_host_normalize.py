@@ -102,6 +102,17 @@ class NoObjectNormalization(unittest.TestCase):
         summarize(self.report, self.delivery)
         self.assertEqual(len(self.report['summary_notes']), 2)
 
+    def test_recorded_free_phrasing_absence_and_weight_gap_are_summary(self):
+        # Real wording from encounter 1223249 runs on 2026-10-06.
+        for problem in ('本次住院已交付材料中未识别出任何围手术期预防用抗菌药物，无法完成6项预防用药检查（时机、品种、疗程、追加、儿童剂量）。',
+                        '病历未记录体重，儿童患者按体重核对单次剂量无法执行。'):
+            with self.subTest(problem=problem):
+                self.setUp()
+                self.report['issues'] = [self.issue(problem, ['patient'])]
+                summarize(self.report, self.delivery)
+                self.assertEqual(self.report['issues'], [])
+                self.assertEqual(len(self.report['summary_notes']), 1)
+
     def test_in_scope_anywhere_in_encounter_disables_normalization(self):
         self.delivery.scope_universe = {'a': self.entry, 'b': dict(entry_id='b', scope_screen=screen('头孢曲松', '抗菌药物'))}
         self.report['issues'] = [self.issue('未包含任何抗菌药物医嘱，无法检查')]

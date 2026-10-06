@@ -415,8 +415,11 @@ def _no_object_issue(issue, targets):
     for clause in re.findall(r'(?:但|然而)([^。；\n]+)', problem):
         if not re.search(r'已交付.{0,12}(?:清单|材料).{0,8}(?:仅含|仅有|未包含)', clause):
             return None  # Only an explicit delivered-list explanation is harmless.
-    absence = any(re.search(r'(?:未(?:能识别|使用|记录|标明|识别|找到|发现|见|提供|检出|包含)(?:到)?|没有|无(?!法))'
-                            r'(?:任何|相关|出|本次住院|本次|围手术期|使用的|应用的|使用|的|\s)*' + re.escape(w), problem, re.I)
+    # Negation and target class in one clause; the words between them (e.g.
+    # 任何/围手术期/预防用) are free phrasing, not a fixed filler list.
+    absence = any(re.search(r'(?:未(?:能)?(?:识别|使用|记录|标明|找到|发现|见|提供|检出|包含|应用)|没有|无(?!法))'
+                            r'[^，,。；;：:\n]{0,16}?' + re.escape(w), clause, re.I)
+                  for clause in re.split(r'[，,。；;\n]', problem)
                   for c in targets for w in class_labels(c))
     if absence:
         return dict(category='no_object', rule='explicit_target_absence')
@@ -429,7 +432,7 @@ def _no_object_issue(issue, targets):
     )
     for field, check in dependencies:
         gap = re.search(r'(?:' + field + r').{0,16}(?:未.{0,8}(?:记录|提供|明确)|缺失)'
-                        r'|(?:未提供|缺少|缺失).{0,8}(?:' + field + r')', problem)
+                        r'|(?:未提供|未记录|缺少|缺失).{0,8}(?:' + field + r')', problem)
         if gap and re.search(check, text) and re.search(r'无法|不能|缺少|缺乏', text):
             return dict(category='no_object_dependency', rule='medication_check_dependency',
                 check_types=sorted(set(re.findall(check, text))))
