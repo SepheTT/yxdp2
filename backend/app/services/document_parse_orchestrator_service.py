@@ -615,6 +615,9 @@ def execute_parse_plan(
     if plan.get("external_transmission_required") and not plan.get("external_transmission_authorized"):
         raise DocumentParseOrchestratorError("ocr_transmission_not_authorized")
     result = parse_pdf_routed(source_path, parse_strategy=strategy, trace_context=trace_context)
+    if strategy not in FULL_PAGE_STRUCTURED_STRATEGIES or plan.get("parser_contract_version") == "kb_parser/v16":
+        check_pdf_page_coverage(source_path=source_path, result=result, plan=plan,
+                                retry=True, trace_context=trace_context)
     return validate_parse_result(source_path=source_path, plan=plan, result=result,
                                  allow_table_page_degradation=allow_table_page_degradation)
 
@@ -628,7 +631,7 @@ def validate_parse_result(*, source_path: Path, plan: dict[str, Any], result: Pa
     metadata = dict(result.metadata or {})
     metadata["parse_plan"] = plan
     result.metadata = metadata
-    if strategy in FULL_PAGE_STRUCTURED_STRATEGIES and result.parse_status == "success":
+    if strategy in FULL_PAGE_STRUCTURED_STRATEGIES and result.parse_status in {"success", "partial"}:
         structured_content = metadata.get("structured_content")
         missing_payload_error = (
             "mineru_structured_payload_missing"
@@ -719,7 +722,7 @@ def validate_parse_result(*, source_path: Path, plan: dict[str, Any], result: Pa
             if int(page.get("page_no") or 0) > 0
         ]
         if (
-            int(result.parse_failed_pages or 0) > 0
+            int(result.parse_failed_pages or 0) > len((metadata.get("page_coverage") or {}).get("missing_page_numbers", []))
             or int(result.skipped_pages or 0) > 0
             or len(structured_page_index_list) != len(structured_content["pages"])
             or len(structured_page_index_list) != len(structured_page_indexes)
@@ -733,7 +736,9 @@ def validate_parse_result(*, source_path: Path, plan: dict[str, Any], result: Pa
             raise DocumentParseOrchestratorError(incomplete_error)
         excluded_page_indexes: set[int] = set()
         if strategy == "mineru_table_first":
-            table_receipt = _mineru_table_admission_report(source_path, structured_content, allow_table_degradation=allow_table_page_degradation) if plan.get("parser_contract_version") == "kb_parser/v15" else _validate_mineru_table_page_contract(
+            metadata.pop("table_page_safety", None)
+            metadata.pop("table_page_alignment", None)
+            table_receipt = _mineru_table_admission_report(source_path, structured_content, allow_table_degradation=allow_table_page_degradation) if plan.get("parser_contract_version") in {"kb_parser/v15", "kb_parser/v16"} else _validate_mineru_table_page_contract(
                 source_path=source_path,
                 structured_content=structured_content,
                 allow_table_page_degradation=allow_table_page_degradation,
@@ -745,11 +750,122 @@ def validate_parse_result(*, source_path: Path, plan: dict[str, Any], result: Pa
                 metadata["table_page_alignment"] = table_receipt
             result.parse_sources = ["mineru_table_first"]
         defective_table_pages = {v["page_no"] - 1 for v in (metadata.get("table_page_alignment") or {}).get("excluded_table_items", [])}
-        if not (parsed_text_page_indexes - excluded_page_indexes - defective_table_pages).issubset(structured_content_page_indexes):
+        missing_content_indexes = {n - 1 for n in (metadata.get("page_coverage") or {}).get("missing_page_numbers", [])}
+        if not (parsed_text_page_indexes - excluded_page_indexes - defective_table_pages - missing_content_indexes).issubset(structured_content_page_indexes):
             raise DocumentParseOrchestratorError(incomplete_error)
         if excluded_page_indexes and not (parsed_text_page_indexes - excluded_page_indexes):
             raise DocumentParseOrchestratorError("document_no_usable_content", metadata["table_page_safety"])
     return result
+
+
+def check_pdf_page_coverage(*, source_path: Path, result: ParseResult, plan: dict,
+                            retry: bool = False, trace_context: dict | None = None,
+                            covered_pages: set[int] | None = None) -> dict | None:
+    """Check source-bearing pages and repair missing pages with the existing OCR batch API.
+
+    Retry at original orientation so recovered text and geometry stay together.
+    Never send a fast/local-only parse to an external service.
+    """
+    from app.parsing.page_coverage import pdf_page_states, coverage_receipt
+    from app.parsing import vlm_ocr_parser as ocr
+    if source_path.suffix.lower() != ".pdf" or not source_path.is_file():
+        return None
+    states = pdf_page_states(source_path)
+    metadata = result.metadata = dict(result.metadata or {})
+    structured = metadata.get("structured_content")
+    strategy = plan.get("effective_strategy")
+    if strategy in FULL_PAGE_STRUCTURED_STRATEGIES and structured is not None and not isinstance(structured, dict):
+        return None  # Preserve the validator's typed malformed-payload failure.
+
+    def parsed_coverage():
+        if strategy in FULL_PAGE_STRUCTURED_STRATEGIES:
+            pages = {n + 1 for n in mineru_ir.structured_text_coverage_by_page(structured)}
+            for page in (structured or {}).get("pages", []):
+                if not isinstance(page, dict) or not isinstance(page.get("page_idx"), int):
+                    continue
+                if any(isinstance(item, dict) and item.get("type") in {"image", "chart", "flowchart", "diagram"} and
+                       isinstance(item.get("content"), dict) and item["content"].get("image_source")
+                       for item in page.get("items", [])):
+                    pages.add(page["page_idx"] + 1)
+            return pages
+        return {p["page_no"] for p in result.pages if str(p.get("text") or "").strip()}
+
+    covered = parsed_coverage() if covered_pages is None else covered_pages
+    receipt = coverage_receipt(states, covered, previous=metadata.get("page_coverage"))
+    repaired_pages: set[int] = set()
+    can_retry = (retry and plan.get("external_transmission_authorized") and
+                 strategy in EXTERNAL_PARSE_STRATEGIES and not metadata.get("reused_saved_mineru") and
+                 not (isinstance(structured, dict) and structured.get("pagination_trusted") is False))
+    if can_retry:
+        settings = ocr.get_settings()
+        can_retry = bool(settings.vlm_ocr_enabled and settings.vlm_ocr_internal_token and
+                         sum(state != "blank" for state in states.values()) <= settings.vlm_ocr_max_pages)
+    if can_retry and receipt["missing_page_numbers"]:
+        import fitz
+        with fitz.open(source_path) as pdf:
+            for n in receipt["missing_page_numbers"]:
+                row = receipt["pages"][n - 1]
+                # One page repair per ingest, including post-conversion checks.
+                if row["retry_count"]:
+                    continue
+                row["retry_count"] += 1
+                try:
+                    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+                    if not isinstance(output, ocr._OcrBatchOutput) or not output.texts or not output.texts[0].strip():
+                        continue
+                    repaired = ocr._document_scoped_item_ids(ocr._safe_remap_structured_content(output.structured_content, [n - 1]))
+                    if strategy in FULL_PAGE_STRUCTURED_STRATEGIES:
+                        if repaired.get("pagination_trusted") is False or n - 1 not in mineru_ir.structured_text_coverage_by_page(repaired):
+                            continue
+                        if not isinstance(structured, dict):
+                            structured = {"schema_version": mineru_ir.MINERU_STRUCTURED_SCHEMA_VERSION,
+                                          "pages": [], "tables": [], "pagination_trusted": True}
+                            metadata["structured_content"] = structured
+                        structured["pages"] = [p for p in structured["pages"] if p.get("page_idx") != n - 1] + repaired["pages"]
+                        structured["tables"] = [t for t in structured["tables"] if t.get("page_idx") != n - 1] + repaired["tables"]
+                        structured["table_count"] = len(structured["tables"])
+                    result.pages = [p for p in result.pages if p.get("page_no") != n] + [
+                        {"page_no": n, "text": output.texts[0], "source": "vlm_ocr"}]
+                    repaired_pages.add(n)
+                except Exception:
+                    logger.warning("PDF page coverage retry failed: page=%d", n, exc_info=True)
+        covered = parsed_coverage() if covered_pages is None else covered | repaired_pages
+        receipt = coverage_receipt(states, covered, previous=receipt)
+    # Retain physical slots for blanks and failed pages. Presence is not success.
+    if covered_pages is None and isinstance(structured, dict):
+        present = {p.get("page_idx") for p in structured.get("pages", [])}
+        for n in states:
+            if n - 1 not in present:
+                structured.setdefault("pages", []).append({"page_idx": n - 1, "items": []})
+        structured["pages"].sort(key=lambda p: p.get("page_idx", -1))
+    present = {p.get("page_no") for p in result.pages}
+    for n in states:
+        if n not in present:
+            result.pages.append({"page_no": n, "text": "", "source": "coverage_failed"})
+    result.pages.sort(key=lambda p: p.get("page_no", 0))
+    result.total_pages = len(states)
+    result.text = "\n\n".join(p.get("text", "") for p in result.pages if p.get("text"))
+    metadata["page_coverage"] = receipt
+    result.parse_failed_pages = len(receipt["missing_page_numbers"])
+    if receipt["missing_page_numbers"]:
+        result.parse_status = "partial" if covered else "failed"
+    elif covered and result.parse_status in {"partial", "failed"}:
+        result.parse_status = "success"
+    return receipt
+
+
+def persist_page_coverage(conn: Any, *, parse_run_id: str, receipt: dict | None) -> None:
+    if not receipt:
+        return
+    for page in receipt["pages"]:
+        execute(conn, """INSERT INTO document_parse_pages
+            (parse_run_id,page_no,status,failure_reason,attempts,retry_count,updated_at)
+            VALUES(%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT(parse_run_id,page_no) DO UPDATE SET status=EXCLUDED.status,
+            failure_reason=EXCLUDED.failure_reason,attempts=EXCLUDED.attempts,
+            retry_count=EXCLUDED.retry_count,updated_at=EXCLUDED.updated_at""",
+            (parse_run_id, page["page_no"], page["status"], page["failure_reason"],
+             1 + page["retry_count"], page["retry_count"], utc_now_iso()))
 
 
 def mineru_page_text(page: dict) -> str:

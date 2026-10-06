@@ -28,7 +28,9 @@ PARSER_CONTRACT_VERSION = "kb_parser/v12"
 # remain available when replaying an existing artifact's identity.
 # v15 admits source-bound MinerU content independently of native PDF text;
 # older versions retain their original page quarantine semantics on replay.
-FULL_PAGE_PARSER_CONTRACT_VERSION = "kb_parser/v15"
+# v16 checks physical page content before and after IR conversion, with bounded
+# page repair and durable failure receipts. It retains v15 source admission.
+FULL_PAGE_PARSER_CONTRACT_VERSION = "kb_parser/v16"
 DOCUMENT_IR_SCHEMA_VERSION = "document_ir/v3"
 # Compatibility parse-input identity keeps the historical v2 projection
 # constant. Canonical vNext uses the separate v3 constant below; do not point
