@@ -136,6 +136,12 @@ def _repair_ledger(rows, repairs, deliveries=()):
         for key in ('verdict', 'reason', 'category_code'):
             if key in row:
                 row[key] = _text(row[key])
+        from app.services.material_blocks.scope import decision
+        exempt = decision(row, known.get(row['entry_id'], {}))
+        if exempt:
+            # Host metadata is added again by the authoritative ledger gate.
+            row = dict(entry_id=row['entry_id'], **{k: exempt[k] for k in ('verdict', 'reason', 'category_code') if k in exempt})
+            repairs.append(dict(path=path, rule='scope_decision', action=exempt['verdict']))
         if not row.get('verdict') and not row.get('dimensions'):
             host_category = known.get(row['entry_id'], {}).get('category_code')
             category = host_category or row.get('category_code')
