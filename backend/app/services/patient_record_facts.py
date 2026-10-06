@@ -13,7 +13,7 @@ from app.services.patient_record_fact_schema import SCHEMAS, FactCandidate, Extr
 from app.services.patient_record_models import validate_meta, FACT_MAP_TASK, FACT_EXTRACT_TASK, FACT_GROUPS
 from app.services.patient_record_search import _Cells
 
-RULESET = 'patient_record_facts/30'
+RULESET = 'patient_record_facts/31'
 TEXT_CHARS, ROW_WINDOW = 4000, 40
 TERMINAL = {'extracted','no_fact','needs_review','failed'}
 REASONS = {
@@ -188,7 +188,9 @@ def build_work(snapshot):
                     '项目名称','收费项目','数量','单价','金额','费用金额'}
             # Only literal labels qualify: a cell such as 出院诊断：肺炎 is data.
             def score(row):
-                return sum(ws(c['text']) in labels or bool(re.fullmatch(
+                from app.services.patient_record_fact_table_rules import temperature_header
+                return sum(ws(c['text']) in labels or
+                    (doc['document_type']=='护理记录' and temperature_header(c['text']) is not None) or bool(re.fullmatch(
                     r'(?:体温|心率/脉搏|心率|脉搏|呼吸|血压|血氧饱和度)\s*(?:°C|℃|次/分|mmHg|%)',c['text'])) for c in row)
             header_index=max(range(min(5,len(rows))),key=lambda i:score(rows[i]))
             header=rows[header_index]
@@ -235,6 +237,7 @@ def build_work(snapshot):
                          report_fields=dict(report),report_group=digest([u['unit_id'],report_start]),
                          rule_aligned=len(row)==len(header_columns) and all(
                              c.get('col_span',1)==1 and not c.get('unrecognized') for c in row),
+                         merged_columns=[j for j,c in enumerate(row) if c.get('row_span',1)!=1],
                          irregular=any(c.get('col_span',1)!=1 or c.get('row_span',1)!=1 or c.get('unrecognized') for c in row))
                 if not reliable or a['irregular']: a['structure_defect']=True
                 if u.get('layout_rows'):
@@ -1096,8 +1099,9 @@ def _mapping_valid(mapping,header):
 
 def _table(work,cache,version,policy,call,audits):
     sig=work['signature']; header=work['header']
-    from app.services.patient_record_fact_table_rules import literal_mapping
+    from app.services.patient_record_fact_table_rules import literal_mapping, nursing_temperature_column, temperature_cell, temperature_header
     deterministic=literal_mapping(header,work['atoms'][0]['document_type'])
+    temperature=nursing_temperature_column(header,work['atoms'][0]['document_type'])
     if deterministic is not None and _mapping_valid(deterministic,header): cache[sig]=deterministic
     if sig not in cache:
         try:
@@ -1113,6 +1117,7 @@ def _table(work,cache,version,policy,call,audits):
             cache[sig]=mapping if mapping is not None and _mapping_valid(mapping,header) else {'invalid':True}
     mapping=cache[sig] if sig in cache else mapping
     facts=[]; outcomes=[]; semantic=[]; supplemental=set()
+    temperature_fallback=set(); temperature_owned=set(); declined_temperature_columns={}
     invalid=mapping.get('invalid',False)
     truncated=mapping.get('truncated',False)
     atoms={a['atom_id']:a for a in work['atoms']}
@@ -1125,6 +1130,8 @@ def _table(work,cache,version,policy,call,audits):
         if not any(cells):
             outcomes.append({'atom_id':a['atom_id'],'status':'no_fact'}); continue
         if invalid or truncated or not a.get('rule_aligned',False) or not mapping['series'] or re.search(r'(报告(?:编号|时间|日期)|标本号|采样时间)[:：]',a['text']):
+            if temperature is not None and not a.get('rule_aligned',False):
+                temperature_fallback.add(a['atom_id'])
             semantic.append(a); continue
         produced=False; empty_series=0
         for series in mapping['series']:
@@ -1134,6 +1141,24 @@ def _table(work,cache,version,policy,call,audits):
                 empty_series+=1; continue
             fields={k:v for k,v in fields.items() if not is_placeholder(v,series['dimension'])}
             fields.update(series['constants'])
+            if (a['document_type']=='护理记录' and temperature is None and
+                    series['dimension']=='vital_sign' and
+                    temperature_header(series['constants'].get('name','')) is not None):
+                # A model-proposed wide axis cannot resolve duplicate labels,
+                # missing time axes or site ambiguity into host ownership.
+                temperature_fallback.add(a['atom_id'])
+                declined_temperature_columns.setdefault(a['atom_id'],set()).update(
+                    i for col in series['columns'].values() for i in indices(col))
+                continue
+            direct_temperature=(temperature is not None and series['dimension']=='vital_sign'
+                and series['constants'].get('name')=='体温' and series['columns'].get('value')==temperature)
+            if direct_temperature:
+                measurement=temperature_cell(cells[temperature],header[temperature])
+                if (measurement is None or temperature in a.get('merged_columns',[]) or
+                        series['columns']['time'] in a.get('merged_columns',[])):
+                    temperature_fallback.add(a['atom_id'])
+                    continue
+                fields.update(measurement)
             from app.services.patient_record_fact_table_rules import composite_homepage
             if (series['dimension']=='diagnosis' and series['columns']=={'name':0}
                     and composite_homepage(header,a['document_type'])):
@@ -1149,6 +1174,8 @@ def _table(work,cache,version,policy,call,audits):
                 restore_lab_qualifier(fields,a['text'])
             from app.services.patient_record_terminology import restore
             lexical_unclear=enrich_cells(series['dimension'],fields,restore(a.get('terminology_context')))
+            if direct_temperature:
+                lexical_unclear=lexical_unclear or not fields.get('unit') or not fields.get('time') or normalize(fields)[1].get('time')=='unknown'
             if series['dimension']=='lab_result':
                 for key,value in a.get('report_fields',{}).items(): fields.setdefault(key,value)
             required={k for k,v in SCHEMAS[series['dimension']].model_fields.items() if v.is_required()}
@@ -1166,6 +1193,10 @@ def _table(work,cache,version,policy,call,audits):
                 # the value remains bound to this physical row and column.
                 facts[-1]['field_spans']={k:v for k,v in fields.items() if k!='name'}
                 facts[-1]['uncertain']=True
+            if direct_temperature:
+                temperature_owned.add(a['atom_id'])
+                facts[-1]['field_columns']['name']=[temperature]
+                if fields.get('unit'): facts[-1]['field_columns']['unit']=[temperature]
             if len(parts)>1:
                 candidate=facts[-1]
                 spans=[{} for _ in parts]
@@ -1179,10 +1210,10 @@ def _table(work,cache,version,policy,call,audits):
             produced=True
         else:
             if produced:
-                if any(cells[i] for i in mapping['semantic_columns']):
+                if any(cells[i] for i in mapping['semantic_columns']) or a['atom_id'] in temperature_fallback:
                     semantic.append(a); supplemental.add(a['atom_id'])
                 else: outcomes.append({'atom_id':a['atom_id'],'status':'extracted'})
-            elif empty_series==len(mapping['series']) and not any(not is_placeholder(cells[i]) for i in mapping['semantic_columns']):
+            elif empty_series==len(mapping['series']) and not any(not is_placeholder(cells[i]) for i in mapping['semantic_columns']) and a['atom_id'] not in temperature_fallback:
                 outcomes.append({'atom_id':a['atom_id'],'status':'no_fact'})
             else: semantic.append(a)
         if len(parts)>1:
@@ -1199,10 +1230,15 @@ def _table(work,cache,version,policy,call,audits):
         return {'facts':facts,'outcomes':outcomes,'mapping_truncated':True}
     if semantic:
         unique={a['atom_id']:a for a in semantic}
-        inputs=[{**a,'text':' '.join(a['cells'][i] for i in mapping['semantic_columns'])} if aid in supplemental else a for aid,a in unique.items()]
+        inputs=[{**a,'text':' '.join(a['cells'][i] for i in sorted(set(mapping['semantic_columns'])|
+                    ({temperature} if aid in temperature_fallback and temperature is not None else set())|
+                    declined_temperature_columns.get(aid,set())))} if aid in supplemental else a for aid,a in unique.items()]
         result=_extract_adaptive(inputs,version,policy,call,audits)
         kept=[]; rejected=set()
         for c in result['facts']:
+            if (c['atom_id'] in temperature_owned and c['dimension']=='vital_sign'
+                    and temperature_header(c['fields'].get('name') or '') is not None):
+                rejected.add(c['atom_id']); continue
             if c['atom_id'] in supplemental:
                 # A supplement may only use the semantic columns; drop just that fact
                 # (never the row's rule-copied values) and flag the row for review.
@@ -1212,7 +1248,9 @@ def _table(work,cache,version,policy,call,audits):
             else: c['uncertain']=True
             kept.append(c)
         facts=[c for c in facts if c['atom_id'] not in unique or c['atom_id'] in supplemental]+kept
-        outcomes += [{**o,'status':'needs_review'} if o['atom_id'] in rejected
+        outcomes += [{**o,'status':'needs_review'} if o['atom_id'] in rejected or
+                        (o['atom_id'] in temperature_owned and o['status']=='failed') or
+                        (o['atom_id'] in temperature_fallback and o['status'] in {'no_fact','extracted'})
                      else {**o,'status':'extracted'} if o['atom_id'] in supplemental and o['status']=='no_fact' else o
                      for o in result['outcomes']]
     return {'facts':facts,'outcomes':outcomes}
@@ -1275,6 +1313,12 @@ def _advance_with_recovery(work,cache,version,policy,call,*,_task=None):
     # a normal 40-unit work item). Neighbours provide names/header context.
     # Successful original candidates are never replaced by a later response.
     receipts={o['atom_id']:o for o in result['outcomes']}
+    from app.services.patient_record_fact_table_rules import nursing_temperature_column, temperature_header
+    atoms_by_id={a['atom_id']:a for a in work['atoms']}
+    temperature_owners={c['atom_id'] for c in result['facts'] if work['kind']=='table' and
+        c['dimension']=='vital_sign' and c['fields']['name']=='体温' and
+        c.get('field_columns',{}).get('value')==[nursing_temperature_column(
+            atoms_by_id[c['atom_id']].get('header_columns',[]),atoms_by_id[c['atom_id']]['document_type'])]}
     attempts=[]
     for start in range(0,len(work['atoms']),RECOVERY_WINDOW):
         atoms=work['atoms'][start:start+RECOVERY_WINDOW]
@@ -1304,6 +1348,9 @@ def _advance_with_recovery(work,cache,version,policy,call,*,_task=None):
         existing=Counter(key(c) for c in result['facts']); seen=Counter()
         for fact in retry['facts']:
             if fact['atom_id'] not in target: continue
+            if (fact['atom_id'] in temperature_owners and fact['dimension']=='vital_sign'
+                    and temperature_header(fact['fields']['name']) is not None):
+                continue
             k=key(fact); seen[k]+=1
             if seen[k]>existing[k]: result['facts'].append(fact)
         for o in retry['outcomes']:
