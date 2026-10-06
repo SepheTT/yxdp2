@@ -243,23 +243,135 @@ def exemption(row, host):
 
 def decision(row, host):
     """Scope judgement precedes clinical checking; unknown class is separate."""
+    scope = host.get('scope_screen') or {}
+    classification = classify_unchecked_reason(row)
+    if (scope.get('status') == 'undetermined' and row.get('verdict') == 'not_checked'
+            and (classification['category'] == 'material_missing'
+                 or classification.get('rule') == 'record_evidence_gap')):
+        return None  # An alternative-class assertion cannot erase missing delivery.
     exempt = exemption(row, host)
     if exempt:
         return exempt
-    scope = host.get('scope_screen') or {}
     reason = row.get('reason', '').strip()
     dimensions = row.get('dimensions') if isinstance(row.get('dimensions'), dict) else {}
-    unknown = re.search(r'类别.{0,6}(?:未确定|不明|未知|不确定|无法|不能)|(?:无法|不能|未能).{0,8}(?:判断|确定|识别|确认).{0,4}(?:药物|药名)?类别', reason)
     if (scope.get('status') != 'undetermined' or not scope.get('scope_classes') or not reason
             or row.get('verdict') not in ('not_checked', 'class_confirmation_required')
-            or not (unknown or row.get('verdict') == 'class_confirmation_required')
+            or classification['category'] != 'scope_uncertain'
             or relation(declared_classes(reason), scope['scope_classes']) == 'in_scope'
             or any(isinstance(d, dict) and (d.get('verdict') == 'checked' or str(d.get('verdict', '')).startswith('issue:')) for d in dimensions.values())):
         return None
     return dict(verdict='class_confirmation_required', reason=reason,
         scope_decision=dict(source='model_unresolved', requirement=scope.get('requirement'),
             requirement_hash=scope.get('requirement_hash'), reason=reason,
+            reason_classification=classification,
             pharmacist_review_required=True))
+
+
+def classify_unchecked_reason(row):
+    """Classify explicit propositions; uncertainty/mixed causes fail closed.
+
+    The host scope state is checked separately by decision(). A copied screen
+    code or a KB miss alone is not a category judgement. A clinical dimension's
+    structured basis gap is never treated as an incidental search miss.
+    """
+    reason = row.get('reason', '')
+    if not isinstance(reason, str):
+        return dict(category='unknown', rule='reason_ambiguous')
+    dimensions = row.get('dimensions') or {}
+    if not isinstance(dimensions, dict) or any(not isinstance(d, dict) for d in dimensions.values()):
+        return dict(category='unknown', rule='dimensions_ambiguous')
+    if any(not isinstance(d.get(k, ''), str) for d in dimensions.values() for k in ('reason', 'basis_not_found')):
+        return dict(category='unknown', rule='dimension_reason_ambiguous')
+    if any(isinstance(d, dict) and d.get('basis_not_found', '').strip() for d in dimensions.values()):
+        return dict(category='evidence_missing', rule='dimension_basis_gap')
+    texts = [reason, *(d.get('reason', '') for d in dimensions.values() if isinstance(d, dict))]
+    combined = '；'.join(texts)
+    missing = r'缺少|缺失|缺乏|未(?:交付|提供|记录|返回|取得)|不完整'
+    # Subject/cause relationships, not a bag of words: actual patient material,
+    # original evidence, or a specific clinical-check basis is an independent gap.
+    patient = r'材料|原文|病历|医嘱|执行记录|患者(?:体重|年龄)|体重|肝肾功能|切皮时间|给药时间'
+    if re.search(r'(?:' + patient + r').{0,12}(?:' + missing + r')|(?:' + missing + r').{0,12}(?:' + patient + r')', combined):
+        return dict(category='material_missing', rule='patient_material_gap')
+    if re.search(r'(?:证据).{0,8}(?:' + missing + r')|(?:' + missing + r').{0,8}证据', combined):
+        return dict(category='evidence_missing', rule='record_evidence_gap')
+    clinical = r'剂量|频次|疗程|时机|适应证|禁忌|相互作用|单次用量'
+    if re.search(r'(?:' + clinical + r').{0,12}(?:依据|标准|资料).{0,8}(?:' + missing + r')'
+                 r'|(?:' + missing + r').{0,16}(?:' + clinical + r').{0,8}(?:依据|标准|资料)', combined):
+        return dict(category='evidence_missing', rule='clinical_basis_gap')
+    if re.search(r'(?:无法|不能).{0,8}(?:核对|检查|判断).{0,8}(?:' + clinical + r')', combined) and re.search(r'依据.{0,6}(?:缺失|不足|缺少)|缺(?:少|乏)?依据', combined):
+        return dict(category='evidence_missing', rule='clinical_check_without_basis')
+    if any(d.get('verdict') == 'not_checked' and classify_unchecked_reason(
+            dict(reason=d.get('reason', '')))['category'] != 'scope_uncertain' for d in dimensions.values()):
+        return dict(category='unknown', rule='independent_unchecked_dimension')
+    if re.search(r'原因.{0,8}(?:不清楚|不明|不确定)|无法.{0,6}说明|结论冲突|校验未通过', combined):
+        return dict(category='unknown', rule='cause_ambiguous')
+    if re.search(r'(?:并非|不是|非因|不因).{0,6}类别|类别.{0,4}(?:并非|不是)', reason):
+        return dict(category='unknown', rule='negated_scope_cause')
+    uncertain = bool(re.search(
+        r'类别.{0,6}(?:未确认|未确定|不明|未知|不确定|无法|不能)'
+        r'|(?:检查|需求|用药)?范围.{0,4}(?:不确定|未确认|未确定|不明)'
+        r'|(?:无法|不能|未能).{0,8}(?:判断|确定|识别|确认).{0,4}(?:药物|药名)?类别'
+        r'|(?:无法|不能|需药师|需人工).{0,8}(?:判定|判断|确认).{0,6}是否.{0,12}(?:范围|药物|药)', reason))
+    for clause in re.split(r'[；;。，,\n]', combined):
+        if re.search(missing, clause) and not re.search(r'类别|范围|知识库|条款', clause):
+            return dict(category='unknown', rule='unclassified_missing_cause')
+    if uncertain or row.get('verdict') == 'class_confirmation_required':
+        return dict(category='scope_uncertain', rule='explicit_scope_question',
+                    incidental_kb_miss=bool(re.search(r'知识库|条款', reason)))
+    return dict(category='unknown', rule='no_explicit_scope_cause')
+
+
+def _no_object_issue(issue, targets):
+    """Positive no-object/dependent-check propositions, not a blacklist."""
+    problem = issue.get('problem', '')
+    text = ' '.join(issue.get(k, '') for k in ('problem', 'trigger', 'reasoning'))
+    if re.search(r'应(?:当)?(?:使用|给予)|漏用|有.{0,6}指征|未予预防|遗漏.{0,6}预防', text):
+        return None  # Actual treatment obligations/compound clinical allegations.
+    for clause in re.findall(r'(?:但|然而)([^。；\n]+)', text):
+        if not re.search(r'已交付.{0,12}(?:清单|材料).{0,8}(?:仅含|仅有|未包含)', clause):
+            return None  # Only an explicit delivered-list explanation is harmless.
+    absence = any(re.search(r'(?:未(?:能识别|使用|记录|标明|识别|找到|发现|见|提供|检出|包含)|没有|无(?!法))'
+                            r'(?:任何|相关|出|本次住院|本次|围手术期|使用的|应用的|使用|的|\s)*' + re.escape(w), problem, re.I)
+                  for c in targets for w in class_labels(c))
+    if absence:
+        return dict(category='no_object', rule='explicit_target_absence')
+    # A missing dependency is explanatory only when there is no medication to
+    # which this check can apply. Other patient-data/diagnosis problems stay put.
+    dependencies = (
+        (r'体重|年龄', r'剂量|单次用量'),
+        (r'切皮时间|手术时间|给药时间', r'给药时机|用药时机'),
+        (r'切口类型|切口类别', r'预防用药|适应证|疗程'),
+    )
+    for field, check in dependencies:
+        gap = re.search(r'(?:' + field + r').{0,16}(?:未.{0,8}(?:记录|提供|明确)|缺失)'
+                        r'|(?:未提供|缺少|缺失).{0,8}(?:' + field + r')', problem)
+        if gap and re.search(check, text) and re.search(r'无法|不能|缺少|缺乏', text):
+            return dict(category='no_object_dependency', rule='medication_check_dependency')
+    return None
+
+
+def _issue_drug_entries(issue, report, universe):
+    """Use fact bindings and ledger links, including unknown drugs conservatively."""
+    ids = set(issue.get('fact_ids', []))
+    from app.services.patient_record_result_contract import TOKEN, ISSUE_FIELDS
+    ids.update(m[2] for field in ISSUE_FIELDS for m in TOKEN.finditer(issue.get(field, '')) if m[1] == 'fact')
+    linked = {key for key in universe if 'm_' + key in ids or key in ids}
+    facts = {f['fact_id']: f for f in report.get('facts', [])}
+    # An unknown fact binding cannot establish that no drug was referenced.
+    if ids - set(facts) - {'m_' + key for key in universe}:
+        return set(universe)
+    for fid in ids & set(facts):
+        fact = facts[fid]
+        if fact.get('dimension') in ('medication', 'medication_order', 'discharge_medication'):
+            linked.update(universe)  # Unresolved drug association: retain the issue.
+        values = fact.get('raw_fields', {})
+        for key, entry in universe.items():
+            if any(values.get(field) in (entry.get('name'), entry.get('name_raw'))
+                   for field in ('name', 'drug', 'drug_name', 'medication', 'medication_name') if values.get(field)):
+                linked.add(key)
+    linked.update(r['entry_id'] for r in report['ledger'] if any(
+        v.get('verdict') == 'issue:' + issue['issue_id'] for v in [r, *r.get('dimensions', {}).values()]))
+    return linked
 
 
 def summarize(report, delivery):
@@ -270,26 +382,43 @@ def summarize(report, delivery):
     """
     universe = getattr(delivery, 'scope_universe', delivery.expected)
     rows = report['ledger']
-    if (not universe or not delivery.expected_complete or
-            {r['entry_id'] for r in rows} != set(universe) or
-            not all(r['verdict'] == 'not_applicable' for r in rows)):
+    in_scope = {key for key, e in universe.items() if (e.get('scope_screen') or {}).get('status') == 'in_scope'}
+    if (not universe or not delivery.expected_complete or in_scope or
+            {r['entry_id'] for r in rows} != set(universe)):
         return
     targets = {c for e in universe.values() for c in (e.get('scope_screen') or {}).get('scope_classes', [])}
     if not targets:
         return
     removed, kept = [], []
     for issue in report['issues']:
-        text = ' '.join(issue.get(k, '') for k in ('problem', 'trigger', 'reasoning'))
-        absent = any(re.search(r'(?:未(?:能识别|使用|记录|标明|识别|找到|发现|见|提供|检出)|没有|无)[^。；\n]{0,40}' + re.escape(w), text, re.I)
-                     for c in targets for w in class_labels(c))
-        scope_material_gap = bool(re.search(r'未(?:明确|提供|记录|标明|检索|找到)|缺少|缺乏|无法(?:判断|评估)', issue.get('problem', '')))
-        scope_material_gap |= bool(re.search(r'无法|不能评估', issue.get('problem', ''))
-                                   and re.search(r'缺少|缺乏|缺失|未提供', text))
-        obligation = re.search(r'应(?:当)?(?:使用|给予)|漏用|有.{0,6}指征|未予预防|遗漏.{0,6}预防', text)
-        (removed if (absent or scope_material_gap) and not obligation else kept).append(issue)
-    # All rows are N/A, so no ledger issue numbering needs repair.
+        classification = _no_object_issue(issue, targets)
+        linked = _issue_drug_entries(issue, report, universe)
+        if classification and not linked:
+            removed.append(dict(issue=issue, reason_classification=classification,
+                host_in_scope_count=0, referenced_drug_entry_ids=[]))
+        else:
+            kept.append(issue)
+    numbering = {i['issue_id']: f'I{n+1}' for n, i in enumerate(kept)}
     report['issues'] = [{**i, 'issue_id': f'I{n+1}'} for n, i in enumerate(kept)]
-    report['scope_summary'] = dict(status='not_applicable', text='无相关用药/不适用',
-        scope_classes=sorted(targets), count=len(rows), absence_issue_count=len(removed),
-        pharmacist_review_required=any(r.get('scope_decision', {}).get('pharmacist_review_required') for r in rows))
+    for row in rows:
+        for value in [row, *row.get('dimensions', {}).values()]:
+            state = value.get('verdict', '')
+            if state.startswith('issue:') and state[6:] in numbering:
+                value['verdict'] = 'issue:' + numbering[state[6:]]
+            if value.get('reason'):
+                value['reason'] = re.sub(r'\bI[1-9][0-9]*\b',
+                    lambda m: numbering.get(m[0], m[0]), value['reason'])
+    notes = report.setdefault('summary_notes', []) if removed else report.get('summary_notes', [])
+    notes.extend(n for n in removed if n not in notes)
+    if all(r['verdict'] in ('not_applicable', 'class_confirmation_required') for r in rows):
+        pending = sum(r['verdict'] == 'class_confirmation_required' for r in rows)
+        report['scope_summary'] = dict(status='class_confirmation_required' if pending else 'not_applicable',
+            text='已确认范围内用药为0；药物类别待人工确认' if pending else '无相关用药/不适用',
+            scope_classes=sorted(targets), count=len(rows), in_scope_count=0,
+            class_confirmation_count=pending, absence_issue_count=len(notes),
+            pharmacist_review_required=bool(pending) or any(r.get('scope_decision', {}).get('pharmacist_review_required') for r in rows))
+    else:
+        report.pop('scope_summary', None)
     report['unreferenced_issue_count'] = sum(i.get('prose_check') == 'unreferenced_mentions' for i in kept)
+    statuses = {i.get('basis_status', 'not_found') for i in kept}
+    report['basis_status'] = 'unverified' if 'unverified' in statuses or len(statuses) > 1 else next(iter(statuses), 'not_found')

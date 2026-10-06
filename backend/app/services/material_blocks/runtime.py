@@ -263,15 +263,16 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
     if incomplete or not judged:
         report['gaps'].append(dict(code='coverage_incomplete',fact_ids=[],
             detail=('报告阶段重复返回检索主题，未完成报告。' if budget.reason == 'topics_after_lookup' else '') +
-                (('未形成治疗用药检查结论' if any(r['verdict']=='not_applicable' for r in rows.values()) else '未形成检查结论；全部未检查') if not judged else '存在未检查项目、维度或需人工确认药物类别；原因见逐药台账和材料缺口'),
+                (('未形成治疗用药检查结论' if any(r['verdict']=='not_applicable' for r in rows.values()) else '未形成检查结论；全部未检查') if not judged else '存在未检查项目或维度；原因见逐药台账和材料缺口'),
             budget_reason=budget.reason))
         report['record_evidence_status'] = 'partial' if report['facts'] else 'not_found'
     result['audit'].update(analysis_completion=report['analysis_completion'],
         record_evidence_status=report['record_evidence_status'], ledger=report['ledger'], ledger_status=report['ledger_status'],
         ledger_missing_entries=[], material_coverage=report['material_coverage'])
+    result['audit'].update(issues=report['issues'], summary_notes=report.get('summary_notes', []),
+        basis_status=report.get('basis_status', 'not_found'), unreferenced_issue_count=report['unreferenced_issue_count'])
     if report.get('scope_summary'):
-        result['audit'].update(scope_summary=report['scope_summary'], issues=report['issues'],
-                              unreferenced_issue_count=report['unreferenced_issue_count'])
+        result['audit']['scope_summary'] = report['scope_summary']
     result['output'] = gate.render_report(report)
     return result
 
