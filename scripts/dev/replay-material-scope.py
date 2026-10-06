@@ -33,7 +33,7 @@ def private_dir(value):
     return path
 
 
-def freeze(folder, dsn, parents):
+def freeze(folder, dsn, parents, runs=()):
     import psycopg
     from psycopg.rows import dict_row
     from app.services.patient_record_medication_service import load_medication_snapshot
@@ -41,8 +41,9 @@ def freeze(folder, dsn, parents):
     with psycopg.connect(dsn, row_factory=dict_row,
             options='-c default_transaction_read_only=on') as conn:
         conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-        for round_no, parent in enumerate(parents, 1):
-            children = conn.execute('SELECT child_run_id FROM workflow_v2_iteration_items WHERE parent_run_id=%s ORDER BY item_index', (parent,)).fetchall()
+        groups = [conn.execute('SELECT child_run_id FROM workflow_v2_iteration_items WHERE parent_run_id=%s ORDER BY item_index', (parent,)).fetchall() for parent in parents]
+        groups.extend([[dict(child_run_id=run_id)] for run_id in runs])
+        for round_no, children in enumerate(groups, 1):
             if not children:
                 raise ValueError('batch_not_found')
             for case, child in enumerate(children, 1):
@@ -70,12 +71,15 @@ def reject_io(*args, **kwargs):
 def baseline(stack, sha):
     """Evaluate only selected original functions in memory; no checkout/copy."""
     from app.services import patient_record_result_contract as gate
-    from app.services.material_blocks import consistency, l7_report, runtime
+    from app.services.material_blocks import consistency, l7_report, runtime, scope
     for module, functions in (
         (consistency, ('screen', 'prepare_checks', 'prepare_consistency')),
         (gate, ('_validate_ledger',)), (l7_report, ('_repair_ledger',)),
-        (runtime, ('annotate_report',))):
+        (runtime, ('annotate_report',)), (scope, ('model_outside', 'exemption'))):
         relative = Path(module.__file__).resolve().relative_to(REPO)
+        if module is scope and subprocess.run(['git', 'cat-file', '-e', f'{sha}:{relative}'],
+                cwd=REPO, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+            continue  # Older baselines predate the scope module entirely.
         code = subprocess.check_output(['git', 'show', f'{sha}:{relative}'], cwd=REPO)
         original = ModuleType(module.__name__)
         original.__file__ = module.__file__
@@ -201,12 +205,13 @@ def main():
     parser.add_argument('--freeze', action='store_true')
     parser.add_argument('--dsn')
     parser.add_argument('--parent', action='append', default=[])
+    parser.add_argument('--run', action='append', default=[])
     parser.add_argument('--baseline')
     args = parser.parse_args(); folder = private_dir(args.folder)
     if args.freeze:
-        if not args.dsn or not args.parent:
-            parser.error('--freeze requires explicit --dsn and --parent')
-        freeze(folder, args.dsn, args.parent)
+        if not args.dsn or not (args.parent or args.run):
+            parser.error('--freeze requires explicit --dsn and --parent or --run')
+        freeze(folder, args.dsn, args.parent, args.run)
     else:
         replay(folder, args.baseline)
 

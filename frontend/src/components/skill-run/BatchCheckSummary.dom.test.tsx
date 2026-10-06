@@ -15,13 +15,13 @@ function mock(path: string, exports: object) {
 }
 const summary = { kind: "encounter_batch_summary_v1", run_id: "batch", status: "success", unfinished: false,
   counts: { total: 2, success: 0, not_applicable: 1, not_completed: 1, partial: 0, failed: 0, not_run: 0,
-    issue_count: 0, blocked_issue_count: 0, not_checked_count: 16, ledger_not_applicable: 0, counts_unknown: 0 },
+    issue_count: 0, blocked_issue_count: 0, not_checked_count: 16, class_confirmation_count: 3, ledger_not_applicable: 0, counts_unknown: 0 },
   items: [
     { item_index: 0, record_label: "1217263", status: "not_applicable", execution_status: "success",
-      version_id: "v1", issue_count: 0, blocked_issue_count: 0, not_checked_count: 0,
+      version_id: "v1", issue_count: 0, blocked_issue_count: 0, not_checked_count: 0, class_confirmation_count: 0,
       ledger_status: "complete", expected_complete: true, report_url: "/skill-runs/na", issues: [] },
     { item_index: 1, record_label: "1223249", status: "not_completed", execution_status: "success",
-      version_id: "v2", issue_count: 0, blocked_issue_count: 0, not_checked_count: 16,
+      version_id: "v2", issue_count: 0, blocked_issue_count: 0, not_checked_count: 16, class_confirmation_count: 3,
       ledger_status: "partial", expected_complete: false, report_url: "/skill-runs/unchecked", issues: [] },
   ] };
 let denied = false;
@@ -39,6 +39,8 @@ void (async () => {
   const articles = [...view.container.querySelectorAll("article")];
   assert.match(articles[0].textContent ?? "", /检查已完成/);
   assert.match(articles[0].textContent ?? "", /未检查：0/);
+  assert.match(articles[1].textContent ?? "", /需人工确认药物类别：3/);
+  assert.match(text, /需人工确认药物类别 3/);
   assert.match(articles[1].textContent ?? "", /未完成检查/);
   assert.match(articles[1].textContent ?? "", /未检查：16/);
   assert.equal(articles[0].querySelector("a")?.getAttribute("href"), "/skill-runs/na");

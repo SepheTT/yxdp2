@@ -62,9 +62,9 @@ def judgement_prompt(prompt, planned=False, phase='topics'):
     return prompt + steps + ('等级、分类照抄原文。'
         '输出紧凑JSON（不缩进、不换行）；facts每项只写fact_id、dimension、record_refs，'
         '不写raw_fields和assertion（系统会补原文）；台账只写有结论的维度，省略的维度宿主补not_checked／模型未判断；'
-        'scope_screen 是宿主按用户确认需求和类别资产预分；outside_scope整药not_applicable。'
-        'undetermined不是范围内：能说明具体药类及为何不在需求范围时写整药not_applicable和理由，需药师复核；'
-        '仅真正缺少适用检查材料或无法确定类别时not_checked；范围外药不要求检查维度或专项依据。'
+        'scope_screen按确认需求预分：outside_scope整药not_applicable；undetermined只是宿主未分类。'
+        '模型明确本药类别且范围外→not_applicable+类别/排除理由，需药师复核，不填dimensions，无需临床依据；'
+        '类别不明→class_confirmation_required+reason（需人工确认药物类别，不计未检查）；仅范围内缺材料→not_checked。'
         '无相关用药写不适用摘要，不将未找到目标药或其专项依据缺失写为问题。'
         'issues 正文只写结论、触发、解释和建议，不粘贴原文表格、摘录或内部引用标记，出处仅放 fact_ids/basis_refs。'
         '已知缺口保留原因和basis_not_found，不为缩短输出丢弃已形成的结论。')
@@ -224,7 +224,7 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
     """Host annotations only. Never manufacture a professional judgement."""
     if result['status'] == 'failed': return result
     report = result['output_object']
-    judged = bool(report['issues'] or any(r['verdict'] in ('no_concern', 'partial_checked') or r['verdict'].startswith('issue:') for r in report['ledger'])
+    judged = bool(report['issues'] or any(r['verdict'] in ('no_concern', 'partial_checked', 'class_confirmation_required') or r['verdict'].startswith('issue:') for r in report['ledger'])
                   or (report['ledger'] and all(r['verdict'] == 'not_applicable' for r in report['ledger'])))
     rows = {r['entry_id']:r for r in report['ledger']}
     delivered_ids = {e['entry_id'] for p in delivery.medications for e in p.get('items', [])
@@ -263,7 +263,7 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
     if incomplete or not judged:
         report['gaps'].append(dict(code='coverage_incomplete',fact_ids=[],
             detail=('报告阶段重复返回检索主题，未完成报告。' if budget.reason == 'topics_after_lookup' else '') +
-                (('未形成治疗用药检查结论' if any(r['verdict']=='not_applicable' for r in rows.values()) else '未形成检查结论；全部未检查') if not judged else '存在未检查项目或维度；原因见逐药台账和材料缺口'),
+                (('未形成治疗用药检查结论' if any(r['verdict']=='not_applicable' for r in rows.values()) else '未形成检查结论；全部未检查') if not judged else '存在未检查项目、维度或需人工确认药物类别；原因见逐药台账和材料缺口'),
             budget_reason=budget.reason))
         report['record_evidence_status'] = 'partial' if report['facts'] else 'not_found'
     result['audit'].update(analysis_completion=report['analysis_completion'],
@@ -424,7 +424,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     report_topics_attempts = 0
     kb_candidates = []; kb_omissions = []; actual_kb = []; actual_kb_omissions = []
     repaired_rounds = []
-    with material_connection_scope(conn if planned else None), budget_scope(budget):
+    with material_connection_scope(conn if planned else None, cancelled), budget_scope(budget):
         if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
         from app.services.material_blocks import supplements
         from app.services.material_blocks import medication_batches
