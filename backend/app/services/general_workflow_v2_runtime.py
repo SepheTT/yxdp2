@@ -1104,6 +1104,13 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
             resolved = resolver.resolve(output_ref, field_name="body.output_ref")
             return index, resolved.value, resolved.all_refs(), {}
 
+        if state.ctx.user_table_definition is not None and node_id == 'review_objects':
+            from app.services.user_table_review import execute_items
+            values=execute_items(state.ctx,run_item)
+            if any(v['status']!='success' for v in values):
+                raise NodeFailure('workflow_table_items_incomplete','部分对象审核失败；已保存结果可回查，请新建运行')
+            return NodeResult(outputs={'items':RuntimeValue(values),'item_statuses':RuntimeValue([{'index':i,'status':v['status']} for i,v in enumerate(values)]),'count':RuntimeValue(len(values))},trace={'item_count':len(values),'max_concurrency':1})
+
         if state.ctx.table_definition is not None and node_id == 'review_prescriptions':
             from app.services.table_review_service import execute_items
             values = execute_items(state.ctx, run_item)
@@ -1316,6 +1323,8 @@ def execute_general_workflow_v2(
     )
     from app.services.ppi_review_workflow import qualified_definition
     table_active = qualified_definition(definition)
+    from app.services.user_table_review import qualified_definition as user_table_definition
+    user_table_active = user_table_definition(definition)
     batch_marker = None
     run_seconds = MAX_RUN_SECONDS
     parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (parent_run_id,)) if run_purpose == 'studio_eval' else None
@@ -1345,7 +1354,7 @@ def execute_general_workflow_v2(
         is_admin=is_admin,
     )
 
-    if table_active and scope_plan.test_scope != 'full_workflow':
+    if (table_active or user_table_active) and scope_plan.test_scope != 'full_workflow':
         raise WorkflowV2Error('workflow_table_full_scope_required', '固定处方流程必须完整运行')
     registry = WorkflowReceiptRegistry(
         request_id=f"workflow_v2:{parent_run_id}",
@@ -1371,6 +1380,7 @@ def execute_general_workflow_v2(
         external_write_test_mode=resolve_external_write_test_mode(options, run_purpose=run_purpose),
         conn_factory=lambda: bounded_run_connection(conn_factory or _default_conn_factory),
         table_definition=definition if table_active else None,
+        user_table_definition=definition if user_table_active else None,
         deadline=time.monotonic() + run_seconds,
     )
     state = _RunState(
@@ -1380,7 +1390,7 @@ def execute_general_workflow_v2(
         progress_callback=progress_callback,
         manifest=manifest,
         hashes=hashes,
-        batch_check_active=bool(batch_marker) or table_active,
+        batch_check_active=bool(batch_marker) or table_active or user_table_active,
     )
     ctx.cancel_check = _make_cancel_check(state)
     ctx.cancel_probe = _make_cancel_probe(state)
@@ -1396,6 +1406,8 @@ def execute_general_workflow_v2(
         ctx.table_model_snapshot = model_snapshot
     else:
         chat_target, model_snapshot = resolve_workflow_v2_model(definition, run_id=parent_run_id)
+    if user_table_active:
+        ctx.llm_invoke_factory = lambda item_ctx: _make_llm_invoke(chat_target,parent_run_id,user_table_ctx=item_ctx)
     if table_active:
         ctx.llm_invoke_factory = lambda item_ctx: _make_llm_invoke(chat_target, parent_run_id, table_ctx=item_ctx)
     ctx.llm_invoke = _make_llm_invoke(chat_target, parent_run_id, table_ctx=ctx if table_active else None)
@@ -1525,7 +1537,7 @@ def execute_general_workflow_v2(
         "warnings": list(state.warnings),
         "workflow_trace": _trace_payload(state),
     }
-    if table_active:
+    if table_active or user_table_active:
         result["table_review_active"] = True
         reports = result["output_object"]["reports"]
         result["output_object"]["batch_status"] = "all_succeeded" if all(v["status"] == "success" for v in reports) else "completed_with_failures"
@@ -1555,7 +1567,7 @@ def _grounded_fact_sets_from_outputs(graph: Any, resolver: ValueResolver) -> lis
     return results
 
 
-def _make_llm_invoke(target: Any, run_id: str, *, table_ctx=None) -> Callable[..., str]:
+def _make_llm_invoke(target: Any, run_id: str, *, table_ctx=None, user_table_ctx=None) -> Callable[..., str]:
     """Bind every ``llm`` node in this run to one already-resolved chat target.
 
     A run therefore cannot record snapshot A in its proof and then call B.
@@ -1575,6 +1587,10 @@ def _make_llm_invoke(target: Any, run_id: str, *, table_ctx=None) -> Callable[..
             "source_id": run_id,
             "general_run_id": run_id,
         }
+        if user_table_ctx is not None:
+            source_context.update(workflow_item_key=user_table_ctx.user_table_item['item_key'],
+                workflow_item_index=user_table_ctx.user_table_item['item_index'],
+                workflow_item_attempt=user_table_ctx.user_table_item['attempt'])
         if target is None:
             # Mock / disabled LLM: the existing helper owns that contract.
             if table_ctx is not None:

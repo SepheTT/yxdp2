@@ -24,13 +24,25 @@ ALIASES.update(prescription_id=['处方号', '处方编号', '处方号码'], pr
        'medications.frequency': ['给药频次', '频次', '频率'], 'medications.route': ['给药途径', '途径']})
 
 
-def require_workflow(conn, skill_id, version_id, user_id, is_admin):
+def require_workflow(conn, skill_id, version_id, user_id, is_admin, *, allow_draft=False):
     from app.services.skill_run_service import resolve_public_run_target
     from app.services.ppi_review_workflow import qualified_definition
     target = resolve_public_run_target(conn, skill_id, user_id=user_id, is_admin=is_admin, version_id=version_id)
+    if not target['can_run'] and allow_draft:
+        # The same owner/admin boundary as saved-version Studio preview. This
+        # authorizes inspection only; public start still requires publication.
+        from app.core.database import fetch_one
+        from app.services.user_table_review import qualified_definition as user_table_definition
+        from app.services.general_workflow_v2_service import workflow_v2_enabled
+        skill=fetch_one(conn,"SELECT * FROM skills WHERE skill_id=%s AND execution_profile='general_flexible'",(skill_id,))
+        version=fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',(skill_id,version_id))
+        if (skill and version and workflow_v2_enabled() and (is_admin or (skill.get('owner_user_id') or skill.get('updated_by'))==user_id)
+                and user_table_definition(loads_json(version.get('compiled_dsl_json'),{}))):
+            return {**target,'skill':skill,'version':version}
     if not target['can_run']:
         raise HTTPException(403, target['block_reason'] or 'TABLE_WORKFLOW_NOT_RUNNABLE')
-    if not qualified_definition(loads_json(target['version'].get('compiled_dsl_json'), {})):
+    from app.services.user_table_review import qualified_definition as user_table_definition
+    if not (qualified_definition(loads_json(target['version'].get('compiled_dsl_json'), {})) or user_table_definition(loads_json(target['version'].get('compiled_dsl_json'), {}))):
         raise HTTPException(409, 'TABLE_FIXED_WORKFLOW_REQUIRED')
     return target
 
@@ -40,7 +52,7 @@ def file_path(conn, file_id, user_id, is_admin):
     return Path(_resolve_runtime_files(conn, [file_id], user_id=user_id, is_admin=is_admin)[0]['stored_path'])
 
 
-def inspect_table(path, sheet=None):
+def inspect_table(path, sheet=None, *, generic=False):
     """Suggest unambiguous exact aliases; merged headers resolve from their anchor."""
     path = Path(path)
     book = None
@@ -79,17 +91,33 @@ def inspect_table(path, sheet=None):
         if not candidates: raise ValueError('empty_table')
         _, negative_row, mapping, values = max(candidates, key=lambda x: (x[0], x[1]))
         r = -negative_row
+        if generic:
+            r=1
+            values=[value(r,c) for c in range(1,width+1)]
+            fields={}
+            mapping={}
+            for c,v in enumerate(values,1):
+                key=v if v and values.count(v)==1 and v not in fields else 'column_'+get_column_letter(c)
+                while key in fields: key='_'+key
+                fields[key]=v or get_column_letter(c)
+                mapping[key]=get_column_letter(c)
         # Vertical merges distinguish the hospital's two-level header from a title.
         two_level = book and r > 1 and any(a.min_row == r-1 and a.max_row == r for a in ws.merged_cells.ranges)
         return {'sheets': sheets, 'columns': [{'column': get_column_letter(c), 'label': v}
-                for c, v in enumerate(values, 1)], 'fields': FIELD_LABELS,
+                for c, v in enumerate(values, 1)], 'fields': fields if generic else FIELD_LABELS,
             'mapping': {'sheet': sheet, 'header_rows': [r-1, r] if two_level else [r],
-                'data_start_row': r+1, 'column_mapping': mapping, 'mapping_version': 'coordinates/v1'}}
+                'data_start_row': r+1, 'column_mapping': mapping, 'mapping_version': 'user-table-coordinates/v1' if generic else 'coordinates/v1', **({'group_key_field':None} if generic else {})}}
     finally:
         if book: book.close()
 
 
-def preview(conn, *, file_id, mapping, user_id):
+def preview(conn, *, file_id, mapping, user_id, generic=False):
+    if generic:
+        from app.services.user_table_review import read_material
+        material=read_material(conn,{'file':file_id,'mapping':json.dumps(mapping)},user_id)
+        stats=material['structure_preview']
+        return {'counts':stats,'ready':1<=stats['objects']<=60,'material_hash':table.digest(material),
+            'samples':[{'rows':o['row_indices'],'fields':{'分组键':o['group_key'] or ''},'gaps':o['gaps'],'medications':[], 'object_rows':o['rows']} for o in material['objects']]}
     material = table.read_material(conn, {'file': file_id, 'mapping': json.dumps(mapping)}, user_id)
     stats = material['structure_preview']
     allowed = 1 <= stats['prescriptions'] <= 60 and not stats['blocked_prescriptions']

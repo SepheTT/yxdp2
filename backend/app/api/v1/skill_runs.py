@@ -940,9 +940,12 @@ class TableReviewStartRequest(TableReviewPreviewRequest):
 def inspect_table_review_endpoint(payload: TableReviewInspectRequest, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role('member'))):
     from app.services.table_review_entry_service import require_workflow, file_path, inspect_table
-    require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin')
+    target=require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin',allow_draft=True)
+    from app.services.user_table_review import qualified_definition
+    from app.core.database import loads_json
+    generic=qualified_definition(loads_json(target['version'].get('compiled_dsl_json'),{}))
     try:
-        return ok(inspect_table(file_path(conn, payload.file_id, current_user.user_id, current_user.role == 'admin'), payload.sheet))
+        return ok(inspect_table(file_path(conn, payload.file_id, current_user.user_id, current_user.role == 'admin'), payload.sheet,generic=generic))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -951,9 +954,12 @@ def inspect_table_review_endpoint(payload: TableReviewInspectRequest, conn=Depen
 def preview_table_review_endpoint(payload: TableReviewPreviewRequest, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role('member'))):
     from app.services.table_review_entry_service import require_workflow, preview
-    require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin')
+    target=require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin',allow_draft=True)
+    from app.services.user_table_review import qualified_definition
+    from app.core.database import loads_json
+    generic=qualified_definition(loads_json(target['version'].get('compiled_dsl_json'),{}))
     try:
-        return ok(preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id))
+        return ok(preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id,generic=generic))
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(422, 'TABLE_MAPPING_INVALID') from exc
 
@@ -963,9 +969,12 @@ async def start_table_review_endpoint(payload: TableReviewStartRequest, conn=Dep
     current_user: CurrentUser = Depends(require_role('member'))):
     import json
     from app.services.table_review_entry_service import require_workflow, preview
-    require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin')
+    target=require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin')
+    from app.services.user_table_review import qualified_definition
+    from app.core.database import loads_json
+    generic=qualified_definition(loads_json(target['version'].get('compiled_dsl_json'),{}))
     try:
-        prepared = preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id)
+        prepared = preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id,generic=generic)
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(422, 'TABLE_MAPPING_INVALID') from exc
     if not prepared['ready'] or prepared['material_hash'] != payload.material_hash:

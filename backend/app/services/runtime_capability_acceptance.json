@@ -1912,6 +1912,28 @@
           }
         ]
       }
+    },
+    {
+      "record_id": "acceptance:input.file:workflow_v2",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "input.file",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "input.file:workflow_v2",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
+      "limitations": [
+        "仅完成离线 mock 编译、映射、逐对象持久化与引用底线验证；真实模型与真实业务数据尚未验收。",
+        "普通账号仍遵守现有 trial 权限，不因新入口绕过权限。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "pending_user_table_route_real_data_acceptance",
+        "observations": []
+      }
     }
   ]
 }

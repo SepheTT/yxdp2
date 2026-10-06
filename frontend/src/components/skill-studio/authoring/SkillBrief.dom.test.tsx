@@ -209,6 +209,17 @@ void (async () => {
   await click("整理需求，先核对");
   assert.equal(calls.at(-1)?.payload.description, "");
   assert.equal(calls.at(-1)?.payload.brief_choices.batch_child.skill_version_id, "exact-child-v1");
-  await act(async () => { emptyBatchRoot.unmount(); }); container.remove();
+  await act(async () => { emptyBatchRoot.unmount(); });
+  store.clear(); restoredSession = null;
+  const tableRoot=createRoot(container);
+  await act(async()=>{tableRoot.render(React.createElement(CapabilityAuthoringShell));});
+  await act(async()=>{await Promise.resolve();await Promise.resolve();});
+  await click("独立表格");
+  await fill("#brief-text","每个订单按用户标准核对价格，输出差额与依据。");
+  assert.equal(button("整理需求，先核对").disabled,false);
+  await click("整理需求，先核对");
+  assert.equal(calls.at(-1)?.payload.object_type,"workflow");
+  assert.equal(calls.at(-1)?.payload.brief_choices.result,"json");
+  await act(async()=>{tableRoot.unmount();}); container.remove();
   console.log("SkillBrief DOM: free text, review/edit/hash, batch read-only inheritance, child switch, optional summary, support/gap/uncertainty and clinical blocking passed");
 })().catch(e => { console.error(e); process.exitCode = 1; });

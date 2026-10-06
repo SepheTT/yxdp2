@@ -298,7 +298,7 @@ const subCatalog = iterationCatalog(catalog);
 assert.equal(subCatalog.byType.has("iteration"), false, "no nested iteration in the sub-canvas palette");
 assert.equal(subCatalog.byType.has("start_input"), false);
 assert.equal(subCatalog.byType.has("output"), false);
-assert.equal(subCatalog.raw.nodes.length, 10);
+assert.equal(subCatalog.raw.nodes.length, 11);
 assert.equal(canAddIterationBodyNode(body, catalog, "iteration").ok, false);
 assert.equal(canAddIterationBodyNode(body, catalog, "output").ok, false);
 assert.equal(canAddIterationBodyNode(body, catalog, "llm").ok, true);
@@ -322,3 +322,18 @@ const serializedText = JSON.stringify(serializedKnowledge);
 assert.ok(!serializedText.includes("resolved_doc_ids"), "a collection is never expanded client-side");
 
 console.log("workflow v2 definition tests passed");
+
+// Saving a generic table graph must preserve both host gates and nested body refs.
+const tableRoundTrip = normalizeWorkflowV2Definition(graph([
+  node('start', 'start_input'),
+  node('prepare', 'table_prepare', { mode: 'user_table_review/v1' }),
+  node('review_objects', 'iteration', { items_ref: {scope:'node',node_id:'prepare',output_key:'items',path:[]}, max_concurrency:1,
+    body: { nodes:[node('judge','llm'),node('result','table_review_result',{mode:'user_table_review/v1',prescription_ref:{scope:'iteration',output_key:'item',path:['object']}})],edges:[edge('judge','result')],output_ref:{scope:'node',node_id:'result',output_key:'object',path:[]} } }),
+  node('out','output'),
+], [edge('start','prepare'),edge('prepare','review_objects'),edge('review_objects','out')]));
+assert.ok(tableRoundTrip);
+assert.equal(tableRoundTrip.nodes[1].type,'table_prepare');
+const tableBody = readIterationBody(tableRoundTrip.nodes[2]);
+assert.equal(tableBody.nodes[1].type,'table_review_result');
+assert.equal(tableBody.nodes[1].config.mode,'user_table_review/v1');
+assert.deepEqual((tableBody.nodes[1].config.prescription_ref as {path:string[]}).path,['object']);

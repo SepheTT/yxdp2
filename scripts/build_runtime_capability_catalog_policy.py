@@ -78,6 +78,8 @@ def source_key(source, item, environment='code', revision=None):
 
 
 def canonical_identity(source, item):
+    if (source, item) == ('input_value_types', 'input:file'):
+        return 'input.file', 'implementation'
     if source == 'source_contract_profiles':
         return 'guarantee.controlled_document_evidence', 'support'
     if source == 'tool_runtime':
@@ -149,7 +151,7 @@ def compile_policy(snapshot: bytes):
                 canonical_ref=ref if verdict != 'retire' else None,
                 excluded_reason=('confirmed_retirement; discovery_only; implementation_retained' if (source, item) in PENDING_RETIRE
                                  else row['reason']) if verdict == 'retire' else None,
-                binding_scope=scope, decision_ref=DECISION_REF))
+                binding_scope=scope, decision_ref=('tasks/platform-capability/prompts/user-table-review-route.report.md; user-authorized-2026-10-07' if (source,item)==('input_value_types','input:file') else DECISION_REF)))
     # Current additions to the frozen 828-row denominator (plan sections 2/8).
     for source, items in (
         ('material_blocks', ['record.medications', 'record.basics', 'record.diagnoses', 'record.procedures',

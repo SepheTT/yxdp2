@@ -196,6 +196,11 @@ class ExecutionContext:
     # Every external write in the run is serialised behind this lock, so a
     # fan-out or an iteration body can never interleave two outbound writes.
     write_lock: threading.Lock = field(default_factory=threading.Lock)
+    user_table_definition: dict | None = None
+    user_table_item: dict | None = None
+    user_table_passages: tuple = ()
+    user_table_deliveries: tuple = ()
+    user_table_calls: list = field(default_factory=list)
     table_definition: dict | None = None
     table_marker: dict | None = None
     table_model_snapshot: dict | None = None
@@ -950,7 +955,7 @@ def _grounded_source_units_for_file(
 
 
 # -- 3. knowledge_retrieval ------------------------------------------------
-def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolver) -> NodeResult:
+def _exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolver) -> NodeResult:
     retrieval_started = time.monotonic()
     node_id = str(node.get("id") or "")
     config = node.get("config") or {}
@@ -1105,6 +1110,16 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             texts.append(content)
     refs = frozenset({ref for group in element_refs for ref in group})
     joined = "\n\n".join(texts)[:MAX_RETRIEVAL_TEXT_CHARS]
+    if getattr(ctx,'user_table_item',None) is not None:
+        from app.services.table_review_result_contract import render_guideline_passages
+        passages, joined = render_guideline_passages(registry=ctx.registry,
+            run_id=ctx.parent_run_id,item_key=ctx.user_table_item['item_key'],hits=hits,
+            allowed_document_ids=frozenset(doc_ids),max_chars=MAX_RETRIEVAL_TEXT_CHARS,generic=True)
+        ctx.user_table_passages += passages
+        refs = frozenset(p['source_ref'] for p in passages)
+        ctx.user_table_calls.append({'tool':'search_skill_kb','node_id':node_id,'query':query_text,
+            'allowed_document_ids':doc_ids,'returned_hits':hits,'delivered_passages':list(passages),
+            'retrieval_health':retrieval_health})
     if ctx.table_item is not None:
         from app.services.table_review_result_contract import render_guideline_passages
         passages, joined = render_guideline_passages(registry=ctx.registry,
@@ -1194,6 +1209,16 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
     )
 
 
+def exec_knowledge_retrieval(ctx, node, resolver):
+    try:
+        return _exec_knowledge_retrieval(ctx,node,resolver)
+    except Exception as exc:
+        if getattr(ctx,'user_table_item',None) is not None:
+            ctx.user_table_calls.append({'tool':'search_skill_kb','node_id':node.get('id'),
+                'status':'failed','error_code':getattr(exc,'code','workflow_retrieval_unavailable')})
+        raise
+
+
 # -- 4. llm ----------------------------------------------------------------
 _LLM_SYSTEM_PROMPT = (
     "你是通用工作流中的一个受限步骤。只使用宿主提供的变量完成本步骤任务，"
@@ -1217,6 +1242,10 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         resolved,
         code="workflow_llm_failed",
     )
+    if getattr(ctx,'user_table_item',None) is not None:
+        from app.services.user_table_review import RESULT_PROMPT, bind_deliveries
+        prompt += RESULT_PROMPT
+        bind_deliveries(ctx,prompt,candidate_refs)
     if ctx.table_item is not None:
         from app.services.table_review_result_contract import table_review_result_prompt, model_result_schema
         # Native arrays avoid JSON-within-JSON generation. Frozen assets keep
@@ -1354,7 +1383,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
             ref for ref in claimed
             if ref not in candidate_refs or ctx.registry.get(ref) is None
         ]
-        if unknown and ctx.table_item is None:
+        if unknown and ctx.table_item is None and getattr(ctx,'user_table_item',None) is None:
             # An explicit claim on a source this node was never given is a
             # fabricated citation, which must fail rather than be dropped.
             raise NodeFailure(
@@ -2153,7 +2182,7 @@ def exec_iteration(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueR
     source = resolver.resolve(config.get("items_ref"), field_name="items_ref")
     if not isinstance(source.value, list):
         raise NodeFailure("workflow_iteration_input_invalid", "逐项处理需要一个列表输入")
-    limit = 60 if ctx.table_definition is not None and node_id == 'review_prescriptions' else MAX_ITERATION_ITEMS
+    limit = 60 if ((ctx.table_definition is not None and node_id == 'review_prescriptions') or (getattr(ctx,'user_table_definition',None) is not None and node_id == 'review_objects')) else MAX_ITERATION_ITEMS
     if len(source.value) > limit:
         raise NodeFailure(
             "workflow_iteration_limit_exceeded",
@@ -2352,6 +2381,12 @@ def exec_output(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueReso
 
 
 def exec_table_prepare(ctx, node, resolver):
+    if node['config'].get('mode') == 'user_table_review/v1':
+        from app.services.user_table_review import prepare
+        if ctx.user_table_definition is None:
+            raise NodeFailure('workflow_table_input_invalid')
+        inputs={k:resolver.resolve(node['config'][k+'_ref'],field_name=k+'_ref').value for k in ('file','mapping')}
+        return prepare(ctx,inputs)
     from app.services.table_review_service import read_material, freeze, marker_for
     inputs = {'file': resolver.resolve(node['config']['file_ref'], field_name='file_ref').value,
               'mapping': resolver.resolve(node['config']['mapping_ref'], field_name='mapping_ref').value}
@@ -2369,6 +2404,9 @@ def exec_table_prepare(ctx, node, resolver):
 
 
 def exec_table_review_result(ctx, node, resolver):
+    if node['config'].get('mode') == 'user_table_review/v1':
+        from app.services.user_table_review import result_node
+        return result_node(ctx,node,resolver)
     from app.services.table_review_result_contract import (
         validate_table_review_result, decode_table_review_result, TableReviewProtocolError,
     )

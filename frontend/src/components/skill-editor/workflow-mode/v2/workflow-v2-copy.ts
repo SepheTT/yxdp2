@@ -54,6 +54,11 @@ const REASON_MESSAGES: Record<string, string> = {
   resource_access_denied: "你没有权限修改这个流程。",
   draft_etag_conflict: "这个草稿已在其他页面被修改，已为你载入最新内容。",
 
+  workflow_table_input_invalid: "表格或列对应无法读取，请重新上传并预览确认。",
+  workflow_table_freeze_drift: "表格或分组已变化，请重新预览后新建运行。",
+  workflow_table_result_invalid: "本对象未返回有效结论，请修正说明后新建运行。",
+  workflow_table_items_incomplete: "部分对象审核失败，可回查已保存结果；请修正后新建运行。",
+  workflow_table_input_too_large: "本对象数据过多，请缩小分组后重新审核。",
   // -- per node --------------------------------------------------------------
   workflow_input_invalid: "开始步骤收到的内容不符合要求，请检查填写项。",
   workflow_input_file_unreadable: "选择的文件无法读取，请重新上传或换一个文件。",

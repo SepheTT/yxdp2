@@ -54,11 +54,12 @@ const { GeneralWorkflowV2EditorPage } = require("./GeneralWorkflowV2EditorPage")
 const { render, cleanup, waitFor, fireEvent } = require("@testing-library/react");
 
 void (async () => {
-  for (const scenario of ["owner", "admin", "published", "non-owner", "viewer", "explicit-view", "fixed"] as const) {
+  for (const scenario of ["owner", "admin", "published", "non-owner", "viewer", "explicit-view", "fixed", "user-table"] as const) {
     actor = { user_id: scenario === "admin" || scenario === "non-owner" ? "other" : "owner", role: scenario === "admin" ? "admin" : scenario === "viewer" ? "viewer" : "member" };
     query = new URLSearchParams(`version_id=v1${scenario === "explicit-view" ? "&view=readonly" : ""}`);
     published = scenario === "published";
     nodes = [{ id: "start", type: "start_input", config: { fields: [] } }, { id: "end", type: "output", config: { fields: [] } }];
+    if (scenario === "user-table") nodes.push({id:"prepare",type:"table_prepare",config:{mode:"user_table_review/v1"}});
     if (scenario === "fixed") nodes.push({ id: "prepare", type: "table_prepare", config: {} });
     const view = render(<GeneralWorkflowV2EditorPage skillId="wf" />);
     await waitFor(() => assert.ok(view.getByRole("heading", { name: "测试流程" })));

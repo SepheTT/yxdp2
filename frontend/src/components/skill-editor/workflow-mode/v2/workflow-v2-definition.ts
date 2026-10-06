@@ -39,6 +39,8 @@ export const WORKFLOW_V2_NODE_TYPES = [
   "merge",
   "iteration",
   "external_action",
+  "table_prepare",
+  "table_review_result",
   "output",
 ] as const;
 
@@ -46,7 +48,7 @@ export type WorkflowV2NodeType = (typeof WORKFLOW_V2_NODE_TYPES)[number];
 
 export type WorkflowV2ValueRef =
   | { scope: "node"; node_id: string; output_key: string; path: Array<string | number> }
-  | { scope: "iteration"; output_key: "item" | "index"; path: [] };
+  | { scope: "iteration"; output_key: "item" | "index"; path: Array<string | number> };
 
 export type WorkflowV2ErrorPolicy = { mode: "stop" | "retry_then_stop"; max_attempts: number };
 
@@ -528,7 +530,7 @@ export function readIterationBody(node: WorkflowV2Node): IterationBody {
 }
 
 /** Types a 逐项处理 sub-canvas may never contain. */
-export const ITERATION_FORBIDDEN_TYPES: WorkflowV2NodeType[] = ["start_input", "output", "iteration"];
+export const ITERATION_FORBIDDEN_TYPES: WorkflowV2NodeType[] = ["start_input", "output", "iteration", "table_prepare"];
 
 export function canAddIterationBodyNode(
   body: IterationBody,

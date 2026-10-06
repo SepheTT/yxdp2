@@ -169,7 +169,7 @@ class EntryTests(unittest.TestCase):
         from app.api.v1.skill_runs import start_table_review_endpoint, TableReviewStartRequest
         payload = TableReviewStartRequest(skill_id='s', skill_version_id='pin', file_id='f', mapping={'sheet': 'synthetic'}, material_hash='expected')
         user = SimpleNamespace(user_id='u', role='member')
-        with patch.object(entry, 'require_workflow'), patch.object(entry, 'preview', return_value={'ready': True, 'material_hash': 'expected'}), \
+        with patch.object(entry, 'require_workflow', return_value={'version': {'compiled_dsl_json': '{}'}}), patch.object(entry, 'preview', return_value={'ready': True, 'material_hash': 'expected'}), \
              patch('app.api.v1.skill_runs.create_skill_run', new_callable=AsyncMock, return_value={'run_id': 'r'}) as create:
             asyncio.run(start_table_review_endpoint(payload, None, user))
             request = create.call_args.args[1]
@@ -181,7 +181,7 @@ class EntryTests(unittest.TestCase):
         from app.api.v1.skill_runs import start_table_review_endpoint, TableReviewStartRequest
         payload = TableReviewStartRequest(skill_id='s', skill_version_id='pin', file_id='f', mapping={}, material_hash='expected')
         user = SimpleNamespace(user_id='u', role='member')
-        with patch.object(entry, 'require_workflow'), patch.object(entry, 'preview', return_value={'ready': True, 'material_hash': 'changed'}), \
+        with patch.object(entry, 'require_workflow', return_value={'version': {'compiled_dsl_json': '{}'}}), patch.object(entry, 'preview', return_value={'ready': True, 'material_hash': 'changed'}), \
              patch('app.api.v1.skill_runs.create_skill_run') as create:
             with self.assertRaises(HTTPException): asyncio.run(start_table_review_endpoint(payload, None, user))
             create.assert_not_called()

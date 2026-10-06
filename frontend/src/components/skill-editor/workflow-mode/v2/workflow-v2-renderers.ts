@@ -11,7 +11,7 @@
 import type { WorkflowV2Catalog, WorkflowV2NodeType } from "./workflow-v2-definition";
 import { WORKFLOW_V2_NODE_TYPES } from "./workflow-v2-definition";
 
-/** Exactly the thirteen types this build renders. Adding one is a code change. */
+/** The types this build can display. Adding one is a code change. */
 export const WORKFLOW_V2_INSPECTOR_TYPES: readonly WorkflowV2NodeType[] = WORKFLOW_V2_NODE_TYPES;
 
 const INSPECTOR_SET = new Set<string>(WORKFLOW_V2_INSPECTOR_TYPES);
@@ -36,6 +36,7 @@ export function workflowRequiresReadOnlyView(raw: unknown, catalog: WorkflowV2Ca
     const entry = catalog.byType.get(type);
     if (!nodeIsRenderable(type) || !entry || entry.selectable === false) return true;
     const config = node.config as Record<string, unknown> | undefined;
+    if ((type === "table_prepare" || type === "table_review_result") && config?.mode !== "user_table_review/v1") return true;
     if (type === "start_input" && Array.isArray(config?.fields)
       && config.fields.some((field) => field?.type === "list<encounter>")) return true;
     return Boolean(config?.body && workflowRequiresReadOnlyView(config.body, catalog));
