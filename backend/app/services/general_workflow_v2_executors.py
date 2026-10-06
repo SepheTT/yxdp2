@@ -1991,6 +1991,7 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                     **({'execution_check': ctx.check_budget} if ctx.user_table_item is not None else {}),
                     options_override={
                         "_source": "workflow_v2",
+                        **({'_table_capture_tool_receipts': True} if ctx.user_table_item is not None else {}),
                         "workflow_parent_run_id": ctx.parent_run_id,
                         "workflow_node_id": node_id,
                         # The parent's host-resolved test mode reaches the child, so
@@ -2007,7 +2008,8 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
             if find_quota_error(exc): raise find_quota_error(exc)
             logger.warning("workflow_v2 child skill run failed on %s: %s", node_id, exc)
             _assert_child_writes_confirmed(ctx, conn, node_id=node_id, child_run_id=child_run_id)
-            raise NodeFailure("workflow_skill_run_failed", "调用该能力失败") from exc
+            raise NodeFailure("workflow_skill_run_failed", f"调用该能力失败（{type(exc).__name__}）"
+                              if ctx.user_table_item is not None else "调用该能力失败") from exc
         finally:
             watchdog.stop()
 

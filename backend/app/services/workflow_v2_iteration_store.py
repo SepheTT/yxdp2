@@ -113,7 +113,7 @@ def insert_table(conn, parent_run_id, index, prescription, *, profile='ppi_table
 
 
 def update_table(conn, item, *, status, retry=False, quota_pause=False, result=None, cost=None, error_code=None,
-                 rejection_diagnostics=None):
+                 rejection_diagnostics=None, safe_reason=None):
     """Canonical result + terminal state share one commit; late attempt CAS fails."""
     # Model diagnostics can be saved by the provider thread while the scheduler
     # still holds its pre-call row. Read the locked current history so a terminal
@@ -138,12 +138,14 @@ def update_table(conn, item, *, status, retry=False, quota_pause=False, result=N
             history[-1]['rejection_diagnostics'] = rejection_diagnostics
         if result is not None and 'model_response' in history[-1]:
             result = {**result, 'model_response': history[-1]['model_response']}
+    if history and safe_reason is not None:
+        history[-1]['safe_reason'] = safe_reason
     row = fetch_one(conn, '''UPDATE workflow_v2_iteration_items SET status=%s,attempt=%s,
         attempts_json=%s,result_json=COALESCE(%s,result_json),cost_json=COALESCE(%s,cost_json),
-        error_code=%s,updated_at=%s WHERE parent_run_id=%s AND iteration_node_id=%s
+        error_code=%s,safe_reason=%s,updated_at=%s WHERE parent_run_id=%s AND iteration_node_id=%s
         AND item_index=%s AND attempt=%s AND status=%s RETURNING *''',
         (status, attempt, dumps_json(history), dumps_json(result) if result is not None else None,
-         dumps_json(cost) if cost is not None else None, error_code, utc_now_iso(),
+         dumps_json(cost) if cost is not None else None, error_code, safe_reason, utc_now_iso(),
          item['parent_run_id'], item['iteration_node_id'], item['item_index'], item['attempt'], item['status']))
     if not row:
         raise RuntimeError('workflow_table_attempt_conflict')
