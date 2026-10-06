@@ -9,7 +9,7 @@ from app.services.material_blocks.run_budget import BudgetExceeded, estimate_tok
 # Not a tool argument: model calls cannot opt out of their search limit.
 HOST_MEDICATION_LOOKUP = ContextVar('host_medication_lookup', default=False)
 FIELDS = ('source_ref', 'doc_title', 'title', 'document_name', 'page_no', 'page',
-          'doc_id', 'section_name', 'section_complete', 'formulation', 'selection_ambiguous', 'formulation_mismatch', 'applicability_note', 'content', 'truncated', 'original_chars', 'delivered_start', 'delivered_end')
+          'doc_id', 'card_revision', 'source_version', 'reference_kind', 'section_name', 'section_complete', 'formulation', 'selection_ambiguous', 'formulation_mismatch', 'applicability_note', 'content', 'truncated', 'original_chars', 'delivered_start', 'delivered_end')
 PRIMARY = frozenset(('用法用量','儿童用药','DOSAGE AND ADMINISTRATION','USE IN SPECIFIC POPULATIONS'))
 
 
@@ -26,6 +26,7 @@ def unique_fragments(hits):
 
 
 def lookup(materials, tool_set, budget, cancelled=lambda: False, label_reader=None):
+    from app.services.material_blocks.label_catalog import group_key
     grouped = {}
     for m in materials:
         if m['block_id'] != 'record.medications':
@@ -35,10 +36,11 @@ def lookup(materials, tool_set, budget, cancelled=lambda: False, label_reader=No
                 continue
             name = row.get('name') or row.get('name_raw')
             if name:
-                grouped.setdefault((name, str(row.get('route') or row.get('route_raw') or ''), str(row.get('dosage_form') or '')), []).append(row)
+                grouped.setdefault(group_key(row), []).append(row)
     packets = []
     stop_reason = 'lookup_not_completed'
-    for (name, _, _), rows in grouped.items():
+    for rows in grouped.values():
+        name = rows[0].get('name') or rows[0].get('name_raw')
         ids = [r["entry_id"] for r in rows]
         if cancelled():
             stop_reason = 'lookup_cancelled'
@@ -57,7 +59,12 @@ def lookup(materials, tool_set, budget, cancelled=lambda: False, label_reader=No
         labels = label_reader(rows[0]) if label_reader else dict(results=[], matched_doc_ids=[], reason_codes=['label_reader_unavailable'])
         if labels['results'] and not labels['reason_codes']:
             packets.append(dict(tool='search_skill_kb',entry_ids=ids,payload=dict(ok=True,results=labels['results']),
-                matched_doc_ids=labels['matched_doc_ids'],reason_codes=[],elapsed_seconds=budget.clock()-before))
+                matched_doc_ids=labels['matched_doc_ids'],selection=labels.get('selection',{}),reason_codes=[],elapsed_seconds=budget.clock()-before))
+            continue
+        if isinstance(getattr(tool_set, 'executors', None), (dict, set)) and 'search_skill_kb' not in tool_set.executors:
+            packets.append(dict(tool='search_skill_kb', entry_ids=ids, payload=dict(ok=True, results=labels['results']),
+                matched_doc_ids=labels['matched_doc_ids'], reason_codes=labels['reason_codes'], selection=labels.get('selection',{}),
+                elapsed_seconds=budget.clock()-before))
             continue
         token = HOST_MEDICATION_LOOKUP.set(True)
         try:
@@ -71,6 +78,13 @@ def lookup(materials, tool_set, budget, cancelled=lambda: False, label_reader=No
                 payload.get('error_code') or 'invalid'))
         hits = [h for h in payload.get('results', []) if isinstance(h, dict)
                 and h.get('source_ref') and isinstance(h.get('content'), str) and h['content'].strip()]
+        from app.services.material_blocks.label_sections import LabelReader
+        if isinstance(LabelReader, type) and isinstance(label_reader, LabelReader):
+            hits = label_reader.general_references(hits)
+        hits = [h for h in hits if not h.get('section_name') and h.get('doc_type') != 'drug_label' and not re.search(
+            r'说明书|label|prescribing', str(h.get('doc_title') or h.get('title') or h.get('document_name') or ''), re.I)]
+        for h in hits:
+            h['reference_kind'] = 'general_reference'
         def priority(hit):
             title = str(hit.get('doc_title') or hit.get('title') or hit.get('document_name') or '')
             return (name not in title, not any(k in title for k in ('说明书', '指南')), -float(hit.get('score') or 0))
@@ -80,7 +94,7 @@ def lookup(materials, tool_set, budget, cancelled=lambda: False, label_reader=No
             unique.setdefault(hit['source_ref'], {k: hit[k] for k in FIELDS if k in hit})
         packets.append(dict(tool='search_skill_kb', entry_ids=ids, payload=dict(ok=payload.get('ok') is not False,
             results=labels['results'] + list(unique.values())[:2], **({'error_code': payload.get('error_code')} if payload.get('ok') is False else {})),
-            matched_doc_ids=labels['matched_doc_ids'],reason_codes=labels['reason_codes'],elapsed_seconds=budget.clock() - before))
+            matched_doc_ids=labels['matched_doc_ids'],selection=labels.get('selection',{}),reason_codes=labels['reason_codes'],elapsed_seconds=budget.clock() - before))
     searched = {i for p in packets for i in p['entry_ids']}
     for rows in grouped.values():
         ids = [r["entry_id"] for r in rows]
@@ -230,6 +244,51 @@ def bind_delivered_facts(draft, delivery):
         if fid in delivery.facts:
             facts.append(deepcopy(delivery.facts[fid]))
     draft['facts'] = facts
+    return draft
+
+
+def guard_label_dimensions(draft, candidates, delivered):
+    """A checked dose requires complete delivery from the selected product.
+
+    Suspected issues and independent checks remain subject to validate_report.
+    This host gate never asserts clinical correctness from a card match.
+    """
+    draft = deepcopy(draft)
+    if not any(p.get('selection') for p in candidates):
+        return draft
+    # Match the existing local report repair's wrapper/whitespace semantics,
+    # so presentation repair cannot resurrect an ungrounded checked dose.
+    from app.services.material_blocks import report_json
+    if isinstance(draft, str):
+        from app.services.material_blocks.l7_report import _parse
+        draft = _parse(draft, [])
+    draft = report_json.unwrap_single(draft)
+    while isinstance(draft, dict) and len(draft) == 1 and isinstance(next(iter(draft.values())), dict):
+        draft = next(iter(draft.values()))
+    if not isinstance(draft, dict) or not isinstance(draft.get('ledger'), list):
+        return draft
+    for packet in candidates:
+        if not packet.get('selection'):
+            continue  # Historical/unpersisted paths retain their old contract.
+        doses = [h for p in delivered if set(p['entry_ids']) & set(packet['entry_ids'])
+                 for h in p['payload']['results'] if h.get('section_name') in ('用法用量', 'DOSAGE AND ADMINISTRATION')
+                 and h.get('doc_id') in packet.get('matched_doc_ids', [])]
+        if doses and all(h.get('section_complete') is True and not h.get('truncated') for h in doses):
+            continue
+        from app.services.material_blocks.label_catalog import REASONS
+        reason = '、'.join(REASONS.get(c, c) for c in (packet.get('reason_codes') or ['label_dosage_not_completely_delivered']))
+        for row in draft['ledger']:
+            if not isinstance(row, dict) or row.get('entry_id') not in packet['entry_ids']:
+                continue
+            dims = row.get('dimensions') if isinstance(row.get('dimensions'), dict) else {}
+            dose = dims.get('dose')
+            state = dose.get('verdict') if isinstance(dose, dict) else dose
+            if isinstance(state, str) and state.strip() == 'checked':
+                if not isinstance(dose, dict):
+                    dose = dims['dose'] = {}
+                dose.update(verdict='not_checked', reason='精确产品说明书剂量章未完整交付：' + reason, basis_not_found=reason)
+            elif isinstance(row.get('verdict'), str) and row['verdict'].strip() == 'no_concern' and not row.get('dimensions'):
+                row.update(verdict='not_checked', reason='精确产品说明书剂量章未完整交付：' + reason)
     return draft
 
 

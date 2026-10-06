@@ -1,4 +1,4 @@
-"""Host priority and different-form fallback; synthetic data, no model calls."""
+"""Host priority and exact-product missing sections; synthetic data, no model calls."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import unittest
@@ -17,34 +17,34 @@ def hit(i,section='用法用量',content='儿童每日5 mg。'):
 
 
 class LabelPriority(unittest.TestCase):
-    def reader(self, reason=None, primary='【用法用量】儿童每日5 mg。\n【儿童用药】核对体重。'):
-        reader=labels.LabelReader(None,'run','actor',HostReceiptRegistry(request_id='test',run_id='run'))
-        def doc(key,title,text,reason=None):
-            chunks=[dict(text=text,chunk_id=key,page_no=1,source_unit_id=key,source_ref=dict(char_start=0,char_end=len(text)))]
-            text,spans=labels.assemble(chunks)
-            return dict(doc_id=key,title=title,sections=labels.split_sections(text),spans=spans,identity=dict(doc_id=key,active_parse_run_id='parse',active_projection_id='projection',retrieval_tier='canonical'),reason=reason)
-        reader.documents=[doc('oral','测试药口服溶液说明书',primary,reason),doc('iv','测试药注射用浓溶液说明书','【用法用量】儿童每日5 mg/kg。\n【儿童用药】核对年龄。\n【禁忌】过敏。'),doc('other','别的药注射用浓溶液说明书','【用法用量】其他。')]
-        return reader
-
-    def test_failed_preferred_label_falls_back_only_to_same_drug_primary_sections(self):
+    def test_failed_preferred_label_never_falls_back_to_other_form(self):
+        from tests.unit.test_label_catalog import document, reader_fixture
         for reason in ('label_order_unreliable','label_sections_missing'):
-            with self.subTest(reason=reason):
-                found=self.reader(reason)(dict(name='测试药口服溶液',route='口服'))
-                self.assertEqual(found['matched_doc_ids'],['oral','iv'])
-                self.assertEqual({h['doc_id'] for h in found['results']},{'iv'})
-                self.assertEqual({h['section_name'] for h in found['results']},{'用法用量','儿童用药'})
-                self.assertTrue(all(h['formulation_mismatch'] for h in found['results']))
-                self.assertTrue(all('注射用浓溶液' in h['applicability_note'] and '口服溶液' in h['applicability_note'] and '剂型相关内容不适用' in h['applicability_note'] for h in found['results']))
-                self.assertIn(reason,found['reason_codes'])
+            a=document();a[0]['card']['sections'] = [dict(section_name='用法用量',state='unlocatable',fragments=[],reason_codes=[reason])]
+            from app.services.document_identity_extractor import digest
+            a[0]['card_hash']=digest(a[0]['card'])
+            row=dict(name='某药口服溶液',manufacturer='甲厂',specification='5mg')
+            with reader_fixture([a,document('iv',name='某药注射液')],row) as reader:
+                found=reader(row)
+            self.assertEqual(found['matched_doc_ids'],['d'])
+            self.assertEqual(found['results'],[])
+            self.assertIn(reason,found['reason_codes'])
 
     def test_valid_preferred_label_does_not_use_other_form(self):
-        found=self.reader()(dict(name='测试药口服溶液',route='口服'))
-        self.assertEqual(found['matched_doc_ids'],['oral'])
+        from tests.unit.test_label_catalog import document, reader_fixture
+        row=dict(name='某药口服溶液',manufacturer='甲厂',specification='5mg')
+        with reader_fixture([document(),document('iv',name='某药注射液')],row) as reader:
+            found=reader(row)
+        self.assertEqual(found['matched_doc_ids'],['d'])
         self.assertFalse(any(h.get('formulation_mismatch') for h in found['results']))
 
-    def test_missing_children_keeps_preferred_dose_and_supplements_only_children(self):
-        found=self.reader(primary='【用法用量】儿童每日5 mg。')(dict(name='测试药口服溶液',route='口服'))
-        self.assertEqual([(h['doc_id'],h['section_name']) for h in found['results']],[('oral','用法用量'),('iv','儿童用药')])
+    def test_missing_children_keeps_preferred_dose_without_supplement(self):
+        from tests.unit.test_label_catalog import document, reader_fixture
+        row=dict(name='某药口服溶液',manufacturer='甲厂',specification='5mg')
+        with reader_fixture([document(text='【用法用量】每日核对。'),document('iv',name='某药注射液')],row) as reader:
+            found=reader(row)
+        self.assertEqual([(h['doc_id'],h['section_name']) for h in found['results']],[('d','用法用量')])
+        self.assertIn('label_pediatric_missing',found['reason_codes'])
 
     def test_duplicates_removed_but_distinct_sections_in_same_chunk_survive(self):
         dose=hit('same');child=hit('same','儿童用药','儿童须核对体重。')

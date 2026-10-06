@@ -1,0 +1,283 @@
+"""Host-only, frozen confirmed-label catalogue. No title or similar-product fallback."""
+from contextlib import contextmanager
+from contextvars import ContextVar
+from copy import deepcopy
+import json
+import re
+
+from app.core.database import fetch_all, fetch_one
+from app.services.document_identity_extractor import digest, snapshot
+from app.services.patient_record_medication_vocabulary import strip_name_notes, normalize_width
+
+_PURPOSE = ContextVar('host_confirmed_label_read', default=None)
+SCHEMA = 'confirmed_label_catalog/v1'
+REASONS = {
+    'label_unconfirmed': '说明书未确认',
+    'needs_product_confirmation': '产品存在歧义，需确认剂型、规格或厂家',
+    'no_exact_product_label': '无该药对应厂家、剂型或规格的说明书',
+    'no_drug_label': '当前可用说明书目录无该药说明书',
+    'label_catalog_identity_incomplete': '说明书目录身份尚不完整，未能确认可用说明书',
+    'label_catalog_unavailable': '当前说明书目录没有可用确认卡',
+    'label_superseded': '对应说明书已替代',
+    'label_not_current': '对应说明书尚非当前版本',
+    'label_source_changed': '说明书确认卡或源快照失效，需重新核对',
+    'label_access_denied': '对应说明书当前不可读',
+    'label_catalog_scope_unavailable': '本运行未冻结确认说明书目录',
+    'label_dosage_missing': '对应说明书用法用量章未交付',
+    'label_pediatric_missing': '对应说明书儿童用药章未交付',
+    'section_heading_missing': '对应说明书缺章',
+    'label_order_unreliable': '对应说明书章节顺序异常',
+}
+
+
+def obj(value):
+    return json.loads(value) if isinstance(value, str) else value or {}
+
+
+def norm(value):
+    return re.sub(r'\s+', '', normalize_width(value)).casefold()
+
+
+FORMS = ('注射用浓溶液', '口服溶液', '肠溶胶囊', '肠溶片', '缓释片', '分散片', '咀嚼片',
+         '干混悬剂', '混悬液', '注射液', '注射剂', '口服液', '滴眼液', '胶囊', '颗粒', '散剂',
+         '喷雾剂', '气雾剂', '乳膏', '软膏', '凝胶', '滴剂', '片', '散', '栓')
+
+
+def name_form(value):
+    base, notes = strip_name_notes(str(value or ''))
+    form = next((f for f in FORMS if base.endswith(f)), None)
+    if form:
+        base = base[:-len(form)]
+    if base.startswith('注射用'):
+        base, form = base[3:], form or '注射用'
+    return norm(base), form, notes
+
+
+def route(value):
+    key = norm(value)
+    if key in {'po', 'oral', '口服'}:
+        return 'oral'
+    if key in {'iv', 'ivdrip', '静脉滴注', '静脉注射', '静滴', '静注', '静点'}:
+        return 'iv'
+    if key in {'im', '肌内注射'}:
+        return 'im'
+    if key in {'sc', '皮下注射'}:
+        return 'sc'
+    return key or None
+
+
+def product_input(row):
+    # Keep every explicit field. A dose is NOT a product strength.
+    base, inferred, notes = name_form(row.get('name_raw') or row.get('name'))
+    return dict(generic_name=base, dosage_form=row.get('dosage_form') or inferred,
+        route=route(row.get('route_raw') or row.get('route')),
+        specifications=row.get('specifications') or row.get('specification') or row.get('specification_raw') or row.get('strength'),
+        manufacturer=row.get('manufacturer'), marketing_authorization_holder=row.get('marketing_authorization_holder'),
+        approval_number=row.get('approval_number'), ingredient_qualifier=row.get('ingredient_qualifier'),
+        notes=[n for n in notes if not re.fullmatch(r'\((?:国采|集采|省集采|省采|非集采|非国采)\)', normalize_width(n))])
+
+
+def group_key(row):
+    return digest([product_input(row), row.get('name'), row.get('name_raw')])
+
+
+def related(row, card):
+    p = card.get('product') or {}
+    request = product_input(row)
+    return (request['generic_name'] == name_form(p.get('generic_name'))[0] and bool(request['generic_name'])) or (
+        bool(request['approval_number']) and norm(request['approval_number']) == norm(p.get('approval_number')))
+
+
+def qualifies(row):
+    card = row.get('identity_card_json') or {}
+    if row.get('doc_type') != 'drug_label':
+        return 'label_unconfirmed'
+    if row.get('source_version_state') != 'current':
+        return 'label_superseded' if row.get('source_version_state') == 'superseded' else 'label_not_current'
+    if card and card.get('source_snapshot') != snapshot(row):
+        return 'label_source_changed'
+    if row.get('identity_card_state') != 'confirmed' or not card:
+        return 'label_unconfirmed'
+    return None
+
+
+def select(row, documents, preferences=None, hospital_id=None):
+    """Pure exact selection; negative cards are diagnostic metadata, never evidence."""
+    request = product_input(row)
+    named = [d for d in documents if related(row, d['card'])]
+    reasons = []
+    exact = []
+    for d in named:
+        p = d['card']['product']
+        _, card_form, _ = name_form(p.get('generic_name'))
+        form = p.get('dosage_form') or card_form
+        if any(request.get(k) and norm(request[k]) != norm(p.get(k)) for k in
+               ('approval_number', 'manufacturer', 'marketing_authorization_holder', 'ingredient_qualifier')):
+            continue
+        if request['generic_name'] != name_form(p.get('generic_name'))[0]:
+            continue  # Approval number never erases a contradictory drug name.
+        if request['dosage_form'] and norm(request['dosage_form']) != norm(form):
+            continue
+        # Injectable dosage forms alone do not authorize a particular injection route.
+        if request['route']:
+            oral = form in {'片', '胶囊', '颗粒', '口服溶液', '口服液', '肠溶片', '肠溶胶囊', '缓释片', '分散片', '咀嚼片', '干混悬剂', '混悬液', '散剂', '散'}
+            injectable = form in {'注射用', '注射液', '注射剂', '注射用浓溶液'}
+            if (request['route'] == 'oral' and not oral or request['route'] in {'iv', 'im', 'sc'} and not injectable
+                    or request['route'] not in {'oral', 'iv', 'im', 'sc'}):
+                continue
+        specs = request['specifications']
+        specs = specs if isinstance(specs, list) else [specs] if specs else []
+        if specs and not set(map(norm, specs)) <= set(map(norm, p.get('specifications') or [])):
+            continue
+        exact.append(d)
+    if not exact:
+        return dict(selected=None, candidates=[], reason_codes=['no_exact_product_label' if named else 'no_drug_label'], selection_reason=None)
+    eligible = [d for d in exact if not d.get('reason')]
+    if not eligible:
+        reasons = list(dict.fromkeys(d['reason'] for d in exact))
+        return dict(selected=None, candidates=[metadata(d) for d in exact], reason_codes=reasons, selection_reason=None)
+    selection_reason = 'unique_exact_product'
+    if not request['manufacturer'] and not request['marketing_authorization_holder']:
+        preferred = []
+        for pref in (preferences or {}).get('products', {}).values():
+            if not hospital_id or pref.get('hospital_id') != hospital_id:
+                continue
+            for d in eligible:
+                if (pref.get('doc_id') == d['doc_id'] and pref.get('card_revision') == d['card_revision']
+                        and pref.get('card_hash') == d['card_hash'] and pref.get('source_snapshot') == d['card']['source_snapshot']):
+                    preferred.append(d)
+        preferred = list({d['doc_id']: d for d in preferred}.values())
+        if len(preferred) == 1:
+            eligible, selection_reason = preferred, 'hospital_preferred_product'
+    # One card containing multiple strengths is still a product ambiguity.
+    p = eligible[0]['card']['product']
+    missing_identity = (not p.get('generic_name') or not p.get('dosage_form') or not p.get('specifications')
+        or not (p.get('manufacturer') or p.get('marketing_authorization_holder')))
+    input_incomplete = (not request['approval_number'] and selection_reason != 'hospital_preferred_product'
+        and (not (request['manufacturer'] or request['marketing_authorization_holder'])
+             or not request['specifications'] or not request['dosage_form']))
+    if (len(eligible) != 1 or missing_identity or input_incomplete or request['notes']
+            or not request['specifications'] and len(p.get('specifications') or []) != 1):
+        reasons = ['needs_product_confirmation']
+        if not hospital_id and not request['manufacturer'] and (preferences or {}).get('products'):
+            reasons.append('hospital_identity_missing')
+        return dict(selected=None, candidates=[metadata(d) for d in eligible], reason_codes=reasons, selection_reason=None)
+    return dict(selected=eligible[0], candidates=[metadata(eligible[0])], reason_codes=[], selection_reason=selection_reason)
+
+
+def metadata(doc):
+    return dict(**{k: deepcopy(doc.get(k)) for k in ('doc_id', 'card_revision', 'card_hash', 'source_version', 'source_snapshot')},
+        product=deepcopy(doc.get('card', {}).get('product', {})), differences='not_compared')
+
+
+def inventory(conn, actor):
+    from app.services.patient_record_run_context import load_user
+    from app.services.library_access_service import resolve_readable_doc_ids
+    user = load_user(conn, actor)
+    ids = resolve_readable_doc_ids(conn, user_id=actor, is_admin=user.role == 'admin')
+    rows = fetch_all(conn, '''SELECT d.*,f.file_sha256 FROM kb_documents d
+        LEFT JOIN files f ON f.file_id=d.source_file_id WHERE d.doc_id=ANY(%s)
+        AND (d.doc_type='drug_label' OR d.identity_card_json->'product'->>'generic_name' IS NOT NULL
+             OR d.identity_card_draft_json->'proposed_changes'->>'doc_type'='drug_label') ORDER BY d.doc_id''', (ids,))
+    result = []
+    for row in rows:
+        card = row.get('identity_card_json') or row.get('identity_card_draft_json') or {}
+        thin_card = {k: deepcopy(card.get(k)) for k in ('product', 'source_snapshot', 'sections') if k in card}
+        result.append(dict(doc_id=row['doc_id'], card=thin_card, card_revision=row['identity_card_revision'],
+            card_hash=digest(card), source_version=row.get('version_label'), source_snapshot=snapshot(row), reason=qualifies(row)))
+    return result
+
+
+def setting(conn, key):
+    row = fetch_one(conn, 'SELECT setting_value_json FROM system_settings WHERE setting_key=%s', (key,))
+    return obj(row['setting_value_json']) if row else {}
+
+
+def declaration(run):
+    snap = obj(run.get('skill_version_snapshot_json'))
+    return (snap.get('_material_plan_snapshot') or {}).get('plan') or {}
+
+
+def catalog_complete(conn, actor):
+    """Unknown document identities cannot prove hospital-wide absence."""
+    from app.services.patient_record_run_context import load_user
+    from app.services.library_access_service import resolve_readable_doc_ids
+    user = load_user(conn, actor)
+    ids = resolve_readable_doc_ids(conn, user_id=actor, is_admin=user.role == 'admin')
+    rows = fetch_all(conn, "SELECT identity_card_state FROM kb_documents WHERE doc_id=ANY(%s)", (ids,))
+    return all(r['identity_card_state'] == 'confirmed' for r in rows)
+
+
+def catalog_choice(row, docs, prefs, hospital, complete):
+    choice = select(row, docs, prefs, hospital)
+    if choice['reason_codes'] == ['no_drug_label']:
+        if not any(not d['reason'] for d in docs) and any(d['reason'] == 'label_unconfirmed' for d in docs):
+            choice['reason_codes'] = ['label_unconfirmed']
+        elif not complete:
+            choice['reason_codes'] = ['label_catalog_identity_incomplete']
+        elif docs and not any(not d['reason'] for d in docs):
+            choice['reason_codes'] = ['label_catalog_unavailable']
+    return choice
+
+
+def freeze(conn, run_id, actor, rows):
+    """One host freeze before batching. Never updates a terminal historical run."""
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+    if not isinstance(run, dict) or not run:  # Synthetic unpersisted runtime: no catalogue authority.
+        return
+    options = obj(run.get('options_json'))
+    if options.get('label_catalog_scope', {}).get('run_id') == run_id:
+        return
+    if run.get('user_id') != actor or run.get('status') != 'running' or declaration(run).get('medication_kb_lookup') is not True:
+        return
+    docs = inventory(conn, actor)
+    complete = catalog_complete(conn, actor)
+    prefs = setting(conn, 'drug_label_preferences_v1')
+    transition = setting(conn, 'drug_label_transition_v1')
+    # Explicit preview is visible but NEVER authorizes draft original reads.
+    preview = transition.get('unconfirmed_preview') is True
+    hospital = transition.get('hospital_id') or None
+    candidates = [d for d in docs if not d['reason'] and any(related(r, d['card']) for r in rows)]
+    selections = {}
+    for row in rows:
+        choice = catalog_choice(row, docs, prefs, hospital, complete)
+        choice.pop('selected')
+        if not preview and 'label_unconfirmed' in choice['reason_codes']:
+            choice['candidates'] = []
+        selections[group_key(row)] = choice
+    scope = dict(schema_version=SCHEMA, run_id=run_id, actor=actor, medication_keys=sorted(selections),
+        documents=candidates, selections=selections, preferences_revision=prefs.get('revision', 0),
+        hospital_id=hospital, transition=dict(mode='confirmed_only', unconfirmed_preview=preview),
+        declaration_hash=digest(declaration(run)), catalog_complete=complete)
+    # No body or patient name persisted: cards contain anchors and public product metadata.
+    options['label_catalog_scope'] = scope
+    conn.execute('UPDATE general_runs SET options_json=%s WHERE run_id=%s', (json.dumps(options, ensure_ascii=False), run_id))
+
+
+def load_scope(conn, run_id, actor):
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    scope = obj((run or {}).get('options_json')).get('label_catalog_scope')
+    if (not isinstance(run, dict) or not run or run.get('user_id') != actor or not isinstance(scope, dict)
+            or scope.get('schema_version') != SCHEMA or scope.get('run_id') != run_id or scope.get('actor') != actor
+            or declaration(run).get('medication_kb_lookup') is not True
+            or scope.get('declaration_hash') != digest(declaration(run))):
+        raise ValueError('label_catalog_scope_unavailable')
+    return scope
+
+
+@contextmanager
+def _host_read(run_id, actor):
+    token = _PURPOSE.set((run_id, actor))
+    try:
+        yield
+    finally:
+        _PURPOSE.reset(token)
+
+
+def purpose_pins(conn, run_id, actor):
+    if _PURPOSE.get() != (run_id, actor):
+        return None
+    scope = load_scope(conn, run_id, actor)
+    live = {d['doc_id']: d for d in inventory(conn, actor)}
+    return {d['doc_id'] for d in scope['documents'] if d['doc_id'] in live
+        and not live[d['doc_id']]['reason'] and metadata(d) == metadata(live[d['doc_id']])}

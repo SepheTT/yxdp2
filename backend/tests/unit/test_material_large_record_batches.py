@@ -389,7 +389,7 @@ class LargeRecordTests(unittest.TestCase):
         self.rows = self.rows[:100]
         from app.services.material_blocks.runtime import run_record_agent
         from app.services.material_blocks import supplements, drafts
-        with patch.object(supplements, 'prepare', return_value=[]), patch.object(supplements, 'frozen_inputs', return_value=[]), \
+        with patch('app.services.material_blocks.label_catalog.freeze'), patch.object(supplements, 'prepare', return_value=[]), patch.object(supplements, 'frozen_inputs', return_value=[]), \
              patch('app.services.material_blocks.transaction.bounded_lock_wait', return_value=nullcontext()), \
              patch.object(drafts, 'persist', return_value=True) as persist:
             result, _ = run_record_agent(conn=Mock(), run_id='run', context=self.runtime.context, version_meta=self.runtime.meta,

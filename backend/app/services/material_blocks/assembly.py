@@ -22,17 +22,20 @@ def operational_failure(payload):
 
 CATEGORY = dict(basics='basic_info', diagnoses='diagnosis', procedures='procedure', key_labs='lab_result')
 DIMENSION = dict(basics='other', diagnoses='diagnosis', procedures='procedure', key_labs='lab', medications='medication')
-MED_FIELDS = ('entry_id', 'name', 'name_raw', 'dose', 'unit', 'route', 'frequency', 'start_time', 'stop_time',
+MED_PRODUCT_FIELDS = ('approval_number', 'manufacturer', 'marketing_authorization_holder', 'ingredient_qualifier',
+                      'dosage_form', 'specifications', 'specification', 'specification_raw', 'strength')
+MED_FIELDS = MED_PRODUCT_FIELDS + ('entry_id', 'name', 'name_raw', 'dose', 'unit', 'route', 'frequency', 'start_time', 'stop_time',
               'order_type', 'source_role', 'classification', 'quality', 'issues', 'reference_only',
               'route_raw', 'frequency_raw', 'terminology', 'terminology_ref')
 
 
 def compact_medication(row):
     """Whole navigation fields only; this projection never mints evidence."""
-    fields = ('entry_id', 'name', 'dose', 'unit', 'frequency', 'route', 'start_time', 'stop_time',
+    fields = ('approval_number', 'manufacturer', 'marketing_authorization_holder', 'ingredient_qualifier',
+              'dosage_form', 'specifications', 'specification', 'specification_raw', 'strength', 'entry_id', 'name', 'dose', 'unit', 'frequency', 'route', 'start_time', 'stop_time',
               'order_type', 'source_role', 'classification', 'quality', 'issues', 'reference_only',
               'name_raw', 'route_raw', 'frequency_raw', 'terminology', 'terminology_ref', 'scope_screen')
-    item = {k: row.get(k) for k in fields}
+    item = {k: row.get(k) for k in fields if k not in MED_PRODUCT_FIELDS or row.get(k) is not None}
     if item.get('terminology'):
         from app.services.patient_record_terminology import compact_matches
         item['terminology'] = compact_matches(item['terminology'])
@@ -400,7 +403,7 @@ def assemble(preparation, block, params, max_chars):
                 for row,payload in rows:
                     enumerated.append((row,payload))
                     if row.get('classification')=='drug' and row.get('source_role') in ('order','discharge_medication'):
-                        p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS}
+                        p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS if k not in MED_PRODUCT_FIELDS or row.get(k) is not None}
                 enumeration_complete = p.delivery.expected_complete
                 # Reserve every ledger row before admitting any original text.
                 result['items'] = [compact_medication(row) for row, _ in enumerated
@@ -438,10 +441,10 @@ def assemble(preparation, block, params, max_chars):
                 if kind == 'medications':
                     if row.get('source_role') not in ('order','discharge_medication'):
                         # Enumerate the universe regardless of author focus/partitions.
-                        if row.get('classification') == 'drug': p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS}
+                        if row.get('classification') == 'drug': p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS if k not in MED_PRODUCT_FIELDS or row.get(k) is not None}
                         continue
-                    if row.get('classification') == 'drug': p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS}
-                    item = {k:row.get(k) for k in MED_FIELDS}
+                    if row.get('classification') == 'drug': p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS if k not in MED_PRODUCT_FIELDS or row.get(k) is not None}
+                    item = {k:row.get(k) for k in MED_FIELDS if k not in MED_PRODUCT_FIELDS or row.get(k) is not None}
                     occurrences = row.get('occurrences', [])
                     item['groups'] = row.get('groups',[]) if isinstance(occurrences,dict) else sorted({o['group_id'] for o in occurrences if o.get('group_id')})
                     item['occurrence_count'] = occurrences.get('count',0) if isinstance(occurrences,dict) else len(occurrences)

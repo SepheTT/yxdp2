@@ -13,7 +13,9 @@ from app.services.patient_record_medication_service import medication_list_for_s
 PARTITIONS = ('order', 'discharge_medication', 'administration_record', 'narrative_mention',
               'billing', 'prior', 'planned', 'negated', 'consented')
 REFERENCE_PARTITIONS = frozenset(PARTITIONS[2:])
-ENTRY_FIELDS = tuple(dict.fromkeys((*SEMANTIC_FIELDS, 'canonical_name', 'drug_code', 'dose_kind',
+PRODUCT_ENTRY_FIELDS = ('approval_number', 'manufacturer', 'marketing_authorization_holder',
+    'ingredient_qualifier', 'dosage_form', 'specifications', 'specification', 'specification_raw', 'strength')
+ENTRY_FIELDS = tuple(dict.fromkeys((*PRODUCT_ENTRY_FIELDS, *SEMANTIC_FIELDS, 'canonical_name', 'drug_code', 'dose_kind',
     'dose_raw', 'unit_raw', 'route_raw', 'frequency_raw', 'start_time_raw', 'stop_time_raw',
     'start_time_precision', 'stop_time_precision', 'name_notes', 'quality', 'issues', 'field_quality',
     'classification', 'classification_reason', 'catalog_gap', 'catalog_gap_note', 'terminology', 'terminology_ref', 'name_raw')))
@@ -87,7 +89,8 @@ def slim_list(result, args):
     for item in all_items if args.partition else result['items']:
         if item['item_id'] not in selected_ids:
             continue
-        fields = {k: item.get(k) for k in ENTRY_FIELDS}
+        fields = {k: item.get(k) for k in ENTRY_FIELDS if k not in PRODUCT_ENTRY_FIELDS or item.get(k) is not None}
+        # Absent additive identity fields do not change historical navigation IDs.
         if fields.get('terminology'):
             from app.services.patient_record_terminology import compact_matches
             fields['terminology'] = compact_matches(fields['terminology'])

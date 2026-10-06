@@ -1099,6 +1099,12 @@ def _resolve_run_constraints(
             **_json_dict(run.get("inputs_json")),
             **_json_dict(run.get("options_json")),
         }
+        # Private host purpose, not an AuthorizationContext/tool argument.
+        # Ordinary search still uses the frozen binding intersection below.
+        from app.services.material_blocks.label_catalog import purpose_pins
+        label_pins = purpose_pins(conn, run_id, actor_user_id)
+        if label_pins is not None:
+            return label_pins, db_skill_version_id
         frozen_scope = _nested_kb_scope(payload)
         if not frozen_scope or "doc_ids" not in frozen_scope:
             raise DocumentRetrievalGatewayError("run_scope_unavailable")

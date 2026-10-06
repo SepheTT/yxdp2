@@ -31,10 +31,6 @@ class Sections(unittest.TestCase):
         self.assertEqual(labels.split_sections('Dose 5 mg without headers'),[])
 
     def test_alias_form_selection_and_ambiguity(self):
-        docs=[dict(title='测试药注射用浓溶液_说明书',doc_id='iv'),dict(title='测试药口服溶液_说明书',doc_id='oral'),dict(title='测试药片_说明书',doc_id='tablet')]
-        self.assertEqual(labels.select_documents(dict(name='测试药',route='口服',name_raw='测试药口服溶液'),docs)[0],[docs[1]])
-        self.assertEqual(labels.select_documents(dict(name='测试药',route='口服'),docs)[0],docs[1:])
-        self.assertTrue(labels.select_documents(dict(name='测试药'),docs)[1])
         aliases={'别名药':'测试药','测试药':'测试药'}
         self.assertTrue(labels.same_drug('别名药','01_测试药口服溶液_说明书',[],aliases))
         self.assertFalse(labels.same_drug('测试药','复方测试药片说明书',[],aliases))
@@ -77,33 +73,14 @@ class Sections(unittest.TestCase):
         self.assertLessEqual(estimate_tokens(payload),3488)
         self.assertEqual(len(omitted),3)
 
-    def test_reader_uses_run_scoped_gateway_and_cross_page_sections(self):
-        from app.services import document_retrieval_gateway as gateway
-        from app.services.document_version_scope_service import CanonicalDocumentScope
-        from tests.unit.test_patient_record_result_contract import fixture
-        _,_,registry,_ = fixture()
-        identity=CanonicalDocumentScope('label','parse','projection')
-        scope=Mock(canonical_scopes=[identity])
-        scope.authoritative_doc_title.return_value='说明书.pdf'
-        text1='【药品名称】\n通用名称：阿司匹林\n【用法用量】\n每次5 mg。'
-        text2='每日10 mg。\n【儿童用药】\n按体重核对。\n【禁忌】\n过敏。'
-        chunks=[dict(chunk_id='c1',page_no=1,source_unit_id='left',text=text1,source_ref=dict(char_start=0,char_end=len(text1))),
-                dict(chunk_id='c2',page_no=2,source_unit_id='right',text=text2,source_ref=dict(char_start=0,char_end=len(text2)))]
-        for i,hit in enumerate(chunks):hit['chunk_order']=i
-        with patch.object(gateway,'resolve_retrieval_scope',return_value=scope) as resolve,patch.object(gateway,'browse_canonical_children',side_effect=[chunks,[]]) as fetch:
-            reader=labels.LabelReader(Mock(),'run','owner',registry)
-            result=reader(dict(name='阿司匹林'))
-            self.assertEqual(resolve.call_args.args[1].persisted_run_id,'run')
-            self.assertEqual(resolve.call_args.args[1].actor_user_id,'owner')
-            self.assertEqual(fetch.call_args.kwargs['exact_scope'],identity)
-            self.assertEqual(fetch.call_args.kwargs['after_chunk_order'],1)
-            self.assertEqual(result['matched_doc_ids'],['label'])
-            self.assertEqual(result['reason_codes'],[])
-            doses=[h for h in result['results'] if h['section_name']=='用法用量']
-            self.assertEqual([h['page_no'] for h in doses],[1,2])
-            self.assertIn('每次5 mg',doses[0]['content']);self.assertIn('每日10 mg',doses[1]['content'])
-            self.assertNotIn('儿童用药',doses[1]['content'])
-            self.assertEqual(len(reader.documents),1)
+    def test_reader_uses_frozen_card_without_title_guessing(self):
+        from tests.unit.test_label_catalog import document, reader_fixture
+        row=dict(name='某药口服溶液',manufacturer='甲厂',specification='5mg')
+        with reader_fixture([document()],row) as reader:
+            result=reader(row)
+        self.assertEqual(result['matched_doc_ids'],['d'])
+        self.assertEqual(result['reason_codes'],['section_heading_missing'])
+        self.assertEqual([h['section_name'] for h in result['results']],['用法用量','儿童用药'])
 
     def test_missing_verdict_eight_carriers_from_category_or_reason(self):
         rows=[dict(entry_id=str(i),reason='作为溶媒使用') for i in range(8)]

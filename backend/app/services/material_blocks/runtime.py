@@ -451,9 +451,14 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             materials = select_materials(materials, prompt, user_input, schemas, budget,
                                          reserve_tokens=schema_tokens)
         if per_medication:
+            if conn is not None and _prepared is None:
+                from app.services.material_blocks.label_catalog import freeze
+                from app.services.material_blocks.transaction import bounded_lock_wait
+                with bounded_lock_wait(conn):
+                    freeze(conn, run_id, context['user_id'], list(delivery.expected.values()))
             if prepared_kb is not None:
                 kb_candidates = prepared_kb
-            elif not large and 'search_skill_kb' in tool_set.executors:
+            elif not large and (conn is not None or 'search_skill_kb' in tool_set.executors):
                 from app.services.material_blocks.label_sections import LabelReader
                 reader = LabelReader(conn,run_id,context['user_id'],registry,checkpoint=budget.remaining) if conn is not None and registry is not None else None
                 kb_candidates = medication_lookup.lookup(materials, tool_set, budget, cancelled, label_reader=reader)
@@ -464,7 +469,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             steps.append(dict(step='material_medication_lookup', host_calls=budget.host_kb_queries,
                 elapsed_seconds=sum(p['elapsed_seconds'] for p in kb_candidates),
                 drugs=[dict(entry_ids=p['entry_ids'], returned_count=len(p['payload']['results']),
-                            error_code=p['payload'].get('error_code'), matched_doc_ids=p.get('matched_doc_ids',[]), reason_codes=p.get('reason_codes',[]),
+                            selection=p.get('selection',{}), error_code=p['payload'].get('error_code'), matched_doc_ids=p.get('matched_doc_ids',[]), reason_codes=p.get('reason_codes',[]),
                             sections=list(dict.fromkeys(h['section_name'] for h in p['payload']['results'] if h.get('section_name')))) for p in kb_candidates]))
         initial_tokens = estimate_tokens({'messages':first_messages(prompt,user_input,materials), 'tools':schemas})
         steps.append(dict(step='material_prefetch', first_input_tokens_estimate=initial_tokens,
@@ -668,7 +673,9 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,status='failed',audit=dict(rejections=[dict(path='report',reason='empty_model_report')]))
                 if raw is not None:
                     if per_medication:
+                        raw = medication_lookup.guard_label_dimensions(raw, kb_candidates, actual_kb)
                         raw = medication_lookup.bind_delivered_facts(raw, delivery)
+                        last_draft = raw
                     checked = validate_report(conn,run_id,raw,registry,
                         medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None,
                         local_review=per_medication)
@@ -831,6 +838,11 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             report['medication_kb_delivery'] = dict(omitted=kb_omissions,
                 delivered=[dict(entry_ids=p['entry_ids'], count=len(p['payload']['results']),
                 sections=[dict(doc_id=h['doc_id'],page_no=h.get('page_no'),section_name=h['section_name'],complete=h.get('section_complete',False)) for h in p['payload']['results'] if h.get('section_name')]) for p in supplemental])
+            for packet in kb_candidates:
+                for code in packet.get('reason_codes', []):
+                    from app.services.material_blocks.label_catalog import REASONS
+                    report['gaps'].append(dict(code='basis_not_found', fact_ids=[], entry_ids=packet['entry_ids'],
+                        detail='精确产品说明书缺口：' + REASONS.get(code, code), reason=code))
             for missing in kb_omissions:
                 names = '、'.join(r['name'] for r in report['ledger'] if r['entry_id'] in missing['entry_ids'])
                 report['gaps'].append(dict(code='basis_not_found', fact_ids=[], entry_ids=missing['entry_ids'],

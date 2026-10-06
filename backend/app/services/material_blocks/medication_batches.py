@@ -52,7 +52,8 @@ def partitions(rows):
         row = pair[0]
         if row.get('classification') != 'drug' or row.get('source_role') not in ('order', 'discharge_medication'):
             continue
-        key = (row.get('name') or row.get('name_raw') or row['entry_id'], row.get('route') or row.get('route_raw'))
+        from app.services.material_blocks.label_catalog import group_key
+        key = group_key(row)
         grouped.setdefault(key, []).append(pair)
     batches, pending = [], []
     for group in grouped.values():
@@ -139,6 +140,9 @@ def merge(results, delivery, materials, budget):
         summaries = [r['output_object'].get('label_coverage_summary', {}) for r in results]
         report['label_coverage_summary'] = dict(status='checked', expected_complete=delivery.expected_complete,
             count_unit='medication_entry', advisory_only=True,
+            product_selections=[p for s in summaries for p in s.get('product_selections', [])],
+            reason_counts={code:sum(s.get('reason_counts', {}).get(code, 0) for s in summaries)
+                           for code in {c for s in summaries for c in s.get('reason_counts', {})}},
             **{k:sum(s.get(k, 0) for s in summaries) for k in ('drug_total', 'matched_label', 'dosage_delivered',
                 'no_label', 'budget_not_delivered', 'lookup_unknown', 'dosage_partial')})
     if any('medication_kb_delivery' in r['output_object'] for r in results):
@@ -216,7 +220,7 @@ def run_batches(*, materials, preparation, budget, steps, report_prompt, report_
             reserve = estimate_tokens({'response_format': report_format}) - 512 if report_format else 0
             if per_medication:
                 if candidates is None:
-                    if 'search_skill_kb' in agent_args['tool_set'].executors:
+                    if agent_args['conn'] is not None or 'search_skill_kb' in agent_args['tool_set'].executors:
                         from app.services.material_blocks.label_sections import LabelReader
                         reader = LabelReader(agent_args['conn'], agent_args['run_id'], agent_args['context']['user_id'],
                             agent_args['registry'], checkpoint=child.remaining) if agent_args['conn'] is not None and agent_args['registry'] is not None else None
