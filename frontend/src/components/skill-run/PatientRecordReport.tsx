@@ -4,6 +4,7 @@ import { ReportSources, type OriginalSource } from "./ReportSources";
 import React, { useState } from "react";
 import { getSupplementSource, downloadSupplementSource, type SupplementSource } from "@/lib/api";
 import { recordReportStatus } from "@/lib/patient-record-report";
+import { ReportNotes } from "./ReportNotes";
 
 type Statuses = { record_evidence_status: string; basis_status: string; clinical_review_status: string };
 type RecordRef = Partial<SupplementSource> & { source_ref: string; excerpt: string; page_no: number; unit_id: string;
@@ -20,6 +21,7 @@ export type PatientRecordReportValue = Statuses & {
   record_identity?: { label: string };
   encounter_ref: { encounter_id: string; version_id: string };
   facts: Fact[]; issues: Issue[]; gaps: { code: string; fact_ids: string[]; detail?: string; entry_ids?: string[] }[];
+  summary_notes?: ({ text: string; fact_ids?: string[]; unverified_fact_ids?: string[] } | { issue: Issue })[];
   supplement_conflicts?: {field: string; record_fact_id: string; record_value: string; supplement_fact_id: string; supplement_value: string}[];
   ledger_status?: string;
   ledger?: { entry_id: string; name: string; source_role: string; verdict: string; reason: string }[];
@@ -78,6 +80,11 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
   const verified = report.facts.filter((f) => f.record_evidence_status === "verified");
   const issues = report.issues.filter((i) => i.record_evidence_status !== "blocked");
   const blocked = report.facts.length - verified.length + report.issues.length - issues.length;
+  const notes = (report.summary_notes || []).map((note) => {
+    if ("issue" in note) return (["problem", "trigger", "reasoning", "recommendation"] as const)
+      .map((field) => issueText(report, note.issue, field)).filter((text) => text.trim()).join("；");
+    return note.text + (note.unverified_fact_ids?.length ? "（引用的病历内容未核实到原文）" : "");
+  });
   return <div className="space-y-5" data-testid="patient-record-report">
     <p className="font-medium">{report.record_identity?.label || "病案号未确认"}</p>
     <StatusLine value={report} />
@@ -132,6 +139,7 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
         </div> : <p key={ref.source_ref}>依据：{ref.document_name}（第 {ref.page_no} 页） · {ref.excerpt}</p>)}
       </article>)}
     </section>
+    <ReportNotes notes={notes} />
     <section className="space-y-3" aria-label="逐药检查台账">
       <h2 className="text-base font-semibold text-primary">逐药检查台账</h2>
       {(report.ledger_missing_entries || []).length ? <div role="alert" className="text-red-600">

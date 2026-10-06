@@ -74,5 +74,5 @@ def summary_note_text(report, note):
         return '；'.join(fields[k] for k in FIELDS if fields[k])
     text = note.get('text', '')
     if note.get('unverified_fact_ids'):
-        text += '（引用事实未核实：' + '、'.join(note['unverified_fact_ids']) + '）'
+        text += '（引用的病历内容未核实到原文）'
     return text
