@@ -2,6 +2,7 @@ from tests.support import test_env  # noqa: F401
 import copy
 import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from app.services import patient_record_result_contract as gate
@@ -230,3 +231,226 @@ class ScopeLedger(unittest.TestCase):
         self.delivery.activate([dict(block_id='record.medications', items=[model_medication(entry)], originals=[])])
         delivered = self.delivery.medications[0]['items'][0]['scope_screen']
         self.assertEqual(delivered, entry['scope_screen'])
+
+    def replay_rows(self):
+        return json.loads((Path(__file__).parents[1] / 'fixtures/scope_class_stability_rows.json').read_text())
+
+    def test_recorded_legacy_rows_keep_original_verdicts(self):
+        for sample in self.replay_rows():
+            with self.subTest(round=sample['round'], name=sample['name']):
+                self.entries([(sample['name'], '抗菌药物')])
+                row = self.validate([dict(entry_id='0', verdict=sample['verdict'], reason=sample['reason'])])['output_object']['ledger'][0]
+                self.assertEqual(row['verdict'], sample['verdict'])
+
+    def test_recorded_rows_with_explicit_class_ignore_model_scope_verdict(self):
+        # New fields are supplied test inputs, not recorded model outputs.
+        for sample in self.replay_rows():
+            for verdict in ('not_applicable', 'not_checked', 'class_confirmation_required'):
+                with self.subTest(round=sample['round'], name=sample['name'], verdict=verdict):
+                    self.entries([(sample['name'], '抗菌药物')])
+                    classification = copy.deepcopy(sample['revision_classification'])
+                    result = self.validate([dict(entry_id='0', verdict=verdict, reason=sample['reason'], drug_classification=classification)])
+                    row = result['output_object']['ledger'][0]
+                    self.assertEqual(row['verdict'], sample['revision_verdict'])
+                    self.assertEqual(row['drug_classification'], classification)
+                    self.assertTrue(row['scope_decision']['pharmacist_review_required'])
+                    self.assertEqual(row['scope_decision']['source'], 'model_classification')
+                    self.assertNotIn('dimensions', row)
+                    if classification['classes']:
+                        self.assertEqual(row['category_code'], 'outside_requirement')
+
+    def test_free_class_names_outside_requirement_need_no_vocabulary_mapping(self):
+        for category in ('利尿剂', '镇痛药', '生物制剂', '免疫调节剂', '矿物质补充剂'):
+            with self.subTest(category=category):
+                self.entries([('新药', '抗菌药物')])
+                row = self.validate([dict(entry_id='0', verdict='class_confirmation_required', reason='系统未分类',
+                    drug_classification=dict(status='known', classes=[category], in_requirement='no'))])['output_object']['ledger'][0]
+                self.assertEqual(row['verdict'], 'not_applicable')
+                self.assertEqual(row['category_code'], 'outside_requirement')
+                self.assertIn(category, row['reason'])
+                self.assertTrue(row['scope_decision']['pharmacist_review_required'])
+                self.assertEqual(row['scope_decision']['in_requirement'], 'no')
+
+    def test_positive_target_mapping_overrides_no_even_with_unmapped_class(self):
+        for classes in (['抗菌药物'], ['antibiotic_hp'], ['生物制剂', '抗菌药物'], ['生物制剂及抗生素']):
+            with self.subTest(classes=classes):
+                self.entries([('新药', '抗菌药物')])
+                row = self.validate([dict(entry_id='0', verdict='not_applicable', reason='不在范围内',
+                    drug_classification=dict(status='known', classes=classes, in_requirement='no'))])['output_object']['ledger'][0]
+                self.assertEqual(row['verdict'], 'not_checked')
+                self.assertEqual(row['scope_decision']['relation'], 'in_scope')
+                self.assertNotIn('category_code', row)
+
+    def test_subclass_names_without_existing_mapping_follow_direct_answer(self):
+        # Existing assets have individual antibiotic names, no subclass label
+        # relations/roots. Do not infer a new class dictionary from drug names.
+        for category in ('头孢菌素类', '青霉素类', '碳青霉烯', '喹诺酮', '大环内酯', '氨基糖苷', '硝基咪唑'):
+            for answer in ('yes', 'no'):
+                with self.subTest(category=category, answer=answer):
+                    self.entries([('新药', '抗菌药物')])
+                    row = self.validate([dict(entry_id='0', verdict='not_applicable', reason='类别判断',
+                        drug_classification=dict(status='known', classes=[category], in_requirement=answer))])['output_object']['ledger'][0]
+                    self.assertEqual(row['verdict'], 'not_checked' if answer == 'yes' else 'not_applicable')
+
+    def test_yes_preserves_normal_checking_despite_unmapped_or_alternative_class(self):
+        for category in ('头孢菌素类', '生物制剂', '中成药'):
+            self.entries([('新药', '抗菌药物')])
+            row = self.validate([dict(entry_id='0', verdict='not_applicable',
+                drug_classification=dict(status='known', classes=[category], in_requirement='yes'),
+                dimensions={'dose': dict(verdict='checked', reason='剂量已查')})])['output_object']['ledger'][0]
+            self.assertEqual(row['verdict'], 'partial_checked')
+            self.assertEqual(row['dimensions']['dose']['verdict'], 'checked')
+            self.assertNotIn('category_code', row)
+
+    def test_no_does_not_erase_clinical_checked_or_issue(self):
+        for verdict in ('checked', 'issue:I1'):
+            self.draft['issues'] = fixture()[3]['issues'] if verdict.startswith('issue:') else []
+            self.entries([('新药', '抗菌药物')])
+            row = self.validate([dict(entry_id='0',
+                drug_classification=dict(status='known', classes=['生物制剂'], in_requirement='no'),
+                dimensions={'dose': dict(verdict=verdict, reason='已有临床判断')})])['output_object']['ledger'][0]
+            self.assertNotEqual(row['verdict'], 'not_applicable')
+            self.assertEqual(row['dimensions']['dose']['verdict'], verdict)
+
+    def test_direct_answer_for_literal_requirement_and_no_scope(self):
+        for requirement, expected in (('仅检查抗癫痫药', 'not_applicable'), ('全部用药', 'not_checked')):
+            self.entries([('新药', requirement)])
+            row = self.validate([dict(entry_id='0', verdict='not_applicable',
+                drug_classification=dict(status='known', classes=['利尿剂'], in_requirement='no'))])['output_object']['ledger'][0]
+            self.assertEqual(row['verdict'], expected)
+        self.entries([('新药', '仅检查抗癫痫药')])
+        row = self.validate([dict(entry_id='0', verdict='not_applicable',
+            drug_classification=dict(status='known', classes=['抗癫痫药物'], in_requirement='no'))])['output_object']['ledger'][0]
+        self.assertEqual(row['verdict'], 'not_checked')
+
+    def test_structured_antibiotic_cannot_be_exempted(self):
+        for verdict in ('not_applicable', 'class_confirmation_required', 'not_checked'):
+            self.entries([('词典未收录的新药', '抗菌药物')])
+            row = self.validate([dict(entry_id='0', verdict=verdict, reason='系统未分类，非抗菌药物',
+                drug_classification=dict(status='known', classes=['抗菌药物']))])['output_object']['ledger'][0]
+            self.assertEqual(row['verdict'], 'not_checked')
+            self.assertNotIn('category_code', row)
+            self.assertEqual(row['scope_decision']['relation'], 'in_scope')
+
+    def test_structured_in_scope_preserves_clinical_dimension(self):
+        self.entries([('新药', '抗菌药物')])
+        row = self.validate([dict(entry_id='0', verdict='not_applicable', category_code='outside_requirement',
+            drug_classification=dict(status='known', classes=['antibiotics']),
+            dimensions={'dose': dict(verdict='checked', reason='剂量已查')})])['output_object']['ledger'][0]
+        self.assertEqual(row['verdict'], 'partial_checked')
+        self.assertEqual(row['dimensions']['dose']['verdict'], 'checked')
+        self.assertNotIn('category_code', row)
+
+    def test_structured_unknown_cannot_override_host_in_scope(self):
+        self.entries([('头孢曲松', '抗菌药物')])
+        row = self.validate([dict(entry_id='0', drug_classification=dict(status='unknown', classes=[]),
+            verdict='class_confirmation_required', reason='不认识')])['output_object']['ledger'][0]
+        self.assertEqual(row['verdict'], 'not_checked')
+
+    def test_unmapped_or_broad_model_class_cannot_exempt(self):
+        for category, requirement in (('头孢菌素类', '抗菌药物'), ('GI', 'PPI'), ('免疫抑制剂', '仅检查抗癫痫药')):
+            self.entries([('新药', requirement)])
+            row = self.validate([dict(entry_id='0', verdict='not_applicable', reason='本药范围外',
+                drug_classification=dict(status='known', classes=[category]))])['output_object']['ledger'][0]
+            self.assertEqual(row['verdict'], 'not_checked')
+
+    def test_new_classification_through_strict_contract(self):
+        self.entries([('新药', '抗菌药物')])
+        self.draft['ledger'] = [dict(entry_id='0', drug_classification=dict(status='known', classes=['生物制剂'], in_requirement='no'))]
+        result = gate.validate_report(None, 'run', self.draft, self.registry,
+            medication_deliveries=self.delivery.medications, model_delivery=self.delivery)
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(result['output_object']['ledger'][0]['verdict'], 'not_applicable')
+
+    def test_multiple_classes_keep_target_and_parent_relations(self):
+        for classes, requirement in ((['中成药', '抗菌药物'], '抗菌药物'),
+                                     (['中成药及抗菌药物'], '抗菌药物'),
+                                     (['anticoagulant'], '抗血小板药')):
+            self.entries([('新药', requirement)])
+            row = self.validate([dict(entry_id='0', verdict='not_applicable', reason='范围外',
+                drug_classification=dict(status='known', classes=classes))])['output_object']['ledger'][0]
+            self.assertEqual(row['verdict'], 'not_applicable' if classes == ['anticoagulant'] else 'not_checked')
+
+    def test_unknown_clears_model_exemption_category(self):
+        self.entries([('天可', '抗菌药物')])
+        for classification in (dict(status='unknown', classes=[]),
+                               dict(status='unknown', classes=[], in_requirement='unknown')):
+            row = self.validate([dict(entry_id='0', verdict='not_applicable', category_code='outside_requirement',
+                drug_classification=classification, reason='不认识')])['output_object']['ledger'][0]
+            self.assertEqual(row['verdict'], 'class_confirmation_required')
+            self.assertNotIn('category_code', row)
+
+    def test_new_scope_assessment_does_not_erase_checked_dimensions(self):
+        for status, classes in (('known', ['中成药']), ('unknown', [])):
+            self.entries([('新药', '抗菌药物')])
+            row = self.validate([dict(entry_id='0', drug_classification=dict(status=status, classes=classes),
+                dimensions={'dose': dict(verdict='checked', reason='已查')})])['output_object']['ledger'][0]
+            self.assertEqual(row['verdict'], 'partial_checked')
+            self.assertEqual(row['dimensions']['dose']['verdict'], 'checked')
+
+    def test_positive_model_target_class_cannot_be_exempted_by_host_outside(self):
+        self.entries([('奥美拉唑', '抗菌药物')])
+        row = self.validate([dict(entry_id='0', drug_classification=dict(status='known', classes=['抗菌药物'], in_requirement='no'))])['output_object']['ledger'][0]
+        self.assertEqual(row['verdict'], 'not_checked')
+        self.assertEqual(row['scope_decision']['relation'], 'in_scope')
+
+    def test_host_outside_still_applies_without_positive_scope_or_clinical_judgement(self):
+        self.entries([('奥美拉唑', '抗菌药物')])
+        row = self.validate([dict(entry_id='0', drug_classification=dict(status='unknown', classes=[]))])['output_object']['ledger'][0]
+        self.assertEqual(row['verdict'], 'not_applicable')
+        self.assertEqual(row['scope_decision']['source'], 'host_assets')
+
+    def test_classification_without_frozen_scope_does_not_exempt(self):
+        self.entries([('新药', '全部用药')])
+        row = self.validate([dict(entry_id='0', drug_classification=dict(status='known', classes=['中成药']),
+            verdict='not_applicable', reason='范围外')])['output_object']['ledger'][0]
+        self.assertEqual(row['verdict'], 'not_checked')
+
+    def test_invalid_new_field_does_not_fall_back_to_legacy_reason(self):
+        self.entries([('新药', '抗菌药物')])
+        result = self.validate([dict(entry_id='0', drug_classification=dict(status='known', classes=[]),
+            verdict='not_applicable', reason='该药为中成药，不属于抗菌药物')])
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['output_object']['ledger'], [])
+
+    def test_classification_audit_keeps_original_model_reason(self):
+        self.entries([('新药', '抗菌药物')])
+        reason = '模型已认识此药，系统却未收录其类别'
+        row = self.validate([dict(entry_id='0', drug_classification=dict(status='known', classes=['中成药']),
+            verdict='class_confirmation_required', reason=reason)])['output_object']['ledger'][0]
+        self.assertEqual(row['scope_decision']['reason'], reason)
+        self.assertEqual(row['reason'].count('模型判断类别'), 1)
+
+    def test_classification_shape_is_optional_but_strict_when_present(self):
+        for value in (None, {}, dict(status='unknown', classes=['中成药']), dict(status='known', classes=[]),
+                      dict(status='known', classes=['']), dict(status='known', classes='中成药'),
+                      dict(status='known', classes=['利尿剂'], in_requirement='unknown'),
+                      dict(status='known', classes=['利尿剂'], in_requirement=False),
+                      dict(status='unknown', classes=[], in_requirement='no')):
+            errors = gate.ledger_shape_diagnostics([dict(entry_id='0', verdict='not_checked', reason='未查', drug_classification=value)])
+            self.assertTrue(errors, value)
+        schema = gate.report_json_schema()['properties']['ledger']['items']
+        self.assertIn('drug_classification', schema['properties'])
+        self.assertNotIn('drug_classification', schema['required'])
+        self.assertIn('in_requirement', schema['properties']['drug_classification']['properties'])
+        self.assertNotIn('in_requirement', schema['properties']['drug_classification']['required'])
+        for value in (dict(status='known', classes=['利尿剂'], in_requirement='no'),
+                      dict(status='known', classes=['抗菌药物'], in_requirement='yes'),
+                      dict(status='unknown', classes=[], in_requirement='unknown'),
+                      dict(status='known', classes=['利尿剂']), dict(status='unknown', classes=[])):
+            self.assertEqual(gate.ledger_shape_diagnostics([dict(entry_id='0', drug_classification=value)]), [])
+
+    def test_model_never_receives_internal_scope_status(self):
+        for name in ('新药', '头孢曲松', '奥美拉唑'):
+            host = dict(entry_id='0', name=name, scope_screen=screen(name, '抗菌药物'))
+            projected = model_medication(host)
+            self.assertNotIn('status', projected['scope_screen'])
+            self.assertIn('instruction', projected['scope_screen'])
+            self.assertIn('本药是否属于抗菌药物？', projected['scope_screen']['instruction'])
+            self.assertNotIn('undetermined', json.dumps(projected))
+            self.assertIn('status', host['scope_screen'])
+            self.assertEqual(model_medication(projected), projected)
+        self.assertNotIn('undetermined', gate.report_prompt(self.context))
+        self.assertNotIn('undetermined', runtime.judgement_prompt('报告'))
+        general = dict(entry_id='0', scope_screen=screen('新药', '全部用药'))
+        self.assertNotIn('scope_screen', model_medication(general))
