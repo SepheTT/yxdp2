@@ -1,5 +1,6 @@
 """PR7: LinearRAG unit tests (T-L1 ~ T-L12 + T-R5)."""
 from __future__ import annotations
+from tests.support.document_source_qualification import mock_current_sources
 
 import os
 import sys
@@ -196,7 +197,7 @@ class TestFlagOffUsesHybrid(unittest.TestCase):
         mock_bound_docs.side_effect = lambda conn, skill_ids, **kwargs: ["doc-kb-1"]
         mock_case.return_value = []
         mock_gateway.return_value = SimpleNamespace(
-            candidates=({
+            candidates=({'doc_id': 'd1',
                 "chunk_id": "kb-1", "source_scope": "kb", "doc_title": "KB Doc",
                 "page_no": 1, "paragraph_id": "p1", "text": "阿司匹林用法",
                 "retrieval_score": 0.8,
@@ -231,8 +232,11 @@ class TestFlagOffUsesHybrid(unittest.TestCase):
 
 class TestFallbackScenarios(unittest.TestCase):
     """T-L8: Three degradation scenarios fall back to search_kb_hybrid."""
+    def setUp(self):
+        mock_current_sources(self)
 
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{"chunk_id": "fallback"}])
+
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{'doc_id': 'd1', "chunk_id": "fallback"}])
     def test_no_activated_entities(self, mock_hybrid: MagicMock) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
@@ -244,7 +248,7 @@ class TestFallbackScenarios(unittest.TestCase):
             self.assertFalse(mock_hybrid.call_args_list[0].kwargs["semantic_enabled"])
             self.assertTrue(mock_hybrid.call_args_list[1].kwargs["semantic_enabled"])
 
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{"chunk_id": "fallback"}])
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{'doc_id': 'd1', "chunk_id": "fallback"}])
     def test_empty_passages(self, mock_hybrid: MagicMock) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
@@ -257,7 +261,7 @@ class TestFallbackScenarios(unittest.TestCase):
             self.assertFalse(mock_hybrid.call_args_list[0].kwargs["semantic_enabled"])
             self.assertTrue(mock_hybrid.call_args_list[1].kwargs["semantic_enabled"])
 
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{"chunk_id": "fallback"}])
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{'doc_id': 'd1', "chunk_id": "fallback"}])
     def test_activation_exception(self, mock_hybrid: MagicMock) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
@@ -372,6 +376,9 @@ class TestEmbeddingRealNetworkTimeout(unittest.TestCase):
 
 class TestOutputFieldCompatibility(unittest.TestCase):
     """T-L9: Output fields are compatible with search_kb_hybrid format."""
+    def setUp(self):
+        mock_current_sources(self)
+
 
     REQUIRED_FIELDS = {
         "chunk_id", "text", "doc_id", "doc_title", "doc_version",
@@ -401,15 +408,18 @@ class TestOutputFieldCompatibility(unittest.TestCase):
 
 
 class TestMedicalGraphLexicalSafetyNet(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     def test_successful_medical_graph_merges_precomputed_lexical_baseline(self) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
-        graph_hit = {
+        graph_hit = {'doc_id': 'd1',
             "chunk_id": "graph-spec",
             "text": "奥美拉唑规格20mg。",
             "retrieval_score": 0.9,
         }
-        lexical_hit = {
+        lexical_hit = {'doc_id': 'd1',
             "chunk_id": "lexical-indication",
             "text": "奥美拉唑适应症包括胃溃疡。",
             "retrieval_score": 0.8,
@@ -453,12 +463,12 @@ class TestMedicalGraphLexicalSafetyNet(unittest.TestCase):
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
 
         graph_hits = [
-            {"chunk_id": "shared", "text": "graph", "retrieval_score": 0.9},
-            {"chunk_id": "graph-only", "text": "graph", "retrieval_score": 0.8},
+            {'doc_id': 'd1', "chunk_id": "shared", "text": "graph", "retrieval_score": 0.9},
+            {'doc_id': 'd1', "chunk_id": "graph-only", "text": "graph", "retrieval_score": 0.8},
         ]
         lexical_hits = [
-            {"chunk_id": "shared", "text": "lexical", "retrieval_score": 0.7},
-            {"chunk_id": "lexical-only", "text": "lexical", "retrieval_score": 0.6},
+            {'doc_id': 'd1', "chunk_id": "shared", "text": "lexical", "retrieval_score": 0.7},
+            {'doc_id': 'd1', "chunk_id": "lexical-only", "text": "lexical", "retrieval_score": 0.6},
         ]
         with patch(
             "app.retrieval.pg_qdrant_stack.search_kb_hybrid",
@@ -555,6 +565,9 @@ class TestSavepointIsolation(unittest.TestCase):
 
 class TestWithMetaAllReasons(unittest.TestCase):
     """T-L11: _with_meta produces all 5 fallback reason values."""
+    def setUp(self):
+        mock_current_sources(self)
+
 
     def test_no_doc_ids(self) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta

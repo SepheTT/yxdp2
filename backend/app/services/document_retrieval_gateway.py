@@ -23,6 +23,7 @@ import psycopg
 
 from app.core.database import fetch_all, fetch_one
 from app.retrieval.deadline import RetrievalDeadlineExceeded
+from app.services.document_source_version_service import filter_default_doc_ids, persisted_history_doc_ids
 from app.services.document_version_scope_service import (
     ApprovedDerivedScope,
     CanonicalDocumentScope,
@@ -388,6 +389,8 @@ class ResolvedRetrievalScope:
     skill_version_id: str | None = None
     deployment_id: str | None = None
     generation: int | None = None
+    _historical_doc_ids: frozenset[str] = field(repr=False, compare=False, default_factory=frozenset)
+    _source_excluded_reason_counts: dict[str, int] = field(repr=False, compare=False, default_factory=dict)
     _version_scope: DocumentVersionScope = field(repr=False, compare=False, default_factory=DocumentVersionScope)
     _display_metadata: tuple[_DocumentDisplayMetadata, ...] = field(
         repr=False,
@@ -1185,6 +1188,12 @@ def resolve_retrieval_scope(
         actor_user_id=actor_user_id,
         is_admin=is_admin,
     )
+    historical_ids = persisted_history_doc_ids(conn, authorization_context, actor_user_id)
+    source_readable, source_excluded = filter_default_doc_ids(conn, sorted(readable), historical_doc_ids=historical_ids)
+    if historical_ids:
+        # An explicitly bound historical question cannot expand to the rest of KB.
+        source_readable = [d for d in source_readable if d in historical_ids]
+    readable &= set(source_readable)
     effective = requested_ids & readable
     if run_pins is not None:
         effective &= run_pins
@@ -1216,6 +1225,7 @@ def resolve_retrieval_scope(
                 conn,
                 sorted(effective),
                 require_projection=False,
+                **({"historical_doc_ids": historical_ids} if historical_ids else {}),
             )
             _assert_explicit_v3_complete(candidate_scope, strict_requested)
             version_scope = _v3_only_version_scope(candidate_scope)
@@ -1224,6 +1234,7 @@ def resolve_retrieval_scope(
                 conn,
                 sorted(effective),
                 require_projection=True,
+                **({"historical_doc_ids": historical_ids} if historical_ids else {}),
             )
     except DocumentScopeError as exc:
         raise DocumentRetrievalGatewayError(str(exc)) from exc
@@ -1269,6 +1280,8 @@ def resolve_retrieval_scope(
             if authorization_context.generation is not None
             else None
         ),
+        _historical_doc_ids=historical_ids,
+        _source_excluded_reason_counts=source_excluded,
         _version_scope=version_scope,
         _display_metadata=display_metadata,
         _seal=_RESOLVED_SCOPE_SEAL,
@@ -1347,6 +1360,7 @@ def find_canonical_children_literal(
         conn,
         exact_chunk_ids=[],
         exact_evidence_scope=exact_scope,
+        historical_doc_ids=resolved_scope._historical_doc_ids,
         literal_keyword=keyword,
         literal_limit=bounded_limit,
         literal_layout_whitespace=True,
@@ -1376,6 +1390,7 @@ def open_canonical_children(
         conn,
         exact_chunk_ids=ids,
         exact_evidence_scope=exact_scope,
+        historical_doc_ids=resolved_scope._historical_doc_ids,
     )
 
 
@@ -1437,6 +1452,7 @@ def browse_canonical_children(
         conn,
         exact_chunk_ids=chunk_ids,
         exact_evidence_scope=exact_scope,
+        historical_doc_ids=resolved_scope._historical_doc_ids,
     )
     by_id = {str(row.get("kb_chunk_id") or ""): row for row in opened}
     if any(not chunk_id or chunk_id not in by_id for chunk_id in chunk_ids):
@@ -2837,6 +2853,7 @@ def search(
                             domain="medical",
                             mode="live",
                             conn=guarded_conn,
+                            **({"historical_doc_ids": scope._historical_doc_ids} if scope._historical_doc_ids else {}),
                             resolved_scope=scope.document_version_scope,
                             deadline_monotonic=effective_deadline,
                             prioritize_query_terms=bool(
@@ -2854,6 +2871,7 @@ def search(
                             search_kb_hybrid(
                                 query=query,
                                 doc_ids=lifecycle_doc_ids,
+                                **({"historical_doc_ids": scope._historical_doc_ids} if scope._historical_doc_ids else {}),
                                 lifecycle_scopes=list(
                                     scope.document_version_scope.lifecycle_scopes
                                 ),
@@ -2887,6 +2905,7 @@ def search(
                     hits = search_kb_hybrid(
                         query=query,
                         doc_ids=canonical_doc_ids + lifecycle_doc_ids,
+                        **({"historical_doc_ids": scope._historical_doc_ids} if scope._historical_doc_ids else {}),
                         doc_projection_triples=list(
                             scope.document_version_scope.canonical_triples
                         ),
@@ -3002,6 +3021,11 @@ def search(
     )
     if ignored_unsupported_search_unit_count:
         limitations.append(UNSUPPORTED_SEARCH_UNIT_LIMITATION)
+    delivery_ids, delivery_excluded = filter_default_doc_ids(guarded_conn, list(scope.doc_ids), historical_doc_ids=scope._historical_doc_ids)
+    hits = [h for h in hits if h.get('doc_id') in delivery_ids]
+    clause_anchor_hits = [h for h in clause_anchor_hits if h.get('doc_id') in delivery_ids]
+    if delivery_excluded:
+        limitations.append('original_source_changed')
     candidates = [
         *_validated_candidates([*clause_anchor_hits, *hits], scope, allow_figure_text=allow_figure_text),
         *_validated_document_source_candidates(source_hits, scope),
@@ -3105,6 +3129,8 @@ def search(
         "provider_candidate_count": provider_candidate_count,
         "candidate_budget": candidate_limit,
         "context_token_budget": context_budget,
+        "source_excluded_reason_counts": scope._source_excluded_reason_counts,
+        "historical_doc_ids": sorted(scope._historical_doc_ids),
         "candidate_count": len(candidates),
         "ignored_unsupported_search_unit_count": ignored_unsupported_search_unit_count,
         "parent_context_count": len(parent_contexts),
@@ -3153,6 +3179,7 @@ def fetch_evidence(
     *,
     exact_chunk_ids: list[str],
     exact_evidence_scope: ExactEvidenceScope,
+    historical_doc_ids: frozenset[str] = frozenset(),
     literal_keyword: str | None = None,
     literal_limit: int = 0,
     literal_layout_whitespace: bool = False,
@@ -3160,6 +3187,9 @@ def fetch_evidence(
     literal_exclude_chunk_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Reload exact evidence text under one typed lifecycle identity."""
+    allowed, _ = filter_default_doc_ids(conn, [exact_evidence_scope.doc_id], historical_doc_ids=historical_doc_ids)
+    if not allowed:
+        raise DocumentRetrievalGatewayError('original_source_changed')
     canonical_unit_type_sql = """CASE
         WHEN c.chunk_kind='body'
          AND split_part(c.paragraph_id,':',1)='block'
@@ -3272,6 +3302,9 @@ def fetch_evidence(
                 row["structural_ref"] = structural_ref
         _hydrate_structural_refs(conn, rows)
         _freeze_public_structural_refs(rows)
+        allowed, _ = filter_default_doc_ids(conn, [exact_evidence_scope.doc_id], historical_doc_ids=historical_doc_ids)
+        if not allowed:
+            raise DocumentRetrievalGatewayError('original_source_changed')
         return rows
     chunk_ids = _clean_ids(exact_chunk_ids)
     if not chunk_ids:
@@ -3350,6 +3383,9 @@ def fetch_evidence(
     ]
     _hydrate_structural_refs(conn, candidates)
     _freeze_public_structural_refs(candidates)
+    allowed, _ = filter_default_doc_ids(conn, [exact_evidence_scope.doc_id], historical_doc_ids=historical_doc_ids)
+    if not allowed:
+        raise DocumentRetrievalGatewayError('original_source_changed')
     return candidates
 
 

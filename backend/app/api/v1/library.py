@@ -27,7 +27,8 @@ from app.api.deps import get_db, get_user_id, get_current_user, require_role, ge
 from app.core.config import get_settings
 from app.core.storage import StorageKeyError, require_local_path, resolve_legacy_stored_path
 from app.core.advisory_locks import StorageMaintenanceLocked
-from app.schemas.document_identity import IdentityMutation
+from app.schemas.document_identity import IdentityMutation, SourceVersionMutation, IdentityPrecheckBatch
+from app.services import document_source_version_service as source_version_service
 from app.services import document_identity_service as identity_service
 from app.schemas.auth import CurrentUser
 from app.schemas.common import fail, ok
@@ -2469,7 +2470,17 @@ def get_document_identity(file_id: str, conn=Depends(get_db), user_id: str=Depen
         file = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
         if not file.get('doc_id'):
             raise HTTPException(404, 'IDENTITY_DOCUMENT_NOT_FOUND')
-        return ok(identity_service.view(conn, file['doc_id']))
+        result = identity_service.view(conn, file['doc_id'])
+        if result.get('replaced_by_doc_id'):
+            from app.core.database import fetch_one
+            replacement = fetch_one(conn, 'SELECT source_file_id FROM kb_documents WHERE doc_id=%s', (result['replaced_by_doc_id'],))
+            if replacement and replacement.get('source_file_id'):
+                try:
+                    visible = get_file_or_raise(conn, file_id=replacement['source_file_id'], user_id=user_id, is_admin=is_admin)
+                    result['replacement_file_id'] = visible['file_id']
+                except (ValueError, HTTPException):
+                    pass  # No target link when its resource ACL denies access.
+        return ok(result)
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
 
@@ -2497,3 +2508,124 @@ def mutate_document_identity(file_id: str, body: IdentityMutation, if_match: str
         raise HTTPException(exc.status, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
+
+
+@router.post('/files/{file_id}/identity-version')
+def mutate_document_source_version(file_id: str, body: SourceVersionMutation, if_match: str | None=Header(default=None),
+                                   conn=Depends(get_db), current_user: CurrentUser=Depends(require_role('admin'))):
+    if if_match is None:
+        raise HTTPException(428, 'IDENTITY_IF_MATCH_REQUIRED')
+    try:
+        revision = int(if_match.strip('"'))
+        if revision < 0:
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(422, 'INVALID_IDENTITY_REVISION') from None
+    try:
+        with conn.transaction():
+            file = get_file_or_raise(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True)
+            target = get_file_or_raise(conn, file_id=body.target_file_id, user_id=current_user.user_id, is_admin=True) if body.target_file_id else None
+            if not file.get('doc_id') or (target and not target.get('doc_id')):
+                raise HTTPException(404, 'IDENTITY_DOCUMENT_NOT_FOUND')
+            result = source_version_service.mutate_version(conn, file['doc_id'], actor=current_user.user_id,
+                expected_revision=revision, target_doc_id=target['doc_id'] if target else None,
+                **body.model_dump(exclude={'target_file_id'}))
+        return ok(result)
+    except identity_service.IdentityError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.post('/identity/precheck-batch')
+def precheck_document_identity_batch(body: IdentityPrecheckBatch, conn=Depends(get_db),
+                                     current_user: CurrentUser=Depends(require_role('admin'))):
+    """One atomic, bounded batch. Never extracts, confirms or changes formal metadata."""
+    if len({('file',i.file_id) if i.file_id else ('doc',i.doc_id) for i in body.items}) != len(body.items):
+        raise HTTPException(422, 'DUPLICATE_PRECHECK_DOCUMENT')
+    try:
+        with conn.transaction():
+            files = [(item, get_file_or_raise(conn, file_id=item.file_id, user_id=current_user.user_id, is_admin=True) if item.file_id else _unbacked_identity_document(conn, item.doc_id)) for item in body.items]
+            if any(not file.get('doc_id') for _,file in files):
+                raise HTTPException(404, 'IDENTITY_DOCUMENT_NOT_FOUND')
+            if len({file['doc_id'] for _,file in files}) != len(files):
+                raise HTTPException(422, 'DUPLICATE_PRECHECK_DOCUMENT')
+            results = []
+            for item, file in sorted(files, key=lambda pair: pair[1]['doc_id']):
+                results.append(identity_service.mutate(conn, file['doc_id'], action='precheck',
+                    actor=current_user.user_id, reviewer_kind='claude_delegate',
+                    **item.model_dump(exclude={'file_id','doc_id'})))
+        return ok({'confirmed':0, 'documents':results})
+    except identity_service.IdentityError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.get('/identity/migration-preview')
+def preview_document_identity_migration(conn=Depends(get_db), current_user: CurrentUser=Depends(require_role('admin'))):
+    from app.services.document_identity_migration_service import preview
+    # A read-only transaction protects against accidental writes in future extraction.
+    from app.core.database import get_conn
+    with get_conn() as preview_conn, preview_conn.transaction():
+        preview_conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        return ok(preview(preview_conn))
+
+
+def _unbacked_identity_document(conn, doc_id):
+    """Administrator-only routes for existing seed docs; backed docs use file ACL."""
+    from app.core.database import fetch_one
+    row = fetch_one(conn, 'SELECT doc_id,source_file_id FROM kb_documents WHERE doc_id=%s', (doc_id,))
+    if not row:
+        raise HTTPException(404, 'IDENTITY_DOCUMENT_NOT_FOUND')
+    if row.get('source_file_id'):
+        raise HTTPException(422, 'USE_LIBRARY_FILE_ID')
+    return row
+
+
+def _identity_revision(if_match):
+    if if_match is None:
+        raise HTTPException(428, 'IDENTITY_IF_MATCH_REQUIRED')
+    try:
+        revision = int(if_match.strip('"'))
+        if revision < 0:
+            raise ValueError()
+        return revision
+    except ValueError:
+        raise HTTPException(422, 'INVALID_IDENTITY_REVISION') from None
+
+
+@router.get('/identity/documents/{doc_id}')
+def get_unbacked_document_identity(doc_id: str, conn=Depends(get_db), current_user: CurrentUser=Depends(require_role('admin'))):
+    _unbacked_identity_document(conn, doc_id)
+    return ok(identity_service.view(conn, doc_id))
+
+
+@router.post('/identity/documents/{doc_id}')
+def mutate_unbacked_document_identity(doc_id: str, body: IdentityMutation, if_match: str | None=Header(default=None),
+                                     conn=Depends(get_db), current_user: CurrentUser=Depends(require_role('admin'))):
+    revision = _identity_revision(if_match)
+    try:
+        with conn.transaction():
+            _unbacked_identity_document(conn, doc_id)
+            result = identity_service.mutate(conn, doc_id, actor=current_user.user_id,
+                expected_revision=revision, **body.model_dump())
+        return ok(result)
+    except identity_service.IdentityError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+
+
+@router.post('/identity/documents/{doc_id}/version')
+def exclude_unbacked_document(doc_id: str, body: SourceVersionMutation, if_match: str | None=Header(default=None),
+                              conn=Depends(get_db), current_user: CurrentUser=Depends(require_role('admin'))):
+    revision = _identity_revision(if_match)
+    if body.action != 'exclude' or body.target_file_id is not None or body.target_revision is not None:
+        raise HTTPException(422, 'UNBACKED_DOCUMENT_EXCLUSION_ONLY')
+    try:
+        with conn.transaction():
+            _unbacked_identity_document(conn, doc_id)
+            result = source_version_service.mutate_version(conn, doc_id, actor=current_user.user_id,
+                expected_revision=revision, **body.model_dump(exclude={'target_file_id'}))
+        return ok(result)
+    except identity_service.IdentityError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc

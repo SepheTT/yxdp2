@@ -802,6 +802,8 @@ kb_documents = Table(
     Column("document_family_key", String),
     Column("source_version_state", String, nullable=False, server_default="current"),
     Column("replaced_by_doc_id", String, ForeignKey("kb_documents.doc_id")),
+    Column("replacement_target_doc_id", String, ForeignKey("kb_documents.doc_id")),
+    Column("default_retrieval_excluded", Boolean, nullable=False, server_default="false"),
     Index("idx_kb_documents_retrieval_lifecycle", "retrieval_tier", "lifecycle_identity"),
 )
 
@@ -834,6 +836,8 @@ IDENTITY_CARD_COLUMNS = {
     "document_family_key": "VARCHAR",
     "source_version_state": "VARCHAR NOT NULL DEFAULT 'current'",
     "replaced_by_doc_id": "VARCHAR REFERENCES kb_documents(doc_id)",
+    "replacement_target_doc_id": "VARCHAR REFERENCES kb_documents(doc_id)",
+    "default_retrieval_excluded": "BOOLEAN NOT NULL DEFAULT false",
 }
 
 
@@ -841,6 +845,9 @@ def migrate_document_identity_cards(conn) -> None:
     """Idempotent additive DDL. NULL family means independent doc_id family."""
     for name, ddl in IDENTITY_CARD_COLUMNS.items():
         conn.execute(text(f"ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS {name} {ddl}"))
+    conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS idx_kb_identity_current_family
+        ON kb_documents(document_family_key) WHERE document_family_key IS NOT NULL
+        AND source_version_state='current' AND NOT default_retrieval_excluded"""))
     conn.execute(text("CREATE INDEX IF NOT EXISTS idx_kb_identity_family ON kb_documents(document_family_key,source_version_state)"))
     conn.execute(text("""CREATE INDEX IF NOT EXISTS idx_kb_identity_label ON kb_documents
         ((identity_card_json->'product'->>'generic_name'),(identity_card_json->'product'->>'dosage_form'))

@@ -171,6 +171,7 @@ def resolve_document_version_scope(
     doc_ids: Iterable[str],
     *,
     require_projection: bool = False,
+    historical_doc_ids: Iterable[str] = (),
 ) -> DocumentVersionScope:
     """Resolve the requested documents once into an immutable exact snapshot.
 
@@ -198,6 +199,10 @@ def resolve_document_version_scope(
         if not doc_id:
             continue
         seen.add(doc_id)
+        from app.services.document_source_version_service import eligibility_reason
+        reason = eligibility_reason(row)
+        if reason and (doc_id not in historical_doc_ids or reason not in {'source_superseded', 'source_default_excluded'}):
+            continue
         active_run = str(row.get("active_parse_run_id") or "").strip()
         active_projection = str(row.get("active_retrieval_projection_id") or "").strip()
         tier = _clean_tier(row.get("retrieval_tier"))
@@ -264,6 +269,7 @@ def kb_chunk_version_filter(
     *,
     alias: str = "kc",
     require_projection: bool = False,
+    historical_doc_ids: Iterable[str] = (),
 ) -> tuple[str, list[Any]]:
     """SQL predicate selecting exact active rows without widening on empty scope."""
     clauses: list[str] = []

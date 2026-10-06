@@ -263,6 +263,8 @@ class DiscoveryGatewayTests(unittest.TestCase):
         resolved = f.resolve(None, f.auth, gateway.RequestedScope(requested_doc_ids=("doc-1",)))
         try:
             conn.execute("CREATE TEMP TABLE kb_chunks AS SELECT * FROM public.kb_chunks WITH NO DATA")
+            conn.execute("CREATE TEMP TABLE kb_documents(doc_id text,source_version_state text,default_retrieval_excluded boolean)")
+            conn.execute("INSERT INTO kb_documents VALUES ('doc-1','current',false)")
             for needle, question, distractor, target in (
                 ("offline", "portable devices offline", "stationary devices offline", "portable devices offline"),
                 ("离线", "哪些便携设备支持离线模式", "固定设备支持离线模式", "便携设备支持离线模式"),
