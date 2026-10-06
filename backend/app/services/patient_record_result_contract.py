@@ -13,7 +13,7 @@ ISSUE_FIELDS = ('problem', 'trigger', 'reasoning', 'recommendation')
 TOKEN = re.compile(r'\{(fact|basis):([^{}\s]+)\}')
 DIMENSIONS = ('medication', 'diagnosis', 'lab', 'vital_sign', 'procedure', 'allergy', 'history', 'course', 'observation', 'other')
 GAP_CODES = ('record_evidence_missing', 'basis_not_found', 'coverage_incomplete', 'recognition_uncertain')
-NOT_APPLICABLE_CATEGORIES = ('solvent_or_carrier', 'basic_infusion', 'contrast_agent', 'topical_disinfectant')
+NOT_APPLICABLE_CATEGORIES = ('solvent_or_carrier', 'basic_infusion', 'contrast_agent', 'topical_disinfectant', 'outside_requirement')
 MEDICATION_CHECKS = dict(indication='适应证', dose='剂量', frequency='频次', duration='疗程/时长',
     route='途径', solvent='溶媒', duplication='重复用药', interaction='相互作用/配伍',
     contraindication='禁忌/特殊人群', antimicrobial='抗菌药物专项')
@@ -87,6 +87,7 @@ def report_prompt(context):
         'facts 只需 fact_id/dimension/record_refs；record_ref 只需 source_ref，可选 subrange:{start,end}（原文回执的绝对字符范围）。'
         '宿主补齐字面原文、页码、unit、质量、扫描/手写标记及原页链接。不得引用分类、搜索候选或用药清单导航ID。'
         'raw_fields/assertion 可省略；若提供仍按原文字面检查，不匹配会标未核实。'
+        'issues 正文仅写结论性描述，禁止粘贴原文片段、表格或内部引用标记；原文出处只通过 fact_ids/basis_refs 列出。'
         'issues 四个正文允许自由分析，也可使用 {fact:ID}/{basis:source_ref} 占位符。'
         '分析提及的患者事实必须来自 fact_ids 引用的已核实 facts，不得补造药名、剂量或日期。'
         '指南中的数字、日期必须引用 basis_refs，且来自本运行实际返回的 KB 段落。'
@@ -100,7 +101,7 @@ def report_prompt(context):
         '各维度独立，缺某维度的事实或依据仅阻断依赖它的检查，不阻断其余可判维度。'
         'not_checked 如因缺依据，加 basis_not_found 写缺哪类资料（如儿童剂量），宿主按药品汇总公开缺口；缺事实不标缺依据。'
         '药级 verdict 由宿主汇总：问题优先；全适用维度已查无问题为 no_concern；部分已查为 partial_checked；全部未查为 not_checked。'
-        '整药 not_applicable 不填 dimensions，必须有 category_code（solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant）及非空reason（建议简短），不计已检查或未检查。'
+        '整药 not_applicable 不填 dimensions，必须有 category_code（solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant/outside_requirement）及非空reason（建议简短），不计已检查或未检查。'
         'no_concern 的 reason 必须非空，说明已检查项；未完成的维度用 not_checked 并说明原因。不要编造 entry_id 或问题编号。'
         'raw_fields 字段名仅为英文标识符；dimension 可选：' + ','.join(DIMENSIONS) + '。'
         '补充病人资料 refs 使用交付的 sup_ 回执，facts 来源由宿主标为 supplemental_patient_data；参考附件只能进 basis_refs。'
@@ -327,11 +328,12 @@ def render_report(report):
         lines.extend('信息缺口：' + gap['detail'] for gap in report['gaps']
                      if gap.get('code') == 'coverage_incomplete'
                      and gap.get('detail', '').startswith('已删除 '))
+    if report.get('record_identity'): lines.append(report['record_identity']['label'])
     lines.append('已核实原文事实（仅字面来源校验）')
     for fact in report['facts']:
         if fact['record_evidence_status'] != 'verified':
             continue
-        lines.append(f"[{fact['fact_id']}] {fact['assertion']}")
+        lines.append(fact['assertion'])
         for ref in fact['record_refs']:
             locator = ref.get('location')
             label = ('补充病人资料 ' + ref['document_name'] + ' ' + json.dumps(locator,ensure_ascii=False)) if locator else f"第{ref['page_no']}页"
@@ -351,20 +353,12 @@ def render_report(report):
         lines.append('问题提示；病历引用状态：' + issue['record_evidence_status'] + '；依据状态：' + issue['basis_status'])
         if issue['basis_status'] in ('not_found', 'unverified'):
             lines.append('依据未核实，需药师确认')
+        from app.services.patient_record_report_presentation import issue_fields
+        presentation = issue_fields(report, issue)
         for key in ISSUE_FIELDS:
-            def replace(match):
-                kind, ref = match.groups()
-                if kind == 'fact':
-                    return f"[{ref}] {facts[ref]['assertion']}"
-                source = basis.get(ref)
-                return (f"{source['document_name']}（{json.dumps(source['location'],ensure_ascii=False) if source.get('location') else '第'+str(source['page_no'])+'页'}）：{source['excerpt']}"
-                        if source else '[依据未核实]')
-            text = issue[key]
-            # Insert against raw offsets before placeholder expansion changes lengths.
-            for mention in sorted((m for m in issue['unreferenced_mentions'] if m['field'] == key),
-                                  key=lambda m: m['start'], reverse=True):
-                text = text[:mention['start']] + '【未核实】' + text[mention['start']:]
-            lines.append(dict(zip(ISSUE_FIELDS, ('问题点', '触发条件', '推理链路', '建议动作')))[key] + '：' + TOKEN.sub(replace, text))
+            lines.append(dict(zip(ISSUE_FIELDS, ('问题点', '触发条件', '推理链路', '建议动作')))[key] + '：' + presentation[key])
+        for ref in presentation['original_sources']:
+            lines.append(f"原文出处：第{ref.get('page_no', '?')}页 {ref.get('original_page_url', '')}\n摘录：{ref.get('excerpt', '')}")
     blocked = sum(f['record_evidence_status'] == 'blocked' for f in report['facts'])
     blocked += sum(i['record_evidence_status'] == 'blocked' for i in report['issues'])
     if blocked:
@@ -377,7 +371,7 @@ def render_report(report):
     for row in report.get('ledger', []):
         if row['verdict'] == 'not_applicable': continue
         verdict = {'no_concern': '未见可疑', 'not_checked': '未检查', 'partial_checked': '部分检查'}.get(row['verdict'], '见问题 ' + row['verdict'][6:])
-        lines.append(f"{row['name']}（{row['entry_id']}）：{verdict}；{row['reason']}")
+        lines.append(f"{row['name']}：{verdict}；{row['reason']}")
         for key, dimension in row.get('dimensions', {}).items():
             state = {'checked': '已检查，未见可疑', 'not_checked': '未检查',
                      'not_applicable': '不适用'}.get(dimension['verdict'], '见问题 ' + dimension['verdict'][6:])
@@ -386,7 +380,7 @@ def render_report(report):
     if exempt:
         lines.append('不适用（溶媒/造影剂等）')
         for row in exempt:
-            lines.append(f"{row['name']}（{row['entry_id']}）：不适用；{row['reason']}")
+            lines.append(f"{row['name']}：不适用；{row['reason']}")
     for gap in report['gaps']:
         lines.append('信息缺口：' + gap.get('detail', gap['code']))
     return '\n\n'.join(lines)
@@ -482,6 +476,15 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
         errors = []
         if entry_id not in entries: errors.append('unknown_entry_id')
         if entry_id in seen: errors.append('duplicate_entry_id')
+        if row.get('category_code') == 'outside_requirement' and not entries.get(entry_id, {}).get('scope_screen'):
+            errors.append('outside_requirement_without_host_rule')
+        if verdict == 'not_applicable' and entry_id in entries and entries[entry_id].get('scope_screen'):
+            screen = entries[entry_id]['scope_screen']
+            if screen['status'] != 'outside_scope':
+                errors.append('not_applicable_scope_unconfirmed')
+            else:
+                row['category_code'] = screen['category_code']
+                row['reason'] = screen['reason']
         if verdict == 'not_applicable':
             if row.get('category_code') not in NOT_APPLICABLE_CATEGORIES: errors.append('not_applicable_category_invalid')
             if not row['reason'].strip(): errors.append('not_applicable_reason_required')

@@ -537,9 +537,9 @@ def project_item(item, child, report, *, record_label=None):
         'issue_id', 'problem', 'trigger', 'reasoning', 'recommendation',
         'record_evidence_status', 'basis_status', 'clinical_review_status')}
         for issue in report.get('issues', [])]
+    from app.services.patient_record_report_presentation import issue_fields
     for projected, issue in zip(result['issues'], report.get('issues', [])):
-        for field in ('problem', 'trigger', 'reasoning', 'recommendation'):
-            projected[field] = issue_detail(report, issue, field)
+        projected.update(issue_fields(report, issue))
     result['blocked_issue_count'] = sum(i['record_evidence_status'] == 'blocked' for i in result['issues'])
     result['issue_count'] = len(result['issues']) - result['blocked_issue_count']
     if result['ledger_status'] != 'not_applicable':
@@ -579,6 +579,7 @@ def summary(conn, run_id, *, user_id):
     from app.services.patient_record_run_context import load_user
     from app.services import patient_record_access as access
     actor = load_user(conn, user_id)
+    from app.services.patient_record_report_presentation import record_identity
     projected = []
     items = store.items(conn, run_id)
     if len(items) != len(marker['inputs']['encounters']):
@@ -589,8 +590,10 @@ def summary(conn, run_id, *, user_id):
         if child and child['parent_run_id'] != run_id:
             raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')
         encounter = access.encounter(conn, item['encounter_id'], actor)
+        identity = record_identity(conn, item['version_id'])
         projected.append(project_item(item, child, loads_json((child or {}).get('output_object_json'), None),
-                                      record_label=encounter.get('display_summary') or item['encounter_id']))
+                                      record_label=identity['label']))
+        projected[-1]['record_identity'] = identity
     counts = {status: sum(item['status'] == status for item in projected)
               for status in ('success', 'not_applicable', 'partial', 'not_completed', 'failed', 'not_run')}
     counts.update(total=len(projected), records_with_issues=sum(bool(i['issue_count']) for i in projected),

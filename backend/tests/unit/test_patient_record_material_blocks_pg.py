@@ -34,6 +34,17 @@ class MaterialPG(unittest.TestCase):
     draft=saving.PatientReportSavingPG.draft
     reopen=saving.PatientReportSavingPG.reopen
 
+    def test_exact_version_requirements_reach_material_runtime_on_real_launch_path(self):
+        from app.services import deep_agent_tool_runtime_service as agent
+        requirement='【用户已确认的专业要求】抗菌药物；切皮前 0.5–1 小时【用户要求结束】'
+        self.version['logic_notes']=requirement
+        with self.connection() as conn:
+            run_id=self.launch(conn,False)
+            with patch.object(agent,'run_tool_runtime_agent',return_value={'status':'success'}) as runtime, \
+                    patch('app.services.patient_record_models.resolve_skill_run_model'):
+                tasks._execute_deep_agent(run_id,self.version,'分析',None,conn=conn,run_user_id=self.owner)
+            self.assertEqual(runtime.call_args.kwargs['version_meta']['record_check_requirements'],requirement)
+
     def test_save_rejects_bad_declarations_before_insert_and_preserves_exact_plan(self):
         payload=authoring_draft()['skill_spec']
         bundle=tempfile.TemporaryDirectory();self.addCleanup(bundle.cleanup)

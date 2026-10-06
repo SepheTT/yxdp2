@@ -1836,6 +1836,15 @@ def get_skill_run_detail(
             raise SkillRunRouteError(404, "skill run not found")
         skill_meta = _load_skill_route_meta(conn, str(detail.get("skill_id") or ""))
         normalized = _normalize_general_run_detail(detail, skill_meta)
+        report = normalized.get('analysis_result', {}).get('output_object')
+        if isinstance(report, dict) and report.get('encounter_ref') and 'facts' in report and 'issues' in report:
+            from copy import deepcopy
+            report = deepcopy(report)
+            from app.services.patient_record_report_presentation import record_identity, issue_fields
+            report['record_identity'] = record_identity(conn, report['encounter_ref']['version_id'])
+            for issue in report['issues']:
+                issue['display_fields'] = issue_fields(report, issue)
+            normalized['analysis_result']['patient_record_report_view'] = report
         if (detail.get('inputs') or {}).get('_batch_check'):
             from app.services.batch_check_service import summary
             normalized['analysis_result'] = {'batch_check_summary': summary(conn, run_id, user_id=user_id)}
