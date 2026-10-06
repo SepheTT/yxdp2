@@ -6,6 +6,7 @@ scope only; they never authorize a clinical conclusion or a citation.
 import json
 import hashlib
 import re
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
@@ -38,6 +39,9 @@ LABELS = {
     'disinfectant': ('消毒剂', '消毒药'),
     'bismuth': ('铋剂', 'bismuth'),
 }
+# Explicit host scope vocabulary. Keep navigation catalogues and compiled Skill
+# dictionaries unchanged: their hashes participate in medication/package IDs.
+SCOPE_CLASS_NAMES = {'vitamin': ('维生素D',)}
 HEADINGS = {
     'Antibiotics': 'antibiotics', 'Antifungals': 'antifungal',
     'Antiplatelet / Anticoagulant': 'antithrombotic',
@@ -104,7 +108,7 @@ def scope_classes(text):
 
 
 def _key(value):
-    value = str(value or '')
+    value = unicodedata.normalize('NFKC', str(value or ''))
     # Administrative labels can be removed. Parenthetical ingredients cannot:
     # dropping them could turn an unclassified compound into a false exclusion.
     value = re.sub(r'[（(](?:国采|集采|基药|非基药|自备|自备药)[）)]', '', value)
@@ -128,6 +132,9 @@ def assets():
             continue
         for name in [entry['canonical_name'], *entry.get('aliases', []), *entry.get('brand_names', [])]:
             add(name, entry['class_id'], 'clinical_dictionaries/drug_master.json:' + entry['entry_id'])
+    for cls, entries in SCOPE_CLASS_NAMES.items():
+        for name in entries:
+            add(name, cls, 'material_blocks.scope:SCOPE_CLASS_NAMES.' + cls)
     heading = None
     for line in (RESOURCES / 'drug_names.txt').read_text().splitlines():
         match = re.fullmatch(r'# --- (.+) ---', line)
@@ -177,7 +184,7 @@ def screen(name, text):
         # Dosage form/salt wrappers are lexical; unmatched compound ingredients
         # remain unknown. No prefix (e.g. head-ceph-) implies a clinical class.
         core = re.sub(r'^(?:注射用|复方)', '', key)
-        core = re.sub(r'(?:肠溶|缓释|分散|口崩)?(?:片|胶囊|颗粒|散剂|散|注射液|溶液|乳膏)$', '', core)
+        core = re.sub(r'(?:肠溶|缓释|分散|口崩)?(?:片|胶囊|颗粒|散剂|散|滴剂|注射液|溶液|乳膏)$', '', core)
         core = re.sub(r'(?:琥珀酸钠|磷酸钠|钠|镁)$', '', core)
         matches = assets().get(core)
         if key.startswith('复方'):
@@ -327,10 +334,10 @@ def _no_object_issue(issue, targets):
     text = ' '.join(issue.get(k, '') for k in ('problem', 'trigger', 'reasoning'))
     if re.search(r'应(?:当)?(?:使用|给予)|漏用|有.{0,6}指征|未予预防|遗漏.{0,6}预防', text):
         return None  # Actual treatment obligations/compound clinical allegations.
-    for clause in re.findall(r'(?:但|然而)([^。；\n]+)', text):
+    for clause in re.findall(r'(?:但|然而)([^。；\n]+)', problem):
         if not re.search(r'已交付.{0,12}(?:清单|材料).{0,8}(?:仅含|仅有|未包含)', clause):
             return None  # Only an explicit delivered-list explanation is harmless.
-    absence = any(re.search(r'(?:未(?:能识别|使用|记录|标明|识别|找到|发现|见|提供|检出|包含)|没有|无(?!法))'
+    absence = any(re.search(r'(?:未(?:能识别|使用|记录|标明|识别|找到|发现|见|提供|检出|包含)(?:到)?|没有|无(?!法))'
                             r'(?:任何|相关|出|本次住院|本次|围手术期|使用的|应用的|使用|的|\s)*' + re.escape(w), problem, re.I)
                   for c in targets for w in class_labels(c))
     if absence:
@@ -339,38 +346,46 @@ def _no_object_issue(issue, targets):
     # which this check can apply. Other patient-data/diagnosis problems stay put.
     dependencies = (
         (r'体重|年龄', r'剂量|单次用量'),
-        (r'切皮时间|手术时间|给药时间', r'给药时机|用药时机'),
+        (r'切皮时间|手术(?:关键)?时间(?:信息)?|给药时间', r'(?:给药|用药)时机|术中追加|疗程'),
         (r'切口类型|切口类别', r'预防用药|适应证|疗程'),
     )
     for field, check in dependencies:
         gap = re.search(r'(?:' + field + r').{0,16}(?:未.{0,8}(?:记录|提供|明确)|缺失)'
                         r'|(?:未提供|缺少|缺失).{0,8}(?:' + field + r')', problem)
         if gap and re.search(check, text) and re.search(r'无法|不能|缺少|缺乏', text):
-            return dict(category='no_object_dependency', rule='medication_check_dependency')
+            return dict(category='no_object_dependency', rule='medication_check_dependency',
+                check_types=sorted(set(re.findall(check, text))))
     return None
 
 
 def _issue_drug_entries(issue, report, universe):
-    """Use fact bindings and ledger links, including unknown drugs conservatively."""
+    """Resolve drug facts exactly; None means a binding remains ambiguous."""
     ids = set(issue.get('fact_ids', []))
     from app.services.patient_record_result_contract import TOKEN, ISSUE_FIELDS
     ids.update(m[2] for field in ISSUE_FIELDS for m in TOKEN.finditer(issue.get(field, '')) if m[1] == 'fact')
-    linked = {key for key in universe if 'm_' + key in ids or key in ids}
+    def entries(fid):
+        return {key for key in universe if fid in (key, 'm_' + key)
+                or re.fullmatch(r'b[1-9][0-9]*_m_' + re.escape(key), fid)}
+    linked = {key for fid in ids for key in entries(fid)}
     facts = {f['fact_id']: f for f in report.get('facts', [])}
     # An unknown fact binding cannot establish that no drug was referenced.
-    if ids - set(facts) - {'m_' + key for key in universe}:
-        return set(universe)
+    if any(fid not in facts and not entries(fid) for fid in ids):
+        return None
     for fid in ids & set(facts):
         fact = facts[fid]
-        if fact.get('dimension') in ('medication', 'medication_order', 'discharge_medication'):
-            linked.update(universe)  # Unresolved drug association: retain the issue.
+        associated = entries(fid)
         values = fact.get('raw_fields', {})
+        fields = ('name', 'drug', 'drug_name', 'medication', 'medication_name')
         for key, entry in universe.items():
             if any(values.get(field) in (entry.get('name'), entry.get('name_raw'))
-                   for field in ('name', 'drug', 'drug_name', 'medication', 'medication_name') if values.get(field)):
-                linked.add(key)
-    linked.update(r['entry_id'] for r in report['ledger'] if any(
-        v.get('verdict') == 'issue:' + issue['issue_id'] for v in [r, *r.get('dimensions', {}).values()]))
+                   for field in fields if values.get(field)):
+                associated.add(key)
+        if any(values.get(field) and not any(values[field] in (e.get('name'), e.get('name_raw'))
+               for e in universe.values()) for field in fields[1:]):
+            return None
+        if fact.get('dimension') in ('medication', 'medication_order', 'discharge_medication') and not associated:
+            return None
+        linked.update(associated)
     return linked
 
 
@@ -384,7 +399,12 @@ def summarize(report, delivery):
     rows = report['ledger']
     in_scope = {key for key, e in universe.items() if (e.get('scope_screen') or {}).get('status') == 'in_scope'}
     if (not universe or not delivery.expected_complete or in_scope or
-            {r['entry_id'] for r in rows} != set(universe)):
+            {r['entry_id'] for r in rows} != set(universe) or
+            any(r['verdict'] not in ('not_applicable', 'class_confirmation_required')
+                or any(d.get('verdict') in ('checked', 'not_checked') or str(d.get('verdict', '')).startswith('issue:')
+                       for d in r.get('dimensions', {}).values()) for r in rows)):
+        # Host assets can be partial: actual clinical ledger judgements/gaps
+        # cannot be relabelled as an encounter with no check objects.
         return
     targets = {c for e in universe.values() for c in (e.get('scope_screen') or {}).get('scope_classes', [])}
     if not targets:
@@ -393,9 +413,9 @@ def summarize(report, delivery):
     for issue in report['issues']:
         classification = _no_object_issue(issue, targets)
         linked = _issue_drug_entries(issue, report, universe)
-        if classification and not linked:
+        if classification and linked is not None and not (linked & in_scope):
             removed.append(dict(issue=issue, reason_classification=classification,
-                host_in_scope_count=0, referenced_drug_entry_ids=[]))
+                host_in_scope_count=0, referenced_drug_entry_ids=sorted(linked)))
         else:
             kept.append(issue)
     numbering = {i['issue_id']: f'I{n+1}' for n, i in enumerate(kept)}
@@ -413,8 +433,10 @@ def summarize(report, delivery):
     if all(r['verdict'] in ('not_applicable', 'class_confirmation_required') for r in rows):
         pending = sum(r['verdict'] == 'class_confirmation_required' for r in rows)
         report['scope_summary'] = dict(status='class_confirmation_required' if pending else 'not_applicable',
-            text='已确认范围内用药为0；药物类别待人工确认' if pending else '无相关用药/不适用',
+            text=('已确认范围内用药为0；药物类别待人工确认；'
+                  '若下列待确认药物属于抗菌药物/需求范围，需重新检查') if pending else '无相关用药/不适用',
             scope_classes=sorted(targets), count=len(rows), in_scope_count=0,
+            class_confirmation_entry_ids=[r['entry_id'] for r in rows if r['verdict'] == 'class_confirmation_required'],
             class_confirmation_count=pending, absence_issue_count=len(notes),
             pharmacist_review_required=bool(pending) or any(r.get('scope_decision', {}).get('pharmacist_review_required') for r in rows))
     else:
