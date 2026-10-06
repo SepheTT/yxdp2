@@ -19,7 +19,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Optional, Literal
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
@@ -27,6 +27,8 @@ from app.api.deps import get_db, get_user_id, get_current_user, require_role, ge
 from app.core.config import get_settings
 from app.core.storage import StorageKeyError, require_local_path, resolve_legacy_stored_path
 from app.core.advisory_locks import StorageMaintenanceLocked
+from app.schemas.document_identity import IdentityMutation
+from app.services import document_identity_service as identity_service
 from app.schemas.auth import CurrentUser
 from app.schemas.common import fail, ok
 
@@ -396,6 +398,7 @@ def upload_library_files(
         "guideline",
         "paper",
         "consensus",
+        "drug_label",
         "policy",
         "other",
     }
@@ -842,6 +845,7 @@ def list_files(
     index_status: Optional[str] = Query(default=None),
     doc_type: Optional[str] = Query(default=None),
     document_knowledge: Optional[str] = Query(default=None),
+    identity_state: Optional[str] = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     conn=Depends(get_db),
@@ -865,13 +869,14 @@ def list_files(
             index_status=index_status,
             doc_type=doc_type,
             document_knowledge=document_knowledge,
+            identity_state=identity_state,
             hide_system_kb=not _system_kb_enabled(),
             page=page,
             page_size=page_size,
         )
     except ValueError as e:
         msg = str(e)
-        if msg in {"INVALID_STORAGE_STATUS_FILTER", "INVALID_DOCUMENT_KNOWLEDGE_FILTER"}:
+        if msg in {"INVALID_STORAGE_STATUS_FILTER", "INVALID_DOCUMENT_KNOWLEDGE_FILTER", "INVALID_IDENTITY_STATE_FILTER"}:
             raise HTTPException(status_code=400, detail=msg)
         raise
     return ok(result)
@@ -2455,3 +2460,40 @@ def read_skill_script(
         raise HTTPException(status_code=400, detail="脚本文件不是有效的文本文件")
 
     return ok({"filename": filename, "content": content, "size_bytes": target.stat().st_size})
+
+# Identity governance lives on the existing readable Library file; only admins write.
+@router.get('/files/{file_id}/identity')
+def get_document_identity(file_id: str, conn=Depends(get_db), user_id: str=Depends(get_user_id),
+                          is_admin: bool=Depends(get_is_admin)):
+    try:
+        file = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        if not file.get('doc_id'):
+            raise HTTPException(404, 'IDENTITY_DOCUMENT_NOT_FOUND')
+        return ok(identity_service.view(conn, file['doc_id']))
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.post('/files/{file_id}/identity')
+def mutate_document_identity(file_id: str, body: IdentityMutation, if_match: str | None=Header(default=None),
+                             conn=Depends(get_db), current_user: CurrentUser=Depends(require_role('admin'))):
+    if if_match is None:
+        raise HTTPException(428, 'IDENTITY_IF_MATCH_REQUIRED')
+    try:
+        revision = int(if_match.strip('"'))
+        if revision < 0:
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(422, 'INVALID_IDENTITY_REVISION') from None
+    try:
+        with conn.transaction():
+            file = get_file_or_raise(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True)
+            if not file.get('doc_id'):
+                raise HTTPException(404, 'IDENTITY_DOCUMENT_NOT_FOUND')
+            result = identity_service.mutate(conn, file['doc_id'], actor=current_user.user_id,
+                expected_revision=revision, **body.model_dump())
+        return ok(result)
+    except identity_service.IdentityError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc

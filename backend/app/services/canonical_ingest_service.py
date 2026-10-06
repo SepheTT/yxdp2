@@ -1794,6 +1794,8 @@ def activate_projection_pair(
             parse_run_id,
         ),
     )
+    from app.services.document_identity_service import refresh_after_activation
+    refresh_after_activation(conn, doc_id)
     from app.services.document_distillation_lifecycle_service import (
         reconcile_reuploaded_source_document,
     )
@@ -1934,6 +1936,8 @@ def activate_parse_run(
             parse_run_id,
         ),
     )
+    from app.services.document_identity_service import refresh_after_activation
+    refresh_after_activation(conn, doc_id)
     from app.services.document_distillation_lifecycle_service import (
         reconcile_reuploaded_source_document,
     )
@@ -2209,6 +2213,8 @@ def rollback_active_projection_pair(
             doc_id,
         ),
     )
+    from app.services.document_identity_service import refresh_after_activation
+    refresh_after_activation(conn, doc_id)
     logger.info(
         "Rolled back doc=%s active pair %s/%s -> %s/%s by %s",
         doc_id,

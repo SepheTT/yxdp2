@@ -9372,6 +9372,7 @@ export type LibraryFileQuery = {
   linked_skill_id?: string;
   index_status?: string;
   doc_type?: string;
+  identity_state?: "awaiting_review" | "confirmed" | "needs_review";
   /** 文档知识: `available` means chat can actually resolve the document. */
   document_knowledge?: DocumentKnowledgeFilter;
   page?: number;
@@ -9579,6 +9580,7 @@ export async function listLibraryFiles(
       linked_skill_id: query?.linked_skill_id,
       index_status: query?.index_status,
       doc_type: query?.doc_type,
+      identity_state: query?.identity_state,
       document_knowledge: query?.document_knowledge,
       page: query?.page,
       page_size: query?.page_size,
@@ -13450,3 +13452,43 @@ export const renameVocabularyHospital = (id: string, revision: number, hospital_
 export const saveVocabularyDraft = (id: string, revision: number, draft: VocabularyDetail['draft_json']) => requestJson<VocabularyScope>(`/vocabulary/scopes/${encodeURIComponent(id)}/draft`, { method: 'PUT', body: JSON.stringify({ revision, draft }) });
 export const reviewVocabularyCandidates = (payload: { items: { candidate_id: string; revision: number }[]; action: 'confirm' | 'reject' | 'ambiguous'; reason: string; scope_id?: string; scope_revision?: number; concept_id?: string; override_public?: boolean }) => requestJson<{ reviewed: number; scope_revision: number | null }>('/vocabulary/candidates/batch', { method: 'POST', body: JSON.stringify(payload) });
 export const publishVocabularyScope = (id: string, revision: number, draft_hash: string) => requestJson<{ release_id: string }>(`/vocabulary/scopes/${encodeURIComponent(id)}/publish`, { method: 'POST', body: JSON.stringify({ revision, draft_hash }) });
+
+export type DocumentIdentityCard = {
+  schema_version: number;
+  source_snapshot: Record<string, string | null>;
+  proposed_changes: { doc_type: string; version_label: string | null; effective_date: string | null };
+  publication_year: number | null;
+  publisher: string | null;
+  authority_level: string;
+  applicable_departments: string[];
+  diseases: string[];
+  drugs: string[];
+  product: Record<string, string | string[] | null>;
+  issues: string[];
+  provenance?: Record<string, Array<{ page_no: number | null }> | { manual_basis: string; actor: string }>;
+  sections: Array<{ section_name: string; state: string; fragments: Array<{ page_no: number | null; chunk_id: string; source_unit_id: string; char_start: number; char_end: number }> }>;
+  precheck?: { actor: string; label: string; at: string; uncertainties: string[] };
+};
+export type DocumentIdentityView = {
+  doc_id: string; revision: number; state: string;
+  source_snapshot: Record<string, string | null>;
+  card: DocumentIdentityCard | null; draft: DocumentIdentityCard | null;
+  formal: DocumentIdentityCard['proposed_changes'];
+  confirmed_by: string | null; confirmed_at: string | null;
+  events: Array<{ action: string; actor: string; created_at: string; reason: string; payload_json?: { metadata?: { precheck?: DocumentIdentityCard['precheck'] } } }>;
+  preferences: { revision: number; products: Record<string, { doc_id: string; hospital_id: string }> };
+};
+export type DocumentIdentityMutation = {
+  action: 'extract' | 'edit' | 'precheck' | 'confirm' | 'preference';
+  operation_id: string; reason?: string; patch?: Record<string, unknown>;
+  reviewer_kind?: 'human' | 'claude_delegate'; uncertainties?: string[];
+  preferences_revision?: number; hospital_id?: string; enabled?: boolean;
+};
+export function getDocumentIdentity(fileId: string): Promise<DocumentIdentityView> {
+  return requestJson(`/library/files/${encodeURIComponent(fileId)}/identity`, { headers: libraryHeaders() });
+}
+export function mutateDocumentIdentity(fileId: string, revision: number, body: DocumentIdentityMutation): Promise<DocumentIdentityView> {
+  return requestJson(`/library/files/${encodeURIComponent(fileId)}/identity`, {
+    method: 'POST', headers: { ...libraryHeaders(), 'If-Match': String(revision) }, body: JSON.stringify(body),
+  });
+}

@@ -180,6 +180,7 @@ export default function FileTable({
   const [lifecycleFilter, setLifecycleFilter] = useState<string>("active");
   const [storageStatusFilter, setStorageStatusFilter] = useState<string>("usable");
   const [indexFilter, setIndexFilter] = useState<string | undefined>(undefined);
+  const [identityFilter, setIdentityFilter] = useState<LibraryFileQuery["identity_state"]>(undefined);
   const [docTypeFilter, setDocTypeFilter] = useState<string | undefined>(undefined);
   // 文档知识 filter. Server-side on purpose: "具备文档知识" means chat can
   // actually resolve the document, which no client-side pass over the current
@@ -225,6 +226,7 @@ export default function FileTable({
       if (indexFilter) {
         query.index_status = indexFilter;
       }
+      if (identityFilter) query.identity_state = identityFilter;
       if (docTypeFilter) {
         query.doc_type = docTypeFilter;
       }
@@ -244,7 +246,7 @@ export default function FileTable({
         setFileLoadToken((token) => token + 1);
       }
     }
-  }, [page, pageSize, category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, documentKnowledgeFilter, refreshKey]);
+  }, [page, pageSize, category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, identityFilter, documentKnowledgeFilter, refreshKey]);
 
   useEffect(() => {
     void loadFiles();
@@ -268,7 +270,7 @@ export default function FileTable({
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, documentKnowledgeFilter]);
+  }, [category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, identityFilter, documentKnowledgeFilter]);
 
   // The document ids on *this* page, sorted so the key is stable across renders.
   // Deliberately not derived from the selected file: selecting a row must never
@@ -407,7 +409,12 @@ export default function FileTable({
             <SelectItem value="__all__">全部</SelectItem>
             <SelectItem value="other">通用</SelectItem>
             <SelectItem value="paper">医疗文献</SelectItem>
+            <SelectItem value="drug_label">药品说明书（含候选）</SelectItem>
           </SelectContent>
+        </Select>
+        <Select value={identityFilter ?? "__all__"} onValueChange={v => setIdentityFilter(v === "__all__" ? undefined : v as LibraryFileQuery["identity_state"])}>
+          <SelectTrigger className="h-8 w-[110px]" data-testid="library-identity-filter"><SelectValue placeholder="文档身份" /></SelectTrigger>
+          <SelectContent><SelectItem value="__all__">全部身份</SelectItem><SelectItem value="awaiting_review">待核对</SelectItem><SelectItem value="confirmed">已确认</SelectItem><SelectItem value="needs_review">待复核</SelectItem></SelectContent>
         </Select>
         <Button variant="outline" size="sm" className="h-8" onClick={() => void loadFiles()}>
           刷新
@@ -472,7 +479,7 @@ export default function FileTable({
                       </span>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      {file.doc_type === "paper" ? (
+                      {file.doc_type === "drug_label" ? <Badge variant="info" className="whitespace-nowrap text-[11px] px-1.5 py-0 h-5">药品说明书</Badge> : file.doc_type === "paper" ? (
                         <Badge variant="accent" className="whitespace-nowrap text-[11px] px-1.5 py-0 h-5">
                           医疗文献
                         </Badge>
