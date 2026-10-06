@@ -4,10 +4,11 @@ from contextvars import ContextVar
 import time
 
 from psycopg.errors import LockNotAvailable
+from app.core.database import RUN_SIDE_LOCK_WAIT_MS
 
 HOST_CONNECTION = ContextVar('patient_record_material_host_connection', default=None)
 CANCELLED = ContextVar('patient_record_material_cancelled', default=lambda: False)
-LOCK_WAIT_MS = 1000
+LOCK_WAIT_MS = RUN_SIDE_LOCK_WAIT_MS
 
 
 @contextmanager

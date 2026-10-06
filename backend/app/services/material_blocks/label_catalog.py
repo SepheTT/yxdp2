@@ -232,7 +232,9 @@ def catalog_choice(row, docs, prefs, hospital, complete):
 
 def freeze(conn, run_id, actor, rows):
     """One host freeze before batching. Never updates a terminal historical run."""
-    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+    # Serialize options updates without excluding FK KEY SHARE readers.
+    # The caller still owns the freeze/receipt transaction and its commit.
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE', (run_id,))
     if not isinstance(run, dict) or not run:  # Synthetic unpersisted runtime: no catalogue authority.
         return
     options = obj(run.get('options_json'))

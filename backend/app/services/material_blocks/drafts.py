@@ -4,6 +4,7 @@ import logging
 from app.core.database import execute, fetch_all, utc_now_iso, get_conn
 from app.services.patient_record_run_access import bound_run_read_access
 from fastapi import HTTPException
+from app.services.material_blocks.transaction import bounded_lock_wait
 
 logger = logging.getLogger(__name__)
 
@@ -20,19 +21,28 @@ def review(conn, run_id, round_no, status, audit):
         WHERE run_id=%s AND round_no=%s''', (status,json.dumps(details,ensure_ascii=False),run_id,round_no))
 
 
-def persist(run_id, round_no, content=None, *, status=None, audit=None):
+def persist(run_id, round_no, content=None, *, status=None, audit=None, conn=None):
+    """Best-effort savepoint on the host; never commit its report transaction."""
     try:
-        with get_conn() as conn:
-            if status is None:
-                save(conn,run_id,round_no,content)
-            else:
-                review(conn,run_id,round_no,status,audit or {})
-            conn.commit()
+        def write(conn):
+            with bounded_lock_wait(conn):
+                if status is None:
+                    save(conn,run_id,round_no,content)
+                else:
+                    review(conn,run_id,round_no,status,audit or {})
+        if conn is not None:
+            write(conn)
+        else:
+            # Standalone callers also have a bounded wait, with no retry.
+            with get_conn() as managed:
+                write(managed)
+                managed.commit()
     except Exception:
         # Drafts exist for after-the-fact review only: a storage failure is
         # logged loudly but never fails the clinical report itself. No
         # provider/model text goes into the log.
-        logger.error('PATIENT_RECORD_DRAFT_STORAGE_FAILED run_id=%s round=%s', run_id, round_no)
+        logger.error('PATIENT_RECORD_DRAFT_STORAGE_FAILED run_id=%s round=%s operation=%s',
+                     run_id, round_no, 'save' if status is None else 'review')
         return False
     return True
 

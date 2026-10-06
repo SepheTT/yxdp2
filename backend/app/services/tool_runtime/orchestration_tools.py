@@ -5,7 +5,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from app.core.database import fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
+from app.core.database import bounded_run_connection, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.services.launch_input_validator import LaunchInputValidationError, validate_launch_input_files
 from app.services.default_agent_capability_service import resolve_default_agent_execution_route
 from app.services.default_agent_constants import DEFAULT_AGENT_SKILL_ID
@@ -1979,7 +1979,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
 
                 child_status = "success"
                 status_row: dict[str, Any] = {}
-                with get_conn() as child_conn:
+                with bounded_run_connection(get_conn) as child_conn:
                     result = run_skill_sync(
                         child_conn,
                         skill_id=row["skill_id"],

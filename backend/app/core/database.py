@@ -15,6 +15,7 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 _pool: ConnectionPool | None = None
+RUN_SIDE_LOCK_WAIT_MS = 1000
 
 
 def utc_now_iso() -> str:
@@ -93,6 +94,45 @@ def get_conn() -> Iterable[psycopg.Connection]:
     with get_pool().connection(timeout=pool_acquire_timeout) as conn:
         conn.row_factory = dict_row
         yield conn
+
+
+@contextmanager
+def bounded_run_connection(factory=None):
+    """Own a run's independent connection with a one-second lock ceiling.
+
+    Unlike SET LOCAL, a session setting survives child/progress commits. This
+    wrapper owns commit/rollback, restores the pool's setting, and never wraps
+    the caller's main connection. Lock errors propagate to the operation's
+    existing best-effort or fail-closed handler; they are never retried here.
+    """
+    with (factory or get_conn)() as conn:
+        # Non-PG adapters are used by offline unit fixtures only.
+        if not isinstance(conn, psycopg.Connection):
+            yield conn
+            return
+        row = conn.execute('SHOW lock_timeout').fetchone()
+        previous = row['lock_timeout'] if isinstance(row, dict) else row[0]
+        conn.execute("SELECT set_config('lock_timeout', %s, false)", (f'{RUN_SIDE_LOCK_WAIT_MS}ms',))
+        conn.commit()
+        try:
+            yield conn
+            conn.commit()
+        except BaseException as exc:
+            if isinstance(exc, psycopg.errors.LockNotAvailable):
+                logger.warning('RUN_SIDE_CONNECTION_LOCK_TIMEOUT')
+            if not conn.closed:
+                conn.rollback()
+            raise
+        finally:
+            if not conn.closed:
+                try:
+                    conn.execute("SELECT set_config('lock_timeout', %s, false)", (previous,))
+                    conn.commit()
+                except Exception:
+                    # A broken connection must not return to the pool with a
+                    # changed setting, nor mask the original operation error.
+                    conn.close()
+                    logger.warning('RUN_SIDE_CONNECTION_RESET_FAILED')
 
 
 def fetch_all(conn, query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:

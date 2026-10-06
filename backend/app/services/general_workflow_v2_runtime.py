@@ -28,7 +28,7 @@ from copy import copy
 from functools import wraps
 from typing import Any, Callable
 
-from app.core.database import dumps_json, loads_json, execute, fetch_one, get_conn
+from app.core.database import bounded_run_connection, dumps_json, loads_json, execute, fetch_one, get_conn
 from app.services.general_workflow_v2_executors import (
     NODE_EXECUTORS,
     ExecutionContext,
@@ -1369,7 +1369,7 @@ def execute_general_workflow_v2(
         input_text=input_text,
         runtime_options=options,
         external_write_test_mode=resolve_external_write_test_mode(options, run_purpose=run_purpose),
-        conn_factory=conn_factory or _default_conn_factory,
+        conn_factory=lambda: bounded_run_connection(conn_factory or _default_conn_factory),
         table_definition=definition if table_active else None,
         deadline=time.monotonic() + run_seconds,
     )

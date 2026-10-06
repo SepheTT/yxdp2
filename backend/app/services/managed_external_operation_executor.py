@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterator, Union
 from urllib.parse import quote
 
-from app.core.database import fetch_all, get_conn, loads_json
+from app.core.database import bounded_run_connection, fetch_all, get_conn, loads_json
 from app.services.general_run_event_service import append_general_run_event
 from app.services.managed_external_connection_service import (
     CONNECT_TIMEOUT_SECONDS,
@@ -139,7 +139,7 @@ def _guard_connection() -> Iterator[Any]:
     its own, and no transaction may stay open across the network call.
     """
 
-    with get_conn() as conn:
+    with bounded_run_connection(get_conn) as conn:
         yield conn
 
 
