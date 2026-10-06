@@ -1,4 +1,4 @@
-"""L7 bound canonical label sections. Original bytes and per-fragment receipts."""
+"""L7 confirmed product-card sections. Exact original bytes and receipts."""
 from dataclasses import asdict
 import json
 import re
@@ -94,26 +94,6 @@ def formulation(text):
     return forms, route
 
 
-def select_documents(row, documents):
-    forms, route = formulation(' '.join(str(row.get(k) or '') for k in ('name','name_raw','route','route_raw','dosage_form')))
-    # S3 has already matched the route; use its explicit text/code as well.
-    if not route:
-        _, route = formulation(json.dumps((row.get('terminology') or {}).get('route', {}), ensure_ascii=False))
-    exact = []
-    exact_forms = []
-    for doc in documents:
-        df, dr = formulation(doc['title'])
-        if forms and forms & df:
-            exact_forms.append(doc)
-        if route and route == dr:
-            exact.append(doc)
-    # Unknown forms remain candidates; do not eliminate an unclassified label.
-    exact = exact_forms or exact
-    unknown = [d for d in documents if not formulation(d['title'])[0] and not formulation(d['title'])[1]]
-    selected = exact + unknown if exact else documents
-    return selected, len(selected) != 1 or not exact
-
-
 def assemble(chunks):
     """Projection order already resolves columns. Require exact window continuity."""
     text, spans = '', []
@@ -148,112 +128,122 @@ class LabelReader:
         self.aliases = catalog()
 
     def load(self):
-        from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, browse_canonical_children, DocumentRetrievalGatewayError
-        scope = resolve_retrieval_scope(self.conn, AuthorizationContext(kind='skill_run', actor_user_id=self.actor,
-            persisted_run_id=self.run_id), RequestedScope(all_readable=True))
-        docs = []
-        for identity in scope.canonical_scopes:
-            title = scope.authoritative_doc_title(identity.doc_id)
-            if not re.search(r'说明书|label|prescribing', title, re.I):
-                continue
-            chunks, cursor, reason = [], -1, None
-            while True:
-                self.checkpoint()
-                try:
-                    batch = browse_canonical_children(self.conn,resolved_scope=scope,exact_scope=identity,
-                        after_chunk_order=cursor,limit=9)
-                except DocumentRetrievalGatewayError as exc:
-                    if str(exc) != 'canonical_browse_unit_missing':
-                        raise  # Identity/authorization failures must not be disguised.
-                    reason = 'label_projection_incomplete'; break
-                if not batch:
-                    break
-                last = batch[-1].get('chunk_order')
-                if type(last) is not int or last <= cursor:
-                    reason = 'label_order_unreliable'; break
-                chunks.extend(batch)
-                cursor = last
-            if reason or not chunks:
-                docs.append(dict(doc_id=identity.doc_id,title=title,sections=[],reason=reason or 'label_projection_incomplete')); continue
-            # An unclassified unit type (not heading/paragraph/table) says nothing
-            # about reading order, which the strictly increasing chunk_order above
-            # already guarantees. Keep the label; record how many such units exist.
-            unclassified = sum(1 for h in chunks if h.get('source_unit_type') == 'unknown')
-            try:
-                text, spans = assemble(chunks)
-                sections = split_sections(text)
-                docs.append(dict(doc_id=identity.doc_id,title=title,sections=sections,spans=spans,identity=asdict(identity),
-                    unclassified_units=unclassified, reason=None if sections else 'label_sections_missing'))
-            except ValueError as exc:
-                docs.append(dict(doc_id=identity.doc_id,title=title,sections=[],reason=str(exc) if str(exc) in ('label_order_unreliable','label_window_discontinuity') else 'label_order_unreliable'))
-        self.documents = docs
+        from app.services.material_blocks.label_catalog import load_scope
+        self.scope = load_scope(self.conn, self.run_id, self.actor)
+        self.documents = self.scope['documents']
 
     def __call__(self, row):
+        from app.services.material_blocks import label_catalog as cards
         if self.documents is None:
-            self.load()
-        matches = [d for d in self.documents if same_drug(row.get('name') or row.get('name_raw'), d['title'], d['sections'], self.aliases)]
-        selected, ambiguous = select_documents(row, matches)
-        results, reasons = [], ([] if matches else ['label_not_found'])
-        attempted = list(selected)
-        results, initial_reasons = self.fragments(selected, ambiguous)
-        reasons.extend(initial_reasons)
-        present = {r['section_name'] for r in results}
-        missing = (set(DOSE) if not present & DOSE else set()) | (set(PEDIATRIC) if not present & PEDIATRIC else set())
-        if missing:
-            # Fallback only after preferred evidence is actually unavailable,
-            # including uncitable sections. Same core identity was checked above.
-            alternatives = [d for d in matches if d not in selected and not d['reason']
-                            and any(s['section_name'] in missing for s in d['sections'])]
-            fallback, fallback_reasons = self.fragments(alternatives, True, allowed=missing)
-            reasons.extend(fallback_reasons)
-            attempted.extend(alternatives)
-            order_form = form_description(' '.join(str(row.get(k) or '') for k in
-                ('name','name_raw','route','route_raw','dosage_form')))
-            for hit in fallback:
-                label_form = form_description(hit['formulation'])
-                hit.update(formulation_mismatch=True,
-                    applicability_note=f'剂型/途径不同或未能确认一致：说明书为{label_form}，医嘱为{order_form}；'
-                        '按 mg/kg 的儿童剂量可参考，剂型相关内容不适用；须核对适应证、年龄及剂量单位，并在理由中说明适用性。')
-            results.extend(fallback)
-        from app.services.material_blocks.medication_lookup import unique_fragments
-        results = unique_fragments(results)
+            try:
+                self.load()
+            except ValueError as exc:
+                return dict(results=[], matched_doc_ids=[], reason_codes=[str(exc)], selection={})
+        choice = self.scope['selections'].get(cards.group_key(row))
+        if not choice:
+            return dict(results=[], matched_doc_ids=[], reason_codes=['label_medication_not_frozen'], selection={})
+        live_ids = {d['doc_id'] for d in cards.inventory(self.conn, self.actor)}
+        if any(c['doc_id'] not in live_ids for c in choice['candidates']):
+            return dict(results=[], matched_doc_ids=[], reason_codes=['label_access_denied'], selection={})
+        selection = {**choice, 'transition': self.scope['transition'], 'preferences_revision': self.scope['preferences_revision']}
+        if not choice['selection_reason']:
+            return dict(results=[], matched_doc_ids=[], reason_codes=choice['reason_codes'], selection=selection)
+        doc_id = choice['candidates'][0]['doc_id']
+        doc = next(d for d in self.documents if d['doc_id'] == doc_id)
+        try:
+            from app.services.material_blocks.transaction import bounded_lock_wait
+            with bounded_lock_wait(self.conn):
+                results, reasons = self.card_fragments(doc)
+        except ValueError as exc:
+            return dict(results=[], matched_doc_ids=[], reason_codes=[str(exc)], selection=selection)
         present = {r['section_name'] for r in results}
         if not present & DOSE:
             reasons.append('label_dosage_missing')
         if not present & PEDIATRIC:
             reasons.append('label_pediatric_missing')
-        results.sort(key=lambda r: PRIORITY.index(r['section_name']))
-        return dict(results=results, matched_doc_ids=[d['doc_id'] for d in attempted],
-            reason_codes=list(dict.fromkeys(reasons)))
+        return dict(results=results, matched_doc_ids=[doc_id], reason_codes=list(dict.fromkeys(reasons)), selection=selection)
 
-    def fragments(self, documents, ambiguous, allowed=PRIORITY):
+    def general_references(self, hits):
+        from app.core.database import fetch_all
+        ids = list({h.get('doc_id') for h in hits if h.get('doc_id')})
+        rows = fetch_all(self.conn, "SELECT doc_id FROM kb_documents WHERE doc_id=ANY(%s) AND doc_type <> 'drug_label' AND identity_card_json->'product'->>'generic_name' IS NULL AND COALESCE(identity_card_draft_json->'proposed_changes'->>'doc_type','') <> 'drug_label'", (ids,))
+        allowed = {r['doc_id'] for r in rows}
+        return [h for h in hits if h.get('doc_id') in allowed]
+
+    def card_fragments(self, doc):
+        from app.services.material_blocks import label_catalog as cards
+        from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, fetch_evidence
+        from app.services.document_retrieval_projection_service import chunk_text_hash
+        from app.services.document_identity_extractor import load_document, snapshot, digest
+        # Lock the card and backing file in the existing host transaction; a card
+        # edit, replacement or activation cannot race the read/receipt mint.
+        live = load_document(self.conn, doc['doc_id'], lock=True)
+        if cards.qualifies(live) or live['identity_card_revision'] != doc['card_revision'] or digest(live['identity_card_json']) != doc['card_hash'] or snapshot(live) != doc['source_snapshot']:
+            raise ValueError('label_source_changed')
+        with cards._host_read(self.run_id, self.actor):
+            scope = resolve_retrieval_scope(self.conn, AuthorizationContext(kind='skill_run', actor_user_id=self.actor,
+                persisted_run_id=self.run_id), RequestedScope(requested_doc_ids=(doc['doc_id'],)))
+        identity = next((i for i in scope.canonical_scopes if i.doc_id == doc['doc_id']), None)
+        if identity is None:
+            raise ValueError('label_access_denied')
+        source = doc['source_snapshot']
+        if identity.active_parse_run_id != source['parse_run_id'] or identity.active_projection_id != source['projection_id']:
+            raise ValueError('label_source_changed')
         results, reasons = [], []
-        for doc in documents:
-            if doc['reason']:
-                reasons.append(doc['reason']); continue
-            incomplete_sections = set()
-            for section in sorted(doc['sections'], key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY)):
-                if section['section_name'] not in allowed:
-                    continue
-                for a, b, hit, overlap in doc['spans']:
-                    left, right = max(a,section['start']), min(b,section['end'])
-                    if right <= left:
-                        continue
-                    excerpt = hit['text'][overlap+left-a:overlap+right-a]
-                    # Exact chunk locator + original slice; no synthetic chunk identity.
-                    receipt = self.registry.mint(document_id=doc['doc_id'],document_name=doc['title'],chunk_id=hit['chunk_id'],
-                        page_no=hit['page_no'],exact_evidence_scope=doc['identity'],excerpt=hit['text'], runtime_owner='tool_runtime',
-                        origin_run_id=self.run_id,usage='citation',channel='search_skill_kb',evidence_text_hash=hit.get('evidence_text_hash'))
+        sections = sorted(doc['card'].get('sections', []), key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY))
+        for section in sections:
+            name = section['section_name']
+            if name not in PRIORITY:
+                continue
+            if section['state'] != 'ready' or not section.get('fragments'):
+                reasons.extend(section.get('reason_codes') or ['label_section_' + section['state']])
+                continue
+            anchors = section['fragments']
+            opened = fetch_evidence(self.conn, exact_chunk_ids=[a['chunk_id'] for a in anchors], exact_evidence_scope=identity)
+            by_id = {h['kb_chunk_id']: {**h, 'text': h.get('evidence_text', h.get('text'))} for h in opened}
+            pending, previous = [], -1
+            for anchor in anchors:
+                hit = by_id.get(anchor['chunk_id'])
+                if not hit:
+                    reasons.append('label_projection_incomplete'); break
+                ref = hit.get('source_ref') or {}
+                ref = json.loads(ref) if isinstance(ref, str) else ref
+                base = ref.get('char_start')
+                order = hit.get('chunk_order')
+                if type(order) is not int or order <= previous:
+                    reasons.append('label_order_unreliable'); break
+                previous = order
+                if (anchor['doc_id'] != doc['doc_id'] or anchor['parse_run_id'] != source['parse_run_id']
+                        or anchor['projection_id'] != source['projection_id'] or anchor['source_unit_id'] != hit.get('source_unit_id')
+                        or anchor['page_no'] != hit.get('page_no') or anchor['evidence_text_hash'] != chunk_text_hash(hit['text'])
+                        or type(base) is not int or not base <= anchor['char_start'] < anchor['char_end'] <= base + len(hit['text'])):
+                    reasons.append('label_anchor_invalid'); break
+                pending.append((hit, hit['text'][anchor['char_start']-base:anchor['char_end']-base]))
+            else:
+                # Refresh ACL after fetch as well; no receipt survives revoked access.
+                with cards._host_read(self.run_id, self.actor):
+                    refreshed = resolve_retrieval_scope(self.conn, AuthorizationContext(kind='skill_run', actor_user_id=self.actor,
+                        persisted_run_id=self.run_id), RequestedScope(requested_doc_ids=(doc['doc_id'],)))
+                if identity not in refreshed.canonical_scopes:
+                    raise ValueError('label_access_denied')
+                section_citable = True
+                for hit, excerpt in pending:
+                    receipt = self.registry.mint(document_id=doc['doc_id'], document_name=scope.authoritative_doc_title(doc['doc_id']),
+                        chunk_id=hit['kb_chunk_id'], page_no=hit['page_no'], exact_evidence_scope=asdict(identity), excerpt=hit['text'],
+                        runtime_owner='tool_runtime', origin_run_id=self.run_id, usage='citation', channel='search_skill_kb',
+                        evidence_text_hash=hit.get('evidence_text_hash'))
                     if ' '.join(excerpt.split()) not in (receipt.excerpt or ''):
                         reasons.append('label_fragment_uncitable')
-                        incomplete_sections.add(section['section_name'])
-                        for r in results:
-                            if r['doc_id'] == doc['doc_id'] and r['section_name'] == section['section_name']:
-                                r['section_complete'] = False
+                        section_citable = False
+                        for previous_hit in results:
+                            if previous_hit['section_name'] == name:
+                                previous_hit['section_complete'] = False
                         continue
-                    results.append(dict(source_ref=receipt.source_ref,doc_id=doc['doc_id'],doc_title=doc['title'],page_no=hit['page_no'],
-                        section_name=section['section_name'],formulation=doc['title'],selection_ambiguous=ambiguous,
-                        content=excerpt,section_complete=section['section_name'] not in incomplete_sections))
+                    results.append(dict(source_ref=receipt.source_ref, doc_id=doc['doc_id'], doc_title=scope.authoritative_doc_title(doc['doc_id']),
+                        page_no=hit['page_no'], section_name=name, section_complete=section_citable, content=excerpt,
+                        card_revision=doc['card_revision'], source_version=doc['source_version']))
+                continue
+            # Invalid ordering/anchors invalidate the whole section, not just its tail.
         return results, reasons
 
 

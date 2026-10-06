@@ -53,3 +53,53 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(all_rows.call_args.args[2][-2:],(10,10))
         with self.assertRaisesRegex(ValueError,'INVALID_IDENTITY_STATE_FILTER'):
             list_library_files(self.db,user_id='admin',is_admin=True,identity_state='unsafe')
+
+    def test_version_endpoint_acl_cas_and_authenticated_actor(self):
+        body={'action':'stage','operation_id':'stage','reason':'checked','target_file_id':'old','target_revision':3}
+        self.user=CurrentUser('viewer','viewer','Viewer','debug')
+        self.assertEqual(self.client.post('/library/files/f/identity-version',json=body,headers={'If-Match':'1'}).status_code,403)
+        self.user=CurrentUser('admin','admin','Admin','debug')
+        self.assertEqual(self.client.post('/library/files/f/identity-version',json=body).status_code,428)
+        with patch('app.api.v1.library.get_file_or_raise',side_effect=[{'doc_id':'new'},{'doc_id':'old'}]) as acl, patch('app.api.v1.library.source_version_service.mutate_version',return_value={'revision':2}) as mutation:
+            self.assertEqual(self.client.post('/library/files/f/identity-version',json=body,headers={'If-Match':'1'}).status_code,200)
+            self.assertEqual(acl.call_count,2)
+            self.assertEqual(mutation.call_args.kwargs['actor'],'admin')
+            self.assertEqual(mutation.call_args.kwargs['target_doc_id'],'old')
+            self.assertEqual(mutation.call_args.kwargs['expected_revision'],1)
+        with patch('app.api.v1.library.get_file_or_raise',side_effect=ValueError('FILE_NOT_FOUND')):
+            self.assertEqual(self.client.post('/library/files/f/identity-version',json=body,headers={'If-Match':'1'}).status_code,404)
+
+    def test_batch_precheck_cannot_confirm_and_has_admin_gate(self):
+        body={'reviewer_kind':'claude_delegate','items':[{'file_id':'f','expected_revision':1,'operation_id':'p','reason':'checked','uncertainties':['unknown']}]}
+        self.user=CurrentUser('viewer','viewer','Viewer','debug')
+        self.assertEqual(self.client.post('/library/identity/precheck-batch',json=body).status_code,403)
+        self.user=CurrentUser('admin','admin','Admin','debug')
+        with patch('app.api.v1.library.get_file_or_raise',return_value={'doc_id':'d'}), patch('app.api.v1.library.identity_service.mutate',return_value={'state':'pending'}) as mutation:
+            result=self.client.post('/library/identity/precheck-batch',json=body)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json()['data']['confirmed'],0)
+            self.assertEqual(mutation.call_args.kwargs['action'],'precheck')
+            self.assertEqual(mutation.call_args.kwargs['reviewer_kind'],'claude_delegate')
+            self.assertEqual(mutation.call_args.kwargs['uncertainties'],['unknown'])
+        self.assertEqual(self.client.post('/library/identity/precheck-batch',json={**body,'reviewer_kind':'human'}).status_code,422)
+        self.assertEqual(self.client.post('/library/identity/precheck-batch',json={**body,'items':body['items']*2}).status_code,422)
+
+    def test_unbacked_seed_routes_are_admin_only_and_reject_backed_alias(self):
+        self.user=CurrentUser('viewer','viewer','Viewer','debug')
+        self.assertEqual(self.client.get('/library/identity/documents/seed').status_code,403)
+        self.user=CurrentUser('admin','admin','Admin','debug')
+        with patch('app.core.database.fetch_one',return_value={'doc_id':'d','source_file_id':'f'}):
+            self.assertEqual(self.client.get('/library/identity/documents/d').status_code,422)
+        self.assertEqual(self.client.post('/library/identity/documents/seed/version',headers={'If-Match':'0'},json={'action':'stage','operation_id':'x','reason':'checked'}).status_code,422)
+        invalid={'reviewer_kind':'claude_delegate','items':[{'file_id':'f','doc_id':'seed','expected_revision':0,'operation_id':'x','reason':'checked'}]}
+        self.assertEqual(self.client.post('/library/identity/precheck-batch',json=invalid).status_code,422)
+
+    def test_superseded_link_requires_replacement_file_acl(self):
+        with patch('app.api.v1.library.identity_service.view',return_value={'replaced_by_doc_id':'new'}), patch('app.core.database.fetch_one',return_value={'source_file_id':'new-file'}), patch('app.api.v1.library.get_file_or_raise',side_effect=[{'doc_id':'old'},{'file_id':'new-file'}]):
+            result=self.client.get('/library/files/old-file/identity')
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json()['data']['replacement_file_id'],'new-file')
+        with patch('app.api.v1.library.identity_service.view',return_value={'replaced_by_doc_id':'new'}), patch('app.core.database.fetch_one',return_value={'source_file_id':'new-file'}), patch('app.api.v1.library.get_file_or_raise',side_effect=[{'doc_id':'old'},ValueError('FILE_NOT_FOUND')]):
+            result=self.client.get('/library/files/old-file/identity')
+            self.assertEqual(result.status_code,200)
+            self.assertNotIn('replacement_file_id',result.json()['data'])

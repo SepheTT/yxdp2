@@ -27,6 +27,28 @@ def item(status='success'):
 
 
 class BatchSummaryContracts(unittest.TestCase):
+    def test_persisted_lock_failure_has_safe_retry_reason_in_summary_and_export(self):
+        child = dict(run_id='c', status='failed', error_text='tool runtime failed: PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: private details')
+        result = project_item(item('failed'), child, None)
+        self.assertEqual(result['error_code'], 'PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT')
+        self.assertEqual(result['safe_reason'], '病历正在被系统整理/占用，请稍后重试')
+        self.assertIsNone(result['not_checked_count'])
+        self.assertIsNone(result['class_confirmation_count'])
+        book = load_workbook(BytesIO(workbook_bytes(dict(items=[result], counts=dict(failed=1), status='success', unfinished=False))))
+        self.assertEqual(book['逐份汇总']['P2'].value, result['safe_reason'])
+        self.assertNotIn('private details', str(list(book['逐份汇总'].values)))
+
+    def test_class_confirmation_separate_count_and_export_column(self):
+        saved = report('partial')
+        saved['ledger'].append(dict(entry_id='class', verdict='class_confirmation_required', reason='无法确定药物类别'))
+        result = project_item(item(), {'run_id':'c','status':'success'}, saved)
+        self.assertEqual(result['not_checked_count'], 2)
+        self.assertEqual(result['class_confirmation_count'], 1)
+        book = load_workbook(BytesIO(workbook_bytes(dict(items=[result], counts=dict(class_confirmation_count=1), status='success', unfinished=False))))
+        self.assertEqual(book['逐份汇总']['W1'].value, '需人工确认药物类别条目数')
+        self.assertEqual(book['逐份汇总']['W2'].value, 1)
+        self.assertEqual(book['总体计数']['A2'].value, '需人工确认药物类别条目数')
+
     def test_complete_all_na_ledger_is_finished_but_missing_delivery_is_not(self):
         saved = report('not_completed')
         saved.update(issues=[], ledger=[{'entry_id': str(i), 'verdict': 'not_applicable'} for i in range(21)],

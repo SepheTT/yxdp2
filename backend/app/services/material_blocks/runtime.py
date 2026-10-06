@@ -62,7 +62,10 @@ def judgement_prompt(prompt, planned=False, phase='topics'):
     return prompt + steps + ('等级、分类照抄原文。'
         '输出紧凑JSON（不缩进、不换行）；facts每项只写fact_id、dimension、record_refs，'
         '不写raw_fields和assertion（系统会补原文）；台账只写有结论的维度，省略的维度宿主补not_checked／模型未判断；'
-        'scope_screen 是宿主按需求范围预分；异议必须写具体理由，未知类别不得宣称无关。'
+        'scope_screen按确认需求预分：outside_scope整药not_applicable；undetermined只是宿主未分类。'
+        '模型明确本药类别且范围外→not_applicable+类别/排除理由，需药师复核，不填dimensions，无需临床依据；'
+        '类别不明→class_confirmation_required+reason（需人工确认药物类别，不计未检查）；仅范围内缺材料→not_checked。'
+        '无相关用药写不适用摘要，不将未找到目标药或其专项依据缺失写为问题。'
         'issues 正文只写结论、触发、解释和建议，不粘贴原文表格、摘录或内部引用标记，出处仅放 fact_ids/basis_refs。'
         '已知缺口保留原因和basis_not_found，不为缩短输出丢弃已形成的结论。')
 
@@ -221,18 +224,24 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
     """Host annotations only. Never manufacture a professional judgement."""
     if result['status'] == 'failed': return result
     report = result['output_object']
-    judged = bool(report['issues'] or any(r['verdict'] in ('no_concern', 'partial_checked') or r['verdict'].startswith('issue:') for r in report['ledger']))
+    judged = bool(report['issues'] or any(r['verdict'] in ('no_concern', 'partial_checked', 'class_confirmation_required') or r['verdict'].startswith('issue:') for r in report['ledger'])
+                  or (report['ledger'] and all(r['verdict'] == 'not_applicable' for r in report['ledger'])))
     rows = {r['entry_id']:r for r in report['ledger']}
     delivered_ids = {e['entry_id'] for p in delivery.medications for e in p.get('items', [])
         if e.get('classification')=='drug' and e.get('source_role') in ('order','discharge_medication')}
     universe = {**{e['entry_id']:e for e in report['ledger_missing_entries']}, **delivery.expected}
     for key,entry in universe.items():
         if key not in rows:
+            from app.services.material_blocks.scope import exemption
             rows[key] = dict(entry_id=key, name=entry.get('name') or entry.get('name_raw') or key,
                 source_role=entry.get('source_role'), verdict='not_checked',
                 reason='未检查：材料未交付' if key not in delivered_ids else '未检查：未完成判断')
+            rows[key].update(exemption({}, entry) or {})
     report['ledger'] = list(rows.values())
     report['ledger_missing_entries'] = []
+    from app.services.material_blocks.scope import summarize
+    summarize(report, delivery)
+    judged = judged or bool(report.get('scope_summary'))
     material_gaps = [dict(block_id=m['block_id'], coverage=m['coverage'], gaps=m['gaps'])
                      for m in materials if m['gaps'] or m['coverage']['pending_count']]
     for material in material_gaps:
@@ -240,7 +249,8 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
             if missing.get('code') == 'required_fact_not_delivered':
                 report['gaps'].append(dict(code='record_evidence_missing', fact_ids=[],
                     detail='必需事实未交付：' + str(missing.get('field') or missing.get('fact_id'))))
-    incomplete = bool(bounded or material_gaps or any(gate.ledger_incomplete(r) for r in rows.values()))
+    incomplete = bool((bounded and (not report.get('scope_summary') or budget.reason in ('cancelled', 'time_cap')))
+                      or (material_gaps and not report.get('scope_summary')) or any(gate.ledger_incomplete(r) for r in rows.values()))
     report['analysis_completion'] = 'not_completed' if not judged else 'partial' if incomplete else 'completed'
     if rows: report['ledger_status'] = 'partial' if any(gate.ledger_incomplete(r) for r in rows.values()) else report['ledger_status']
     report['material_coverage'] = dict(expected_count=len(universe), delivered_count=len(delivered_ids),
@@ -259,6 +269,10 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
     result['audit'].update(analysis_completion=report['analysis_completion'],
         record_evidence_status=report['record_evidence_status'], ledger=report['ledger'], ledger_status=report['ledger_status'],
         ledger_missing_entries=[], material_coverage=report['material_coverage'])
+    result['audit'].update(issues=report['issues'], summary_notes=report.get('summary_notes', []),
+        basis_status=report.get('basis_status', 'not_found'), unreferenced_issue_count=report['unreferenced_issue_count'])
+    if report.get('scope_summary'):
+        result['audit']['scope_summary'] = report['scope_summary']
     result['output'] = gate.render_report(report)
     return result
 
@@ -411,7 +425,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     report_topics_attempts = 0
     kb_candidates = []; kb_omissions = []; actual_kb = []; actual_kb_omissions = []
     repaired_rounds = []
-    with material_connection_scope(conn if planned else None), budget_scope(budget):
+    with material_connection_scope(conn if planned else None, cancelled), budget_scope(budget):
         if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
         from app.services.material_blocks import supplements
         from app.services.material_blocks import medication_batches
@@ -435,6 +449,11 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             if not cancelled(): materials.extend(supplements.prepare(conn, run_id, preparation.budget))
             from app.services.material_blocks.consistency import prepare_checks
             prepare_checks(materials, plan, version_meta)
+            for m in materials:
+                if m['block_id'] == 'record.medications':
+                    for item in m['items']:
+                        if item.get('scope_screen') and item['entry_id'] in delivery.expected:
+                            delivery.expected[item['entry_id']]['scope_screen'] = deepcopy(item['scope_screen'])
             computed_texts = list(preparation.computed_texts)
             prepared_kb = None
             if per_medication and not large and len(preparation.delivery.expected) > 1:
@@ -451,9 +470,14 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             materials = select_materials(materials, prompt, user_input, schemas, budget,
                                          reserve_tokens=schema_tokens)
         if per_medication:
+            if conn is not None and _prepared is None:
+                from app.services.material_blocks.label_catalog import freeze
+                from app.services.material_blocks.transaction import bounded_lock_wait
+                with bounded_lock_wait(conn):
+                    freeze(conn, run_id, context['user_id'], list(delivery.expected.values()))
             if prepared_kb is not None:
                 kb_candidates = prepared_kb
-            elif not large and 'search_skill_kb' in tool_set.executors:
+            elif not large and (conn is not None or 'search_skill_kb' in tool_set.executors):
                 from app.services.material_blocks.label_sections import LabelReader
                 reader = LabelReader(conn,run_id,context['user_id'],registry,checkpoint=budget.remaining) if conn is not None and registry is not None else None
                 kb_candidates = medication_lookup.lookup(materials, tool_set, budget, cancelled, label_reader=reader)
@@ -464,7 +488,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             steps.append(dict(step='material_medication_lookup', host_calls=budget.host_kb_queries,
                 elapsed_seconds=sum(p['elapsed_seconds'] for p in kb_candidates),
                 drugs=[dict(entry_ids=p['entry_ids'], returned_count=len(p['payload']['results']),
-                            error_code=p['payload'].get('error_code'), matched_doc_ids=p.get('matched_doc_ids',[]), reason_codes=p.get('reason_codes',[]),
+                            selection=p.get('selection',{}), error_code=p['payload'].get('error_code'), matched_doc_ids=p.get('matched_doc_ids',[]), reason_codes=p.get('reason_codes',[]),
                             sections=list(dict.fromkeys(h['section_name'] for h in p['payload']['results'] if h.get('section_name')))) for p in kb_candidates]))
         initial_tokens = estimate_tokens({'messages':first_messages(prompt,user_input,materials), 'tools':schemas})
         steps.append(dict(step='material_prefetch', first_input_tokens_estimate=initial_tokens,
@@ -668,7 +692,9 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,status='failed',audit=dict(rejections=[dict(path='report',reason='empty_model_report')]))
                 if raw is not None:
                     if per_medication:
+                        raw = medication_lookup.guard_label_dimensions(raw, kb_candidates, actual_kb)
                         raw = medication_lookup.bind_delivered_facts(raw, delivery)
+                        last_draft = raw
                     checked = validate_report(conn,run_id,raw,registry,
                         medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None,
                         local_review=per_medication)
@@ -831,6 +857,11 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             report['medication_kb_delivery'] = dict(omitted=kb_omissions,
                 delivered=[dict(entry_ids=p['entry_ids'], count=len(p['payload']['results']),
                 sections=[dict(doc_id=h['doc_id'],page_no=h.get('page_no'),section_name=h['section_name'],complete=h.get('section_complete',False)) for h in p['payload']['results'] if h.get('section_name')]) for p in supplemental])
+            for packet in kb_candidates:
+                for code in packet.get('reason_codes', []):
+                    from app.services.material_blocks.label_catalog import REASONS
+                    report['gaps'].append(dict(code='basis_not_found', fact_ids=[], entry_ids=packet['entry_ids'],
+                        detail='精确产品说明书缺口：' + REASONS.get(code, code), reason=code))
             for missing in kb_omissions:
                 names = '、'.join(r['name'] for r in report['ledger'] if r['entry_id'] in missing['entry_ids'])
                 report['gaps'].append(dict(code='basis_not_found', fact_ids=[], entry_ids=missing['entry_ids'],

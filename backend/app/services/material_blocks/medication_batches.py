@@ -52,7 +52,8 @@ def partitions(rows):
         row = pair[0]
         if row.get('classification') != 'drug' or row.get('source_role') not in ('order', 'discharge_medication'):
             continue
-        key = (row.get('name') or row.get('name_raw') or row['entry_id'], row.get('route') or row.get('route_raw'))
+        from app.services.material_blocks.label_catalog import group_key
+        key = group_key(row)
         grouped.setdefault(key, []).append(pair)
     batches, pending = [], []
     for group in grouped.values():
@@ -78,6 +79,8 @@ def merge(results, delivery, materials, budget):
     report = final['output_object']
     for key in ('facts', 'issues', 'ledger', 'gaps'):
         report[key] = []
+    report.pop('scope_summary', None)
+    report['summary_notes'] = []
     facts, issue_keys, gaps, rows = {}, {}, {}, {}
     warnings, audits, checks = [], [], {}
     for batch_no, result in enumerate(results, 1):
@@ -93,6 +96,15 @@ def merge(results, delivery, materials, budget):
             mapping[original['fact_id']] = fid
             facts.setdefault(fid, fact)
         numbering = {}
+        for original in current.get('summary_notes', []):
+            note = deepcopy(original)
+            issue = note['issue']
+            issue['fact_ids'] = [mapping.get(fid, fid) for fid in issue.get('fact_ids', [])]
+            for field in gate.ISSUE_FIELDS:
+                issue[field] = re.sub(r'\{fact:([\w-]+)\}',
+                    lambda m: '{fact:' + mapping.get(m[1], m[1]) + '}', issue.get(field, ''))
+            if note not in report['summary_notes']:
+                report['summary_notes'].append(note)
         for original in current['issues']:
             issue = deepcopy(original)
             issue['fact_ids'] = [mapping.get(fid, fid) for fid in issue['fact_ids']]
@@ -139,6 +151,9 @@ def merge(results, delivery, materials, budget):
         summaries = [r['output_object'].get('label_coverage_summary', {}) for r in results]
         report['label_coverage_summary'] = dict(status='checked', expected_complete=delivery.expected_complete,
             count_unit='medication_entry', advisory_only=True,
+            product_selections=[p for s in summaries for p in s.get('product_selections', [])],
+            reason_counts={code:sum(s.get('reason_counts', {}).get(code, 0) for s in summaries)
+                           for code in {c for s in summaries for c in s.get('reason_counts', {})}},
             **{k:sum(s.get(k, 0) for s in summaries) for k in ('drug_total', 'matched_label', 'dosage_delivered',
                 'no_label', 'budget_not_delivered', 'lookup_unknown', 'dosage_partial')})
     if any('medication_kb_delivery' in r['output_object'] for r in results):
@@ -185,6 +200,7 @@ def run_batches(*, materials, preparation, budget, steps, report_prompt, report_
         delivered = DeliverySet(agent_args['context'])
         delivered.expected = {row['entry_id']: deepcopy(row) for row, _ in pairs}
         delivered.expected_complete = union.expected_complete
+        delivered.scope_universe = union.expected
         delivered.ledger_mode = 'medication_entries'
         prep = Preparation(agent_args['tool_set'].dispatch, child, delivered, plan.get('profiles'),
                            set(agent_args['tool_set'].executors), agent_args['cancelled'])
@@ -210,13 +226,16 @@ def run_batches(*, materials, preparation, budget, steps, report_prompt, report_
                 medication['computed_note'] = global_medications['computed_note']
             from app.services.material_blocks.consistency import prepare_checks
             prepare_checks(batch, plan, agent_args['version_meta'], encounter_medications=global_medications)
+            for item in medication['items']:
+                if item.get('scope_screen'):
+                    delivered.expected[item['entry_id']]['scope_screen'] = deepcopy(item['scope_screen'])
             # Check the actual medicine packet before the old fitter can shed
             # evidence. Oversized groups split, never fail the whole encounter.
             control = dict(instruction=REPORT_INSTRUCTION)
             reserve = estimate_tokens({'response_format': report_format}) - 512 if report_format else 0
             if per_medication:
                 if candidates is None:
-                    if 'search_skill_kb' in agent_args['tool_set'].executors:
+                    if agent_args['conn'] is not None or 'search_skill_kb' in agent_args['tool_set'].executors:
                         from app.services.material_blocks.label_sections import LabelReader
                         reader = LabelReader(agent_args['conn'], agent_args['run_id'], agent_args['context']['user_id'],
                             agent_args['registry'], checkpoint=child.remaining) if agent_args['conn'] is not None and agent_args['registry'] is not None else None

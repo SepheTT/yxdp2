@@ -16,7 +16,7 @@ from app.services import patient_record_medication_tool as med
 from app.services.material_blocks.assembly import DeliverySet, Preparation
 from app.services.material_blocks.run_budget import RunBudget, budget_scope
 from app.services.material_blocks.runtime import run_record_agent
-from app.services.material_blocks.transaction import material_connection_scope
+from app.services.material_blocks.transaction import material_connection_scope, retry_locked
 from app.services.patient_record_output_budget import paginate
 from app.services.tool_runtime import patient_record_tool_catalog as catalog
 from app.services.tool_runtime.registry import RuntimeToolSet
@@ -180,12 +180,46 @@ class MaterialBatchLockPG(unittest.TestCase):
             host.execute("SET LOCAL lock_timeout='5s'")
             before = time.monotonic()
             with self.assertRaisesRegex(RuntimeError, 'PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT'):
-                self.run_synthetic_batches(host)
+                self.run_synthetic_batches(host, started_at=time.monotonic()-898.5)
             self.assertLess(time.monotonic()-before, 3)
             self.assertEqual(host.execute('SELECT 1 AS n').fetchone()['n'], 1)
             self.assertEqual(host.execute('SHOW lock_timeout').fetchone()['lock_timeout'], '5s')
             self.assertEqual(host.execute('SELECT count(*) AS n FROM patient_record_qa_runs '
                 'WHERE general_run_id=%s',(self.run_id,)).fetchone()['n'], 0)
+
+    def test_background_intermittent_lock_retries_real_read_and_gate_without_partial_receipts(self):
+        from app.services.material_blocks.transaction import validate_report
+        for gate_only in (False, True):
+            with self.subTest(gate_only=gate_only), self.connection() as host:
+                held = threading.Event()
+                def background():
+                    with self.connection() as writer:
+                        # Two checkpoint transactions; the first exceeds 1s.
+                        for hold in (1.15, .15):
+                            writer.execute('SELECT version_id FROM encounter_versions WHERE version_id=%s FOR UPDATE', (self.vid,))
+                            held.set()
+                            time.sleep(hold)
+                            writer.commit()
+                            time.sleep(.02)
+                thread = threading.Thread(target=background, daemon=True)
+                thread.start()
+                self.assertTrue(held.wait(2))
+                host.execute("SET LOCAL lock_timeout='5s'")
+                try:
+                    with material_connection_scope(host), budget_scope(RunBudget(limits=dict(max_run_seconds=4))):
+                        if gate_only:
+                            draft = dict(encounter_ref={k:self.context[k] for k in ('encounter_id','version_id')}, facts=[], issues=[], ledger=[], gaps=[])
+                            result = validate_report(host, self.run_id, draft)
+                        else:
+                            result = self.tools(host).dispatch('patient_record_overview', {}).payload
+                    self.assertEqual(result['status'] if gate_only else result['ok'], 'success' if gate_only else True)
+                    count = host.execute('SELECT count(*) AS n FROM patient_record_qa_runs WHERE general_run_id=%s', (self.run_id,)).fetchone()['n']
+                    self.assertEqual(count, 0 if gate_only else 1)
+                    self.assertEqual(host.execute('SHOW lock_timeout').fetchone()['lock_timeout'], '5s')
+                finally:
+                    host.rollback()
+                    thread.join(4)
+                self.assertFalse(thread.is_alive())
 
     def test_existing_progress_callback_can_commit_between_database_operations(self):
         with self.connection() as host:
@@ -197,6 +231,32 @@ class MaterialBatchLockPG(unittest.TestCase):
             self.assertEqual(result['status'], 'success')
             self.assertEqual([len(c) for c in calls], [24,24,12])
             self.assertIn('prepared', phases)
+
+    def test_failed_attempt_receipt_writes_rollback_and_cancel_during_backoff(self):
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel), self.connection() as blocker, self.connection() as host:
+                contexts.start_run_context(blocker, self.run_id, lock=True)
+                probes, attempts = [], []
+                def cancelled():
+                    # Observe attempt failure, then cancel during the backoff.
+                    probes.append(time.monotonic())
+                    return cancel and len(probes) >= 2
+                def operation():
+                    attempts.append(1)
+                    host.execute('INSERT INTO patient_record_qa_runs(qa_run_id,general_run_id,context_json,created_at) VALUES(%s,%s,%s,NOW())',
+                        ('retry-receipt', self.run_id, '{}'))
+                    contexts.start_run_context(host, self.run_id, lock=True)
+                host.execute("SET LOCAL lock_timeout='5s'")
+                before = time.monotonic()
+                with patch('app.services.material_blocks.transaction.LOCK_WAIT_MS', 100), \
+                     material_connection_scope(host, cancelled), budget_scope(RunBudget(limits=dict(max_run_seconds=.45))):
+                    with self.assertRaisesRegex(RuntimeError, '病历正在被系统整理/占用，请稍后重试') as caught:
+                        retry_locked(host, operation)
+                self.assertIn('cancelled' if cancel else 'time_cap', str(caught.exception))
+                self.assertLess(time.monotonic()-before, .35 if cancel else .65)
+                self.assertEqual(len(attempts), 1 if cancel else 2)
+                self.assertEqual(host.execute('SHOW lock_timeout').fetchone()['lock_timeout'], '5s')
+                self.assertEqual(host.execute('SELECT count(*) AS n FROM patient_record_qa_runs WHERE general_run_id=%s', (self.run_id,)).fetchone()['n'], 0)
 
     def test_idle_host_read_keeps_receipts_uncommitted_until_caller_decides(self):
         with self.connection() as host, patch.object(catalog, 'get_conn', self.bounded_connection):
@@ -223,8 +283,10 @@ class MaterialBatchLockPG(unittest.TestCase):
                             conn.execute('UPDATE general_runs SET cancel_requested_at=NOW() WHERE run_id=%s', (self.run_id,))
                 canceller = threading.Thread(target=cancel, daemon=True) if scenario=='cancel' else None
                 def execute(*args, conn, **kwargs):
+                    from app.services.deep_agent_tool_runtime_service import _general_run_cancel_requested
                     entered.set()
                     return self.run_synthetic_batches(conn,
+                        cancelled=lambda: _general_run_cancel_requested(conn, self.run_id),
                         started_at=time.monotonic()-899.8 if scenario=='deadline' else None)[0]
                 with self.connection() as blocker:
                     contexts.start_run_context(blocker, self.run_id, lock=True)

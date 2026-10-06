@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from tests.support.document_source_qualification import mock_current_sources
 import unittest
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch
@@ -472,6 +473,7 @@ class TypedDocumentScopeTests(unittest.TestCase):
 
 class GatewayScopeTests(unittest.TestCase):
     def setUp(self) -> None:
+        mock_current_sources(self)
         self.authoritative_titles: dict[str, str] = {}
 
         def _metadata(_conn, version_scope):
@@ -2815,6 +2817,9 @@ class _DeadlineFakeConnection:
 
 
 class GatewayHardDeadlineTests(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     def test_query_cancel_rolls_back_savepoint_and_records_stage(self) -> None:
         conn = _DeadlineFakeConnection()
         budget = _DeadlineBudget(time.monotonic() + 1.0)
@@ -3298,6 +3303,9 @@ class GatewayHardDeadlineTests(unittest.TestCase):
 
 
 class GatewayExactEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     @patch("app.services.document_retrieval_gateway.fetch_all")
     def test_approved_derived_fetch_uses_lifecycle_identity_without_projection(
         self, fetch_rows: MagicMock
@@ -3370,6 +3378,9 @@ class GatewayExactEvidenceTests(unittest.TestCase):
 
 
 class HybridLifecycleScopeTests(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote", return_value=[])
     @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts", return_value=[])
     def test_pg_and_qdrant_receive_same_exact_lifecycle_tuple(
@@ -3394,6 +3405,9 @@ class HybridLifecycleScopeTests(unittest.TestCase):
 
 
 class LinearRagProjectionTests(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     def test_canonical_builder_requires_projection(self) -> None:
         from app.retrieval.linearrag.trigraph_builder import build_trigraph_for_document
 
@@ -3625,6 +3639,9 @@ class LinearRagProjectionTests(unittest.TestCase):
 
 
 class AgentRunFrozenScopeTests(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     @staticmethod
     def _document(document_id: str) -> dict[str, object]:
         return {

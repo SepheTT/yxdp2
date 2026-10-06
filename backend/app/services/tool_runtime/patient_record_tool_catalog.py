@@ -173,7 +173,7 @@ def tool_catalog(names=PATIENT_RECORD_TOOL_NAMES):
             def execute(args):
                 # Persisted host binding and live actor, never metadata supplied by the model.
                 from app.services.patient_record_run_context import start_run_context
-                from app.services.material_blocks.transaction import HOST_CONNECTION, bounded_lock_wait
+                from app.services.material_blocks.transaction import HOST_CONNECTION, retry_locked
                 host = HOST_CONNECTION.get()
                 if host is not None and tool.executor is _execute_read:
                     if host is not dispatch_ctx.host_conn:
@@ -182,11 +182,12 @@ def tool_catalog(names=PATIENT_RECORD_TOOL_NAMES):
                     # thread. Keep FOR UPDATE + receipt writes on that same
                     # connection; a second writer waits on our earlier gate.
                     # The caller alone owns commit/rollback.
-                    with bounded_lock_wait(host):
+                    def read():
                         context,_,_=start_run_context(host,run_ctx.run_id)
                         if context['user_id']!=run_ctx.user_id:
                             raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
                         return ToolDispatchResult({'ok':True,**execute_general_tool(host,run_ctx.run_id,tool.name,args)})
+                    return retry_locked(host, read)
                 with get_conn() as conn:
                     context,_,_=start_run_context(conn,run_ctx.run_id)
                     if context['user_id']!=run_ctx.user_id:

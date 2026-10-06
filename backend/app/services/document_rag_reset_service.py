@@ -125,7 +125,7 @@ DEPENDENCY_REGISTRY: tuple[dict[str, Any], ...] = (
     # Identity events follow their uploaded source; replacement pointers are
     # explicit source references, never patient-record or derived knowledge.
     _spec("kb_documents.identity_events", storage="postgres_fk", owner="kb_document_identity_events", fields=("doc_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
-    _spec("kb_documents.replacement_pointer", storage="postgres_fk", owner="kb_documents", fields=("replaced_by_doc_id",), target=("kb_documents", "doc_id"), action="clear_pointer_before_delete", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("kb_documents.replacement_pointer", storage="postgres_fk", owner="kb_documents", fields=("replaced_by_doc_id", "replacement_target_doc_id"), target=("kb_documents", "doc_id"), action="clear_pointer_before_delete", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("kb_documents.skill_kb_bindings", storage="postgres_fk", owner="skill_kb_bindings", fields=("doc_id",), target=("kb_documents", "doc_id"), action="delete_binding", resolver="explicit_rebind", restore_source="postgres_snapshot"),
     _spec("kb_documents.rule_collections", storage="postgres_fk", owner="rule_collections", fields=("asset_doc_id",), target=("kb_documents", "doc_id"), action="block_or_rebind", resolver="republished_rule_asset", restore_source="postgres_snapshot"),
     _spec("kb_documents.rule_asset_sources", storage="postgres_fk", owner="rule_asset_sources", fields=("kb_doc_id",), target=("kb_documents", "doc_id"), action="escrow_then_block_or_rebind", resolver="active_evidence_or_escrow", restore_source="postgres_snapshot"),

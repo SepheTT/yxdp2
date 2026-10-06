@@ -93,7 +93,7 @@ def report_prompt(context):
         '指南中的数字、日期必须引用 basis_refs，且来自本运行实际返回的 KB 段落。'
         'fact_ids 必须列出全部患者事实引用。无依据用空 basis_refs。'
         '问题按数组顺序编号 I1、I2…（可选 issue_id 必须等于该编号）。'
-        'ledger 每个实际交付的医嘱/出院带药 drug entry_id 恰好一行，verdict 为 no_concern、issue:I1、partial_checked、not_checked 或 not_applicable。'
+        'ledger 每个实际交付的医嘱/出院带药 drug entry_id 恰好一行，verdict 为 no_concern、issue:I1、partial_checked、not_checked、not_applicable 或 class_confirmation_required。'
         '逐维度检查时只写有结论的维度，每项 verdict 为 checked、issue:Ix、not_applicable、not_checked，reason 非空。'
         '允许的维度键：' + ','.join(MEDICATION_CHECKS) + '。'
         '省略的维度宿主补 not_checked／模型未判断；已知事实/依据缺口仍写 not_checked 和原因。'
@@ -101,7 +101,8 @@ def report_prompt(context):
         '各维度独立，缺某维度的事实或依据仅阻断依赖它的检查，不阻断其余可判维度。'
         'not_checked 如因缺依据，加 basis_not_found 写缺哪类资料（如儿童剂量），宿主按药品汇总公开缺口；缺事实不标缺依据。'
         '药级 verdict 由宿主汇总：问题优先；全适用维度已查无问题为 no_concern；部分已查为 partial_checked；全部未查为 not_checked。'
-        '整药 not_applicable 不填 dimensions，必须有 category_code（solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant/outside_requirement）及非空reason（建议简短），不计已检查或未检查。'
+        '整药not_applicable不填dimensions，category_code必填：solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant/outside_requirement；reason说明类别及排除理由，不计已查/未查。'
+        'undetermined仅为宿主未分类：模型判范围外写not_applicable，无需KB临床条款；类别确实不明写class_confirmation_required+reason，单列需人工确认药物类别，不填dimensions/category_code，不计未检查。范围内缺事实/依据仍not_checked。'
         'no_concern 的 reason 必须非空，说明已检查项；未完成的维度用 not_checked 并说明原因。不要编造 entry_id 或问题编号。'
         'raw_fields 字段名仅为英文标识符；dimension 可选：' + ','.join(DIMENSIONS) + '。'
         '补充病人资料 refs 使用交付的 sup_ 回执，facts 来源由宿主标为 supplemental_patient_data；参考附件只能进 basis_refs。'
@@ -324,6 +325,12 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
 def render_report(report):
     lines = ['病历分析报告', '临床状态：待药师审核',
              '病历引用状态：' + report['record_evidence_status']]
+    if report.get('scope_summary'):
+        lines.append('需求范围结论：' + report['scope_summary']['text'])
+    for note in report.get('summary_notes', []):
+        from app.services.patient_record_report_presentation import issue_fields
+        fields = issue_fields(report, note['issue'])
+        lines.append('摘要说明（无对象可查，不计问题）：' + '；'.join(fields[k] for k in ISSUE_FIELDS if fields[k]))
     if 'removed_issue_count' in report:
         lines.extend('信息缺口：' + gap['detail'] for gap in report['gaps']
                      if gap.get('code') == 'coverage_incomplete'
@@ -369,7 +376,7 @@ def render_report(report):
     for entry in report.get('ledger_missing_entries', []):
         lines.append(f"【缺失台账】{entry['name']}（{entry['entry_id']}）")
     for row in report.get('ledger', []):
-        if row['verdict'] == 'not_applicable': continue
+        if row['verdict'] in ('not_applicable', 'class_confirmation_required'): continue
         verdict = {'no_concern': '未见可疑', 'not_checked': '未检查', 'partial_checked': '部分检查'}.get(row['verdict'], '见问题 ' + row['verdict'][6:])
         lines.append(f"{row['name']}：{verdict}；{row['reason']}")
         for key, dimension in row.get('dimensions', {}).items():
@@ -381,6 +388,11 @@ def render_report(report):
         lines.append('不适用（溶媒/造影剂等）')
         for row in exempt:
             lines.append(f"{row['name']}：不适用；{row['reason']}")
+    pending = [row for row in report.get('ledger', []) if row['verdict'] == 'class_confirmation_required']
+    if pending:
+        lines.append(f'需人工确认药物类别（{len(pending)} 项，不计未检查）')
+        for row in pending:
+            lines.append(f"{row['name']}：需人工确认药物类别；{row['reason']}")
     for gap in report['gaps']:
         lines.append('信息缺口：' + gap.get('detail', gap['code']))
     return '\n\n'.join(lines)
@@ -443,6 +455,7 @@ def ledger_shape_diagnostics(rows):
 
 def _validate_ledger(report, draft, deliveries, run_id, context, audit):
     """Use host tool envelopes delivered to the model, never model coverage claims."""
+    from app.services.material_blocks.scope import exemption, decision
     rows = draft.get('ledger', [])
     audit['ledger_shape_diagnostics'] = ledger_shape_diagnostics(rows)
     if audit['ledger_shape_diagnostics']:
@@ -476,13 +489,18 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
         errors = []
         if entry_id not in entries: errors.append('unknown_entry_id')
         if entry_id in seen: errors.append('duplicate_entry_id')
+        exempt = decision(row, entries.get(entry_id, {}))
+        if exempt:
+            row.pop('dimensions', None)
+            row.update(exempt)
+            verdict = row['verdict']
         if row.get('category_code') == 'outside_requirement' and not entries.get(entry_id, {}).get('scope_screen'):
             errors.append('outside_requirement_without_host_rule')
         if verdict == 'not_applicable' and entry_id in entries and entries[entry_id].get('scope_screen'):
             screen = entries[entry_id]['scope_screen']
-            if screen['status'] != 'outside_scope':
+            if screen['status'] != 'outside_scope' and not exempt:
                 errors.append('not_applicable_scope_unconfirmed')
-            else:
+            elif screen['status'] == 'outside_scope':
                 row['category_code'] = screen['category_code']
                 row['reason'] = screen['reason']
         if verdict == 'not_applicable':
@@ -492,6 +510,8 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
                 row['reason'] = row['reason'].strip()[:100] + '（已截断）'
         elif 'category_code' in row:
             errors.append('category_code_not_applicable_only')
+        if verdict == 'class_confirmation_required' and not exempt:
+            errors.append('class_confirmation_scope_unconfirmed')
         if 'dimensions' in row:
             if verdict == 'not_applicable':
                 errors.append('whole_drug_exemption_with_dimensions')
@@ -515,7 +535,7 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
             row['reason'] = '；'.join(f"{MEDICATION_CHECKS[k]}：{d['reason']}" for k, d in dimensions.items())
         elif verdict == 'partial_checked':
             errors.append('partial_checked_dimensions_required')
-        if verdict not in ('no_concern', 'not_checked', 'not_applicable', 'partial_checked'):
+        if verdict not in ('no_concern', 'not_checked', 'not_applicable', 'partial_checked', 'class_confirmation_required'):
             if not verdict.startswith('issue:'): errors.append('invalid_verdict')
             elif verdict[6:] not in issue_ids: errors.append('issue_not_found')
             elif next(i for i in report['issues'] if i['issue_id'] == verdict[6:])['record_evidence_status'] == 'blocked':
@@ -531,7 +551,11 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
         host = {'entry_id': entry_id, 'name': entry.get('name') or entry.get('name_raw') or entry_id,
                 'source_role': entry['source_role']}
         if entry_id not in seen:
-            report['ledger_missing_entries'].append(host)
+            exempt = exemption({}, entry)
+            if exempt:
+                report['ledger'].append({**host, **exempt})
+            else:
+                report['ledger_missing_entries'].append(host)
             continue
         row = dict(seen[entry_id])
         if entry_id in invalid:

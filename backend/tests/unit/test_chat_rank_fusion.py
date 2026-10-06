@@ -1,3 +1,4 @@
+from tests.support.document_source_qualification import mock_current_sources
 import copy
 import time
 import unittest
@@ -10,6 +11,9 @@ from backend.tests.unit.test_document_grounded_dual_layer_rag import AUTH, _bund
 
 
 class ChatRankFusionTests(unittest.TestCase):
+    def setUp(self):
+        mock_current_sources(self)
+
     def channels(self):
         lexical = [{"chunk_id": f"noise-{i}", "doc_id": "noise", "text": "泛词",
                     "_lexical_score": 0.8-i/1000} for i in range(120)]

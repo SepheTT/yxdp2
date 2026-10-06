@@ -243,7 +243,7 @@ class ReverseGatewayFixedTests(unittest.TestCase):
     def test_reverse_uses_exact_scope_nearest_order_then_full_identity_hydration(self):
         from app.services import document_retrieval_gateway as gateway
         exact = _scope().canonical_scopes[0]
-        resolved = SimpleNamespace(_seal=gateway._RESOLVED_SCOPE_SEAL, canonical_scopes=(exact,))
+        resolved = SimpleNamespace(_seal=gateway._RESOLVED_SCOPE_SEAL, canonical_scopes=(exact,), _historical_doc_ids=frozenset())
         with patch.object(gateway, "fetch_all", return_value=[
             {"kb_chunk_id": "a", "chunk_order": 190}, {"kb_chunk_id": "z", "chunk_order": 180},
         ]) as sql, patch.object(gateway, "fetch_evidence", return_value=[

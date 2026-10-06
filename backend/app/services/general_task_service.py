@@ -155,6 +155,7 @@ _EXTERNAL_FACADE_RUNTIME_ORIGIN = "external_facade"
 EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST = frozenset(
     {
         "kb_scope",
+        "label_catalog_scope",
         "data_source_scope",
         "rule_scope",
         "skill_run_context",
@@ -991,6 +992,7 @@ def _create_general_task_internal(
     }
 
     task_options = dict(payload.get("options") or {})
+    task_options.pop("label_catalog_scope", None)
     task_options["_match_method"] = skill_match_method
     from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
 
@@ -1513,6 +1515,8 @@ def run_skill_sync(
             raise ValueError(reason)
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
+    if options_override is not None and not frozen_encounter_run_id:
+        options_override.pop("label_catalog_scope", None)
     explicit_kb_scope = _extract_explicit_kb_scope(options_override)
     explicit_data_source_scope = _extract_explicit_data_source_scope(options_override)
     if _contains_case_context_snapshot_key(options_override):
