@@ -33,14 +33,14 @@ KB_FIELDS = ('source_ref', 'doc_title', 'title', 'document_name', 'page_no', 'pa
 TOPICS_INSTRUCTION = ('第一步：先看材料，列出写报告需要查的指南或说明书主题，最多{n}个，每个写成“问题主题 + 关键概念”的短句'
     '（如“头孢噻肟 儿童 剂量”），不放患者信息。只输出JSON：{{"kb_queries":["…"]}}；不需要查就输出{{"kb_queries":[]}}。')
 TOPICS_DONE = ('指南已经查好，就在上面的looked_up_guidelines里，不能再查。现在只输出最终宿主报告JSON'
-    '（encounter_ref/facts/issues/ledger/gaps），不要再输出kb_queries。')
+    '（encounter_ref/facts/issues/notes/ledger/gaps），不要再输出kb_queries。')
 # After a broken report the model tended to answer with its topic list again.
 FORMAT_REPAIR = ('上一稿未通过宿主格式校验。errors 给出具体 path 和 rule，逐项修正字段、维度或枚举，保留已有结论。'
     '指南已经查好，不能再查，不要输出kb_queries。现在重新输出完整的最终宿主报告JSON（紧凑、不缩进）。')
-REPORT_INSTRUCTION = ('第二步：根据上面的材料和查到的指南片段，直接输出最终宿主报告JSON（encounter_ref/facts/issues/ledger/gaps）；'
+REPORT_INSTRUCTION = ('第二步：根据上面的材料和查到的指南片段，直接输出最终宿主报告JSON（encounter_ref/facts/issues/notes/ledger/gaps）；'
     '各检查维度独立给结论，查不到依据仅将该维度写not_checked并标basis_not_found，保留其他已查结论；部分检查的药写partial_checked。')
 FINAL_INSTRUCTION = ('补充次数已用完。只根据上面已交付的材料，直接输出最终宿主报告JSON'
-    '（encounter_ref/facts/issues/ledger/gaps），不要再请求补充；保留各维度已查结论，未查维度说明原因，部分检查的药写partial_checked。')
+    '（encounter_ref/facts/issues/notes/ledger/gaps），不要再请求补充；保留各维度已查结论，未查维度说明原因，部分检查的药写partial_checked。')
 
 
 def strip_code_fence(content):
@@ -62,10 +62,9 @@ def judgement_prompt(prompt, planned=False, phase='topics'):
     return prompt + steps + ('等级、分类照抄原文。'
         '输出紧凑JSON（不缩进、不换行）；facts每项只写fact_id、dimension、record_refs，'
         '不写raw_fields和assertion（系统会补原文）；台账只写有结论的维度，省略的维度宿主补not_checked／模型未判断；'
-        'scope_screen按确认需求预分：outside_scope整药not_applicable；undetermined只是宿主未分类。'
-        '模型明确本药类别且范围外→not_applicable+类别/排除理由，需药师复核，不填dimensions，无需临床依据；'
-        '类别不明→class_confirmation_required+reason（需人工确认药物类别，不计未检查）；仅范围内缺材料→not_checked。'
-        '无相关用药写不适用摘要，不将未找到目标药或其专项依据缺失写为问题。'
+        '系统词典未确定类别关系的药行独立填写drug_classification（known及明确类别、是否属于该药行requirement的in_requirement=yes/no；或unknown及空类别）；'
+        '药级不适用／需人工确认由宿主决定。词典缺项不表示你不认识该药；范围内须正常检查。'
+        '无目标药、无法检查及范围解释写notes:[{text,fact_ids?}]；issues仅写真实用药问题，有指征却漏用仍写issues。'
         'issues 正文只写结论、触发、解释和建议，不粘贴原文表格、摘录或内部引用标记，出处仅放 fact_ids/basis_refs。'
         '已知缺口保留原因和basis_not_found，不为缩短输出丢弃已形成的结论。')
 
@@ -407,6 +406,13 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                         (report_format, topics_format) if fmt), default=0)
     report_prompt = judgement_prompt(report_base_prompt, planned=True, phase='report') if planned else None
     prompt = judgement_prompt(prompt, planned=planned)
+    from app.services.material_blocks.scope import requirements, scope_classes
+    if not scope_classes(requirements(version_meta)):
+        # The new class assessment is only needed for a class-limited check.
+        # Other material-block templates retain their report input budget.
+        prompt = prompt.replace(gate.classification_prompt(), '')
+        if report_prompt is not None:
+            report_prompt = report_prompt.replace(gate.classification_prompt(), '')
     if plan:
         from app.services.material_blocks.registry import BLOCKS
         notes = ''.join(dict.fromkeys(BLOCKS[d['block']].model_note for d in plan['blocks'] if BLOCKS[d['block']].model_note))

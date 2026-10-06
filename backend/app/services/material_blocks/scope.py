@@ -248,9 +248,87 @@ def exemption(row, host):
     return None
 
 
+def classification_vocabulary():
+    """Model-facing names from the same class assets used by relation()."""
+    return {c: words[0] for c, words in LABELS.items()}
+
+
+def _structured_decision(row, scope):
+    classification = row['drug_classification']
+    # Invalid new data must not fall back to interpreting a legacy reason.
+    if not isinstance(classification, dict):
+        classification = {}
+    target = scope.get('scope_classes') or []
+    names = classification.get('classes') or []
+    classes = set()
+    vocabulary = set(LABELS) | set(PARENTS) | set(PARENTS.values()) | set(HEADINGS.values())
+    mapped = classification.get('status') == 'known' and isinstance(names, list) and bool(names)
+    for name in names if isinstance(names, list) else []:
+        if not isinstance(name, str) or not name.strip():
+            mapped = False
+            continue
+        # No drug-name dictionary or inference from free-text reason. The
+        # existing assertion parser accepts class labels with suffixes, e.g.
+        # 钙补充剂, while canonical IDs also cover the existing parent classes.
+        resolved = {name} if name in vocabulary else declared_classes('本药为' + name)
+        if name not in vocabulary:
+            # A compound label must retain every recognised class, including
+            # a target named after an alternative (中成药及抗菌药物).
+            resolved |= {c for c, words in LABELS.items() if any(_has(name, w) for w in words)}
+        if not resolved:
+            mapped = False
+        classes.update(resolved)
+    status = scope.get('status')
+    # Any positive match protects the target even if another class is absent
+    # from our partial vocabulary. Literal requirements use their own name.
+    target_match = bool(target) and (relation(classes, target) == 'in_scope' or any(
+        _has(name, label) for name in names if isinstance(name, str)
+        for c in target for label in class_labels(c)))
+    answer = classification.get('in_requirement')
+    if status == 'in_scope' or target_match:
+        resolved_relation = 'in_scope'
+    elif target and classification.get('status') == 'known' and answer in ('yes', 'no'):
+        resolved_relation = 'in_scope' if answer == 'yes' else 'outside_scope'
+    elif mapped and target and not any(c.startswith('literal:') for c in target):
+        # Compatibility for classifications produced before in_requirement.
+        resolved_relation = relation(classes, target)
+    else:
+        resolved_relation = 'undetermined'
+    metadata = dict(source='model_classification', requirement=scope.get('requirement'),
+        requirement_hash=scope.get('requirement_hash'), drug_classes=sorted(classes),
+        relation=resolved_relation, pharmacist_review_required=True)
+    if answer is not None:
+        metadata['in_requirement'] = answer
+    dimensions = row.get('dimensions') if isinstance(row.get('dimensions'), dict) else {}
+    clinically_judged = str(row.get('verdict', '')).startswith('issue:') or any(
+        isinstance(d, dict) and (d.get('verdict') == 'checked' or str(d.get('verdict', '')).startswith('issue:'))
+        for d in dimensions.values())
+    reason = row.get('reason') or '模型未说明检查原因'
+    metadata['reason'] = reason
+    if status == 'outside_scope' and resolved_relation != 'in_scope' and not clinically_judged:
+        return exemption({}, dict(scope_screen=scope))
+    if resolved_relation == 'outside_scope' and not clinically_judged:
+        return dict(verdict='not_applicable', category_code='outside_requirement',
+            reason='模型判断类别：' + '、'.join(names) + '；不属于本次需求范围。' + reason, scope_decision=metadata)
+    if (classification.get('status') == 'unknown' and names == [] and status == 'undetermined'
+            and target and not clinically_judged):
+        return dict(verdict='class_confirmation_required', reason=reason, scope_decision=metadata)
+    # Known in-scope / unmappable classes proceed through the normal clinical
+    # gate. A missing class mapping is not a declaration of an unknown drug.
+    verdict = row.get('verdict', 'not_checked')
+    if verdict in ('not_applicable', 'class_confirmation_required') or (
+            resolved_relation != 'in_scope' and not clinically_judged):
+        verdict = 'not_checked'
+        reason = ('类别属于需求范围，仍须完成正常检查；' if resolved_relation == 'in_scope'
+                  else '类别与需求范围的关系未确认，仍须检查；') + reason
+    return dict(verdict=verdict, reason=reason, scope_decision=metadata)
+
+
 def decision(row, host):
     """Scope judgement precedes clinical checking; unknown class is separate."""
     scope = host.get('scope_screen') or {}
+    if 'drug_classification' in row:
+        return _structured_decision(row, scope)
     classification = classify_unchecked_reason(row)
     if (scope.get('status') == 'undetermined' and row.get('verdict') == 'not_checked'
             and (classification['category'] == 'material_missing'
@@ -328,72 +406,11 @@ def classify_unchecked_reason(row):
     return dict(category='unknown', rule='no_explicit_scope_cause')
 
 
-def _no_object_issue(issue, targets):
-    """Positive no-object/dependent-check propositions, not a blacklist."""
-    problem = issue.get('problem', '')
-    text = ' '.join(issue.get(k, '') for k in ('problem', 'trigger', 'reasoning'))
-    if re.search(r'应(?:当)?(?:使用|给予)|漏用|有.{0,6}指征|未予预防|遗漏.{0,6}预防', text):
-        return None  # Actual treatment obligations/compound clinical allegations.
-    for clause in re.findall(r'(?:但|然而)([^。；\n]+)', problem):
-        if not re.search(r'已交付.{0,12}(?:清单|材料).{0,8}(?:仅含|仅有|未包含)', clause):
-            return None  # Only an explicit delivered-list explanation is harmless.
-    absence = any(re.search(r'(?:未(?:能识别|使用|记录|标明|识别|找到|发现|见|提供|检出|包含)(?:到)?|没有|无(?!法))'
-                            r'(?:任何|相关|出|本次住院|本次|围手术期|使用的|应用的|使用|的|\s)*' + re.escape(w), problem, re.I)
-                  for c in targets for w in class_labels(c))
-    if absence:
-        return dict(category='no_object', rule='explicit_target_absence')
-    # A missing dependency is explanatory only when there is no medication to
-    # which this check can apply. Other patient-data/diagnosis problems stay put.
-    dependencies = (
-        (r'体重|年龄', r'剂量|单次用量'),
-        (r'切皮时间|手术(?:关键)?时间(?:信息)?|给药时间', r'(?:给药|用药)时机|术中追加|疗程'),
-        (r'切口类型|切口类别', r'预防用药|适应证|疗程'),
-    )
-    for field, check in dependencies:
-        gap = re.search(r'(?:' + field + r').{0,16}(?:未.{0,8}(?:记录|提供|明确)|缺失)'
-                        r'|(?:未提供|缺少|缺失).{0,8}(?:' + field + r')', problem)
-        if gap and re.search(check, text) and re.search(r'无法|不能|缺少|缺乏', text):
-            return dict(category='no_object_dependency', rule='medication_check_dependency',
-                check_types=sorted(set(re.findall(check, text))))
-    return None
-
-
-def _issue_drug_entries(issue, report, universe):
-    """Resolve drug facts exactly; None means a binding remains ambiguous."""
-    ids = set(issue.get('fact_ids', []))
-    from app.services.patient_record_result_contract import TOKEN, ISSUE_FIELDS
-    ids.update(m[2] for field in ISSUE_FIELDS for m in TOKEN.finditer(issue.get(field, '')) if m[1] == 'fact')
-    def entries(fid):
-        return {key for key in universe if fid in (key, 'm_' + key)
-                or re.fullmatch(r'b[1-9][0-9]*_m_' + re.escape(key), fid)}
-    linked = {key for fid in ids for key in entries(fid)}
-    facts = {f['fact_id']: f for f in report.get('facts', [])}
-    # An unknown fact binding cannot establish that no drug was referenced.
-    if any(fid not in facts and not entries(fid) for fid in ids):
-        return None
-    for fid in ids & set(facts):
-        fact = facts[fid]
-        associated = entries(fid)
-        values = fact.get('raw_fields', {})
-        fields = ('name', 'drug', 'drug_name', 'medication', 'medication_name')
-        for key, entry in universe.items():
-            if any(values.get(field) in (entry.get('name'), entry.get('name_raw'))
-                   for field in fields if values.get(field)):
-                associated.add(key)
-        if any(values.get(field) and not any(values[field] in (e.get('name'), e.get('name_raw'))
-               for e in universe.values()) for field in fields[1:]):
-            return None
-        if fact.get('dimension') in ('medication', 'medication_order', 'discharge_medication') and not associated:
-            return None
-        linked.update(associated)
-    return linked
-
-
 def summarize(report, delivery):
     """Conclude N/A only after the entire frozen ledger has scope decisions.
 
-    Absence is explanatory text, never a medication problem. Actual allegations
-    of an omitted indicated treatment remain issues for pharmacist review.
+    Issues and explicit notes retain the model's structural classification.
+    This function only summarizes the frozen medication ledger.
     """
     universe = getattr(delivery, 'scope_universe', delivery.expected)
     rows = report['ledger']
@@ -409,27 +426,6 @@ def summarize(report, delivery):
     targets = {c for e in universe.values() for c in (e.get('scope_screen') or {}).get('scope_classes', [])}
     if not targets:
         return
-    removed, kept = [], []
-    for issue in report['issues']:
-        classification = _no_object_issue(issue, targets)
-        linked = _issue_drug_entries(issue, report, universe)
-        if classification and linked is not None and not (linked & in_scope):
-            removed.append(dict(issue=issue, reason_classification=classification,
-                host_in_scope_count=0, referenced_drug_entry_ids=sorted(linked)))
-        else:
-            kept.append(issue)
-    numbering = {i['issue_id']: f'I{n+1}' for n, i in enumerate(kept)}
-    report['issues'] = [{**i, 'issue_id': f'I{n+1}'} for n, i in enumerate(kept)]
-    for row in rows:
-        for value in [row, *row.get('dimensions', {}).values()]:
-            state = value.get('verdict', '')
-            if state.startswith('issue:') and state[6:] in numbering:
-                value['verdict'] = 'issue:' + numbering[state[6:]]
-            if value.get('reason'):
-                value['reason'] = re.sub(r'\bI[1-9][0-9]*\b',
-                    lambda m: numbering.get(m[0], m[0]), value['reason'])
-    notes = report.setdefault('summary_notes', []) if removed else report.get('summary_notes', [])
-    notes.extend(n for n in removed if n not in notes)
     if all(r['verdict'] in ('not_applicable', 'class_confirmation_required') for r in rows):
         pending = sum(r['verdict'] == 'class_confirmation_required' for r in rows)
         report['scope_summary'] = dict(status='class_confirmation_required' if pending else 'not_applicable',
@@ -437,10 +433,7 @@ def summarize(report, delivery):
                   '若下列待确认药物属于抗菌药物/需求范围，需重新检查') if pending else '无相关用药/不适用',
             scope_classes=sorted(targets), count=len(rows), in_scope_count=0,
             class_confirmation_entry_ids=[r['entry_id'] for r in rows if r['verdict'] == 'class_confirmation_required'],
-            class_confirmation_count=pending, absence_issue_count=len(notes),
+            class_confirmation_count=pending,
             pharmacist_review_required=bool(pending) or any(r.get('scope_decision', {}).get('pharmacist_review_required') for r in rows))
     else:
         report.pop('scope_summary', None)
-    report['unreferenced_issue_count'] = sum(i.get('prose_check') == 'unreferenced_mentions' for i in kept)
-    statuses = {i.get('basis_status', 'not_found') for i in kept}
-    report['basis_status'] = 'unverified' if 'unverified' in statuses or len(statuses) > 1 else next(iter(statuses), 'not_found')

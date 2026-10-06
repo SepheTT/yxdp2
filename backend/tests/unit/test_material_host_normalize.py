@@ -76,138 +76,51 @@ class CategoryNormalization(unittest.TestCase):
         self.assertNotEqual(report['analysis_completion'], 'completed')
 
 
-class NoObjectNormalization(unittest.TestCase):
+class ScopeSummary(unittest.TestCase):
     def setUp(self):
         self.delivery = DeliverySet({})
         self.entry = dict(entry_id='a', name='新药片', classification='drug', source_role='order',
             scope_screen=screen('新药片', '抗菌药物检查'))
         self.delivery.expected = {'a': self.entry}
         self.report = dict(ledger=[dict(entry_id='a', verdict='class_confirmation_required')],
-            facts=[dict(fact_id='patient', dimension='patient_basics', record_refs=[])],
-            issues=[], unreferenced_issue_count=0)
+            facts=[], issues=[], unreferenced_issue_count=0)
 
-    def issue(self, problem, ids=()):
-        return dict(issue_id='I1', problem=problem, trigger='', reasoning='', recommendation='请药师核对',
-            fact_ids=list(ids), basis_refs=[], prose_check='verified', record_evidence_status='verified', basis_status='not_found')
-
-    def test_zero_in_scope_moves_absence_and_dependent_gap_to_summary_without_losing_content(self):
-        originals = [self.issue('未包含任何抗菌药物医嘱，检查无法开展'),
-            self.issue('体重未记录，无法按体重核对儿童单次剂量', ['patient'])]
-        self.report['issues'] = deepcopy(originals)
-        summarize(self.report, self.delivery)
-        self.assertEqual(self.report['issues'], [])
-        self.assertEqual([n['issue'] for n in self.report['summary_notes']], originals)
-        self.assertEqual(self.report['scope_summary']['in_scope_count'], 0)
-        self.assertEqual(self.report['scope_summary']['status'], 'class_confirmation_required')
-        summarize(self.report, self.delivery)
-        self.assertEqual(len(self.report['summary_notes']), 2)
-
-    def test_in_scope_anywhere_in_encounter_disables_normalization(self):
-        self.delivery.scope_universe = {'a': self.entry, 'b': dict(entry_id='b', scope_screen=screen('头孢曲松', '抗菌药物'))}
-        self.report['issues'] = [self.issue('未包含任何抗菌药物医嘱，无法检查')]
-        old = deepcopy(self.report)
-        summarize(self.report, self.delivery)
-        self.assertEqual(self.report, old)
-
-    def test_medication_fact_or_ledger_issue_and_indicated_omission_are_preserved(self):
-        for issue in (self.issue('体重未记录，无法核对儿童单次剂量', ['m_unknown']),
-                      self.issue('未使用抗菌药物，有预防用药指征，应给予预防治疗'),
-                      self.issue('血红蛋白未记录，无法检查贫血'),
-                      self.issue('检查无法开展'),
-                      self.issue('无法判断是否需要抗菌药物'),
-                      self.issue('无感染指征，抗菌药物预防需求待评估'),
-                      self.issue('未包含任何抗菌药物医嘱，但患者术后伤口感染')):
-            with self.subTest(problem=issue['problem']):
-                self.report['issues'] = [issue]
+    def test_legacy_issues_are_never_classified_or_renumbered_by_prose(self):
+        for problem in ('未包含任何抗菌药物医嘱，检查无法开展',
+                        '病历未记录体重，儿童患者按体重核对单次剂量无法执行。',
+                        '未使用抗菌药物，有预防用药指征，应给予预防治疗'):
+            with self.subTest(problem=problem):
+                issue = dict(issue_id='I2', problem=problem, fact_ids=['unbound_medication_fact'])
+                self.report['issues'] = [deepcopy(issue)]
                 summarize(self.report, self.delivery)
                 self.assertEqual(self.report['issues'], [issue])
-        self.report['issues'] = [self.issue('未包含任何抗菌药物医嘱，无法检查')]
-        self.report['ledger'][0]['verdict'] = 'issue:I1'
+                self.assertNotIn('summary_notes', self.report)
+
+    def test_explicit_notes_and_issues_stay_separate(self):
+        self.report['summary_notes'] = [dict(text='体重缺失，无法核对剂量')]
+        self.report['issues'] = [dict(issue_id='I1', problem='有指征却漏用')]
+        original = deepcopy(self.report)
         summarize(self.report, self.delivery)
-        self.assertEqual(len(self.report['issues']), 1)
+        summarize(self.report, self.delivery)
+        for key in ('issues', 'summary_notes'):
+            self.assertEqual(self.report[key], original[key])
+        self.assertEqual(self.report['scope_summary']['in_scope_count'], 0)
 
     def test_incomplete_frozen_universe_cannot_claim_absence(self):
         self.delivery.expected_complete = False
-        self.report['issues'] = [self.issue('未包含任何抗菌药物医嘱，无法检查')]
-        old = deepcopy(self.report)
         summarize(self.report, self.delivery)
-        self.assertEqual(self.report, old)
+        self.assertNotIn('scope_summary', self.report)
 
-    def test_numbering_and_status_follow_remaining_issues(self):
-        removed = self.issue('未包含任何抗菌药物医嘱，无法检查')
-        kept = self.issue('漏用有指征的抗菌药物')
-        kept.update(issue_id='I2', basis_status='unverified')
-        self.report.update(issues=[removed, kept], basis_status='not_found')
-        self.report['ledger'][0].update(reason='见 I2')
+    def test_in_scope_or_clinical_judgements_prevent_absence_claim(self):
+        self.delivery.scope_universe = {'a': self.entry, 'b': dict(entry_id='b', scope_screen=screen('头孢曲松', '抗菌药物'))}
+        original = deepcopy(self.report)
         summarize(self.report, self.delivery)
-        self.assertEqual(self.report['issues'][0]['issue_id'], 'I1')
-        self.assertEqual(self.report['basis_status'], 'unverified')
-        self.assertEqual(self.report['ledger'][0]['verdict'], 'class_confirmation_required')
-        self.assertEqual(self.report['ledger'][0]['reason'], '见 I1')
-
-    def test_recorded_delivered_list_explanation_is_no_object(self):
-        issue = self.issue('未包含任何围手术期使用的抗菌药物医嘱，无法核对6项内容')
-        issue['reasoning'] = '手术记录已交付，但已交付的用药清单中仅含其他类别用药。'
-        self.report['issues'] = [issue]
-        summarize(self.report, self.delivery)
-        self.assertEqual(self.report['issues'], [])
-
-    def test_medication_raw_field_and_fact_placeholder_preserve_issue(self):
-        self.report['facts'].extend([
-            dict(fact_id='alias', dimension='medication', raw_fields={'drug_name': '另一种新药'}),
-            dict(fact_id='other', dimension='other', raw_fields={'drug_name': '另一种新药'})])
-        for issue in (self.issue('体重未记录，无法核对儿童剂量', ['alias']),
-                      self.issue('体重未记录，无法核对儿童剂量', ['other']),
-                      self.issue('体重未记录，无法核对儿童剂量 {fact:m_unknown}')):
-            self.report['issues'] = [issue]
-            summarize(self.report, self.delivery)
-            self.assertEqual(self.report['issues'], [issue])
-
-    def test_outside_and_pending_medication_facts_do_not_create_check_objects(self):
-        for name in ('奥美拉唑', '新药片'):
-            for binding in ('id', 'raw', 'merged_id', 'placeholder'):
-                with self.subTest(name=name, binding=binding):
-                    self.setUp()
-                    self.entry['name'] = name
-                    self.entry['scope_screen'] = screen(name, '抗菌药物检查')
-                    self.report['ledger'][0]['verdict'] = ('not_applicable' if name == '奥美拉唑'
-                        else 'class_confirmation_required')
-                    fid = dict(id='m_a', raw='alias', merged_id='b2_m_a', placeholder='m_a')[binding]
-                    self.report['facts'].append(dict(fact_id=fid, dimension='medication',
-                        raw_fields={'drug_name': name} if binding == 'raw' else {}))
-                    issue = self.issue('体重未记录，无法核对儿童剂量', [] if binding == 'placeholder' else [fid])
-                    if binding == 'placeholder':
-                        issue['trigger'] = '{fact:m_a}'
-                    self.report['issues'] = [deepcopy(issue)]
-                    summarize(self.report, self.delivery)
-                    self.assertEqual(self.report['issues'], [])
-                    self.assertEqual(self.report['summary_notes'][0]['issue'], issue)
-                    self.assertEqual(self.report['summary_notes'][0]['referenced_drug_entry_ids'], ['a'])
-
-    def test_procedure_check_gaps_and_absence_with_delivered_list_reasoning(self):
-        for problem in (
-            '围手术期用药清单中未识别到任何抗菌药物，无法完成6项检查',
-            '手术信息不完整：切口类别、切皮时间、手术持续时间、出血量等未记录，无法核对预防用药时机和术中追加指征',
-            '手术关键时间信息缺失，无法判断首剂给药时机、术中追加指征及疗程',
-        ):
-            with self.subTest(problem=problem):
-                self.setUp()
-                issue = self.issue(problem, ['patient'])
-                issue['reasoning'] = '手术资料已交付，但药物类别未完全确认。'
-                self.report['issues'] = [deepcopy(issue)]
-                summarize(self.report, self.delivery)
-                self.assertEqual(self.report['issues'], [])
-                self.assertEqual(self.report['summary_notes'][0]['issue'], issue)
-
-    def test_actual_clinical_dimensions_anywhere_prevent_absence_claim(self):
+        self.assertEqual(self.report, original)
+        del self.delivery.scope_universe
         for verdict in ('checked', 'partial_checked', 'issue:I2', 'not_checked'):
-            with self.subTest(verdict=verdict):
-                self.setUp()
-                self.report['ledger'][0]['verdict'] = verdict
-                self.report['issues'] = [self.issue('切皮时间未记录，无法核对给药时机', ['patient'])]
-                old = deepcopy(self.report)
-                summarize(self.report, self.delivery)
-                self.assertEqual(self.report, old)
+            self.report['ledger'][0]['verdict'] = verdict
+            summarize(self.report, self.delivery)
+            self.assertNotIn('scope_summary', self.report)
 
     def test_pending_recheck_is_visible_even_without_model_issues(self):
         summarize(self.report, self.delivery)

@@ -511,7 +511,7 @@ def project_item(item, child, report, *, record_label=None):
     result = {key: item[key] for key in ('item_index', 'encounter_id', 'version_id', 'child_run_id')}
     result.update(execution_status=item['status'], status='not_run', record_label=record_label,
                   report_url=None, issue_count=None, blocked_issue_count=None, not_checked_count=None, not_applicable_count=None, checked_ok_count=None,
-                  class_confirmation_count=None, issues=[], analysis_completion=None, ledger_status=None, expected_complete=None,
+                  class_confirmation_count=None, issues=[], summary_notes=[], analysis_completion=None, ledger_status=None, expected_complete=None,
                   record_evidence_status=None, basis_status=None, clinical_review_status=None,
                   error_code=item.get('error_code'), safe_reason=item.get('safe_reason'))
     if item.get('error_code') == CHILD_TIMEOUT_CODE:
@@ -544,7 +544,8 @@ def project_item(item, child, report, *, record_label=None):
         'issue_id', 'problem', 'trigger', 'reasoning', 'recommendation',
         'record_evidence_status', 'basis_status', 'clinical_review_status')}
         for issue in report.get('issues', [])]
-    from app.services.patient_record_report_presentation import issue_fields
+    from app.services.patient_record_report_presentation import issue_fields, summary_note_text
+    result['summary_notes'] = [summary_note_text(report, note) for note in report.get('summary_notes', [])]
     for projected, issue in zip(result['issues'], report.get('issues', [])):
         projected.update(issue_fields(report, issue))
     result['blocked_issue_count'] = sum(i['record_evidence_status'] == 'blocked' for i in result['issues'])

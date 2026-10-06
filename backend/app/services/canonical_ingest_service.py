@@ -187,6 +187,8 @@ def _document_ir_warning_codes(
 ) -> list[str]:
     """Project source-structure limitations into the ingest status surface."""
     warnings = []
+    if (document_ir.get("page_coverage") or {}).get("missing_page_numbers"):
+        warnings.append("page_content_missing")
     if any(isinstance(figure, dict) for figure in document_ir.get("figures") or []):
         warnings.append(contract.WARNING_FIGURE_STRUCTURE_UNVERIFIED)
     if table_page_safety is not None:
@@ -217,6 +219,7 @@ def _build_ir_bundle(
     parse_policy_snapshot: dict[str, Any],
     created_by: str,
     visual_progress_callback: Any = None,
+    _coverage_rebuilt: bool = False,
 ) -> dict[str, Any]:
     from app.services import document_distillation_ir_service as ir_engine
     from app.services import document_distillation_scope as scope_engine
@@ -228,6 +231,14 @@ def _build_ir_bundle(
     # Keep parsed unchanged for raw-artifact persistence. A malformed excluded
     # table must never reach IR normalization or source packet construction.
     ir_parsed = filter_parse_result_for_table_page_safety(parsed)
+    missing_raw_pages = set(((getattr(parsed, "metadata", None) or {}).get("page_coverage") or {}).get("missing_page_numbers", []))
+    if missing_raw_pages:
+        from copy import deepcopy
+        ir_parsed = deepcopy(ir_parsed)
+        for page in ir_parsed.pages:
+            if page.get("page_no") in missing_raw_pages:
+                page["text"] = ""
+        ir_parsed.text = "\n\n".join(p.get("text", "") for p in ir_parsed.pages if p.get("text"))
 
     manifest = {
         "schema_version": ir_repo.SOURCE_MANIFEST_SCHEMA,
@@ -275,6 +286,26 @@ def _build_ir_bundle(
             table_page_safety=parsed.metadata["table_page_safety"],
             progress_callback=visual_progress_callback,
         )
+    # Check the units that will actually be persisted, after table filtering,
+    # normalization and cross-page merging. Raw provider pages are insufficient.
+    from app.parsing.page_coverage import ir_content_pages
+    from app.services.document_parse_orchestrator_service import check_pdf_page_coverage, validate_parse_result
+    covered = ir_content_pages(document_ir)
+    receipt = check_pdf_page_coverage(source_path=source_path, result=parsed, plan=parse_plan,
+                                      covered_pages=covered, retry=not _coverage_rebuilt)
+    if receipt and parsed.parse_status != "failed" and not _coverage_rebuilt and (receipt["missing_page_numbers"] or any(
+        p["retry_count"] and p["page_no"] not in covered for p in receipt["pages"]
+    )):
+        # A retry changes parser facts, so rebuild every derived layer together.
+        validate_parse_result(source_path=source_path, plan=parse_plan, result=parsed,
+                              allow_table_page_degradation=True)
+        return _build_ir_bundle(conn=conn, source_path=source_path, document=document,
+                                parse_run_id=parse_run_id, parsed=parsed, parse_plan=parse_plan,
+                                parse_policy_snapshot=parse_policy_snapshot, created_by=created_by,
+                                visual_progress_callback=visual_progress_callback, _coverage_rebuilt=True)
+    if receipt:
+        document_ir["page_coverage"] = receipt
+        ir_engine.rebuild_document_ir_derived_fields(document_ir)
     coverage_ledger = build_source_coverage_ledger(document_ir)
     structural_packet, structure_map = scope_engine.build_structure_artifacts(
         ir_engine.build_scope_source_packet(document_ir)
@@ -3514,6 +3545,15 @@ def _resolve_parse_run(
             authorized=bool(resolved_policy["snapshot"].get("external_transmission_authorized")),
             trace={"doc_id": doc_id, "owner_user_id": document.get("owner_user_id")},
         )
+    from app.services.document_parse_orchestrator_service import persist_page_coverage
+    heartbeat.fence(conn)
+    persist_page_coverage(conn, parse_run_id=parse_run_id,
+                          receipt=(getattr(parsed, "metadata", None) or {}).get("page_coverage"))
+    if parsed.parse_status == "failed" and ((getattr(parsed, "metadata", None) or {}).get("page_coverage") or {}).get("missing_page_numbers"):
+        execute(conn, """UPDATE kb_documents SET total_pages=%s, parse_failed_pages=%s,
+            ingest_warning_codes_json=%s WHERE doc_id=%s AND active_parse_run_id IS NULL""",
+            (parsed.total_pages, parsed.parse_failed_pages, dumps_json(["page_content_missing"]), doc_id))
+    conn.commit()
     if str(getattr(parsed, "parse_status", "")) == "failed" or not getattr(parsed, "pages", None):
         metadata = getattr(parsed, "metadata", None)
         failure_detail = (
@@ -3566,6 +3606,17 @@ def _resolve_parse_run(
         created_by=str(claimed.get("created_by") or "system"),
         visual_progress_callback=heartbeat.check,
     )
+    if parsed.parse_status == "failed":
+        # The final IR check can discover total loss after parser admission.
+        # Preserve page diagnostics, but never activate an empty replacement.
+        heartbeat.fence(conn)
+        persist_page_coverage(conn, parse_run_id=parse_run_id,
+                              receipt=bundle["document_ir"].get("page_coverage"))
+        execute(conn, """UPDATE kb_documents SET total_pages=%s, parse_failed_pages=%s,
+            ingest_warning_codes_json=%s WHERE doc_id=%s AND active_parse_run_id IS NULL""",
+            (parsed.total_pages, parsed.parse_failed_pages, dumps_json(["page_content_missing"]), doc_id))
+        conn.commit()
+        raise CanonicalIngestError(contract.STAGE_IR_PERSISTED, "page_content_missing", "document_no_usable_content")
     persisted = ir_repo.persist_document_ir(
         source_document_id=doc_id,
         parse_run_id=parse_run_id,
@@ -3584,6 +3635,8 @@ def _resolve_parse_run(
     from app.services.document_parse_orchestrator_service import persist_document_ir_rows
 
     heartbeat.fence(conn)
+    persist_page_coverage(conn, parse_run_id=parse_run_id,
+                          receipt=bundle["document_ir"].get("page_coverage"))
     persist_document_ir_rows(
         conn,
         parse_run_id=parse_run_id,

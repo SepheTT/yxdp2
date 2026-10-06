@@ -279,7 +279,8 @@ class LargeRecordTests(unittest.TestCase):
             for item in medications['items']:
                 self.assertIn('2400.0 小时', item['computed']['same_drug_span'])
                 self.assertEqual(set(item['computed']), {'same_drug_span'})
-                self.assertEqual(item['scope_screen']['status'], 'in_scope')
+                self.assertNotIn('status', item['scope_screen'])
+                self.assertIn('属于本次检查范围，须完成正常检查', item['scope_screen']['instruction'])
             facts = medications['computed_facts']
             dose = [f for f in facts if f['kind']=='single_dose_per_kg']
             self.assertEqual(len(dose), len(local_ids))
@@ -352,7 +353,7 @@ class LargeRecordTests(unittest.TestCase):
     def test_batch_scope_screening_without_math_uses_confirmed_requirement(self):
         self.rows = self.rows[:100]
         names = ('注射用奥美拉唑钠', '头孢曲松', '新药注射液')
-        statuses = ('outside_scope', 'in_scope', 'undetermined')
+        instructions = ('不属于本次检查范围', '属于本次检查范围，须完成正常检查', '请你自己判断类别')
         for n, row in enumerate(self.rows):
             row['name'] = names[n%3]
         self.runtime.meta['record_check_requirements'] = '旧草稿：不检查抗菌药物；【用户已确认的专业要求】抗菌药物【用户要求结束】'
@@ -361,7 +362,8 @@ class LargeRecordTests(unittest.TestCase):
             materials = next(json.loads(m['content'])['prepared_materials'] for m in messages
                 if m['role']=='user' and m['content'].startswith('{') and 'prepared_materials' in json.loads(m['content']))
             for item in next(m['items'] for m in materials if m['block_id']=='record.medications'):
-                self.assertEqual(item['scope_screen']['status'], statuses[names.index(item['name'])])
+                self.assertNotIn('status', item['scope_screen'])
+                self.assertIn(instructions[names.index(item['name'])], item['scope_screen']['instruction'])
                 seen.append(item['entry_id'])
             return self.model(messages, tools, **kwargs)
         result, _ = self.runtime.run_agent(model)

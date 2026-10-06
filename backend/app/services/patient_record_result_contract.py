@@ -30,6 +30,7 @@ def report_shape(context):
         'issues': [{'problem': '请核对 {fact:f1}', 'trigger': '{fact:f1}',
                     'reasoning': '参考 {basis:本运行KB的source_ref}', 'fact_ids': ['f1'],
                     'basis_refs': [{'source_ref': '本运行KB的source_ref'}], 'recommendation': '请药师审核'}],
+        'notes': [{'text': '缺少检查所需材料，需补充后检查', 'fact_ids': []}],
         'ledger': [{'entry_id': '本次用药清单实际返回的entry_id', 'verdict': 'not_checked', 'reason': '未完成检查',
                     'dimensions': {'route': {'verdict': 'checked', 'reason': '途径已查'}}}],
         'gaps': [{'code': 'coverage_incomplete', 'fact_ids': []}],
@@ -38,7 +39,7 @@ def report_shape(context):
 
 def authoring_format_statement():
     fields = '/'.join(report_shape({'encounter_id': '', 'version_id': ''}))
-    return f'绑定一次就诊的 skill，其最终输出由宿主报告契约规定（{fields}），skill 不自定义顶层输出字段；业务栏目写在 issues 的字段与推理中。逐药台账支持 not_applicable，必须给固定 category_code 和短 reason，单列不适用，不计已查或未查'
+    return f'绑定一次就诊的 skill，其最终输出由宿主报告契约规定（{fields}），skill 不自定义顶层输出字段；真实用药问题写在 issues，范围与无法检查的说明写在 notes，不计问题。逐药台账支持 not_applicable，必须给固定 category_code 和短 reason，单列不适用，不计已查或未查'
 
 
 def report_json_schema():
@@ -57,6 +58,11 @@ def report_json_schema():
             return {'type': 'string'}
         raise TypeError('unsupported_report_shape_type')
     schema = shape(report_shape({'encounter_id': '', 'version_id': ''}))
+    schema['required'].remove('notes')  # Additive: old output remains syntactically valid too.
+    schema['properties']['notes']['description'] = '说明，不计问题：无目标药/无检查对象、因缺材料或依据无法检查、范围解释。真实用药问题及有指征却漏用的指控必须写issues。'
+    schema['properties']['notes']['items']['required'] = ['text']
+    schema['properties']['notes']['items']['properties']['text']['minLength'] = 1
+    schema['properties']['issues']['description'] = '具体用药或治疗的真实问题，包括有指征却漏用的遗漏指控；无法检查和范围解释写notes。'
     # Additive contract: old results have no dimensions; a basis gap is optional.
     ledger = schema['properties']['ledger']['items']
     ledger['required'] = ['entry_id']
@@ -66,6 +72,9 @@ def report_json_schema():
         dimension['required'].remove('basis_not_found')
     # Preserve the existing whole-drug exemption in constrained decoding too.
     ledger['properties']['category_code'] = {'type': 'string'}
+    # Like verdict, recognition semantics belong to the host gate, not decoding.
+    ledger['properties']['drug_classification'] = shape({'status': '', 'classes': [''], 'in_requirement': ''})
+    ledger['properties']['drug_classification']['required'].remove('in_requirement')
     return schema
 
 
@@ -87,6 +96,10 @@ def report_prompt(context):
         'facts 只需 fact_id/dimension/record_refs；record_ref 只需 source_ref，可选 subrange:{start,end}（原文回执的绝对字符范围）。'
         '宿主补齐字面原文、页码、unit、质量、扫描/手写标记及原页链接。不得引用分类、搜索候选或用药清单导航ID。'
         'raw_fields/assertion 可省略；若提供仍按原文字面检查，不匹配会标未核实。'
+        'notes 写说明，不计问题：没有目标药/无检查对象、因缺材料或依据导致某项无法检查、对检查范围的解释。'
+        '每项为 {text, fact_ids?}，text 非空纯文本，不用引用占位符；fact_ids 可省略，无事实引用时用空数组。无说明用 notes:[]。'
+        'issues 只写对具体用药或治疗的真实问题；有指征却漏用、应给予却未给予等遗漏指控仍是问题，必须写 issues。'
+        'notes 不代替逐药台账，未检查维度仍写 not_checked 和原因，不得把已发现的问题藏入 notes。'
         'issues 正文仅写结论性描述，禁止粘贴原文片段、表格或内部引用标记；原文出处只通过 fact_ids/basis_refs 列出。'
         'issues 四个正文允许自由分析，也可使用 {fact:ID}/{basis:source_ref} 占位符。'
         '分析提及的患者事实必须来自 fact_ids 引用的已核实 facts，不得补造药名、剂量或日期。'
@@ -102,13 +115,26 @@ def report_prompt(context):
         'not_checked 如因缺依据，加 basis_not_found 写缺哪类资料（如儿童剂量），宿主按药品汇总公开缺口；缺事实不标缺依据。'
         '药级 verdict 由宿主汇总：问题优先；全适用维度已查无问题为 no_concern；部分已查为 partial_checked；全部未查为 not_checked。'
         '整药not_applicable不填dimensions，category_code必填：solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant/outside_requirement；reason说明类别及排除理由，不计已查/未查。'
-        'undetermined仅为宿主未分类：模型判范围外写not_applicable，无需KB临床条款；类别确实不明写class_confirmation_required+reason，单列需人工确认药物类别，不填dimensions/category_code，不计未检查。范围内缺事实/依据仍not_checked。'
+        + classification_prompt() +
         'no_concern 的 reason 必须非空，说明已检查项；未完成的维度用 not_checked 并说明原因。不要编造 entry_id 或问题编号。'
         'raw_fields 字段名仅为英文标识符；dimension 可选：' + ','.join(DIMENSIONS) + '。'
         '补充病人资料 refs 使用交付的 sup_ 回执，facts 来源由宿主标为 supplemental_patient_data；参考附件只能进 basis_refs。'
         '补充资料与病历中心的事实冲突时并列列出，不覆盖、不自行裁决。附件用药不得写入主 ledger。'
         'gaps 只允许 code/fact_ids，code 可选：' + ','.join(GAP_CODES) + '。逐维度依据缺口由 dimensions 的 basis_not_found 汇总，不输出附件草稿。'
     )
+
+
+def classification_prompt():
+    from app.services.material_blocks.scope import classification_vocabulary
+    return ('系统词典未确定类别关系的药行须写drug_classification:{"status":"known","classes":["明确类别名称"],"in_requirement":"yes或no"}；'
+        '不认识或无法判断时写{"status":"unknown","classes":[]}；词典缺项/KB缺条款不等于不认识药物。'
+        '按药行scope_screen.requirement的人话需求回答“本药是否属于该需求？”：属于填yes，不属于填no；unknown时不填或填unknown。'
+        'classes写本药所有明确类别，可自由填写利尿剂、镇痛药、生物制剂等名称，不限于词表。现有名称或ID仅作交叉校验参考：'
+        + json.dumps(classification_vocabulary(), ensure_ascii=False, separators=(',', ':')) + '。'
+        '宿主决定不适用/人工确认，不要自行选class_confirmation_required。'
+        '明确不属于需求只填类别、in_requirement=no和reason，无需临床依据/dimensions；'
+        '属于需求须正常检查，缺事实/依据仍not_checked；任何类别与需求相符时宿主忽略no，保持正常检查。'
+        '不认识的药单列人工确认，不计未检查。')
 
 
 def _keys(value, required):
@@ -327,10 +353,9 @@ def render_report(report):
              '病历引用状态：' + report['record_evidence_status']]
     if report.get('scope_summary'):
         lines.append('需求范围结论：' + report['scope_summary']['text'])
+    from app.services.patient_record_report_presentation import summary_note_text
     for note in report.get('summary_notes', []):
-        from app.services.patient_record_report_presentation import issue_fields
-        fields = issue_fields(report, note['issue'])
-        lines.append('摘要说明（无对象可查，不计问题）：' + '；'.join(fields[k] for k in ISSUE_FIELDS if fields[k]))
+        lines.append('摘要说明（待药师审核，不计问题）：' + summary_note_text(report, note))
     if 'removed_issue_count' in report:
         lines.extend('信息缺口：' + gap['detail'] for gap in report['gaps']
                      if gap.get('code') == 'coverage_incomplete'
@@ -399,8 +424,32 @@ def render_report(report):
 
 
 def _report_shape(value):
-    return (_keys(value, ('encounter_ref', 'facts', 'issues', 'gaps')) or
-            _keys(value, ('encounter_ref', 'facts', 'issues', 'ledger', 'gaps')))
+    return (isinstance(value, dict) and {'encounter_ref', 'facts', 'issues', 'gaps'} <= set(value)
+            and not set(value) - {'encounter_ref', 'facts', 'issues', 'ledger', 'notes', 'gaps'})
+
+
+def _validate_notes(draft, report, audit):
+    """Keep model explanations separate; unresolved citations are visible warnings.
+
+    Notes never establish evidence, ledger coverage or a clinical verdict. A bad
+    note is rejected locally, without erasing independently validated issues.
+    """
+    verified = {f['fact_id'] for f in report['facts'] if f['record_evidence_status'] == 'verified'}
+    for index, note in enumerate(draft.get('notes', [])):
+        if (not isinstance(note, dict) or not {'text'} <= set(note)
+                or set(note) - {'text', 'fact_ids'}
+                or not isinstance(note['text'], str) or not note['text'].strip()
+                or not _strings(note.get('fact_ids', []))):
+            audit.setdefault('note_rejections', []).append(dict(path=f'notes[{index}]', reason='note_shape_invalid'))
+            audit['warnings'].append('patient_record_note_omitted')
+            continue
+        ids = note.get('fact_ids', [])
+        unresolved = sorted(set(ids) - verified)
+        report['summary_notes'].append(dict(text=note['text'], fact_ids=list(ids),
+            record_evidence_status='unverified' if unresolved else 'verified' if ids else 'not_found',
+            unverified_fact_ids=unresolved, clinical_review_status=CLINICAL_STATUS))
+        if unresolved:
+            audit['warnings'].append('patient_record_note_fact_unverified')
 
 
 def _dimension_verdict(dimensions):
@@ -429,7 +478,7 @@ def ledger_shape_diagnostics(rows):
         errors.extend(dict(path=path + '.' + key, rule='required_field_missing') for key in sorted(required - set(value)))
         errors.extend(dict(path=path + f'.<extra_field[{n}]>', rule='additional_field_forbidden')
                       for n, _ in enumerate(set(value) - allowed))
-        for key in sorted(set(value) & (allowed - {'dimensions', 'category_code'})):
+        for key in sorted(set(value) & (allowed - {'dimensions', 'category_code', 'drug_classification'})):
             if not isinstance(value[key], str):
                 errors.append(dict(path=path + '.' + key, rule='string_required'))
             elif '.dimensions.' in path and key in required and not value[key].strip():
@@ -437,9 +486,21 @@ def ledger_shape_diagnostics(rows):
         return True
     for n, row in enumerate(rows):
         path = f'ledger[{n}]'
-        required = {'entry_id'} if isinstance(row, dict) and 'dimensions' in row else {'entry_id', 'verdict', 'reason'}
-        if not check(row, path, required, {'entry_id', 'verdict', 'reason', 'category_code', 'dimensions'}):
+        required = {'entry_id'} if isinstance(row, dict) and ('dimensions' in row or 'drug_classification' in row) else {'entry_id', 'verdict', 'reason'}
+        if not check(row, path, required, {'entry_id', 'verdict', 'reason', 'category_code', 'dimensions', 'drug_classification'}):
             continue
+        if 'drug_classification' in row:
+            cls = row['drug_classification']
+            cls_path = path + '.drug_classification'
+            if (not isinstance(cls, dict) or not {'status', 'classes'} <= set(cls)
+                    or not set(cls) <= {'status', 'classes', 'in_requirement'}):
+                errors.append(dict(path=cls_path, rule='classification_shape_invalid'))
+            elif (cls['status'] not in ('known', 'unknown') or not isinstance(cls['classes'], list)
+                  or any(not isinstance(c, str) or not c.strip() for c in cls['classes'])
+                  or (cls['status'] == 'known') != bool(cls['classes'])
+                  or ('in_requirement' in cls and cls['in_requirement'] not in
+                      (('yes', 'no') if cls['status'] == 'known' else ('unknown',)))):
+                errors.append(dict(path=cls_path, rule='classification_value_invalid'))
         if 'dimensions' not in row:
             continue
         dims = row['dimensions']
@@ -491,7 +552,10 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
         if entry_id in seen: errors.append('duplicate_entry_id')
         exempt = decision(row, entries.get(entry_id, {}))
         if exempt:
-            row.pop('dimensions', None)
+            if exempt['verdict'] in ('not_applicable', 'class_confirmation_required'):
+                row.pop('dimensions', None)
+            if exempt['verdict'] != 'not_applicable':
+                row.pop('category_code', None)
             row.update(exempt)
             verdict = row['verdict']
         if row.get('category_code') == 'outside_requirement' and not entries.get(entry_id, {}).get('scope_screen'):
@@ -586,7 +650,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
         from app.services.material_blocks.l7_report import validate
         return validate(conn, run_id, raw, registry, medication_deliveries, model_delivery)
     audit = {'step': 'patient_record_result_contract', 'rejections': [], 'warnings': [], 'gaps_normalised': 0}
-    report = {'encounter_ref': {}, 'facts': [], 'issues': [], 'gaps': [],
+    report = {'encounter_ref': {}, 'facts': [], 'issues': [], 'summary_notes': [], 'gaps': [],
               'record_evidence_status': 'blocked', 'basis_status': 'not_found',
               'clinical_review_status': CLINICAL_STATUS, 'unreferenced_issue_count': 0,
               'ledger': [], 'ledger_status': 'not_applicable', 'ledger_missing_entries': []}
@@ -611,7 +675,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             raise ValueError('report_shape_invalid')
         if draft['encounter_ref'] != report['encounter_ref']:
             raise ValueError('encounter_ref_mismatch')
-        if not all(isinstance(draft[k], list) for k in ('facts', 'issues', 'gaps', *(['ledger'] if 'ledger' in draft else []))):
+        if not all(isinstance(draft[k], list) for k in ('facts', 'issues', 'gaps', *([k for k in ('ledger', 'notes') if k in draft]))):
             raise ValueError('report_arrays_required')
         ids = []
         for fact in draft['facts']:
@@ -714,6 +778,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 'prose_mentions': mentions, 'unreferenced_mentions': unmatched,
                 'basis_status': 'not_found' if not claims else ('source_verified' if len(refs) == len(claims) else 'unverified'),
                 'clinical_review_status': CLINICAL_STATUS})
+        _validate_notes(draft, report, audit)
         # Model gaps disclose omissions; they are not evidence or coverage proof.
         fact_ids = set(ids)
         for gap in draft['gaps']:
@@ -744,6 +809,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
     except (ValueError, TypeError, HTTPException) as exc:
         reject('report', str(exc.detail) if isinstance(exc, HTTPException) else str(exc))
         report['facts'], report['issues'], report['gaps'] = [], [], []
+        report['summary_notes'] = []
         report.update(ledger=[], ledger_status='not_applicable', ledger_missing_entries=[])
     supplemental = [f for f in report['facts'] if f.get('source_type') == 'supplemental_patient_data']
     if supplemental:

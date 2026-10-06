@@ -14,6 +14,7 @@ export type BatchItem = BatchResource & {
   class_confirmation_count?: number | null;
   expected_complete: boolean | null; record_evidence_status: string | null; basis_status: string | null;
   clinical_review_status: string | null; safe_reason: string | null; issues: BatchIssue[];
+  summary_notes?: string[];
 };
 export type BatchSummary = {
   kind: 'encounter_batch_summary_v1'; run_id: string; status: string; unfinished: boolean;

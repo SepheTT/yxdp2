@@ -1,0 +1,108 @@
+[
+  {
+    "round": "A",
+    "name": "痰热清注射液",
+    "verdict": "not_applicable",
+    "reason": "痰热清注射液为中成药（清热解毒类），非抗菌药物，不属于围手术期预防用抗菌药物检查范围",
+    "revision_classification": {
+      "status": "known",
+      "classes": [
+        "中成药"
+      ],
+      "in_requirement": "no"
+    },
+    "revision_verdict": "not_applicable"
+  },
+  {
+    "round": "A",
+    "name": "注射用泰它西普",
+    "verdict": "not_applicable",
+    "reason": "泰它西普为生物制剂（免疫调节），非抗菌药物，不在围手术期预防用药检查范围内",
+    "revision_classification": {
+      "status": "known",
+      "classes": [
+        "生物制剂"
+      ],
+      "in_requirement": "no"
+    },
+    "revision_verdict": "not_applicable"
+  },
+  {
+    "round": "A",
+    "name": "天可",
+    "verdict": "class_confirmation_required",
+    "reason": "药名'天可'类别不明，需人工确认是否为抗菌药物；从上下文看可能为甲泼尼龙商品名（糖皮质激素），但无法仅凭现有材料确定",
+    "revision_classification": {
+      "status": "unknown",
+      "classes": []
+    },
+    "revision_verdict": "class_confirmation_required"
+  },
+  {
+    "round": "A",
+    "name": "碳酸钙",
+    "verdict": "not_applicable",
+    "reason": "碳酸钙为矿物质补充剂，非抗菌药物，不在围手术期预防用药检查范围内",
+    "revision_classification": {
+      "status": "known",
+      "classes": [
+        "矿物质补充剂"
+      ],
+      "in_requirement": "no"
+    },
+    "revision_verdict": "not_applicable"
+  },
+  {
+    "round": "B",
+    "name": "痰热清注射液",
+    "verdict": "class_confirmation_required",
+    "reason": "痰热清注射液类别未确认（scope_screen: undetermined），无法判定是否为抗菌药物；且本批KB检索未返回该药相关条款，需药师确认药物类别及是否属于围手术期预防用药范围",
+    "revision_classification": {
+      "status": "known",
+      "classes": [
+        "中成药"
+      ],
+      "in_requirement": "no"
+    },
+    "revision_verdict": "not_applicable"
+  },
+  {
+    "round": "B",
+    "name": "注射用泰它西普",
+    "verdict": "class_confirmation_required",
+    "reason": "注射用泰它西普为生物制剂（融合蛋白），非抗菌药物，但系统scope_screen标记为undetermined；需药师确认其类别后排除出围手术期抗菌药物预防用药检查范围",
+    "revision_classification": {
+      "status": "known",
+      "classes": [
+        "生物制剂"
+      ],
+      "in_requirement": "no"
+    },
+    "revision_verdict": "not_applicable"
+  },
+  {
+    "round": "B",
+    "name": "天可",
+    "verdict": "class_confirmation_required",
+    "reason": "天可（商品名）具体成分未明确，系统scope_screen标记为undetermined；从上下文看可能为泼尼松相关医嘱的误拆条目，需药师确认药物类别",
+    "revision_classification": {
+      "status": "unknown",
+      "classes": []
+    },
+    "revision_verdict": "class_confirmation_required"
+  },
+  {
+    "round": "B",
+    "name": "碳酸钙",
+    "verdict": "class_confirmation_required",
+    "reason": "碳酸钙（复方碳酸钙泡腾颗粒）为钙补充剂，非抗菌药物，但系统scope_screen标记为undetermined；需药师确认后排除",
+    "revision_classification": {
+      "status": "known",
+      "classes": [
+        "矿物质补充剂"
+      ],
+      "in_requirement": "no"
+    },
+    "revision_verdict": "not_applicable"
+  }
+]
