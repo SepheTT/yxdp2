@@ -1880,6 +1880,8 @@ def _v_skill(validator, node, spec, config, scope) -> dict[str, OutputField]:
             validator.fail(CODE_DEPENDENCY_UNRESOLVED, f"{exc.code}: {exc.message}", node_id=node_id, field="skill_id")
         else:
             declared, required, child_types = _child_schema_fields(resolved.get("input_schema"))
+            if getattr(validator, 'table_profile', False) and node_id == 'judge' and resolved.get('external_write_capable'):
+                validator.fail('workflow_skill_unavailable', '表格审核者不能写入外部系统', node_id=node_id, field='skill_id')
             unknown = sorted(set(mapping) - declared) if declared else []
             if unknown:
                 validator.fail("workflow_skill_input_invalid", f"unknown child inputs: {', '.join(unknown)}", node_id=node_id, field="input_mapping")
@@ -2306,7 +2308,14 @@ def _v_table_prepare(validator, node, spec, config, scope):
 def _v_table_review_result(validator, node, spec, config, scope):
     for key in ("prescription_ref", "result_ref"):
         actual = validator.value_ref_type(config.get(key), scope=scope, owner_node_id=node['id'], field=key)
-        validator.expect_type(actual, TYPE_OBJECT, node_id=node['id'], field=key)
+        expected = TYPE_TEXT if key == 'result_ref' and config.get('review_mode') == 'call_skill' else TYPE_OBJECT
+        validator.expect_type(actual, expected, node_id=node['id'], field=key)
+    if config.get('review_mode') == 'call_skill':
+        from app.services.user_table_review import validate_result_format
+        try:
+            validate_result_format(config.get('result_format'))
+        except ValueError:
+            validator.fail(CODE_NODE_INVALID, '请选择结论标题和结论词表', node_id=node['id'], field='result_format')
     return _static_outputs(spec)
 
 

@@ -5,15 +5,15 @@ const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://loc
 for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Node:dom.window.Node,MutationObserver:dom.window.MutationObserver,File:dom.window.File,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)})) Object.defineProperty(globalThis,key,{value,configurable:true});
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
 function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
-const previews:any[]=[];const prepared:any[]=[];const routes:string[]=[];
+const previews:any[]=[];const prepared:any[]=[];const routes:string[]=[];let failure=false;let retries=0;
 mock('next/navigation',{useRouter:()=>({push:(url:string)=>routes.push(url)})});
 mock('@/lib/api',{
   uploadFiles:async()=>['file'],
   inspectTableReview:async()=>({sheets:['CSV'],columns:[{column:'A',label:'订单'},{column:'B',label:'价格'}],fields:{订单:'订单',价格:'价格'},mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{订单:'A',价格:'B'},mapping_version:'user-table-coordinates/v1',group_key_field:null}}),
   previewTableReview:async(p:any)=>{previews.push(p);return {counts:{objects:1,rows:2,missing_group_keys:0},ready:true,material_hash:'hash',samples:[{rows:[2,3],fields:{分组键:'x'},gaps:[],medications:[],object_rows:[{row:2,fields:{订单:'x',价格:'1'}},{row:3,fields:{订单:'x',价格:'2'}}]}]};},
   startTableReview:async()=>{throw new Error('Studio preparation must not start production');},
-  getTableReviewSummary:async()=>({kind:'user_table_review/v1',status:'success',counts:{total:1,需人工:1},items:[{item_index:0,group_key:'x',row_indices:[2,3],status:'需人工',result:{findings:[{verdict:'需人工',reason:'依据未核实',用户栏目:'差额',basis:[]}]},tool_calls:[{tool:'search_skill_kb'}],deliveries:[]}]}),
-  downloadTableReview:async()=>new Blob(['test']),cancelSkillRun:async()=>({})
+  getTableReviewSummary:async()=>({kind:'user_table_review/v1',status:'success',counts:{total:1,需人工:1,...(failure?{technical_failures:1}:{})},items:[{item_index:0,group_key:'x',row_indices:[2,3],status:'需人工',result:{findings:[{verdict:'需人工',reason:'依据未核实',用户栏目:'差额',basis:[]}]},child_run:{run_id:'child-run',skill_id:'child-skill',skill_version_id:'child-pin',source_refs:[]},tool_calls:[{tool:'search_skill_kb'}],deliveries:[]}]}),
+  downloadTableReview:async()=>new Blob(['test']),cancelSkillRun:async()=>({}),continueBatchCheck:async()=>{retries++;failure=false;return {status:'queued'};}
 });
 const {render,fireEvent,waitFor,cleanup}=require('@testing-library/react') as typeof import('@testing-library/react');
 const {TableReviewPrepare}=require('./TableReviewPrepare');
@@ -41,5 +41,12 @@ void(async()=>{
   assert.match(summary.container.textContent || '',/差额/);
   assert.match(summary.container.textContent || '',/search_skill_kb/);
   assert.doesNotMatch(summary.container.textContent || '',/PPI/);
+  assert.equal(summary.getByRole('link',{name:'child-run'}).getAttribute('href'),'/skill-runs/child-run');
+  cleanup();failure=true;
+  const failed=render(<UserTableReviewSummary runId="failed-run"/>);
+  await waitFor(()=>assert.ok(failed.getByRole('button',{name:'重跑失败对象'})));
+  fireEvent.click(failed.getByRole('button',{name:'重跑失败对象'}));
+  await waitFor(()=>assert.equal(retries,1));
+  await waitFor(()=>assert.equal(failed.queryByRole('button',{name:'重跑失败对象'}),null));
   cleanup(); console.log('User table DOM: grouping, preview confirmation, draft inputs, invalidation, result and audit passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

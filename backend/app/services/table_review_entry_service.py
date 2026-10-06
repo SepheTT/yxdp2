@@ -92,8 +92,25 @@ def inspect_table(path, sheet=None, *, generic=False):
         _, negative_row, mapping, values = max(candidates, key=lambda x: (x[0], x[1]))
         r = -negative_row
         if generic:
-            r=1
-            values=[value(r,c) for c in range(1,width+1)]
+            # Titles spanning the whole table are not field names. Structural
+            # merges, rather than prescription aliases, identify header levels.
+            r = next((row for row in range(1, min(height, 20)+1)
+                      if any(value(row,c) for c in range(1,width+1))
+                      and not (book and any(a.min_row == row and a.max_row == row
+                              and a.min_col == 1 and a.max_col == width and width > 1
+                              for a in ws.merged_cells.ranges))), None)
+            if r is None: raise ValueError('empty_table')
+            header_rows = [r]
+            if book and any(a.min_row == r and a.max_row == r+1 for a in ws.merged_cells.ranges):
+                header_rows.append(r+1)
+            elif (book and r < height and any(a.min_row == r and a.max_row == r and a.max_col > a.min_col
+                                             for a in ws.merged_cells.ranges)
+                  and any(value(r+1,c) for c in range(1,width+1))):
+                header_rows.append(r+1)
+            values = [next((value(row,c) for row in reversed(header_rows) if value(row,c)), '') for c in range(1,width+1)]
+            # Duplicate leaf names use their parent path; unique leaves stay short.
+            values = [' / '.join(dict.fromkeys(value(row,c) for row in header_rows if value(row,c)))
+                      if v and values.count(v)>1 else v for c,v in enumerate(values,1)]
             fields={}
             mapping={}
             for c,v in enumerate(values,1):
@@ -103,10 +120,11 @@ def inspect_table(path, sheet=None, *, generic=False):
                 mapping[key]=get_column_letter(c)
         # Vertical merges distinguish the hospital's two-level header from a title.
         two_level = book and r > 1 and any(a.min_row == r-1 and a.max_row == r for a in ws.merged_cells.ranges)
+        recommended_headers = header_rows if generic else [r-1, r] if two_level else [r]
         return {'sheets': sheets, 'columns': [{'column': get_column_letter(c), 'label': v}
                 for c, v in enumerate(values, 1)], 'fields': fields if generic else FIELD_LABELS,
-            'mapping': {'sheet': sheet, 'header_rows': [r-1, r] if two_level else [r],
-                'data_start_row': r+1, 'column_mapping': mapping, 'mapping_version': 'user-table-coordinates/v1' if generic else 'coordinates/v1', **({'group_key_field':None} if generic else {})}}
+            'mapping': {'sheet': sheet, 'header_rows': recommended_headers,
+                'data_start_row': max(recommended_headers)+1, 'column_mapping': mapping, 'mapping_version': 'user-table-coordinates/v1' if generic else 'coordinates/v1', **({'group_key_field':None} if generic else {})}}
     finally:
         if book: book.close()
 

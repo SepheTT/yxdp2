@@ -782,7 +782,8 @@ def _run_graph(
         ]
         # The fixed batch owns durable dispatch and confirms child termination
         # itself. Never abandon its coordinator in a generic node future.
-        controlled_iteration = 'review_prescriptions' if state.ctx.table_definition is not None else 'check_records'
+        controlled_iteration = ('review_objects' if state.ctx.user_table_definition is not None else
+                                'review_prescriptions' if state.ctx.table_definition is not None else 'check_records')
         if state.batch_check_active and controlled_iteration in ready and controlled_iteration not in writes:
             writes.append(controlled_iteration)
         write_set = set(writes)
@@ -1036,6 +1037,8 @@ def _node_timeout(state: _RunState, node_type: str) -> float:
         remaining = min(remaining, max(0.0, item_deadline - time.monotonic()))
     if state.batch_check_active and node_type == 'iteration':
         return remaining
+    if getattr(state.ctx, 'user_table_item', None) is not None and node_type == 'skill':
+        return remaining
     return min(float(NODE_TIMEOUT_SECONDS.get(node_type, MAX_RUN_SECONDS)), remaining)
 
 
@@ -1081,6 +1084,9 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
                 item_state = copy(state)
                 item_state.ctx = item_ctx
                 item_state.execution_owner = state.execution_owner or state
+                if item_ctx.user_table_item is not None:
+                    # One timeout must not abandon every object's journal.
+                    item_state.abandoned = set()
             resolver = ValueResolver(
                 {},
                 iteration_vars={
@@ -1097,7 +1103,7 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
                 iteration_index=index,
                 # Body nodes of one item run sequentially; parallelism across
                 # items is what ``max_concurrency`` controls.
-                allow_parallel=False,
+                allow_parallel=bool(item_ctx is not None and item_ctx.user_table_item is not None),
             )
             if failure is not None:
                 return index, None, frozenset(), failure
@@ -1107,9 +1113,9 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
         if state.ctx.user_table_definition is not None and node_id == 'review_objects':
             from app.services.user_table_review import execute_items
             values=execute_items(state.ctx,run_item)
-            if any(v['status']!='success' for v in values):
-                raise NodeFailure('workflow_table_items_incomplete','部分对象审核失败；已保存结果可回查，请新建运行')
-            return NodeResult(outputs={'items':RuntimeValue(values),'item_statuses':RuntimeValue([{'index':i,'status':v['status']} for i,v in enumerate(values)]),'count':RuntimeValue(len(values))},trace={'item_count':len(values),'max_concurrency':1})
+            return NodeResult(outputs={'items':RuntimeValue(values),'item_statuses':RuntimeValue([{'index':i,'status':v['status']} for i,v in enumerate(values)]),'count':RuntimeValue(len(values))},
+                              warnings=['部分对象失败，请重跑失败对象'] if any(v['status']!='success' for v in values) else [],
+                              trace={'item_count':len(values),'max_concurrency':concurrency})
 
         if state.ctx.table_definition is not None and node_id == 'review_prescriptions':
             from app.services.table_review_service import execute_items
@@ -1396,7 +1402,7 @@ def execute_general_workflow_v2(
     ctx.cancel_probe = _make_cancel_probe(state)
     ctx.budget_check = _make_budget_check(state)
     ctx.run_iteration_body = _make_iteration_runner(state)
-    if table_active:
+    if table_active or user_table_active:
         ctx.table_journal_drain = lambda: _drain_journal(state)
     # One immutable chat target for the whole run: the snapshot recorded in the
     # proof is the target every ``llm`` node actually calls.
