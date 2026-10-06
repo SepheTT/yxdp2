@@ -27,6 +27,20 @@ def item(status='success'):
 
 
 class BatchSummaryContracts(unittest.TestCase):
+    def test_notes_do_not_change_counts_and_are_exported_separately(self):
+        saved = report()
+        baseline = project_item(item(), {'run_id': 'c', 'status': 'success'}, saved)
+        saved['summary_notes'] = [dict(text='缺少体重，剂量无法核对', fact_ids=[], unverified_fact_ids=[]),
+            dict(issue=dict(problem='历史无对象说明', trigger='', reasoning='', recommendation='补资料'))]
+        projected = project_item(item(), {'run_id': 'c', 'status': 'success'}, saved)
+        for key in ('issue_count', 'blocked_issue_count', 'not_checked_count', 'status'):
+            self.assertEqual(projected[key], baseline[key])
+        self.assertEqual(projected['summary_notes'], ['缺少体重，剂量无法核对', '历史无对象说明；补资料'])
+        book = load_workbook(BytesIO(workbook_bytes(dict(items=[projected], counts=dict(issue_count=1), status='success', unfinished=False))))
+        self.assertEqual(book['逐份汇总']['X1'].value, '摘要说明（不计问题）')
+        self.assertIn('缺少体重，剂量无法核对', book['逐份汇总']['X2'].value)
+        self.assertEqual(book['逐份汇总']['H2'].value, 1)
+
     def test_persisted_lock_failure_has_safe_retry_reason_in_summary_and_export(self):
         child = dict(run_id='c', status='failed', error_text='tool runtime failed: PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: private details')
         result = project_item(item('failed'), child, None)

@@ -36,12 +36,12 @@ class SyntaxTests(unittest.TestCase):
         example['new_shared_field'] = ['fixture']
         with patch.object(gate, 'report_shape', return_value=example):
             schema = gate.report_json_schema()
-        self.assertEqual(schema['required'], list(example))
+        self.assertEqual(schema['required'], [key for key in example if key != 'notes'])
         self.assertEqual(schema['properties']['new_shared_field'], {'type': 'array', 'items': {'type': 'string'}})
         self.assertEqual(schema['properties']['gaps']['items']['properties']['fact_ids']['items'], {'type': 'string'})
         self.assertNotIn('enum', json.dumps(schema))
         self.assertNotIn('fixture', json.dumps(schema))
-        self.assertNotIn('f1', json.dumps(schema))
+        self.assertNotIn('f1', json.dumps(schema, ensure_ascii=False))
         self.assertFalse(schema['additionalProperties'])
 
     def test_schema_validates_nested_shared_shape_but_not_semantics(self):

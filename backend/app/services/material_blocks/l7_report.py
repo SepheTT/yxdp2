@@ -239,8 +239,10 @@ def validate(conn, run_id, raw, registry, deliveries, delivery):
     if raw.get('encounter_ref') and raw['encounter_ref'] != {k: context[k] for k in ('encounter_id', 'version_id')}:
         return gate.validate_report(conn, run_id, raw, registry, medication_deliveries=deliveries, model_delivery=delivery)
     draft = dict(encounter_ref={k: context[k] for k in ('encounter_id', 'version_id')},
-                 **{key: _list(deepcopy(raw.get(key))) for key in ('facts', 'issues', 'ledger', 'gaps')})
-    for key in ('facts', 'issues', 'ledger', 'gaps'):
+                 **{key: _list(deepcopy(raw.get(key))) for key in ('facts', 'issues', 'notes', 'ledger', 'gaps')})
+    for key in ('facts', 'issues', 'notes', 'ledger', 'gaps'):
+        if key == 'notes' and key not in raw:
+            continue  # Historical outputs remain valid without this additive field.
         if not isinstance(raw.get(key), list):
             repairs.append(dict(path=key, rule='array_normalized', action='normalize'))
     for n, _ in enumerate(set(raw) - set(draft)):
@@ -264,6 +266,9 @@ def validate(conn, run_id, raw, registry, deliveries, delivery):
                 if isinstance(issue.get(field), str):
                     issue[field] = re.sub(r'\{\s*fact\s*:\s*([^{}]+?)\s*\}',
                         lambda m: '{fact:' + aliases.get(m[1].strip(), m[1].strip()) + '}', issue[field])
+    for note in draft['notes']:
+        if isinstance(note, dict) and isinstance(note.get('fact_ids'), list):
+            note['fact_ids'] = [aliases.get(fid, fid) if isinstance(fid, str) else fid for fid in note['fact_ids']]
     draft = medication_lookup.bind_delivered_facts(draft, delivery)
     candidates = None
     facts, seen = [], set()

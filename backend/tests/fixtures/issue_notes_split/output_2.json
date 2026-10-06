@@ -1,0 +1,3994 @@
+{
+  "source_run_id": "79e41d6d-b878-4be3-bf3e-ca7461204184",
+  "read_only_verified": true,
+  "replay_boundary": "persisted output projection; original evidence and patient values redacted; no receipt validation",
+  "report": {
+    "encounter_ref": {
+      "encounter_id": "offline_encounter_2",
+      "version_id": "offline_version_2"
+    },
+    "facts": [
+      {
+        "fact_id": "fact_1",
+        "dimension": "procedure",
+        "record_refs": [
+          {
+            "end": 308,
+            "start": 58,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 2,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_aligned",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_1",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T14:31:02.095789+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "offline-id",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          }
+        ],
+        "assertion": "[脱敏原文：本 fixture 不用于原文回执校验]",
+        "raw_fields": {},
+        "model_text_status": "not_provided",
+        "record_evidence_status": "verified",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      },
+      {
+        "fact_id": "fact_2",
+        "dimension": "procedure",
+        "record_refs": [
+          {
+            "end": 44,
+            "start": 0,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 8,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "structure_quality": "not_applicable",
+              "transcription_status": "transcribed"
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_2",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T14:31:02.151408+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "offline-id",
+            "representation": "full_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          },
+          {
+            "end": 33,
+            "start": 0,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 8,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "structure_quality": "not_applicable",
+              "transcription_status": "transcribed"
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_3",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T14:31:02.193495+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "offline-id",
+            "representation": "full_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          }
+        ],
+        "assertion": "[脱敏原文：本 fixture 不用于原文回执校验]",
+        "raw_fields": {},
+        "model_text_status": "not_provided",
+        "record_evidence_status": "verified",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      },
+      {
+        "fact_id": "fact_3",
+        "dimension": "other",
+        "record_refs": [
+          {
+            "end": 5,
+            "start": 0,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 1,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "structure_quality": "not_applicable",
+              "transcription_status": "transcribed"
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_4",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T14:31:04.223534+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "offline-id",
+            "representation": "full_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          }
+        ],
+        "assertion": "[脱敏原文：本 fixture 不用于原文回执校验]",
+        "raw_fields": {},
+        "model_text_status": "not_provided",
+        "record_evidence_status": "verified",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      },
+      {
+        "fact_id": "fact_4",
+        "dimension": "medication",
+        "record_refs": [
+          {
+            "end": 395,
+            "start": 147,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 62,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_5",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T14:31:10.463636+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "offline-id",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          }
+        ],
+        "assertion": "[脱敏原文：本 fixture 不用于原文回执校验]",
+        "raw_fields": {},
+        "model_text_status": "not_provided",
+        "record_evidence_status": "verified",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      },
+      {
+        "fact_id": "fact_5",
+        "dimension": "medication",
+        "record_refs": [
+          {
+            "end": 449,
+            "start": 203,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 62,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_5",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T14:31:10.463636+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "offline-id",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          }
+        ],
+        "assertion": "[脱敏原文：本 fixture 不用于原文回执校验]",
+        "raw_fields": {},
+        "model_text_status": "not_provided",
+        "record_evidence_status": "verified",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      },
+      {
+        "fact_id": "fact_6",
+        "dimension": "medication",
+        "record_refs": [
+          {
+            "end": 736,
+            "start": 481,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 64,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "numeric_alignment": "not_applicable",
+              "structure_quality": "needs_review",
+              "transcription_status": null
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_6",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T14:31:10.557145+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "offline-id",
+            "representation": "table_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          }
+        ],
+        "assertion": "[脱敏原文：本 fixture 不用于原文回执校验]",
+        "raw_fields": {},
+        "model_text_status": "not_provided",
+        "record_evidence_status": "verified",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      },
+      {
+        "fact_id": "fact_7",
+        "dimension": "other",
+        "record_refs": [
+          {
+            "end": 5,
+            "start": 0,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 1,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "structure_quality": "not_applicable",
+              "transcription_status": "transcribed"
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_4",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T14:31:04.223534+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "offline-id",
+            "representation": "full_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          },
+          {
+            "end": 5,
+            "start": 0,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 3,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "structure_quality": "not_applicable",
+              "transcription_status": "transcribed"
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_7",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T14:31:04.252358+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "offline-id",
+            "representation": "full_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          }
+        ],
+        "assertion": "[脱敏原文：本 fixture 不用于原文回执校验]",
+        "raw_fields": {},
+        "model_text_status": "not_provided",
+        "record_evidence_status": "verified",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      },
+      {
+        "fact_id": "fact_8",
+        "dimension": "other",
+        "record_refs": [
+          {
+            "end": 5,
+            "start": 0,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 1,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "structure_quality": "not_applicable",
+              "transcription_status": "transcribed"
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_4",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T14:31:04.223534+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "offline-id",
+            "representation": "full_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          },
+          {
+            "end": 5,
+            "start": 0,
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "page_no": 3,
+            "quality": {
+              "page_grade": "较可靠",
+              "location_quality": "exact",
+              "structure_quality": "not_applicable",
+              "transcription_status": "transcribed"
+            },
+            "returned": true,
+            "qa_run_id": "offline-id",
+            "source_ref": "offline_ref_7",
+            "version_id": "offline-id",
+            "returned_at": "[脱敏日期]T14:31:04.252358+00:00",
+            "returned_to": "offline-id",
+            "encounter_id": "offline-id",
+            "tool_call_id": "offline-id",
+            "general_run_id": "offline-id",
+            "representation": "full_text",
+            "citation_eligible": true,
+            "original_page_url": "/offline/page",
+            "upload_document_id": "offline-id",
+            "receipt_content_hash": "offline-hash"
+          }
+        ],
+        "assertion": "[脱敏原文：本 fixture 不用于原文回执校验]",
+        "raw_fields": {},
+        "model_text_status": "not_provided",
+        "record_evidence_status": "verified",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review"
+      }
+    ],
+    "issues": [
+      {
+        "problem": "本次住院已交付材料中未识别出任何围手术期预防用抗菌药物，无法完成6项预防用药检查（时机、品种、疗程、追加、儿童剂量）。",
+        "trigger": "{fact:fact_1} {fact:fact_2}",
+        "reasoning": "本次住院已交付的手术/操作包括超声引导下肾穿刺活检（[脱敏日期]）和肾脏穿刺术（[脱敏日期] 14:20），均为经皮穿刺类操作。已交付的12条医嘱中：5%葡萄糖注射液×4条为溶媒；痰热清注射液为中成药（清热解毒类，非抗菌药物）；0.9%氯化钠注射液×4条为溶媒；盐酸氨溴索注射液为祛痰药；金振口服液为中成药；复方碳酸钙泡腾颗粒为钙剂。以上均不属于抗菌药物，无一条为头孢菌素、青霉素类或其他抗菌药物。因此本次住院在已交付材料范围内未见围手术期预防用抗菌药物使用。根据《抗菌药物临床应用指导原则（2015年版）》，清洁手术（Ⅰ类切口）通常不需预防用抗菌药物，但肾穿刺活检属有创操作，是否需预防用药取决于具体指南推荐及患者情况。由于病历未记录切口类别、切皮精确时间、手术持续时间、失血量及体重，且已交付材料中无任何抗菌药物医嘱，6项检查均无法执行。待药师审核。",
+        "recommendation": "请药师审核：(1)确认本次住院是否存在未交付的抗菌药物医嘱（当前仅交付12条，总清单含138条医嘱）；(2)若确无抗菌药物使用，评估肾穿刺活检是否需要预防用药；(3)补充切口类别、切皮时间、手术时长、失血量、体重等信息后重新核查。",
+        "fact_ids": [
+          "fact_1",
+          "fact_2",
+          "fact_3",
+          "fact_4",
+          "fact_5"
+        ],
+        "basis_refs": [
+          {
+            "source_ref": "offline_ref_8",
+            "source_kind": "kb",
+            "document_name": "脱敏文档",
+            "chunk_id": "kbc_[脱敏编号]d25ee748eea[脱敏编号]e999d1fb6b3980bc0d",
+            "page_no": 9,
+            "projection_id": "drp_[脱敏编号]e91af61c7ffd1a[脱敏编号]cbdf36da",
+            "locator_kind": "chunk",
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "evidence_text_hash": "sha256:offline-hash",
+            "usage": "citation",
+            "runtime_owner": "tool_runtime",
+            "origin_run_id": "offline-id",
+            "retrieval_tier": "canonical",
+            "lifecycle_identity": null,
+            "lifecycle_hash": null,
+            "receipt_seal_version": "hmac-sha256:v1",
+            "receipt_seal": "offline-hash"
+          },
+          {
+            "source_ref": "offline_ref_9",
+            "source_kind": "kb",
+            "document_name": "脱敏文档",
+            "chunk_id": "kbc_[脱敏编号]cc39f326bf[脱敏编号]acec20fee865b4b6e90",
+            "page_no": 8,
+            "projection_id": "drp_[脱敏编号]e91af61c7ffd1a[脱敏编号]cbdf36da",
+            "locator_kind": "chunk",
+            "excerpt": "[脱敏原文：本 fixture 不用于原文回执校验]",
+            "evidence_text_hash": "sha256:offline-hash",
+            "usage": "citation",
+            "runtime_owner": "tool_runtime",
+            "origin_run_id": "offline-id",
+            "retrieval_tier": "canonical",
+            "lifecycle_identity": null,
+            "lifecycle_hash": null,
+            "receipt_seal_version": "hmac-sha256:v1",
+            "receipt_seal": "offline-hash"
+          }
+        ],
+        "record_evidence_status": "partial",
+        "prose_check": "unreferenced_mentions",
+        "basis_status": "source_verified",
+        "clinical_review_status": "pending_pharmacist_review",
+        "issue_id": "I1"
+      },
+      {
+        "problem": "病历未记录体重，儿童患者按体重核对单次剂量无法执行。",
+        "trigger": "{fact:fact_3}",
+        "reasoning": "患者为7岁男孩（{fact:fact_3}），属儿童患者。基本信息中体重字段缺失（gaps标记field_not_found:体重），所有药物的single_dose_per_kg和daily_dose_per_kg计算状态均为missing。即使后续发现抗菌药物，也无法按体重核对单次剂量。待药师审核。",
+        "recommendation": "请药师从原始病历中补充患儿体重数据，以便后续剂量核查。",
+        "fact_ids": [
+          "fact_3"
+        ],
+        "basis_refs": [],
+        "record_evidence_status": "verified",
+        "prose_check": "matched",
+        "basis_status": "not_found",
+        "clinical_review_status": "pending_pharmacist_review",
+        "issue_id": "I2"
+      }
+    ],
+    "gaps": [
+      {
+        "code": "coverage_incomplete",
+        "fact_ids": []
+      },
+      {
+        "code": "record_evidence_missing",
+        "fact_ids": [
+          "fact_3"
+        ]
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": []
+      },
+      {
+        "code": "coverage_incomplete",
+        "fact_ids": [],
+        "detail": "存在未检查项目或维度；原因见逐药台账和材料缺口",
+        "budget_reason": null
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_1",
+          "entry_2",
+          "entry_3",
+          "entry_4"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_5"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_6",
+          "entry_7",
+          "entry_8",
+          "entry_9"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_10"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_11"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_12"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_1",
+          "entry_2",
+          "entry_3",
+          "entry_4"
+        ],
+        "detail": "按药依据未完整交付：5%葡萄糖注射液、5%葡萄糖注射液、5%葡萄糖注射液、5%葡萄糖注射液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_5"
+        ],
+        "detail": "按药依据未完整交付：痰热清注射液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_6",
+          "entry_7",
+          "entry_8",
+          "entry_9"
+        ],
+        "detail": "按药依据未完整交付：0.9%氯化钠注射液、0.9%氯化钠注射液、0.9%氯化钠注射液、0.9%氯化钠注射液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_10"
+        ],
+        "detail": "按药依据未完整交付：盐酸氨溴索注射液（国采）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_11"
+        ],
+        "detail": "按药依据未完整交付：金振口服液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_12"
+        ],
+        "detail": "按药依据未完整交付：复方碳酸钙泡腾颗粒(盖笛欣)；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_13"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_14"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_16"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_17"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_18"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_19"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_20"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_21"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_22",
+          "entry_23",
+          "entry_24"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_13"
+        ],
+        "detail": "按药依据未完整交付：维生素D滴剂(胶囊型)；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_14"
+        ],
+        "detail": "按药依据未完整交付：5%葡萄糖注射液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_15"
+        ],
+        "detail": "按药依据未完整交付：注射用甲泼尼龙琥珀酸钠（国采）；input_budget",
+        "reason": "input_budget",
+        "delivered_count": 41,
+        "pending_count": 47
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_16"
+        ],
+        "detail": "按药依据未完整交付：吗替麦考酚酯胶囊（国采）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_17"
+        ],
+        "detail": "按药依据未完整交付：吗替麦考酚酯胶囊（国采）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_18"
+        ],
+        "detail": "按药依据未完整交付：马来酸依那普利片（国采）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_19"
+        ],
+        "detail": "按药依据未完整交付：槐杞黄颗粒（还尔金）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_20"
+        ],
+        "detail": "按药依据未完整交付：泼尼松(强的松)；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_21"
+        ],
+        "detail": "按药依据未完整交付：注射用矛头蝮蛇血凝酶(巴曲亭)；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_22",
+          "entry_23",
+          "entry_24"
+        ],
+        "detail": "按药依据未完整交付：5%葡萄糖注射液（科伦）、5%葡萄糖注射液（科伦）、5%葡萄糖注射液（科伦）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_25",
+          "entry_26",
+          "entry_27"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_28",
+          "entry_29",
+          "entry_30"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_31",
+          "entry_32",
+          "entry_33"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_34",
+          "entry_35",
+          "entry_36"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_37",
+          "entry_38",
+          "entry_39"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_40",
+          "entry_41",
+          "entry_42"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_43",
+          "entry_44",
+          "entry_45"
+        ],
+        "detail": "精确产品说明书缺口：无该药对应厂家、剂型或规格的说明书",
+        "reason": "no_exact_product_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_46",
+          "entry_47",
+          "entry_48"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_25",
+          "entry_26",
+          "entry_27"
+        ],
+        "detail": "按药依据未完整交付：维生素K1、维生素K1、维生素K1；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_28",
+          "entry_29",
+          "entry_30"
+        ],
+        "detail": "按药依据未完整交付：葡萄糖氯化钠钾注射液、葡萄糖氯化钠钾注射液、葡萄糖氯化钠钾注射液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_31",
+          "entry_32",
+          "entry_33"
+        ],
+        "detail": "按药依据未完整交付：注射用矛头蝮蛇血凝酶(巴曲亭)、注射用矛头蝮蛇血凝酶(巴曲亭)、注射用矛头蝮蛇血凝酶(巴曲亭)；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_34",
+          "entry_35",
+          "entry_36"
+        ],
+        "detail": "按药依据未完整交付：酚磺乙胺注射液、酚磺乙胺注射液、酚磺乙胺注射液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_37",
+          "entry_38",
+          "entry_39"
+        ],
+        "detail": "按药依据未完整交付：5%碳酸氢钠注射液、5%碳酸氢钠注射液、5%碳酸氢钠注射液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_40",
+          "entry_41",
+          "entry_42"
+        ],
+        "detail": "按药依据未完整交付：5%葡萄糖注射液、5%葡萄糖注射液、5%葡萄糖注射液；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_43",
+          "entry_44",
+          "entry_45"
+        ],
+        "detail": "按药依据未完整交付：注射用甲泼尼龙琥珀酸钠（国采）、注射用甲泼尼龙琥珀酸钠（国采）、注射用甲泼尼龙琥珀酸钠（国采）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_46",
+          "entry_47",
+          "entry_48"
+        ],
+        "detail": "按药依据未完整交付：注射用奥美拉唑钠（国采）、注射用奥美拉唑钠（国采）、注射用奥美拉唑钠（国采）；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_49"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_50"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_51"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_52"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_53"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_54"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_55"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_56"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_57"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_58"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_59"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_60"
+        ],
+        "detail": "精确产品说明书缺口：当前可用说明书目录无该药说明书",
+        "reason": "no_drug_label"
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_49"
+        ],
+        "detail": "按药依据未完整交付：注射用泰它西普；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_50"
+        ],
+        "detail": "按药依据未完整交付：注射用水；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_51"
+        ],
+        "detail": "按药依据未完整交付：泼尼松；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_52"
+        ],
+        "detail": "按药依据未完整交付：天可；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_53"
+        ],
+        "detail": "按药依据未完整交付：甲泼尼龙；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_54"
+        ],
+        "detail": "按药依据未完整交付：甲泼尼龙；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_55"
+        ],
+        "detail": "按药依据未完整交付：泼尼松；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_56"
+        ],
+        "detail": "按药依据未完整交付：吗替麦考酚酯；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_57"
+        ],
+        "detail": "按药依据未完整交付：碳酸钙；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_58"
+        ],
+        "detail": "按药依据未完整交付：维生素D滴剂；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_59"
+        ],
+        "detail": "按药依据未完整交付：依那普利；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      },
+      {
+        "code": "basis_not_found",
+        "fact_ids": [],
+        "entry_ids": [
+          "entry_60"
+        ],
+        "detail": "按药依据未完整交付：维生素D；basis_not_found",
+        "reason": "basis_not_found",
+        "delivered_count": 0,
+        "pending_count": 0
+      }
+    ],
+    "record_evidence_status": "partial",
+    "basis_status": "unverified",
+    "clinical_review_status": "pending_pharmacist_review",
+    "unreferenced_issue_count": 1,
+    "ledger": [
+      {
+        "entry_id": "entry_1",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：溶媒；不属于本次需求范围。5%葡萄糖注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "溶媒"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。"
+        },
+        "name": "5%葡萄糖注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_2",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：溶媒；不属于本次需求范围。5%葡萄糖注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "溶媒"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。"
+        },
+        "name": "5%葡萄糖注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_3",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：溶媒；不属于本次需求范围。5%葡萄糖注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "溶媒"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。"
+        },
+        "name": "5%葡萄糖注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_4",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：溶媒；不属于本次需求范围。5%葡萄糖注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "溶媒"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。"
+        },
+        "name": "5%葡萄糖注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_5",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：中成药；不属于本次需求范围。痰热清注射液为中成药（清热解毒、化痰类），非抗菌药物，不属于围手术期预防用药检查范围。",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "中成药"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "traditional"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "痰热清注射液为中成药（清热解毒、化痰类），非抗菌药物，不属于围手术期预防用药检查范围。"
+        },
+        "name": "痰热清注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_6",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：溶媒；不属于本次需求范围。0.9%氯化钠注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "溶媒"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "0.9%氯化钠注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。"
+        },
+        "name": "0.9%氯化钠注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_7",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：溶媒；不属于本次需求范围。0.9%氯化钠注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "溶媒"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "0.9%氯化钠注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。"
+        },
+        "name": "0.9%氯化钠注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_8",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：溶媒；不属于本次需求范围。0.9%氯化钠注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "溶媒"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "0.9%氯化钠注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。"
+        },
+        "name": "0.9%氯化钠注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_9",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：溶媒；不属于本次需求范围。0.9%氯化钠注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "溶媒"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "0.9%氯化钠注射液为静脉输注溶媒，非抗菌药物，不属于围手术期预防用药检查范围。"
+        },
+        "name": "0.9%氯化钠注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_10",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：祛痰药；不属于本次需求范围。盐酸氨溴索注射液为祛痰药（黏液溶解剂），非抗菌药物，不属于围手术期预防用药检查范围。",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "祛痰药"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "expectorant"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "盐酸氨溴索注射液为祛痰药（黏液溶解剂），非抗菌药物，不属于围手术期预防用药检查范围。"
+        },
+        "name": "盐酸氨溴索注射液（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_11",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：中成药；不属于本次需求范围。金振口服液为中成药（清热平喘类），非抗菌药物，不属于围手术期预防用药检查范围。",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "中成药"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "traditional"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "金振口服液为中成药（清热平喘类），非抗菌药物，不属于围手术期预防用药检查范围。"
+        },
+        "name": "金振口服液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_12",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：钙剂；不属于本次需求范围。复方碳酸钙泡腾颗粒为钙剂/矿物质补充剂，非抗菌药物，不属于围手术期预防用药检查范围。",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "钙剂"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "mineral"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "复方碳酸钙泡腾颗粒为钙剂/矿物质补充剂，非抗菌药物，不属于围手术期预防用药检查范围。"
+        },
+        "name": "复方碳酸钙泡腾颗粒(盖笛欣)",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_13",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：vitamin；不属于本次需求范围。维生素D滴剂为维生素类，非抗菌药物，不属于围手术期预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "vitamin"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "vitamin"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "维生素D滴剂为维生素类，非抗菌药物，不属于围手术期预防用药检查范围"
+        },
+        "name": "维生素D滴剂(胶囊型)",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_14",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent、basic_infusion；不属于本次需求范围。5%葡萄糖注射液为溶媒/基础输液，非抗菌药物，不属于围手术期预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent",
+            "basic_infusion"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液为溶媒/基础输液，非抗菌药物，不属于围手术期预防用药检查范围"
+        },
+        "name": "5%葡萄糖注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_15",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "glucocorticoid",
+            "immunosuppressant"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "注射用甲泼尼龙琥珀酸钠（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_16",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：immune",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "immunosuppressant"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "immune"
+          ],
+          "class_sources": [
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "吗替麦考酚酯胶囊（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_17",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：immune",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "immunosuppressant"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "immune"
+          ],
+          "class_sources": [
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "吗替麦考酚酯胶囊（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_18",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：antihypertensive",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "antihypertensive"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "antihypertensive"
+          ],
+          "class_sources": [
+            "drug_names.txt:antihypertensive"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：antihypertensive",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "马来酸依那普利片（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_19",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：traditional；不属于本次需求范围。槐杞黄颗粒（还尔金）为中成药，非抗菌药物，不属于围手术期预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "traditional"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "traditional"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "槐杞黄颗粒（还尔金）为中成药，非抗菌药物，不属于围手术期预防用药检查范围"
+        },
+        "name": "槐杞黄颗粒（还尔金）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_20",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：glucocorticoid；不属于本次需求范围。泼尼松(强的松)为糖皮质激素，非抗菌药物，不属于围手术期预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "glucocorticoid"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "glucocorticoid"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "泼尼松(强的松)为糖皮质激素，非抗菌药物，不属于围手术期预防用药检查范围"
+        },
+        "name": "泼尼松(强的松)",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_21",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：hemostatic；不属于本次需求范围。注射用矛头蝮蛇血凝酶(巴曲亭)为止血药，非抗菌药物，不属于围手术期预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "hemostatic"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "hemostatic"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "注射用矛头蝮蛇血凝酶(巴曲亭)为止血药，非抗菌药物，不属于围手术期预防用药检查范围"
+        },
+        "name": "注射用矛头蝮蛇血凝酶(巴曲亭)",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_22",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent、basic_infusion；不属于本次需求范围。5%葡萄糖注射液（科伦）为溶媒/基础输液，非抗菌药物，不属于围手术期预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent",
+            "basic_infusion"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液（科伦）为溶媒/基础输液，非抗菌药物，不属于围手术期预防用药检查范围"
+        },
+        "name": "5%葡萄糖注射液（科伦）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_23",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent、basic_infusion；不属于本次需求范围。5%葡萄糖注射液（科伦）为溶媒/基础输液，非抗菌药物，不属于围手术期预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent",
+            "basic_infusion"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液（科伦）为溶媒/基础输液，非抗菌药物，不属于围手术期预防用药检查范围"
+        },
+        "name": "5%葡萄糖注射液（科伦）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_24",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent、basic_infusion；不属于本次需求范围。5%葡萄糖注射液（科伦）为溶媒/基础输液，非抗菌药物，不属于围手术期预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent",
+            "basic_infusion"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液（科伦）为溶媒/基础输液，非抗菌药物，不属于围手术期预防用药检查范围"
+        },
+        "name": "5%葡萄糖注射液（科伦）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_25",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：vitamin；不属于本次需求范围。维生素K1为维生素类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "vitamin"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "vitamin"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "维生素K1为维生素类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "维生素K1",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_26",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：vitamin；不属于本次需求范围。维生素K1为维生素类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "vitamin"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "vitamin"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "维生素K1为维生素类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "维生素K1",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_27",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：vitamin；不属于本次需求范围。维生素K1为维生素类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "vitamin"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "vitamin"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "维生素K1为维生素类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "维生素K1",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_28",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent、mineral；不属于本次需求范围。葡萄糖氯化钠钾注射液为电解质/溶媒类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent",
+            "mineral"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "mineral",
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "葡萄糖氯化钠钾注射液为电解质/溶媒类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "葡萄糖氯化钠钾注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_29",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent、mineral；不属于本次需求范围。葡萄糖氯化钠钾注射液为电解质/溶媒类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent",
+            "mineral"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "mineral",
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "葡萄糖氯化钠钾注射液为电解质/溶媒类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "葡萄糖氯化钠钾注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_30",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent、mineral；不属于本次需求范围。葡萄糖氯化钠钾注射液为电解质/溶媒类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent",
+            "mineral"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "mineral",
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "葡萄糖氯化钠钾注射液为电解质/溶媒类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "葡萄糖氯化钠钾注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_31",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：hemostatic；不属于本次需求范围。注射用矛头蝮蛇血凝酶(巴曲亭)为止血药，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "hemostatic"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "hemostatic"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "注射用矛头蝮蛇血凝酶(巴曲亭)为止血药，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "注射用矛头蝮蛇血凝酶(巴曲亭)",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_32",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：hemostatic；不属于本次需求范围。注射用矛头蝮蛇血凝酶(巴曲亭)为止血药，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "hemostatic"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "hemostatic"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "注射用矛头蝮蛇血凝酶(巴曲亭)为止血药，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "注射用矛头蝮蛇血凝酶(巴曲亭)",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_33",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：hemostatic；不属于本次需求范围。注射用矛头蝮蛇血凝酶(巴曲亭)为止血药，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "hemostatic"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "hemostatic"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "注射用矛头蝮蛇血凝酶(巴曲亭)为止血药，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "注射用矛头蝮蛇血凝酶(巴曲亭)",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_34",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：hemostatic；不属于本次需求范围。酚磺乙胺注射液为止血药，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "hemostatic"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "hemostatic"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "酚磺乙胺注射液为止血药，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "酚磺乙胺注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_35",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：hemostatic；不属于本次需求范围。酚磺乙胺注射液为止血药，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "hemostatic"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "hemostatic"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "酚磺乙胺注射液为止血药，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "酚磺乙胺注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_36",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：hemostatic；不属于本次需求范围。酚磺乙胺注射液为止血药，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "hemostatic"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "hemostatic"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "酚磺乙胺注射液为止血药，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "酚磺乙胺注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_37",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent；不属于本次需求范围。5%碳酸氢钠注射液为酸碱调节剂/溶媒类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%碳酸氢钠注射液为酸碱调节剂/溶媒类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "5%碳酸氢钠注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_38",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent；不属于本次需求范围。5%碳酸氢钠注射液为酸碱调节剂/溶媒类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%碳酸氢钠注射液为酸碱调节剂/溶媒类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "5%碳酸氢钠注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_39",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent；不属于本次需求范围。5%碳酸氢钠注射液为酸碱调节剂/溶媒类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%碳酸氢钠注射液为酸碱调节剂/溶媒类，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "5%碳酸氢钠注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_40",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent、basic_infusion；不属于本次需求范围。5%葡萄糖注射液为溶媒/基础输液，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent",
+            "basic_infusion"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液为溶媒/基础输液，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "5%葡萄糖注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_41",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent、basic_infusion；不属于本次需求范围。5%葡萄糖注射液为溶媒/基础输液，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent",
+            "basic_infusion"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液为溶媒/基础输液，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "5%葡萄糖注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_42",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：solvent、basic_infusion；不属于本次需求范围。5%葡萄糖注射液为溶媒/基础输液，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "solvent",
+            "basic_infusion"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "5%葡萄糖注射液为溶媒/基础输液，非抗菌药物，不属于本次围手术期抗菌药物预防用药检查范围"
+        },
+        "name": "5%葡萄糖注射液",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_43",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "glucocorticoid"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "注射用甲泼尼龙琥珀酸钠（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_44",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "glucocorticoid"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "注射用甲泼尼龙琥珀酸钠（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_45",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "glucocorticoid"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "注射用甲泼尼龙琥珀酸钠（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_46",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：GI、PPI",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "PPI"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "GI",
+            "PPI"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:PPI",
+            "clinical_dictionaries/drug_master.json:ppi_omeprazole_kb_v0",
+            "drug_names.txt:GI"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：GI、PPI",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "注射用奥美拉唑钠（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_47",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：GI、PPI",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "PPI"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "GI",
+            "PPI"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:PPI",
+            "clinical_dictionaries/drug_master.json:ppi_omeprazole_kb_v0",
+            "drug_names.txt:GI"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：GI、PPI",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "注射用奥美拉唑钠（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_48",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：GI、PPI",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "PPI"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "GI",
+            "PPI"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:PPI",
+            "clinical_dictionaries/drug_master.json:ppi_omeprazole_kb_v0",
+            "drug_names.txt:GI"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：GI、PPI",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "注射用奥美拉唑钠（国采）",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_49",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：生物制剂；不属于本次需求范围。泰它西普为生物制剂（融合蛋白），非抗菌药物，不属于围手术期预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "生物制剂"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "泰它西普为生物制剂（融合蛋白），非抗菌药物，不属于围手术期预防用药检查范围"
+        },
+        "name": "注射用泰它西普",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_50",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：溶媒；不属于本次需求范围。注射用水为溶媒/载体，非抗菌药物，不属于围手术期预防用药检查范围",
+        "category_code": "outside_requirement",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "溶媒"
+          ],
+          "in_requirement": "no"
+        },
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "solvent"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "注射用水为溶媒/载体，非抗菌药物，不属于围手术期预防用药检查范围"
+        },
+        "name": "注射用水",
+        "source_role": "order"
+      },
+      {
+        "entry_id": "entry_51",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "糖皮质激素"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "泼尼松",
+        "source_role": "discharge_medication"
+      },
+      {
+        "entry_id": "entry_52",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：糖皮质激素；不属于本次需求范围。天可（泼尼松商品名）为糖皮质激素，非抗菌药物，不属于围手术期预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "糖皮质激素"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "glucocorticoid"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "天可（泼尼松商品名）为糖皮质激素，非抗菌药物，不属于围手术期预防用药检查范围"
+        },
+        "name": "天可",
+        "source_role": "discharge_medication"
+      },
+      {
+        "entry_id": "entry_53",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "糖皮质激素"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "甲泼尼龙",
+        "source_role": "discharge_medication"
+      },
+      {
+        "entry_id": "entry_54",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "糖皮质激素"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "甲泼尼龙",
+        "source_role": "discharge_medication"
+      },
+      {
+        "entry_id": "entry_55",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "糖皮质激素"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "泼尼松",
+        "source_role": "discharge_medication"
+      },
+      {
+        "entry_id": "entry_56",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：immune",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "免疫抑制剂"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "immune"
+          ],
+          "class_sources": [
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "吗替麦考酚酯",
+        "source_role": "discharge_medication"
+      },
+      {
+        "entry_id": "entry_57",
+        "verdict": "not_applicable",
+        "reason": "模型判断类别：钙剂；不属于本次需求范围。复方碳酸钙泡腾颗粒为钙剂/矿物质补充剂，非抗菌药物，不属于围手术期预防用药检查范围",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "钙剂"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "model_classification",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "drug_classes": [
+            "mineral"
+          ],
+          "relation": "outside_scope",
+          "pharmacist_review_required": true,
+          "in_requirement": "no",
+          "reason": "复方碳酸钙泡腾颗粒为钙剂/矿物质补充剂，非抗菌药物，不属于围手术期预防用药检查范围"
+        },
+        "name": "碳酸钙",
+        "source_role": "discharge_medication"
+      },
+      {
+        "entry_id": "entry_58",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：vitamin",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "维生素"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "vitamin"
+          ],
+          "class_sources": [
+            "material_blocks.scope:SCOPE_CLASS_NAMES.vitamin"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：vitamin",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "维生素D滴剂",
+        "source_role": "discharge_medication"
+      },
+      {
+        "entry_id": "entry_59",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：antihypertensive",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "降压药"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "antihypertensive"
+          ],
+          "class_sources": [
+            "drug_names.txt:antihypertensive"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：antihypertensive",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "依那普利",
+        "source_role": "discharge_medication"
+      },
+      {
+        "entry_id": "entry_60",
+        "verdict": "not_applicable",
+        "reason": "需求范围：antibiotics；资产药类：vitamin",
+        "drug_classification": {
+          "status": "known",
+          "classes": [
+            "维生素"
+          ],
+          "in_requirement": "no"
+        },
+        "category_code": "outside_requirement",
+        "scope_decision": {
+          "source": "host_assets",
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "vitamin"
+          ],
+          "class_sources": [
+            "material_blocks.scope:SCOPE_CLASS_NAMES.vitamin"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：vitamin",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        },
+        "name": "维生素D",
+        "source_role": "discharge_medication"
+      }
+    ],
+    "ledger_status": "complete",
+    "ledger_missing_entries": [],
+    "scope_summary": {
+      "status": "not_applicable",
+      "text": "无相关用药/不适用",
+      "scope_classes": [
+        "antibiotics"
+      ],
+      "count": 60,
+      "in_scope_count": 0,
+      "class_confirmation_entry_ids": [],
+      "class_confirmation_count": 0,
+      "absence_issue_count": 0,
+      "pharmacist_review_required": true
+    },
+    "analysis_completion": "completed",
+    "material_coverage": {
+      "expected_count": 60,
+      "delivered_count": 60,
+      "pending_count": 0,
+      "expected_complete": true
+    },
+    "scope_screening": [
+      {
+        "entry_id": "entry_1",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_2",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_3",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_4",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_5",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_6",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_7",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_8",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_9",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_10",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_11",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_12",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_13",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_14",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_15",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_16",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "immune"
+          ],
+          "class_sources": [
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_17",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "immune"
+          ],
+          "class_sources": [
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_18",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "antihypertensive"
+          ],
+          "class_sources": [
+            "drug_names.txt:antihypertensive"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：antihypertensive",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_19",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_20",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_21",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_22",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_23",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_24",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_25",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_26",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_27",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_28",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_29",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_30",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_31",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_32",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_33",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_34",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_35",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_36",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_37",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_38",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_39",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_40",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_41",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_42",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_43",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_44",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_45",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_46",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "GI",
+            "PPI"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:PPI",
+            "clinical_dictionaries/drug_master.json:ppi_omeprazole_kb_v0",
+            "drug_names.txt:GI"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：GI、PPI",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_47",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "GI",
+            "PPI"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:PPI",
+            "clinical_dictionaries/drug_master.json:ppi_omeprazole_kb_v0",
+            "drug_names.txt:GI"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：GI、PPI",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_48",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "GI",
+            "PPI"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:PPI",
+            "clinical_dictionaries/drug_master.json:ppi_omeprazole_kb_v0",
+            "drug_names.txt:GI"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：GI、PPI",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_49",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_50",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_51",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_52",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_53",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_54",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "clinical_dictionaries/drug_master.json:glucocorticoid_methylprednisolone_kb_v0",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_55",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "glucocorticoid",
+            "immune"
+          ],
+          "class_sources": [
+            "clinical_dictionaries/drug_classes.json:glucocorticoid",
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：glucocorticoid、immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_56",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "immune"
+          ],
+          "class_sources": [
+            "drug_names.txt:immune"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：immune",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_57",
+        "scope_screen": {
+          "status": "undetermined",
+          "reason": "药名未取得明确类别；药名收录不证明类别",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_58",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "vitamin"
+          ],
+          "class_sources": [
+            "material_blocks.scope:SCOPE_CLASS_NAMES.vitamin"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：vitamin",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_59",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "antihypertensive"
+          ],
+          "class_sources": [
+            "drug_names.txt:antihypertensive"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：antihypertensive",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      },
+      {
+        "entry_id": "entry_60",
+        "scope_screen": {
+          "status": "outside_scope",
+          "category_code": "outside_requirement",
+          "drug_classes": [
+            "vitamin"
+          ],
+          "class_sources": [
+            "material_blocks.scope:SCOPE_CLASS_NAMES.vitamin"
+          ],
+          "reason": "需求范围：antibiotics；资产药类：vitamin",
+          "requirement": "抗菌药物",
+          "requirement_hash": "offline-hash",
+          "scope_classes": [
+            "antibiotics"
+          ],
+          "rule_source": "material_blocks.scope:v1 existing class assets"
+        }
+      }
+    ],
+    "summary_notes": []
+  }
+}

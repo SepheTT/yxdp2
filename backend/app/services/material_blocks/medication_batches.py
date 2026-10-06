@@ -98,11 +98,14 @@ def merge(results, delivery, materials, budget):
         numbering = {}
         for original in current.get('summary_notes', []):
             note = deepcopy(original)
-            issue = note['issue']
+            issue = note.get('issue', note)
             issue['fact_ids'] = [mapping.get(fid, fid) for fid in issue.get('fact_ids', [])]
+            if 'unverified_fact_ids' in note:
+                note['unverified_fact_ids'] = [mapping.get(fid, fid) for fid in note['unverified_fact_ids']]
             for field in gate.ISSUE_FIELDS:
-                issue[field] = re.sub(r'\{fact:([\w-]+)\}',
-                    lambda m: '{fact:' + mapping.get(m[1], m[1]) + '}', issue.get(field, ''))
+                if field in issue:
+                    issue[field] = re.sub(r'\{fact:([\w-]+)\}',
+                        lambda m: '{fact:' + mapping.get(m[1], m[1]) + '}', issue[field])
             if note not in report['summary_notes']:
                 report['summary_notes'].append(note)
         for original in current['issues']:

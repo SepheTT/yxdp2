@@ -35,7 +35,7 @@ class CreationContracts(unittest.TestCase):
     def test_catalog_and_both_prompts_declare_host_report_format(self):
         from app.services import patient_record_result_contract as reports
         statement = reports.authoring_format_statement()
-        self.assertIn('encounter_ref/facts/issues/ledger/gaps', statement)
+        self.assertIn('encounter_ref/facts/issues/notes/ledger/gaps', statement)
         self.assertIn('skill 不自定义顶层输出字段', statement)
         projection = catalog.build_runtime_capability_catalog(role='admin')
         encounter = next(t for t in projection['input_types'] if t['id'] == 'encounter')

@@ -55,6 +55,60 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(saved['facts'][0]['record_refs'][0]['quality'], 'needs_review')
         self.assertEqual(self.report['facts'][0]['record_refs'][0], {'source_ref':'record','excerpt':self.source['excerpt']})
 
+    def test_notes_are_visible_without_counting_as_issues_or_changing_ledger(self):
+        self.report['notes'] = [dict(text='未使用目标药，无法开展专项检查'),
+            dict(text='体重未记录，剂量无法核对', fact_ids=['f1'])]
+        self.report['issues'][0]['problem'] = '有指征却漏用，应给予治疗'
+        result = self.validate()
+        self.assertEqual(result['status'], 'success', result['audit'])
+        saved = result['output_object']
+        self.assertEqual(len(saved['issues']), 1)
+        self.assertEqual(saved['issues'][0]['problem'], '有指征却漏用，应给予治疗')
+        self.assertEqual([n['text'] for n in saved['summary_notes']], [n['text'] for n in self.report['notes']])
+        self.assertIn('摘要说明（待药师审核，不计问题）：体重未记录，剂量无法核对', result['output'])
+        self.assertEqual(saved['summary_notes'][0]['record_evidence_status'], 'not_found')
+        self.assertEqual(saved['summary_notes'][1]['record_evidence_status'], 'verified')
+
+    def test_notes_without_facts_do_not_create_evidence_or_coverage(self):
+        self.report.update(facts=[], issues=[], notes=[dict(text='缺少材料，无法检查')])
+        saved = self.validate()['output_object']
+        self.assertEqual(saved['record_evidence_status'], 'not_found')
+        self.assertEqual(saved['issues'], [])
+        self.assertEqual(saved['summary_notes'][0]['text'], '缺少材料，无法检查')
+
+    def test_unresolved_note_facts_warn_without_losing_explanation_or_issue(self):
+        self.report['notes'] = [dict(text='部分材料缺失，无法检查', fact_ids=['f2', 'f3'])]
+        result = self.validate()
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(len(result['output_object']['issues']), 1)
+        note = result['output_object']['summary_notes'][0]
+        self.assertEqual(note['record_evidence_status'], 'unverified')
+        self.assertEqual(note['unverified_fact_ids'], ['f2', 'f3'])
+        self.assertIn('引用事实未核实：f2、f3', result['output'])
+
+    def test_invalid_note_is_rejected_locally_without_erasing_valid_issue(self):
+        self.report['notes'] = [dict(text='有效说明'), dict(text=''), dict(text='说明', fact_ids=['unknown', 'unknown']), {'problem': 'wrong field'}]
+        result = self.validate()
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(len(result['output_object']['issues']), 1)
+        self.assertEqual(len(result['output_object']['summary_notes']), 1)
+        self.assertEqual(len(result['audit']['note_rejections']), 3)
+
+    def test_legacy_output_without_notes_keeps_issue_and_does_not_error(self):
+        self.report['issues'][0]['problem'] = '没有目标药，无法开展检查'
+        result = self.validate()
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(result['output_object']['summary_notes'], [])
+        self.assertEqual(result['output_object']['issues'][0]['problem'], '没有目标药，无法开展检查')
+
+    def test_notes_are_in_shared_schema_and_prompt_with_omission_boundary(self):
+        schema = gate.report_json_schema()
+        self.assertIn('notes', schema['properties'])
+        self.assertNotIn('notes', schema['required'])
+        self.assertEqual(schema['properties']['notes']['items']['required'], ['text'])
+        self.assertIn('有指征却漏用', schema['properties']['issues']['description'])
+        self.assertIn('缺材料或依据', gate.report_prompt(self.context))
+
     def test_invalid_foreign_and_not_delivered(self):
         cases = [('foreign', {'general_run_id':'other'}), ('user', {'returned_to':'other'}),
                  ('qa', {'qa_run_id':'other'}), ('not-delivered', {'returned':False}),
