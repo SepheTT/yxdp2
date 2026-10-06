@@ -9,7 +9,7 @@ def summarize(expected, candidates, delivered, omissions, expected_complete=True
         entries = set(packet['entry_ids']) & ids
         if packet.get('matched_doc_ids'):
             matched.update(entries)
-        elif 'label_not_found' in packet.get('reason_codes', []):
+        elif set(packet.get('reason_codes', [])) & {'label_not_found', 'no_drug_label', 'no_exact_product_label'}:
             no_label.update(entries)
         else:
             unknown.update(entries)
@@ -31,8 +31,22 @@ def summarize(expected, candidates, delivered, omissions, expected_complete=True
         if packet.get('payload', {}).get('error_code') == 'lookup_budget_exceeded':
             budget_missing.update(set(packet['entry_ids']) & ids)
     unknown.update(ids - matched - no_label)
+    selections = []
+    reason_counts = {}
+    for packet in candidates:
+        sent = [h for p in delivered if set(p['entry_ids']) & set(packet['entry_ids']) for h in p['payload']['results']
+                if h.get('section_name') and h.get('doc_id') in packet.get('matched_doc_ids', [])]
+        pending = [o['reason'] for o in omissions if set(o['entry_ids']) & set(packet['entry_ids'])]
+        reasons = list(dict.fromkeys(packet.get('reason_codes', []) + pending))
+        for code in reasons:
+            reason_counts[code] = reason_counts.get(code, 0) + len(set(packet['entry_ids']) & ids)
+        selections.append(dict(entry_ids=packet['entry_ids'], selection=packet.get('selection', {}),
+            matched_doc_ids=packet.get('matched_doc_ids', []), reason_codes=reasons,
+            delivered_sections=[dict(doc_id=h['doc_id'], section_name=h['section_name'], page_no=h.get('page_no'),
+                card_revision=h.get('card_revision'), source_version=h.get('source_version'),
+                complete=h.get('section_complete', False)) for h in sent]))
     return dict(status='checked', drug_total=len(ids), matched_label=len(matched), dosage_delivered=len(dosage),
         no_label=len(no_label - matched), budget_not_delivered=len(budget_missing),
         lookup_unknown=len(unknown - matched - no_label), dosage_partial=len(partial),
         expected_complete=expected_complete,
-        count_unit='medication_entry', advisory_only=True)
+        count_unit='medication_entry', advisory_only=True, product_selections=selections, reason_counts=reason_counts)

@@ -155,6 +155,7 @@ _EXTERNAL_FACADE_RUNTIME_ORIGIN = "external_facade"
 EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST = frozenset(
     {
         "kb_scope",
+        "label_catalog_scope",
         "data_source_scope",
         "rule_scope",
         "skill_run_context",
@@ -991,6 +992,7 @@ def _create_general_task_internal(
     }
 
     task_options = dict(payload.get("options") or {})
+    task_options.pop("label_catalog_scope", None)
     task_options["_match_method"] = skill_match_method
     from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
 
@@ -1513,6 +1515,8 @@ def run_skill_sync(
             raise ValueError(reason)
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
+    if options_override is not None and not frozen_encounter_run_id:
+        options_override.pop("label_catalog_scope", None)
     explicit_kb_scope = _extract_explicit_kb_scope(options_override)
     explicit_data_source_scope = _extract_explicit_data_source_scope(options_override)
     if _contains_case_context_snapshot_key(options_override):
@@ -4567,9 +4571,11 @@ def _execute_default(
         if not run_id:
             return
         try:
-            from app.core.database import get_conn as _gc
+            from app.core.database import bounded_run_connection
             from app.services.general_run_event_service import append_general_run_event
-            with _gc() as _c:
+            # Keep progress independently visible to SSE, but never wait
+            # indefinitely on a run/seq row owned by this runtime.
+            with bounded_run_connection() as _c:
                 append_general_run_event(
                     _c, run_id,
                     event_type=event_type,
@@ -4578,9 +4584,8 @@ def _execute_default(
                     detail=detail,
                     payload=payload or {},
                 )
-                _c.commit()
         except Exception:
-            pass  # progress is best-effort, never block execution
+            logger.warning('GENERAL_RUN_PROGRESS_STORAGE_FAILED run_id=%s', run_id)
 
     _emit_progress("开始执行", "正在分析任务...")
 
@@ -5572,7 +5577,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 workflow_trace=getattr(exc, "workflow_trace", None),
                 error_stage=error_stage,
             )
-            with get_conn() as err_conn:
+            from app.core.database import bounded_run_connection
+            with bounded_run_connection(get_conn) as err_conn:
                 won = fetch_one(
                     err_conn,
                     """UPDATE general_runs

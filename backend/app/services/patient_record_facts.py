@@ -13,7 +13,7 @@ from app.services.patient_record_fact_schema import SCHEMAS, FactCandidate, Extr
 from app.services.patient_record_models import validate_meta, FACT_MAP_TASK, FACT_EXTRACT_TASK, FACT_GROUPS
 from app.services.patient_record_search import _Cells
 
-RULESET = 'patient_record_facts/31'
+RULESET = 'patient_record_facts/32'
 TEXT_CHARS, ROW_WINDOW = 4000, 40
 TERMINAL = {'extracted','no_fact','needs_review','failed'}
 REASONS = {
@@ -242,6 +242,7 @@ def build_work(snapshot):
                 if not reliable or a['irregular']: a['structure_defect']=True
                 if u.get('layout_rows'):
                     a['cell_sources']=u['layout_rows'][i]
+                    a['layout_review']=i in u.get('layout_review_rows',[])
                     a['header_sources']=u['layout_header_sources']
                     a['context_sources']=u.get('layout_context',[])
                     a['owned_unit_ids']=sorted({b['unit_id'] for cell in a['cell_sources'] for b in cell})
@@ -1184,7 +1185,7 @@ def _table(work,cache,version,policy,call,audits):
                 if series['dimension']=='vital_sign' and not fields.get('value'): continue
                 semantic.append(a); break
             facts.append({'atom_id':a['atom_id'],'unit_id':a['unit_id'],'page_no':a['page_no'],'row_no':a['row_no'],
-                'dimension':series['dimension'],'uncertain':lexical_unclear,'field_columns':{k:indices(v) for k,v in series['columns'].items()},'excerpt':a.get('context_text',a['text']) if series['constants'] or a.get('report_fields') else a['text'],'fields':fields,'field_spans':fields,
+                'dimension':series['dimension'],'uncertain':lexical_unclear or a.get('layout_review',False),'field_columns':{k:indices(v) for k,v in series['columns'].items()},'excerpt':a.get('context_text',a['text']) if series['constants'] or a.get('report_fields') else a['text'],'fields':fields,'field_spans':fields,
                 'combination_unclear':series['dimension']=='medication_order' and
                     bool(fields.get('combination') or any(symbol in part['text'] for part in parts for symbol in '┐┘┌└│¬')) and not a.get('combination_group')})
             if composite_condition:

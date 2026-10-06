@@ -174,7 +174,8 @@ class MedicationLookupTests(unittest.TestCase):
         from types import SimpleNamespace
         budget=RunBudget();packets=lookup.lookup([dict(block_id='record.medications',items=rows)],SimpleNamespace(dispatch=dispatch),budget)
         self.assertEqual(len(packets),21);self.assertEqual(budget.host_kb_queries,21);self.assertEqual(budget.kb_queries,0)
-        self.assertEqual(packets[0]['payload']['results'][0]['source_ref'],'药0')
+        self.assertEqual(packets[0]['payload']['results'][0]['source_ref'],'generic')
+        self.assertFalse(any(h['source_ref']=='药0' for h in packets[0]['payload']['results']))
         self.assertEqual(packets[0]['entry_ids'],['m0','m21'])
         self.assertFalse(lookup.HOST_MEDICATION_LOOKUP.get())
 

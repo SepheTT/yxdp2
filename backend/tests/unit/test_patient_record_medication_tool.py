@@ -38,6 +38,17 @@ class MedicationProjectionTests(unittest.TestCase):
         self.assertFalse(any(x['source_role'] == 'billing' for x in result['items']))
         self.assertNotIn('row_decisions', result)
 
+    def test_additive_product_fields_preserve_old_ids_when_absent_and_separate_products(self):
+        from unittest.mock import patch
+        raw = fixture()
+        with patch.object(tool, 'ENTRY_FIELDS', tuple(k for k in tool.ENTRY_FIELDS if k not in tool.PRODUCT_ENTRY_FIELDS)):
+            old = tool.slim_list(raw, tool.MedicationInput())
+        current = tool.slim_list(raw, tool.MedicationInput())
+        self.assertEqual([r['entry_id'] for r in current['items']], [r['entry_id'] for r in old['items']])
+        raw['items'][0]['manufacturer'] = '甲厂'
+        changed = tool.slim_list(raw, tool.MedicationInput())
+        self.assertGreater(changed['total'], current['total'])
+
     def test_paging_and_explicit_reference_partitions(self):
         first = tool.slim_list(fixture(), tool.MedicationInput(page_size=1))
         last = tool.slim_list(fixture(), tool.MedicationInput(page_size=1, cursor=first['next_cursor']))

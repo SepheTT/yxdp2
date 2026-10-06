@@ -53,7 +53,42 @@ def header_columns(row):
     return columns
 
 
-def place_block(u,cols):
+def lab_parts(text, names):
+    """Split literal merged lab cells only at explicit lexical boundaries.
+
+    No character-coordinate interpolation, vocabulary guessing or value repair.
+    The caller additionally requires that the block reaches the assigned axes.
+    """
+    number=r'[<>＜＞≤≥]?[+-]?\d+(?:\.\d+)?'
+    reference=number+r'(?:--?[+-]?\d+(?:\.\d+)?)?'
+    unit=r'[A-Za-zμµ°%/0-9^]+'
+    if len(names)>1 and names[0]=='序代号' and names[1] in {'检测项目','项目','项目名称','中文名称'}:
+        # A single code token followed by a literal name. An English name needs
+        # multiple words or parentheses; code-only and fused tokens stay text.
+        m=re.fullmatch(r'((?:\d+\s+)?[A-Za-z][A-Za-z0-9%#+-]*)\s+(.+)',text)
+        if m and (re.search(r'[\u4e00-\u9fff]',m[2]) or
+                  re.fullmatch(r'[★*]?[A-Za-z][A-Za-z0-9 +/()（）-]*',m[2]) and
+                  (re.search(r'\s+[A-Za-z]',m[2]) or re.search(r'[（(]',m[2]))):
+            return list(m.groups())
+    if len(names)>1 and names[0] in {'结果','检测结果','检验结果'} and names[1] in {'参考范围','参考区间','参考值'}:
+        value=number+r'(?:\s*[（(](?:非)?反应(?:性)?[）)])?'
+        m=re.fullmatch('('+value+r')\s+([↑↓＋+－-]?\s*'+reference+r')(?:\s+('+unit+'))?',text)
+        if m:
+            parts=[v for v in m.groups() if v is not None]
+            if len(parts)==2 or len(names)>2 and names[2] in {'单位','测量单位'}:
+                return parts
+    if len(names)>1 and names[0] in {'参考范围','参考区间','参考值'} and names[1] in {'单位','测量单位'}:
+        # The alphabetic unit itself is a unique numeric-range boundary even
+        # when native extraction omitted the whitespace before it.
+        literal_unit=r'[A-Za-zμµ°%/][A-Za-zμµ°%/0-9^]*'
+        m=re.fullmatch('('+reference+r')\s*('+literal_unit+r')(?:\s+(.+))?',text)
+        if m:
+            parts=[v for v in m.groups() if v is not None]
+            if len(parts)==2 or len(names)>2 and names[2]=='检测方法':
+                return parts
+
+
+def place_block(u,cols,laboratory=False):
     """Left-aligned cells may extend past a midpoint, but not the next anchor.
 
     Split only recognized lexical boundaries in cross-column native blocks;
@@ -85,12 +120,15 @@ def place_block(u,cols):
     elif names[i] in {'测量单位','单位'} and i+1<len(cols) and names[i+1]=='检测方法':
         m=re.fullmatch(r'([A-Za-zμ°%/0-9^]+)\s+(.+)',text)
         if m: parts=list(m.groups())
+    lab_split=False
+    if not parts and laboratory:
+        parts=lab_parts(text,names[i:]); lab_split=bool(parts)
     if not parts or i+len(parts)>len(cols): return None
     # The block must physically reach every assigned column, without crossing
     # another one. Text-only guesses cannot assign arbitrary neighboring cells.
     last=i+len(parts)-1
     if b[2]<cols[last]['left']-12 or (last+1<len(cols) and b[2]>cols[last+1]['left']-3): return None
-    return [(i+j,{**u,'cell_text':part}) for j,part in enumerate(parts)]
+    return [(i+j,{**u,'cell_text':part,**({'layout_uncertain':True} if lab_split else {})}) for j,part in enumerate(parts)]
 
 
 def reconstruct(units,selected_sources,owners):
@@ -102,17 +140,26 @@ def reconstruct(units,selected_sources,owners):
             pages.setdefault((u['page_no'],doc),[]).append(u)
     replaced={}; consumed=set()
     for page_units in pages.values():
+        laboratory=all(owners.get(u['unit_id'],{}).get('document_type')=='检验报告' for u in page_units)
         rows=lines(page_units); regions=[]
         for hi,h in enumerate(rows):
             cols=header_columns(h)
             if not cols: continue
+            lab_header=False
+            if laboratory:
+                labels=[c['text'] for c in cols]
+                axes=({'项目','检测项目','项目名称','中文名称'}, {'结果','检测结果','检验结果'},
+                      {'单位','测量单位'}, {'参考范围','参考区间','参考值'})
+                if any(sum(label in names for label in labels)>1 for names in axes): continue
+                lab_header=all(sum(label in names for label in labels)==1 for names in axes)
             accepted=[]; considered=0; aligned=0; previous=h
             for row in rows[hi+1:]:
                 height=max(box(u)[3]-box(u)[1] for u in previous['units'])
-                if row['top']-previous['bottom']>3*height or header_columns(row): break
+                if (row['top']-previous['bottom']>3*height or header_columns(row) or
+                    laboratory and any(re.search(r'(?:报告(?:时间|日期|编号)|采样(?:时间|日期)|采集时间)[:：]|检验报告单',u['full_text']) for u in row['units'])): break
                 previous=row; considered+=1; cells=[[] for _ in cols]; valid=True; placed=0
                 for u in row['units']:
-                    assignments=place_block(u,cols)
+                    assignments=place_block(u,cols,laboratory=lab_header)
                     if assignments is None: valid=False; continue
                     for column,block in assignments: cells[column].append(block)
                     placed+=1
@@ -122,7 +169,10 @@ def reconstruct(units,selected_sources,owners):
                 # Multiple blocks in a column need semantic joining; retain the
                 # complete uncertain row as ordinary text, never drop its cells.
                 if valid and all(len(c)<=1 or cols[i]['text']=='序代号' for i,c in enumerate(cells)) and cells[name] and cells[value]: accepted.append(cells)
-            if len(accepted)<2 or aligned*2<=considered: continue
+            # Lab headers explicitly authorize each independently aligned row.
+            # Unreadable neighbouring rows remain ordinary text; their proportion
+            # cannot invalidate a row whose cells are all uniquely placed.
+            if len(accepted)<(1 if lab_header else 2) or (not lab_header and aligned*2<=considered): continue
             header_sources=[[c['block']] for c in cols]
             row_sources=[header_sources]+accepted
             members={u['unit_id'] for cells in row_sources for cell in cells for u in cell}
@@ -132,6 +182,8 @@ def reconstruct(units,selected_sources,owners):
             projected={**first,'unit_type':'table','table_ref':{'raw_structure':{'rows':[
                 [c['text'] for c in cols]]+[[' '.join(b.get('cell_text',b['full_text']) for b in cell) for cell in cells] for cells in accepted]}},
                 'layout_rows':row_sources,'layout_header_sources':header_sources,
+                'layout_review_rows':[i+1 for i,cells in enumerate(accepted) if
+                    any(b.get('layout_uncertain') for cell in cells for b in cell)],
                 'structure_defect':False}
             replaced[first['unit_id']]=projected; regions.append(projected)
         # A single explicit report on the page may have timestamps in its footer.

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Callable
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from app.core.database import get_conn
+from app.core.database import bounded_run_connection, get_conn
 from app.services.patient_record_qa_contract import ToolInput, DIMENSIONS
 from app.services.patient_record_medication_tool import MedicationInput
 
@@ -76,7 +76,7 @@ def execute_general_tool(conn, run_id, name, params):
 
 
 def _execute_read(run_id, name, params):
-    with get_conn() as conn:
+    with bounded_run_connection(get_conn) as conn:
         result=execute_general_tool(conn,run_id,name,params)
         conn.commit()
         return result
@@ -89,7 +89,7 @@ def _execute_qa(run_id, name, params):
         from app.services.patient_record_run_context import start_run_context, revalidate
         from app.core.database import fetch_one
         import json
-        with get_conn() as conn:
+        with bounded_run_connection(get_conn) as conn:
             context,_,_=start_run_context(conn,run_id,args.continuation)
             revalidate(conn,context,lock=True)
             row=fetch_one(conn,'SELECT state_json FROM patient_record_qa_runs WHERE qa_run_id=%s AND general_run_id=%s',

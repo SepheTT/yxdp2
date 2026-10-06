@@ -19,7 +19,7 @@ import uuid
 from typing import Any, AsyncGenerator, Optional
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
+from app.core.database import bounded_run_connection, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.data_stream_format import format_finish, format_text_delta
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.external_operation_skill_tools import (
@@ -876,7 +876,7 @@ async def stream_skill_run(
                             run_is_admin=is_admin,
                             run_department_id=_run_dept,
                             run_purpose=run_purpose,
-                        ))
+                        ), conn=agent_conn)
 
                 result = await asyncio.to_thread(_run_deep_agent_sync)
                 formatted = _format_result(result)
@@ -1146,16 +1146,26 @@ def _format_result(result: dict) -> str:
 # ─── Audit helpers ────────────────────────────────────────────────────
 
 
-def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, execute_fn) -> dict:
+def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, execute_fn, *, conn=None) -> dict:
     """The executing thread owns persistence even when the HTTP waiter leaves."""
     try:
         result = execute_fn()
         # Cancellation has no final answer to validate against a success contract.
         if result.get("status") != "cancelled":
             _assert_authoring_result_contract(version, result)
-        _update_run_success(run_id, result, runtime_mode=runtime_mode)
+        if conn is None:
+            _update_run_success(run_id, result, runtime_mode=runtime_mode)
+        else:
+            _update_run_success(run_id, result, runtime_mode=runtime_mode, conn=conn)
+            # This worker owns the final boundary: receipts, drafts and the
+            # terminal row become durable together before its waiter returns.
+            conn.commit()
         return result
     except Exception as exc:
+        # The independent failure writer cannot lock our run until the host
+        # releases it. Its failed terminal must survive the outer rollback.
+        if conn is not None:
+            conn.rollback()
         quota_error = find_quota_error(exc)
         _update_run_failed(run_id, error_text=str(quota_error or exc)[:500], error_stage=QUOTA_CODE if quota_error else "execution")
         raise
@@ -1166,6 +1176,7 @@ def _update_run_success(
     result: dict[str, Any] | None = None,
     *,
     runtime_mode: str | None = None,
+    conn=None,
 ) -> None:
     """Finish one streamed run and persist the safe result projection we own.
 
@@ -1176,7 +1187,8 @@ def _update_run_success(
     admitting ``studio_eval`` rows into the production view.
     """
     try:
-        with get_conn() as conn:
+        from app.services.material_blocks.transaction import bounded_lock_wait
+        with (nullcontext(conn) if conn is not None else bounded_run_connection(get_conn)) as conn, bounded_lock_wait(conn):
             now = utc_now_iso()
             row = fetch_one(conn, "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s FOR UPDATE", (run_id,))
             if not row or row["status"] != "running":
@@ -1257,7 +1269,6 @@ def _update_run_success(
                 detail=error_text or "",
                 payload={"source": "stream_execution_finished"},
             )
-            conn.commit()
     except Exception:
         logger.exception("Failed to finalize streamed run %s", run_id)
         raise
