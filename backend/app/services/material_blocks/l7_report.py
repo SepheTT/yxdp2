@@ -132,7 +132,7 @@ def _repair_ledger(rows, repairs, deliveries=()):
         if not isinstance(raw, dict) or not _text(raw.get('entry_id')):
             repairs.append(dict(path=path, rule='entry_id_required', action='omit_row'))
             continue
-        row = {k: deepcopy(raw[k]) for k in ('entry_id', 'verdict', 'reason', 'category_code', 'dimensions') if k in raw}
+        row = {k: deepcopy(raw[k]) for k in ('entry_id', 'verdict', 'reason', 'category_code', 'dimensions', 'drug_classification') if k in raw}
         for key in ('verdict', 'reason', 'category_code'):
             if key in row:
                 row[key] = _text(row[key])
@@ -140,7 +140,14 @@ def _repair_ledger(rows, repairs, deliveries=()):
         exempt = decision(row, known.get(row['entry_id'], {}))
         if exempt:
             # Host metadata is added again by the authoritative ledger gate.
-            row = dict(entry_id=row['entry_id'], **{k: exempt[k] for k in ('verdict', 'reason', 'category_code') if k in exempt})
+            # Preserve the original model reason for the authoritative gate's
+            # classification audit, rather than applying its explanation twice.
+            fields = ('verdict', 'category_code') if 'drug_classification' in row else ('verdict', 'reason', 'category_code')
+            row.update({k: exempt[k] for k in fields if k in exempt})
+            if exempt['verdict'] in ('not_applicable', 'class_confirmation_required'):
+                row.pop('dimensions', None)
+            if exempt['verdict'] != 'not_applicable':
+                row.pop('category_code', None)
             repairs.append(dict(path=path, rule='scope_decision', action=exempt['verdict']))
         if not row.get('verdict') and not row.get('dimensions'):
             host_category = known.get(row['entry_id'], {}).get('category_code')

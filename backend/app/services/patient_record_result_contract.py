@@ -66,6 +66,9 @@ def report_json_schema():
         dimension['required'].remove('basis_not_found')
     # Preserve the existing whole-drug exemption in constrained decoding too.
     ledger['properties']['category_code'] = {'type': 'string'}
+    # Like verdict, recognition semantics belong to the host gate, not decoding.
+    ledger['properties']['drug_classification'] = shape({'status': '', 'classes': [''], 'in_requirement': ''})
+    ledger['properties']['drug_classification']['required'].remove('in_requirement')
     return schema
 
 
@@ -102,13 +105,26 @@ def report_prompt(context):
         'not_checked 如因缺依据，加 basis_not_found 写缺哪类资料（如儿童剂量），宿主按药品汇总公开缺口；缺事实不标缺依据。'
         '药级 verdict 由宿主汇总：问题优先；全适用维度已查无问题为 no_concern；部分已查为 partial_checked；全部未查为 not_checked。'
         '整药not_applicable不填dimensions，category_code必填：solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant/outside_requirement；reason说明类别及排除理由，不计已查/未查。'
-        'undetermined仅为宿主未分类：模型判范围外写not_applicable，无需KB临床条款；类别确实不明写class_confirmation_required+reason，单列需人工确认药物类别，不填dimensions/category_code，不计未检查。范围内缺事实/依据仍not_checked。'
+        + classification_prompt() +
         'no_concern 的 reason 必须非空，说明已检查项；未完成的维度用 not_checked 并说明原因。不要编造 entry_id 或问题编号。'
         'raw_fields 字段名仅为英文标识符；dimension 可选：' + ','.join(DIMENSIONS) + '。'
         '补充病人资料 refs 使用交付的 sup_ 回执，facts 来源由宿主标为 supplemental_patient_data；参考附件只能进 basis_refs。'
         '补充资料与病历中心的事实冲突时并列列出，不覆盖、不自行裁决。附件用药不得写入主 ledger。'
         'gaps 只允许 code/fact_ids，code 可选：' + ','.join(GAP_CODES) + '。逐维度依据缺口由 dimensions 的 basis_not_found 汇总，不输出附件草稿。'
     )
+
+
+def classification_prompt():
+    from app.services.material_blocks.scope import classification_vocabulary
+    return ('系统词典未确定类别关系的药行须写drug_classification:{"status":"known","classes":["明确类别名称"],"in_requirement":"yes或no"}；'
+        '不认识或无法判断时写{"status":"unknown","classes":[]}；词典缺项/KB缺条款不等于不认识药物。'
+        '按药行scope_screen.requirement的人话需求回答“本药是否属于该需求？”：属于填yes，不属于填no；unknown时不填或填unknown。'
+        'classes写本药所有明确类别，可自由填写利尿剂、镇痛药、生物制剂等名称，不限于词表。现有名称或ID仅作交叉校验参考：'
+        + json.dumps(classification_vocabulary(), ensure_ascii=False, separators=(',', ':')) + '。'
+        '宿主决定不适用/人工确认，不要自行选class_confirmation_required。'
+        '明确不属于需求只填类别、in_requirement=no和reason，无需临床依据/dimensions；'
+        '属于需求须正常检查，缺事实/依据仍not_checked；任何类别与需求相符时宿主忽略no，保持正常检查。'
+        '不认识的药单列人工确认，不计未检查。')
 
 
 def _keys(value, required):
@@ -429,7 +445,7 @@ def ledger_shape_diagnostics(rows):
         errors.extend(dict(path=path + '.' + key, rule='required_field_missing') for key in sorted(required - set(value)))
         errors.extend(dict(path=path + f'.<extra_field[{n}]>', rule='additional_field_forbidden')
                       for n, _ in enumerate(set(value) - allowed))
-        for key in sorted(set(value) & (allowed - {'dimensions', 'category_code'})):
+        for key in sorted(set(value) & (allowed - {'dimensions', 'category_code', 'drug_classification'})):
             if not isinstance(value[key], str):
                 errors.append(dict(path=path + '.' + key, rule='string_required'))
             elif '.dimensions.' in path and key in required and not value[key].strip():
@@ -437,9 +453,21 @@ def ledger_shape_diagnostics(rows):
         return True
     for n, row in enumerate(rows):
         path = f'ledger[{n}]'
-        required = {'entry_id'} if isinstance(row, dict) and 'dimensions' in row else {'entry_id', 'verdict', 'reason'}
-        if not check(row, path, required, {'entry_id', 'verdict', 'reason', 'category_code', 'dimensions'}):
+        required = {'entry_id'} if isinstance(row, dict) and ('dimensions' in row or 'drug_classification' in row) else {'entry_id', 'verdict', 'reason'}
+        if not check(row, path, required, {'entry_id', 'verdict', 'reason', 'category_code', 'dimensions', 'drug_classification'}):
             continue
+        if 'drug_classification' in row:
+            cls = row['drug_classification']
+            cls_path = path + '.drug_classification'
+            if (not isinstance(cls, dict) or not {'status', 'classes'} <= set(cls)
+                    or not set(cls) <= {'status', 'classes', 'in_requirement'}):
+                errors.append(dict(path=cls_path, rule='classification_shape_invalid'))
+            elif (cls['status'] not in ('known', 'unknown') or not isinstance(cls['classes'], list)
+                  or any(not isinstance(c, str) or not c.strip() for c in cls['classes'])
+                  or (cls['status'] == 'known') != bool(cls['classes'])
+                  or ('in_requirement' in cls and cls['in_requirement'] not in
+                      (('yes', 'no') if cls['status'] == 'known' else ('unknown',)))):
+                errors.append(dict(path=cls_path, rule='classification_value_invalid'))
         if 'dimensions' not in row:
             continue
         dims = row['dimensions']
@@ -491,7 +519,10 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
         if entry_id in seen: errors.append('duplicate_entry_id')
         exempt = decision(row, entries.get(entry_id, {}))
         if exempt:
-            row.pop('dimensions', None)
+            if exempt['verdict'] in ('not_applicable', 'class_confirmation_required'):
+                row.pop('dimensions', None)
+            if exempt['verdict'] != 'not_applicable':
+                row.pop('category_code', None)
             row.update(exempt)
             verdict = row['verdict']
         if row.get('category_code') == 'outside_requirement' and not entries.get(entry_id, {}).get('scope_screen'):

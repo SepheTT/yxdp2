@@ -49,9 +49,22 @@ def compact_medication(row):
 def model_medication(row):
     """Project after host arithmetic; vocabulary coverage is not record coverage."""
     item = deepcopy(row)
-    if item.get('scope_screen'):
-        item['scope_screen'] = {k:v for k,v in item['scope_screen'].items()
-                                if k in ('status', 'requirement', 'scope_classes', 'drug_classes', 'reason')}
+    if item.get('scope_screen') and 'status' in item['scope_screen']:
+        scope = item['scope_screen']
+        instruction = {
+            'outside_scope': '系统已确认本药类别不属于本次检查范围，整药不适用。',
+            'in_scope': '系统已确认本药类别属于本次检查范围，须完成正常检查。',
+        }.get(scope.get('status'), '系统词典未确定类别关系，请你自己判断类别。')
+        item['scope_screen'] = {k:v for k,v in scope.items()
+                                if k in ('requirement', 'scope_classes', 'drug_classes')}
+        item['scope_screen']['instruction'] = instruction
+        if scope.get('requirement'):
+            item['scope_screen']['instruction'] += ('本药是否属于' + scope['requirement'] +
+                '？在drug_classification.in_requirement回答yes/no；无法判断类别时status填unknown。')
+        if not scope.get('scope_classes'):
+            # No explicit class-limited requirement: all drugs need normal
+            # checking, so repeating an empty scope hint adds no information.
+            item.pop('scope_screen')
     terminology = item.get('terminology')
     if not terminology:
         return item  # Legacy packets have no vocabulary state to disambiguate.

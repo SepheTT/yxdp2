@@ -248,9 +248,87 @@ def exemption(row, host):
     return None
 
 
+def classification_vocabulary():
+    """Model-facing names from the same class assets used by relation()."""
+    return {c: words[0] for c, words in LABELS.items()}
+
+
+def _structured_decision(row, scope):
+    classification = row['drug_classification']
+    # Invalid new data must not fall back to interpreting a legacy reason.
+    if not isinstance(classification, dict):
+        classification = {}
+    target = scope.get('scope_classes') or []
+    names = classification.get('classes') or []
+    classes = set()
+    vocabulary = set(LABELS) | set(PARENTS) | set(PARENTS.values()) | set(HEADINGS.values())
+    mapped = classification.get('status') == 'known' and isinstance(names, list) and bool(names)
+    for name in names if isinstance(names, list) else []:
+        if not isinstance(name, str) or not name.strip():
+            mapped = False
+            continue
+        # No drug-name dictionary or inference from free-text reason. The
+        # existing assertion parser accepts class labels with suffixes, e.g.
+        # 钙补充剂, while canonical IDs also cover the existing parent classes.
+        resolved = {name} if name in vocabulary else declared_classes('本药为' + name)
+        if name not in vocabulary:
+            # A compound label must retain every recognised class, including
+            # a target named after an alternative (中成药及抗菌药物).
+            resolved |= {c for c, words in LABELS.items() if any(_has(name, w) for w in words)}
+        if not resolved:
+            mapped = False
+        classes.update(resolved)
+    status = scope.get('status')
+    # Any positive match protects the target even if another class is absent
+    # from our partial vocabulary. Literal requirements use their own name.
+    target_match = bool(target) and (relation(classes, target) == 'in_scope' or any(
+        _has(name, label) for name in names if isinstance(name, str)
+        for c in target for label in class_labels(c)))
+    answer = classification.get('in_requirement')
+    if status == 'in_scope' or target_match:
+        resolved_relation = 'in_scope'
+    elif target and classification.get('status') == 'known' and answer in ('yes', 'no'):
+        resolved_relation = 'in_scope' if answer == 'yes' else 'outside_scope'
+    elif mapped and target and not any(c.startswith('literal:') for c in target):
+        # Compatibility for classifications produced before in_requirement.
+        resolved_relation = relation(classes, target)
+    else:
+        resolved_relation = 'undetermined'
+    metadata = dict(source='model_classification', requirement=scope.get('requirement'),
+        requirement_hash=scope.get('requirement_hash'), drug_classes=sorted(classes),
+        relation=resolved_relation, pharmacist_review_required=True)
+    if answer is not None:
+        metadata['in_requirement'] = answer
+    dimensions = row.get('dimensions') if isinstance(row.get('dimensions'), dict) else {}
+    clinically_judged = str(row.get('verdict', '')).startswith('issue:') or any(
+        isinstance(d, dict) and (d.get('verdict') == 'checked' or str(d.get('verdict', '')).startswith('issue:'))
+        for d in dimensions.values())
+    reason = row.get('reason') or '模型未说明检查原因'
+    metadata['reason'] = reason
+    if status == 'outside_scope' and resolved_relation != 'in_scope' and not clinically_judged:
+        return exemption({}, dict(scope_screen=scope))
+    if resolved_relation == 'outside_scope' and not clinically_judged:
+        return dict(verdict='not_applicable', category_code='outside_requirement',
+            reason='模型判断类别：' + '、'.join(names) + '；不属于本次需求范围。' + reason, scope_decision=metadata)
+    if (classification.get('status') == 'unknown' and names == [] and status == 'undetermined'
+            and target and not clinically_judged):
+        return dict(verdict='class_confirmation_required', reason=reason, scope_decision=metadata)
+    # Known in-scope / unmappable classes proceed through the normal clinical
+    # gate. A missing class mapping is not a declaration of an unknown drug.
+    verdict = row.get('verdict', 'not_checked')
+    if verdict in ('not_applicable', 'class_confirmation_required') or (
+            resolved_relation != 'in_scope' and not clinically_judged):
+        verdict = 'not_checked'
+        reason = ('类别属于需求范围，仍须完成正常检查；' if resolved_relation == 'in_scope'
+                  else '类别与需求范围的关系未确认，仍须检查；') + reason
+    return dict(verdict=verdict, reason=reason, scope_decision=metadata)
+
+
 def decision(row, host):
     """Scope judgement precedes clinical checking; unknown class is separate."""
     scope = host.get('scope_screen') or {}
+    if 'drug_classification' in row:
+        return _structured_decision(row, scope)
     classification = classify_unchecked_reason(row)
     if (scope.get('status') == 'undetermined' and row.get('verdict') == 'not_checked'
             and (classification['category'] == 'material_missing'
