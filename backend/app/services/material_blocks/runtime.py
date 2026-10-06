@@ -11,6 +11,7 @@ from app.services.patient_record_output_budget import encoded, size
 from app.services import patient_record_result_contract as gate
 from app.services.material_blocks import report_json
 from app.services.material_blocks import medication_lookup
+from app.services.material_blocks.transaction import material_connection_scope, validate_report
 
 SUPPLEMENT_TOOLS = frozenset(('patient_record_read_original', 'patient_record_qa', 'search_skill_kb'))
 # Supplement limits that still leave room for one tool-free final report.
@@ -322,7 +323,7 @@ def salvage_report(conn, run_id, raw, failed, registry, delivery, steps):
         elif row['verdict'] in numbering:
             row['verdict'] = numbering[row['verdict']]
     # The report gate normalises model gaps against the remaining facts.
-    checked = gate.validate_report(conn, run_id, reduced, registry,
+    checked = validate_report(conn, run_id, reduced, registry,
         medication_deliveries=delivery.medications, model_delivery=delivery)
     reasons = sorted({r['reason'] for r in rejections})
     count = len(removed_issues)
@@ -404,7 +405,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     report_topics_attempts = 0
     kb_candidates = []; kb_omissions = []; actual_kb = []; actual_kb_omissions = []
     repaired_rounds = []
-    with budget_scope(budget):
+    with material_connection_scope(conn if planned else None), budget_scope(budget):
         if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
         from app.services.material_blocks import supplements
         from app.services.material_blocks import medication_batches
@@ -661,7 +662,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 if raw is not None:
                     if per_medication:
                         raw = medication_lookup.bind_delivered_facts(raw, delivery)
-                    checked = gate.validate_report(conn,run_id,raw,registry,
+                    checked = validate_report(conn,run_id,raw,registry,
                         medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None,
                         local_review=per_medication)
                     if json_repaired:
@@ -785,7 +786,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             salvaged = salvage_report(conn,run_id,failing_draft,evidence_failure,registry,delivery,steps) if planned else None
             final = annotate_report(salvaged,delivery,materials,budget,bounded=True) if salvaged else evidence_failure
         if final is None:
-            final = gate.validate_report(conn,run_id,last_draft if last_draft is not None else no_judgement(context,delivery),
+            final = validate_report(conn,run_id,last_draft if last_draft is not None else no_judgement(context,delivery),
                 registry, medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None,
                 local_review=per_medication)
             if plan or has_supplements or bounded or last_draft is None:

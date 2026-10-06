@@ -11,6 +11,7 @@ from app.services.material_blocks.assembly import DeliverySet, Preparation
 from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, budget_scope, estimate_tokens
 from app.services.patient_record_output_budget import encoded
 from app.services import patient_record_result_contract as gate
+from app.services.material_blocks.transaction import validate_report
 
 # Soft output-size target: 24 entries x six dimensions already produces a long
 # report. Same-drug groups stay together where possible; large groups subdivide.
@@ -234,7 +235,7 @@ def run_batches(*, materials, preparation, budget, steps, report_prompt, report_
             # No source from another batch is admitted to its evidence gate.
             if lost:
                 child.reason = 'input_cap'
-                result = gate.validate_report(agent_args['conn'], agent_args['run_id'], no_judgement(agent_args['context'], delivered),
+                result = validate_report(agent_args['conn'], agent_args['run_id'], no_judgement(agent_args['context'], delivered),
                     agent_args['registry'], model_delivery=delivered, local_review=per_medication)
                 result = annotate_report(result, delivered, batch, child, bounded=True)
                 child_steps = []
@@ -254,7 +255,7 @@ def run_batches(*, materials, preparation, budget, steps, report_prompt, report_
             reasons = [r['reason'] for r in result['audit']['rejections']]
             if any('mismatch' in r or 'SCOPE' in r or 'CHANGED' in r or 'FORBIDDEN' in r for r in reasons):
                 return result, steps
-            result = gate.validate_report(agent_args['conn'], agent_args['run_id'], no_judgement(agent_args['context'], delivered),
+            result = validate_report(agent_args['conn'], agent_args['run_id'], no_judgement(agent_args['context'], delivered),
                 agent_args['registry'], medication_deliveries=delivered.medications, model_delivery=delivered, local_review=per_medication)
             result = annotate_report(result, delivered, batch, child, bounded=True)
             if result['status'] == 'failed':
