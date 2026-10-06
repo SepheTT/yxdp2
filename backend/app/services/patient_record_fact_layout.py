@@ -261,7 +261,7 @@ def join_text_fields(units, owners):
     return [replacements.get(u['unit_id'],u) for u in units if u['unit_id'] not in consumed or u['unit_id'] in replacements]
 
 
-def joined_fragments(candidate, fragments, atom):
+def joined_fragments(candidate, fragments, atom, field_positions=None):
     """Expand synthetic text evidence without authorizing arbitrary composites."""
     from app.services.patient_record_facts import ws
     members=atom.get('joined_sources')
@@ -272,14 +272,21 @@ def joined_fragments(candidate, fragments, atom):
     for b in members:
         ranges.append((pos,pos+len(b['full_text']),b));pos+=len(b['full_text'])+1
     output=[]
-    if len(fragments)==1 and fragments[0]['unit_id']==atom['unit_id']:
+    if field_positions is not None or (len(fragments)==1 and fragments[0]['unit_id']==atom['unit_id']):
         original=fragments[0]; spans=original['field_spans']; by_block={}
+        if field_positions is not None: spans=candidate['fields']
         if ws(original['excerpt']) not in ws(text):raise ValueError('EXCERPT_NOT_SUBSTRING')
         positions=[i for i,c in enumerate(text) if not c.isspace()]; compact=ws(text)
         for key,span in spans.items():
-            value=fields[key];begin=compact.find(ws(value))
-            if not ws(value) or begin<0 or ws(span)!=ws(value):raise ValueError('FIELD_NOT_IN_EXCERPT')
-            start,end=positions[begin],positions[begin+len(ws(value))-1]+1
+            value=fields[key]
+            if field_positions is not None:
+                slot=field_positions.get(key)
+                if not slot or text[slot['start']:slot['end']]!=value:raise ValueError('FIELD_NOT_IN_EXCERPT')
+                start,end=slot['start'],slot['end']
+            else:
+                begin=compact.find(ws(value))
+                if not ws(value) or begin<0 or ws(span)!=ws(value):raise ValueError('FIELD_NOT_IN_EXCERPT')
+                start,end=positions[begin],positions[begin+len(ws(value))-1]+1
             for lo,hi,b in ranges:
                 piece=text[max(start,lo):min(end,hi)] if start<hi and end>lo else ''
                 if not ws(piece):continue

@@ -149,7 +149,7 @@ class IsolatedPublicationTests(storage_tests.FactStorageTests):
         with patch.object(f,'RULESET','patient_record_facts/27'):
             v,run,old=self.create_facts()
             self.assertEqual(self.drain_facts(old)['status'],'published')
-        self.assertEqual(f.RULESET,'patient_record_facts/32')
+        self.assertEqual(f.RULESET,'patient_record_facts/33')
         with self.connection() as conn:
             before=[dict(row) for row in conn.execute('SELECT * FROM encounter_facts WHERE generation_id=%s',(old,)).fetchall()]
             new=store.schedule_version(conn,v)

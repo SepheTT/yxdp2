@@ -13,7 +13,7 @@ from app.services.patient_record_fact_schema import SCHEMAS, FactCandidate, Extr
 from app.services.patient_record_models import validate_meta, FACT_MAP_TASK, FACT_EXTRACT_TASK, FACT_GROUPS
 from app.services.patient_record_search import _Cells
 
-RULESET = 'patient_record_facts/32'
+RULESET = 'patient_record_facts/33'
 TEXT_CHARS, ROW_WINDOW = 4000, 40
 TERMINAL = {'extracted','no_fact','needs_review','failed'}
 REASONS = {
@@ -519,9 +519,19 @@ def revalidate_stored_fact(fact,atoms):
     candidate.update(field_columns=fact.get('field_columns',{}),uncertain=fact['quality']=='needs_review',
         combination_unclear=fact['combination_unclear'],additional_sources=[
             {k:x[k] for k in ('atom_id','unit_id','page_no','row_no','excerpt','field_spans')} for x in fact['sources'][1:]])
-    checked=validate_fact(candidate,atom,atoms)
+    host_binding=fact.get('prose_lab_binding')
+    if host_binding is not None:
+        from app.services.patient_record_fact_prose_labs import binding
+        if (fact['dimension']!='lab_result' or fact['quality']!='needs_review' or
+                binding(fact['fields'],atom)!=host_binding):
+            raise ValueError('FIELD_NOT_IN_EXCERPT')
+    checked=validate_fact(candidate,atom,atoms,host_binding=host_binding) if host_binding is not None else validate_fact(candidate,atom,atoms)
     if not_counted(checked,atom): raise ValueError('NOT_COUNTED_BY_RULE')
     if checked['fact_id']!=fact['fact_id']: raise ValueError('COVERAGE_INVALID')
+    if 'prose_lab_binding' in fact:
+        if checked['sources']!=fact['sources'] or checked['source']!=fact['source']:
+            raise ValueError('SOURCE_MEMBERSHIP_INVALID')
+        checked['prose_lab_binding']=fact['prose_lab_binding']
     return checked
 
 
@@ -608,7 +618,7 @@ def redirect_dimension(candidate,atom):
                               for s in candidate.get('additional_sources',[])]}
 
 
-def validate_fact(candidate,atom,lookup=None):
+def validate_fact(candidate,atom,lookup=None,*,host_binding=None):
     from app.services.patient_record_fact_aggregates import validate_matrix
     validate_matrix(candidate,atom)
     candidate=redirect_dimension(candidate,atom)
@@ -662,7 +672,7 @@ def validate_fact(candidate,atom,lookup=None):
     fragments=[{**x,'field_spans':{k:v for k,v in x['field_spans'].items() if k in fields and k not in classified}}
                for x in fragments]
     from app.services.patient_record_fact_layout import joined_fragments
-    fragments,joined_keys=joined_fragments({**c,'fields':fields},fragments,atom)
+    fragments,joined_keys=joined_fragments({**c,'fields':fields},fragments,atom,host_binding)
     from app.services.patient_record_fact_assembly import validate_composites, validate_axes
     axis_keys=validate_axes({**c,'fields':fields},lookup)
     joined_keys.update(axis_keys)
@@ -813,6 +823,8 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
         data['failed'] += sorted(rejected-accounted)
     from app.services.patient_record_fact_assembly import repair_references, repair_splits
     repair_references(data,refs)
+    from app.services.patient_record_fact_prose_labs import confirm_delivered
+    host_candidates,host_bindings=confirm_delivered(data,refs,dimensions)
     data=repair_items(data,refs,dimensions)
     data=repair_splits(data,refs,dimensions)
     from app.services.patient_record_fact_literal_recovery import recover
@@ -908,7 +920,9 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
             'combination_unclear':item['combination_unclear'],
             'additional_sources':[{**{k:refs[source['ref']][k] for k in ('atom_id','unit_id','page_no','row_no')},
                 'excerpt':source['excerpt'],'field_spans':spans[index]} for index,source in enumerate(sources[1:],1)]})
-    result = {'facts':output,'outcomes':[{'atom_id':a['atom_id'],'status':'failed','reason_code':'COVERAGE_INVALID'}
+    host_refs={c['atom_id'] for c in host_candidates}
+    result = {'facts':output+host_candidates,'host_prose_labs':host_bindings,
+        'outcomes':[{'atom_id':a['atom_id'],'status':'needs_review' if a['atom_id'] in host_refs else 'failed','reason_code':'COVERAGE_INVALID'}
         | {'recovery_atom_ids':sorted(recovery_sources.get(ref,()))}
         if ref in conflicts else {'atom_id':a['atom_id'],'status':used[ref],
             **({'reason_code':'MODEL_DECLARED_UNREADABLE'} if used[ref]=='failed' else {}),
@@ -927,7 +941,8 @@ def _extract_bounded(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
             middle=len(atoms)//2
             left=_extract_bounded(atoms[:middle],version,policy,call,audits,task)
             right=_extract_bounded(atoms[middle:],version,policy,call,audits,task)
-            return {'facts':left['facts']+right['facts'],'outcomes':left['outcomes']+right['outcomes']}
+            return {'facts':left['facts']+right['facts'],'outcomes':left['outcomes']+right['outcomes'],
+                    'host_prose_labs':{**left.get('host_prose_labs',{}),**right.get('host_prose_labs',{})}}
         # A failed subcall must not erase the already answered sibling units.
         return {'facts':[],'outcomes':[{'atom_id':a['atom_id'],'status':'failed',
             'reason_code':safe_error(exc)} for a in atoms]}
@@ -938,7 +953,8 @@ def _extract_adaptive(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
     missing=[a for a in atoms if a['atom_id'] not in answered]
     if missing:
         extra=_extract_bounded(missing,version,policy,call,audits,task)
-        result={'facts':result['facts']+extra['facts'],'outcomes':result['outcomes']+extra['outcomes']}
+        result={'facts':result['facts']+extra['facts'],'outcomes':result['outcomes']+extra['outcomes'],
+                'host_prose_labs':{**result.get('host_prose_labs',{}),**extra.get('host_prose_labs',{})}}
     return result
 
 def split_order_dose(fields,terminology_snapshot=None):
@@ -1347,8 +1363,11 @@ def _advance_with_recovery(work,cache,version,policy,call,*,_task=None):
         # avoiding duplicates introduced by re-reading a successful neighbour.
         def key(c): return encode([c['fact_id'],c['sources']])
         existing=Counter(key(c) for c in result['facts']); seen=Counter()
+        host_owners=[c for c in result['facts'] if 'prose_lab_binding' in c]
+        from app.services.patient_record_fact_prose_labs import retry_owned
         for fact in retry['facts']:
             if fact['atom_id'] not in target: continue
+            if retry_owned(fact,host_owners,atoms_by_id): continue
             if (fact['atom_id'] in temperature_owners and fact['dimension']=='vital_sign'
                     and temperature_header(fact['fields']['name']) is not None):
                 continue
@@ -1358,6 +1377,11 @@ def _advance_with_recovery(work,cache,version,policy,call,*,_task=None):
             aid=o['atom_id']
             if aid not in target: continue
             old=receipts[aid]
+            if any(c['atom_id']==aid for c in host_owners):
+                # The contradictory model receipt remains a visible gap even
+                # when its retry says extracted/no_fact. Other facts stay local.
+                receipts[aid]={**old,'status':'needs_review','reason_code':'COVERAGE_INVALID'}
+                continue
             # A no_fact retry cannot retract an earlier rejected candidate and
             # pretend the gap was resolved. Unreadable stays explicitly failed.
             if o['status'] in {'extracted','needs_review'}:
@@ -1411,7 +1435,10 @@ def _advance_once(work,cache,version,policy,call,*,_task=None):
         validated={}; errors={}
         for index,c in enumerate(data['facts']):
             try:
-                validated[index]=validate_fact(c,lookup[c['atom_id']],source_lookup)
+                host_binding=data.get('host_prose_labs',{}).get(digest([c['atom_id'],c['fields']]))
+                validated[index]=validate_fact(c,lookup[c['atom_id']],source_lookup,host_binding=host_binding) if host_binding else validate_fact(c,lookup[c['atom_id']],source_lookup)
+                if host_binding:
+                    validated[index]['prose_lab_binding']=host_binding
                 if _task in dict(FACT_GROUPS) and validated[index]['dimension'] not in dict(FACT_GROUPS)[_task]:
                     raise ValueError('WRONG_DIMENSION')
             except ValueError as exc: errors[index]=safe_error(exc)
@@ -1444,6 +1471,8 @@ def _advance_once(work,cache,version,policy,call,*,_task=None):
                 for c in accepted: c['quality']='needs_review'
                 if code is None: code='TABLE_MAPPING_INVALID' if data.get('mapping_invalid') else 'MODEL_OUTPUT_TRUNCATED'
             status='needs_review' if code in {'WRONG_DIMENSION','TABLE_ROW_UNMAPPED'} else 'failed' if code else 'needs_review' if any(c['quality']=='needs_review' for c in accepted) else statuses[aid]
+            if not code and receipts.get(aid,{}).get('reason_code')=='COVERAGE_INVALID':
+                code='COVERAGE_INVALID'
             if not code and partial: code=partial
             if not code and not accepted and indices and all(i in excluded for i in indices):
                 status='no_fact'; code='NOT_COUNTED_BY_RULE'
