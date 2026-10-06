@@ -467,8 +467,14 @@ class SkillBriefEditRequest(BaseModel):
     model_config = {"extra": "forbid"}
     expected_revision: int = Field(ge=0)
     expected_brief_revision: int = Field(ge=1)
-    raw_text: AuthoringMessage = Field(min_length=1)
+    raw_text: AuthoringMessage
     choices: SkillBriefChoices
+
+    @model_validator(mode="after")
+    def require_text_except_batch(self) -> "SkillBriefEditRequest":
+        if self.choices.object != "batch" and not self.raw_text:
+            raise ValueError("请先写下你的需求。")
+        return self
 
 
 class SkillBriefConfirmRequest(BaseModel):

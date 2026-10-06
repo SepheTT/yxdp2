@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from copy import deepcopy
 
 
@@ -23,6 +24,64 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def inherited_text(child):
+    # Inventory provides the immutable author-written part, not tool/runtime hints.
+    return child.get("professional_requirements", child["execution_prompt"]).strip()
+
+
+def batch_request(text, child):
+    """Explain conservative, creation-only rules. Never interpret clinical meaning.
+
+    Supported fields come from batch_check_service.project_item/summary, the
+    encounter_batch_summary_v1 surface. No rule changes that fixed surface.
+    Unknown requests are shown for confirmation and are NOT executed.
+    """
+    if text.strip() in child["execution_prompt"]:
+        return "inherited", "这段要求已在所选单份检查中，批量会原样继承。", []
+    rules = (
+        (r"(?:对(?:选中的)?(?:多份|一批)住院病历)?逐份(?:运行|执行)(?:所选|选中的|同一)(?:已发布的)?单份检查", "逐份调用所选已发布单份检查", ["items.report_url"]),
+        (r"(?:逐份|每份|每个|各份)(?:住院病历|病历|报告)?的?(?:问题数|问题数量|问题个数)", "显示每份已保存报告的问题数；未完成报告的计数为未知", ["items.issue_count"]),
+        (r"(?:问题总数|总问题数|全部问题数|有问题的病历份数|存在问题的病历数量)", "显示问题总数及有问题的病历份数", ["counts.issue_count", "counts.records_with_issues"]),
+        (r"(?:未完成|失败|未运行|未检查|待确认)(?:病历|检查项|项)?的?(?:数量|份数|计数)|执行状态", "显示现有执行状态及待确认计数", ["counts.failed", "counts.not_completed", "counts.not_checked_count", "counts.class_confirmation_count"]),
+        (r"(?:逐份报告|报告索引|问题明细|核实状态)(?:链接)?", "显示逐份报告链接、问题明细及已保存的核实状态", ["items.report_url", "items.issues", "items.clinical_review_status"]),
+    )
+    # Only a whole known request is accepted. Extra wording requires confirmation.
+    request = re.sub(r"^(?:(?:最后|请|希望|需要|再|然后|增加|新增|补充|汇总|显示|统计|展示|列出|查看|保留)\s*)+", "", text.strip())
+    for pattern, reason, fields in rules:
+        if re.fullmatch(pattern, request):
+            return "supported", "已支持：" + reason + "。", fields
+    clinical = r"检查|判断|判定|诊断|标准|阈值|依据|规则|剂量|用药|疗程|适应证|禁忌|合理|评分|风险|mg|肝|肾"
+    change = r"新增|增加|额外|另外|补充|修改|改写|改为|改用|调整|忽略|排除|不再|只检查|不检查|重新判断|不要检查|跳过检查|删除检查"
+    presentation = re.search(r"计数|统计|汇总|展示|显示|问题数|数量|份数|名单|报告|图表", text)
+    explicit_method = re.search(r"(?:新增|增加|补充).*(?:检查|判断|判定|诊断)|(?:修改|改写|改用|调整|设为|忽略|排除|不检查|不要检查|只检查|跳过检查|删除检查).*(?:标准|阈值|依据|规则|剂量|疗程|检查|肝|肾)", text)
+    if (re.search(change, text) and re.search(clinical, text) and (not presentation or explicit_method)) or re.search(
+            r"(?:判断|判定|诊断|评估|检查).*(?:是否|合理|剂量|疗程|风险)|(?:阈值|标准|剂量).*(?:设为|改为|[<>=≥≤]|\d)", text):
+        return "professional_change", "这段要求会增加或改变单份的专业判断。请先到单份检查中修改、试跑、核对并发布，再选择新版本；或删去这段要求。", []
+    # Check unsupported presentation before broad count/display vocabulary.
+    if re.search(r"类别|各类|分类|类型|优先|排序|排名|名单|图表|图形|趋势|邮件|发送|推送|自动复核|自定义", text):
+        return "unsupported", "平台暂不支持这项汇总/展示要求。可以继续创建，当前只提供固定汇总；这项要求不会加入草稿。", []
+    return "needs_confirmation", "需你确认：这段话暂时无法明确对应现有汇总。确认生成时只继承单份检查并提供固定汇总，这段话不会新增检查或展示功能；也可先改写得更具体。", []
+
+
+def batch_points(raw_text, child):
+    points = [dict(id="inherited", text=inherited_text(child), source_spans=[],
+                   origin="published_child", assessment="inherited",
+                   message="已保留：自动继承已发布单份检查的专业要求。", supported_fields=[])]
+    # Separate compound requests so a supported count cannot hide an extra rule.
+    start = 0
+    separators = list(re.finditer(r"[，,、；;。\n！？!?]|…+|\.{2,}|(?=最后(?:汇总|统计|显示))|并且|并(?=新增|增加|补充|修改|改写|改为|调整|忽略|排除|只检查|不检查|检查|判断|判定|汇总|统计|显示|发送|推送|导出|列出)|以及|同时", raw_text))
+    for separator in [*separators, None]:
+        end = separator.start() if separator else len(raw_text)
+        text = raw_text[start:end]
+        if text.strip():
+            status, message, fields = batch_request(text, child)
+            points.append(dict(id=f"p{len(points)}", text=text,
+                source_spans=[dict(start=start, end=end, quote=text)],
+                origin="user", assessment=status, message=message, supported_fields=fields))
+        start = separator.end() if separator else end
+    return points
+
+
 def options_from_catalog(catalog):
     objects = []
     for key, title, description, input_type in OBJECTS:
@@ -36,12 +95,13 @@ def options_from_catalog(catalog):
         if key == "batch":
             available = available and all(any(n.get("selectable") and n.get("type") == kind for n in catalog.get("nodes", []))
                                           for kind in ("start_input", "iteration", "skill", "output"))
-            note = "需要你选择已发布的单份检查；没有合适能力时，先准备单份、试跑、人工核对并发布，再回来组合。患者表关联导入尚未接齐，不能用PPI表格初评替代。"
+            note = "先选择你已核对并发布的单份检查，批量会自动沿用它的专业要求。没有合适的单份检查时，请先创建、试跑、核对并发布单份检查。"
             if not available:
-                note = "当前账号的批量输入或流程步骤尚不可选，不能绕过试用与发布门。" + note
+                note = "当前账号暂时不能创建批量流程，请联系管理员检查批量输入和流程步骤是否已开放。" + note
         objects.append(dict(id=key, title=title, description=description, available=available, note=note))
     return dict(catalog_revision=catalog["catalog_revision"], objects=objects,
-                batch_children=[{k: c[k] for k in ("skill_id", "skill_version_id", "display_name", "wrapper") if k in c} for c in catalog.get("batch_children", [])],
+                batch_children=[dict({k: c[k] for k in ("skill_id", "skill_version_id", "display_name", "wrapper") if k in c},
+                                     professional_requirements=inherited_text(c)) for c in catalog.get("batch_children", [])],
                 templates=[t for t in catalog.get("templates", []) if t.get("id") == "check_one_record"],
                 operations=[dict(connection_id=c["connection_id"], operation_id=o["operation_id"],
                                  label=c["display_name"] + " · " + o["display_name"])
@@ -51,7 +111,7 @@ def options_from_catalog(catalog):
 
 
 def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collections=None, original_text=None):
-    if not raw_text.strip():
+    if not raw_text.strip() and choices["object"] != "batch":
         raise ValueError("请先写下你的需求。")
     route_type = "workflow" if choices.get("multiple_steps") or choices["object"] == "batch" else "skill"
     option = next((o for o in options_from_catalog(catalog)["objects"] if o["id"] == choices["object"]), None)
@@ -71,16 +131,14 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
             refs.append(template["catalog_entry_ref"])
     elif choices["object"] == "batch":
         if choices["source"] != "records":
-            gaps.append(dict(point_ids=[], message="当前只接病历中心就诊清单；患者表关联导入尚未接齐。"))
+            gaps.append(dict(point_ids=[], message="请从病历中心选择住院病历。当前还不能从患者表自动导入并关联病历。"))
         if choices["result"] != "report":
-            gaps.append(dict(point_ids=[], message="批量检查交付逐份报告索引、汇总与导出。"))
+            gaps.append(dict(point_ids=[], message="批量检查会提供逐份报告和固定汇总，请选择“逐份检查报告与汇总”。"))
         selected = choices.get("batch_child") or {}
         child = next((c for c in catalog.get("batch_children", []) if all(c.get(k) == selected.get(k)
                      for k in ("skill_id", "skill_version_id"))), None)
         if not child:
-            gaps.append(dict(point_ids=[], message="请选择有权调用的精确已发布单份检查。没有匹配能力时，先准备单份、试跑、人工核对并发布；平台不会代你选择或发布。"))
-        elif raw_text.strip() not in child["execution_prompt"]:
-            gaps.append(dict(point_ids=[], message="选定单份的真实执行内容未保留本次要求；请回到单份修改、试跑、核对并重新发布。关注范围参数不能替代专业方法。"))
+            gaps.append(dict(point_ids=[], message="请先选择已发布的单份检查。没有合适版本时，请先创建单份、试跑、核对并发布，再回来选择。"))
     elif choices["source"] == "records":
         gaps.append(dict(point_ids=[], message="病历中心用于住院检查；表格和文档请使用独立资料。"))
     if choices["source"] == "undecided":
@@ -126,9 +184,17 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
                    platform_gaps=gaps,
                    route=dict(object_type=route_type, exact_entry_refs=refs, binding_refs=bindings,
                               catalog_revision=catalog["catalog_revision"]), confirmation=None)
+    if choices["object"] == "batch" and child:
+        content["points"] = batch_points(raw_text, child)
+        content["inherited_requirements"] = dict(text=inherited_text(child),
+            **{k: child[k] for k in ("skill_id", "skill_version_id", "display_name", "content_hash", "prompt_hash")})
+        gaps.extend(dict(point_ids=[p["id"]], message=p["message"]) for p in content["points"]
+                    if p["assessment"] == "professional_change")
+        content["notices"] = ["专业要求来自所选已发布单份版本，批量不会改写。",
+            "汇总/展示要求按固定汇总逐项核对；平台暂不支持和需你确认的内容不会加入草稿。确认后仍可创建固定批量流程。"]
     if choices["object"] == "batch" and child and not gaps:
         content["route"]["batch_proof"] = {k: child[k] for k in ("skill_id", "skill_version_id", "content_hash", "prompt_hash", "definition_hash")}
-        content["route"]["batch_proof"]["quote"] = raw_text
+        content["route"]["batch_proof"]["quote"] = inherited_text(child)
         content["route"]["batch_proof"]["surface"] = "encounter_batch_summary_v1"
     content["content_hash"] = digest({k: v for k, v in content.items() if k != "confirmation"})
     return content
@@ -222,6 +288,13 @@ def coverage_for(session, candidate):
     if brief["choices"]["object"] == "batch":
         targets = batch_target(brief, candidate or {})
     confirmed = bool(brief.get("confirmation") and brief["confirmation"].get("content_hash") == brief["content_hash"])
+    if brief["choices"]["object"] == "batch" and brief.get("inherited_requirements"):
+        valid = bool(targets and confirmed)
+        return dict(brief_hash=brief["content_hash"], candidate_hash=digest(candidate),
+            items=[dict(point_id=p["id"], status=("retained" if p["assessment"] == "inherited" else p["assessment"]) if valid else "missing",
+                executable_targets=targets if valid and p["assessment"] == "inherited" else [],
+                supported_fields=p.get("supported_fields", []) if valid else []) for p in brief["points"]],
+            structural_check="passed" if valid else "blocked", semantic_review_state="needs_human")
     return dict(brief_hash=brief["content_hash"], candidate_hash=digest(candidate),
                 items=[dict(point_id=p["id"], status="retained" if targets and confirmed else "missing",
                             executable_targets=[dict(t, quote=p["text"]) for t in targets] if confirmed else []) for p in brief["points"]],
@@ -304,7 +377,12 @@ def batch_target(brief, candidate):
     from app.services.general_workflow_v2_service import compute_execution_definition_hash
     proof = brief.get("route", {}).get("batch_proof") or {}
     graph = (candidate.get("workflow_spec") or {}).get("workflow_definition") or {}
-    if candidate.get("object_type") != "workflow" or not proof or proof.get("quote") != brief["raw_text"]:
+    inherited = brief.get("inherited_requirements")
+    quote = inherited["text"] if inherited else brief["raw_text"]  # old sessions stay verifiable
+    if candidate.get("object_type") != "workflow" or not proof or proof.get("quote") != quote:
+        return []
+    if inherited and (any(inherited.get(k) != proof.get(k) for k in ("skill_id", "skill_version_id", "content_hash", "prompt_hash"))
+                      or any(p.get("assessment") == "professional_change" for p in brief["points"])):
         return []
     if compute_execution_definition_hash(graph) != proof["definition_hash"]:
         return []
@@ -312,7 +390,7 @@ def batch_target(brief, candidate):
     if frozen and (any(frozen.get(k) != proof[k] for k in ("skill_id", "skill_version_id", "content_hash"))
                    or not frozen.get("published_at_freeze") or frozen.get("external_write_capable")):
         return []
-    return [dict(path="published_child.execution_prompt", quote=brief["raw_text"],
+    return [dict(path="published_child.execution_prompt", quote=quote,
                  target_hash=proof["prompt_hash"], skill_id=proof["skill_id"],
                  skill_version_id=proof["skill_version_id"], content_hash=proof["content_hash"])]
 
@@ -351,7 +429,8 @@ def add_batch_inventory(conn, catalog, *, user_id):
             # down the rest of the actor's inventory or unrelated Brief paths.
             continue
         catalog["batch_children"].append(dict(row, content_hash=fingerprint,
-            execution_prompt=prompt, prompt_hash=digest(prompt), definition_hash=compute_execution_definition_hash(graph)))
+            execution_prompt=prompt, professional_requirements=str(child['logic_notes']).strip(),
+            prompt_hash=digest(prompt), definition_hash=compute_execution_definition_hash(graph)))
         from app.services.batch_check_service import available_wrapper
         try:
             wrapper = available_wrapper(conn, skill_id=child['skill_id'], version_id=child['skill_version_id'], user_id=user_id)

@@ -63,7 +63,7 @@ require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true, exports
   getFeatureFlagsResult: async () => ({ available: true, statusUnknown: false, flags: { general_workflow_v2: true } }),
   getGeneralAuthoringReadiness: async () => ({ authoring_ready: true }),
   listLibraryFolders: async () => ({ folders: [] }),
-  createGeneralAuthoringSession: async (payload: any) => { calls.push({ name: "create", payload }); return session(brief(payload.description)); },
+  createGeneralAuthoringSession: async (payload: any) => { calls.push({ name: "create", payload }); return session({ ...brief(payload.description), choices: payload.brief_choices }); },
   confirmSkillBrief: async (_id: string, payload: any) => {
     calls.push({ name: "confirm", payload });
     const next = session({ ...brief("新版要求"), confirmation: { content_hash: payload.content_hash, brief_revision: 1 } });
@@ -136,8 +136,9 @@ void (async () => {
   const { SkillBriefEditor } = require("./SkillBriefEditor");
   let batchChoices: any = { object: null, source: "runtime", result: "text", multiple_steps: false };
   const batchOptions = { ...options, objects: options.objects.map(o => o.id === "batch" ? { ...o, available: true } : o),
-    batch_children: [{ skill_id: "child", skill_version_id: "exact-child-v1", display_name: "已核对单份",
-      wrapper: { skill_id: "wrapper", skill_version_id: "exact-wrapper-v1" } }] };
+    batch_children: [{ skill_id: "child", skill_version_id: "exact-child-v1", display_name: "已核对单份", professional_requirements: "原单份专业要求，不得估算",
+      wrapper: { skill_id: "wrapper", skill_version_id: "exact-wrapper-v1" } },
+      { skill_id: "child2", skill_version_id: "exact-child-v2", display_name: "另一已发布单份", professional_requirements: "另一版本的专业要求" }] };
   const renderBatch = () => batchRoot.render(React.createElement(SkillBriefEditor, { value: "用户原文", onChange: () => undefined,
     choices: batchChoices, onChoicesChange: (ch: any) => { batchChoices = ch; renderBatch(); }, options: batchOptions, examples: draftBriefExamples }));
   await act(async () => { renderBatch(); });
@@ -148,8 +149,66 @@ void (async () => {
   assert.equal((container.querySelector("#brief-child") as HTMLSelectElement).value, "");
   await fill("#brief-child", "exact-child-v1");
   assert.deepEqual(batchChoices.batch_child, { skill_id: "child", skill_version_id: "exact-child-v1" });
+  const inherited = container.querySelector("#brief-inherited") as HTMLTextAreaElement;
+  assert.equal(inherited.readOnly, true);
+  assert.equal(inherited.value, "原单份专业要求，不得估算");
+  assert.ok(container.textContent?.includes("汇总/展示方面的要求（可选）"));
+  assert.ok(!container.textContent?.includes("写得太简单"), "batch must not ask users to rewrite clinical rules");
+  assert.equal((container.querySelector("#brief-text") as HTMLTextAreaElement).value, "用户原文");
   const reuse = [...container.querySelectorAll("a")].find(a => a.textContent?.includes("复用此流程"));
   assert.equal(reuse?.getAttribute("href"), "/skills/wrapper/run?skill_version_id=exact-wrapper-v1");
-  await act(async () => { batchRoot.unmount(); }); container.remove();
-  console.log("SkillBrief DOM: free text, append, platform choices, review, edit, explicit hash confirmation, example validation passed");
+  await fill("#brief-child", "exact-child-v2");
+  assert.equal((container.querySelector("#brief-inherited") as HTMLTextAreaElement).value, "另一版本的专业要求");
+  assert.equal((container.querySelector("#brief-text") as HTMLTextAreaElement).value, "用户原文", "child switches preserve summary writing");
+  await act(async () => { batchRoot.unmount(); });
+
+  const { SkillBriefReview } = require("./SkillBriefReview");
+  const reviewRoot = createRoot(container);
+  const inheritedRequirements = { text: "原单份专业要求，不得估算", skill_id: "child", skill_version_id: "exact-child-v1", display_name: "已核对单份", content_hash: "d".repeat(64), prompt_hash: "e".repeat(64) };
+  const reviewBrief = { ...brief("每份问题数；各类问题出现份数；哪些需药师优先复核；未知展示"), choices: batchChoices,
+    inherited_requirements: inheritedRequirements,
+    points: [
+      { id: "inherited", text: inheritedRequirements.text, source_spans: [], origin: "published_child", assessment: "inherited" },
+      { id: "p1", text: "每份问题数", source_spans: [], assessment: "supported", message: "已支持：每份问题数。" },
+      { id: "p2", text: "各类问题出现份数", source_spans: [], assessment: "unsupported", message: "平台暂不支持这项汇总/展示要求，可以继续创建。" },
+      { id: "p3", text: "哪些需药师优先复核", source_spans: [], assessment: "unsupported", message: "平台暂不支持优先复核名单，可以继续创建。" },
+      { id: "p4", text: "未知展示", source_spans: [], assessment: "needs_confirmation", message: "需你确认：只创建固定汇总。" },
+    ] };
+  const coverage = { structural_check: "passed", items: reviewBrief.points.map(p => ({ point_id: p.id, status: p.id === "inherited" ? "retained" : p.assessment, executable_targets: [] })) };
+  let savedText: string | null = null;
+  const renderReview = (b: any) => reviewRoot.render(React.createElement(SkillBriefReview, { brief: b, coverage, busy: false,
+    onSave: async (text: string) => { savedText = text; }, onConfirm: () => undefined, onChangePath: () => undefined }));
+  await act(async () => { renderReview(reviewBrief); });
+  assert.equal((container.querySelector("#brief-inherited-review-text") as HTMLTextAreaElement).readOnly, true);
+  assert.ok(container.textContent?.includes("已保留：草稿绑定了这个单份版本"));
+  assert.equal(container.querySelectorAll('[data-assessment="unsupported"]').length, 2);
+  assert.equal(container.querySelectorAll('[data-assessment="needs_confirmation"]').length, 1);
+  assert.equal(button("确认这些要求，重新生成").disabled, false, "unsupported display and uncertainty do not block fixed generation");
+  assert.ok(!container.textContent?.includes("原文已放进执行内容"), "summary requests cannot borrow prompt coverage");
+  await click("直接修改");
+  await fill("#brief-review-text", "");
+  assert.equal(button("保存修改，重新核对").disabled, false, "optional summary can be cleared");
+  assert.equal(button("确认这些要求，重新生成").disabled, true, "unsaved optional edits invalidate confirmation");
+  await click("保存修改，重新核对");
+  assert.equal(savedText, "");
+  await act(async () => { renderReview({ ...reviewBrief, content_hash: "f".repeat(64), platform_gaps: [{ point_ids: ["p5"], message: "这段要求会增加或改变单份的专业判断，请先到单份检查修改。" }] }); });
+  assert.equal(button("确认这些要求，重新生成").disabled, true, "professional change still blocks");
+  assert.ok(container.querySelector('[role="alert"]')?.textContent?.includes("单份检查修改"));
+  await act(async () => { reviewRoot.unmount(); });
+
+  // Exercise the actual shell guard: no summary text is required after selecting a child.
+  Object.assign(options, batchOptions);
+  store.clear(); restoredSession = null;
+  const emptyBatchRoot = createRoot(container);
+  await act(async () => { emptyBatchRoot.render(React.createElement(CapabilityAuthoringShell)); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  await click("一批住院");
+  assert.equal(button("整理需求，先核对").disabled, true, "an exact child must be selected");
+  await fill("#brief-child", "exact-child-v1");
+  assert.equal(button("整理需求，先核对").disabled, false);
+  await click("整理需求，先核对");
+  assert.equal(calls.at(-1)?.payload.description, "");
+  assert.equal(calls.at(-1)?.payload.brief_choices.batch_child.skill_version_id, "exact-child-v1");
+  await act(async () => { emptyBatchRoot.unmount(); }); container.remove();
+  console.log("SkillBrief DOM: free text, review/edit/hash, batch read-only inheritance, child switch, optional summary, support/gap/uncertainty and clinical blocking passed");
 })().catch(e => { console.error(e); process.exitCode = 1; });
