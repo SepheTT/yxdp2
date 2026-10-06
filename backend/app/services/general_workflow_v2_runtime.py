@@ -1533,6 +1533,7 @@ def execute_general_workflow_v2(
         reports = result['output_object']['reports']
         result['batch_check_active'] = True
         result['output_object']['batch_status'] = ('all_succeeded' if all(v['status'] == 'success' for v in reports)
+                                                   else 'partially_completed' if any(v.get('error_code') == 'workflow_batch_child_still_running' for v in reports)
                                                    else 'completed_with_failures')
     grounded_sets = _grounded_fact_sets_from_outputs(graph, resolver)
     if grounded_sets:

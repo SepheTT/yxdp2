@@ -264,16 +264,23 @@ class BatchLedgerPG(unittest.TestCase):
             self.assertEqual(runtime.call_count, 1)
         self.assertEqual(self.rows()[1]['status'], 'pending')
 
-    def test_child_timeout_requests_cancel_without_false_terminal_or_next_dispatch(self):
-        self.freeze(count=2)
+    def test_child_timeout_requests_cancel_without_false_terminal_and_dispatches_next(self):
+        with patch.object(batch, 'child_wait_budget', return_value=.15):
+            self.freeze(count=2)
         release = threading.Event()
+        slow_id = self.rows()[0]['child_run_id']
         def slow(*args, **kwargs):
-            release.wait(5)
+            if args[0] == slow_id:
+                release.wait(5)
             return self.saved_report(*args, **kwargs)
         try:
-            with patch.object(tasks, '_execute_deep_agent', side_effect=slow), patch.object(batch, 'CHILD_SECONDS', 0.01), patch.object(batch, 'CANCEL_GRACE_SECONDS', 0.02):
-                with self.assertRaisesRegex(NodeFailure, '尚未确认'): batch.execute_iteration(self.ctx)
-                self.assertEqual([r['status'] for r in self.rows()], ['running', 'pending'])
+            with patch.object(tasks, '_execute_deep_agent', side_effect=slow), patch.object(batch, 'CANCEL_GRACE_SECONDS', 0.02):
+                batch.execute_iteration(self.ctx)
+                self.assertEqual([r['status'] for r in self.rows()], ['pending', 'success'])
+                with self.connection() as conn:
+                    child = batch.child_row(conn, slow_id)
+                    self.assertEqual(child['status'], 'running')
+                    self.assertIsNotNone(child['cancel_requested_at'])
         finally:
             release.set()
         # Wait for this fake executor to leave its private schema before teardown.
@@ -438,15 +445,17 @@ class BatchLedgerPG(unittest.TestCase):
         self.assertEqual(self.rows()[0]['attempt'], 1)
 
     def test_stale_running_child_without_executor_is_not_assumed_terminal(self):
-        self.freeze(count=2)
+        with patch.object(batch, 'child_wait_budget', return_value=.15):
+            self.freeze(count=2)
         rows = self.rows()
         with self.connection() as conn:
             conn.execute("UPDATE general_runs SET status='running',last_heartbeat_at=%s WHERE run_id=%s",
                          (datetime.now(timezone.utc) - timedelta(hours=3), rows[0]['child_run_id']))
-        with patch.object(batch, 'CHILD_SECONDS', 0.01), patch.object(batch, 'CANCEL_GRACE_SECONDS', 0.02), \
-                patch.object(launch, 'execute_child') as executor:
-            with self.assertRaises(NodeFailure): batch.execute_iteration(self.ctx)
-            executor.assert_not_called()
+        with patch.object(batch, 'CANCEL_GRACE_SECONDS', 0.02), \
+                patch.object(tasks, '_execute_deep_agent', side_effect=self.saved_report) as executor:
+            batch.execute_iteration(self.ctx)
+            self.assertEqual(executor.call_count, 1)
+            self.assertNotEqual(executor.call_args.args[0], rows[0]['child_run_id'])
         with self.connection() as conn:
             current = batch.child_row(conn, rows[0]['child_run_id'])
             self.assertEqual(current['status'], 'running')
