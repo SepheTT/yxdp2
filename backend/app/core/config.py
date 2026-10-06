@@ -318,6 +318,9 @@ class Settings:
     chat_orchestration_v2: bool  # multi-skill orchestration enhancements
     chat_max_history_messages: int
     chat_max_tool_rounds: int
+    skill_tool_loop_max_input_tokens: int
+    skill_tool_loop_max_seconds: int
+    skill_tool_loop_finalize_reserve_seconds: int
     chat_stream_timeout_seconds: int
     chat_available_models: str
     # Pi-based Agent Runtime V1 internal control plane (disabled by default).
@@ -968,6 +971,9 @@ def _get_settings_cached() -> Settings:
         chat_orchestration_v2=os.getenv("CHAT_ORCHESTRATION_V2", "true").lower() in {"1", "true", "yes", "on"},
         chat_max_history_messages=int(os.getenv("CHAT_MAX_HISTORY_MESSAGES", "20")),
         chat_max_tool_rounds=int(os.getenv("CHAT_MAX_TOOL_ROUNDS", "5")),
+        skill_tool_loop_max_input_tokens=int(os.getenv("SKILL_TOOL_LOOP_MAX_INPUT_TOKENS", "60000")),
+        skill_tool_loop_max_seconds=int(os.getenv("SKILL_TOOL_LOOP_MAX_SECONDS", "900")),
+        skill_tool_loop_finalize_reserve_seconds=int(os.getenv("SKILL_TOOL_LOOP_FINALIZE_RESERVE_SECONDS", "120")),
         chat_stream_timeout_seconds=int(os.getenv("CHAT_STREAM_TIMEOUT_SECONDS", "120")),
         chat_available_models=os.getenv(
             "CHAT_AVAILABLE_MODELS",

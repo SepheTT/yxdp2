@@ -3594,6 +3594,8 @@ def run_tool_runtime_agent(
     rescued_artifact_paths: list[str] = []
     persist_receipt: dict[str, Any] = {}
     total_start = time.monotonic()
+    from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
+    loop_budget = ToolLoopBudget(settings, started=total_start)
     strategy = _infer_tool_runtime_strategy(
         user_input=user_input,
         runtime_files=runtime_files,
@@ -3861,6 +3863,7 @@ def run_tool_runtime_agent(
             protocol_incident_id: str | None = None
             recovery_continuation_retries = 0
             terminal_finalization_started = False
+            budget_stop_reason = None
             capability_decision_retries = 0
             final_gate_retries = 0
             truncated_tool_response_recoveries = 0
@@ -4226,15 +4229,24 @@ def run_tool_runtime_agent(
                     if next_tool_response_max_tokens is not None:
                         effective_llm_kwargs["max_tokens"] = next_tool_response_max_tokens
                         next_tool_response_max_tokens = None
-                    response = _call_llm_with_tools(
-                        messages,
-                        round_tool_schemas,
-                        source_context=llm_source_context,
-                        **effective_llm_kwargs,
-                    )
+                    budget_stop_reason = loop_budget.stop_reason(messages, round_tool_schemas, effective_llm_kwargs)
+                    if not budget_stop_reason and round_tool_schemas and counters.tool_calls_executed >= max_steps:
+                        budget_stop_reason = "max_steps"
+                    if budget_stop_reason:
+                        break
+                    with loop_budget.activate():
+                        response = _call_llm_with_tools(
+                            messages,
+                            round_tool_schemas,
+                            source_context=llm_source_context,
+                            **effective_llm_kwargs,
+                        )
                     # Reuse the same boundary for mocked/future callers that
                     # bypass the provider wrapper's validation marker.
                     response = validate_tool_call_response(response)
+                except ToolLoopBudgetExceeded as exc:
+                    budget_stop_reason = exc.reason
+                    break
                 except ToolCallProtocolError as exc:
                     counters.protocol_errors += 1
                     incident_id = _begin_protocol_incident()
@@ -4740,7 +4752,7 @@ def run_tool_runtime_agent(
                         messages.append({"role": "user", "content": unfinished["nudge"]})
                         continue
 
-                    output_text = content or "任务完成。"
+                    output_text = content
                     break
                 counters.constrained_stall_rounds = 0
                 if counters.protocol_errors:
@@ -4770,10 +4782,8 @@ def run_tool_runtime_agent(
 
                 remaining_tool_budget = max_steps - counters.tool_calls_executed
                 if remaining_tool_budget <= 0:
-                    raise DeepAgentError(
-                        f"tool runtime exceeded max_steps ({max_steps})",
-                        partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
-                    )
+                    budget_stop_reason = "max_steps"
+                    break
 
                 # ── Repeated tool-call stall detection ──
                 # If LLM keeps calling the exact same tool with same args,
@@ -4827,6 +4837,13 @@ def run_tool_runtime_agent(
                 for tool_call, tool_args in zip(tool_calls, parsed_tool_args):
                     if _general_run_cancel_requested(host_conn, run_id):
                         return _cancelled_result()
+                    batch_stop = loop_budget.stop_reason(messages, round_tool_schemas, llm_kwargs)
+                    if batch_stop:
+                        budget_stop_reason = batch_stop
+                        messages.append({"role": "tool", "tool_call_id": tool_call.get("id"),
+                                         "content": json.dumps({"ok": False, "error": f"tool_loop_stopped:{batch_stop}",
+                                                                "needs_manual": True})})
+                        continue
                     counters.tool_calls_executed += 1
 
                     function = tool_call.get("function", {})
@@ -5033,6 +5050,8 @@ def run_tool_runtime_agent(
                             detail=(tool_payload.get("error") or "")[:200],
                             payload=event_payload,
                         )
+                if budget_stop_reason:
+                    break
                 if capability_discovery_diverted_this_round:
                     capability_decision_retries += 1
                     if capability_decision_retries > 1:
@@ -5142,10 +5161,20 @@ def run_tool_runtime_agent(
                             )
             else:
                 if not patient_report_bound:
-                    raise DeepAgentError(
-                        "tool runtime exhausted without final answer",
-                        partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
-                    )
+                    budget_stop_reason = "max_rounds"
+
+            if budget_stop_reason and not patient_report_bound:
+                closing = loop_budget.finalize(
+                    messages, call_model=_call_llm_with_tools,
+                    kwargs={**llm_kwargs, "source_context": llm_source_context},
+                    reason=budget_stop_reason,
+                )
+                output_text = closing["output"]
+                if closing.get("status") == "failed":
+                    terminal_status = "failed"
+                    terminal_error = closing["error"]
+                warnings.append(f"tool_loop_{budget_stop_reason}_reached")
+                trace_steps.append({"tool": "tool_loop_finalize", **closing["audit"]})
 
             if patient_report_bound:
                 from app.services.patient_record_result_contract import validate_report
@@ -5723,6 +5752,10 @@ def run_tool_runtime_agent(
                 },
             )
 
+    if not str(output_text or "").strip():
+        terminal_status = "failed"
+        terminal_error = "tool_loop_empty_output"
+        output_text = "本轮未生成有效答复，需人工复核或重试。"
     if terminal_status == "success":
         emit(
             "completed",
