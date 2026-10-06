@@ -125,7 +125,11 @@ class Fix10Tests(unittest.TestCase):
             fields={'name':'体温','time':'2020-01-29 11:29','value':'36.5'}
             if len(calls)==1:fields['unit']='℃'  # Absent in actual source/header.
             return {'facts':[{'ref':'u1','dimension':'vital_sign','fields':fields}], 'no_fact':[],'needs_review':[],'failed':[]},META
-        r=f.advance(work,{},'v',{},call)
+        # Exercise the semantic fallback's original unit gate explicitly;
+        # eligible nursing columns now use host ownership before this path.
+        from unittest.mock import patch
+        with patch('app.services.patient_record_fact_table_rules.literal_mapping',return_value=None):
+            r=f.advance(work,{},'v',{},call)
         self.assertEqual(len(calls),2)
         self.assertEqual(len(r['facts']),1)
         self.assertNotIn('unit',r['facts'][0]['fields'])
