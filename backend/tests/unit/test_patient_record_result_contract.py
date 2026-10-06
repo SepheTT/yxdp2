@@ -84,7 +84,7 @@ class PatientRecordResultContracts(unittest.TestCase):
         note = result['output_object']['summary_notes'][0]
         self.assertEqual(note['record_evidence_status'], 'unverified')
         self.assertEqual(note['unverified_fact_ids'], ['f2', 'f3'])
-        self.assertIn('引用事实未核实：f2、f3', result['output'])
+        self.assertIn('引用的病历内容未核实到原文', result['output'])
 
     def test_invalid_note_is_rejected_locally_without_erasing_valid_issue(self):
         self.report['notes'] = [dict(text='有效说明'), dict(text=''), dict(text='说明', fact_ids=['unknown', 'unknown']), {'problem': 'wrong field'}]

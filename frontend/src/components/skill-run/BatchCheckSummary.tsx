@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from 'react';
 import { ReportSources } from "./ReportSources";
+import { ReportNotes } from "./ReportNotes";
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { getBatchCheckSummary, continueBatchCheck, downloadBatchCheck } from '@/lib/api';
@@ -56,6 +57,7 @@ export function BatchCheckSummary({ runId }: { runId: string }) {
             <p className="whitespace-pre-wrap break-words" key={key}>{label}：{issue[key]}</p>)}
           <ReportSources sources={issue.original_sources || []} encounterRef={item} />
         </div>)}
+        <ReportNotes notes={item.summary_notes} collapsible />
       </article>)}
     </> : null}
   </section>;
