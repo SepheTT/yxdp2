@@ -4,6 +4,8 @@ No business vocabulary, check list, threshold or model route belongs here.
 """
 from copy import copy, deepcopy
 from collections import Counter
+from contextlib import nullcontext
+import logging
 import json
 import time
 import re
@@ -14,6 +16,8 @@ from fastapi import HTTPException
 from app.core.database import dumps_json, loads_json, execute, fetch_one, utc_now_iso
 from app.services.general_workflow_v2_executors import NodeFailure, RuntimeValue, NodeResult, WorkflowReceiptRegistry
 from app.services.table_review_result_contract import bind_guideline_delivery, TableReviewProtocolError, _normalized
+
+logger = logging.getLogger(__name__)
 
 PROFILE = 'user_table_review/v1'
 ITERATION_ID = 'review_objects'
@@ -226,7 +230,7 @@ def validate_result(obj, result, *, registry, run_id, deliveries):
 
 
 def capture_child(ctx, conn, *, child_run_id, frozen):
-    """Consume the child's sealed, adopted receipts, never re-read a KB chunk.
+    """Consume the child's sealed delivery receipts, never re-read a KB chunk.
 
     Parent KB bindings are unrelated to the reviewer's own knowledge scope.
     These receipts stay attached to the child and cannot enter the parent ledger.
@@ -243,11 +247,16 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
     grounding = validate_knowledge_grounding(trace.get('knowledge_grounding'))
     sources = []
     rejected = []
-    for source in (grounding or {}).get('sources', []):
+    audit = (agent.get('knowledge_grounding_audit') or {}) if isinstance(agent, dict) else {}
+    # New table children retain sealed deliveries, including unadopted hits.
+    # Historical children can replay their adopted receipts; truncated previews
+    # cannot prove additional deliveries.
+    served = audit.get('served_sources', [])
+    for source in [*(grounding or {}).get('sources', []), *served]:
         if (not verify_persisted_source_receipt_seal(source)
                 or source.get('origin_run_id') != child_run_id or not source.get('excerpt')):
             rejected.append({'source_ref': source.get('source_ref'), 'reason': 'child_receipt_invalid'})
-        else:
+        elif not any(s['source_ref'] == source['source_ref'] for s in sources):
             sources.append(source)
     if trace.get('knowledge_grounding') and grounding is None:
         rejected.append({'reason': 'child_grounding_invalid'})
@@ -259,11 +268,6 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
     warnings = trace.get('warnings') or []
     if any(w in ('tool_runtime_kb_citation_unverified', 'chat_visible_citation_removed') for w in warnings):
         rejected.append({'reason': 'child_citation_rejected'})
-    from app.services.tool_runtime.kb_citation_audit import audit_kb_citations
-    visible_audit = audit_kb_citations(row.get('output_text') or '', [{'status': 'success', 'results': [
-        {'doc_title': s['document_name'], 'page_no': s['page_no']} for s in sources]}])
-    if visible_audit.warnings:
-        rejected.append({'reason': 'child_visible_citation_rejected'})
     ctx.user_table_child.update(status=row['status'], source_refs=sources,
                                 rejected_citations=rejected, tool_calls=agent.get('tool_calls') or [],
                                 output_text=row.get('output_text') or '')
@@ -271,32 +275,97 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
     return ctx.user_table_child
 
 
+def _map_child_verdict(value, fmt):
+    return next((v for k, v in sorted(fmt['verdict_map'].items(), key=lambda kv: -len(kv[0]))
+                 if value == k or (value.startswith(k) and value[len(k):len(k)+1] in '（(，,。；;：: ')), None)
+
+
+def _child_basis(text, sources, child_run_id):
+    """Check affirmative citations against sealed child deliveries only.
+
+    Mentioning a document the child could not retrieve is a gap description,
+    not an assertion that it was returned. No KB re-read or model preview is used.
+    """
+    from app.services.tool_runtime.kb_citation_audit import (
+        _extract_citations, _returned_sources, _citation_is_verified, _canonical_title)
+    returned = _returned_sources([{'status': 'success', 'results': [
+        {'doc_title': s['document_name'], 'page_no': s['page_no']} for s in sources]}])
+    cited = []
+    lines = text.splitlines()
+    for citation in _extract_citations(text):
+        line = lines[citation['line_idx']]
+        prefix = line[:citation['start']]
+        suffix = line[citation['end']:]
+        if (re.search(r'(?:未返回|未检索到|未能获取|查不到)\s*$', prefix)
+                or '未直接用于本项判定' in suffix):
+            continue
+        cited.append(citation)
+    rejected = []
+    matched = []
+    for citation in cited:
+        if not _citation_is_verified(citation, returned):
+            rejected.append({'document_name': citation['doc_title'], 'page_no': citation['page_no'],
+                             'reason': 'child_visible_citation_rejected'})
+            continue
+        matched.extend(s for s in sources
+                       if _canonical_title(s['document_name']) == _canonical_title(citation['doc_title'])
+                       and (citation['page_no'] is None or citation['page_no'] == s['page_no']))
+    # Explicit quotes must themselves have been delivered, even for a real title.
+    quotes = re.findall(r'^\s*(?:依据原文|原文|引用原文)\s*[:：]\s*(.+)$', text, re.M)
+    selected = matched if cited else sources
+    for ref in re.findall(r'\[\[source:([^\]]+)\]\]', text):
+        if not any(s['source_ref'] == ref for s in sources):
+            rejected.append({'source_ref': ref, 'reason': 'child_source_ref_unknown'})
+    for quote in quotes:
+        quote = re.sub(r'\[\[source:[^\]]+\]\]', '', quote).strip().strip('“”「」"')
+        if quote and not any(_normalized(quote) in _normalized(s['excerpt']) for s in selected):
+            rejected.append({'reason': 'child_quote_not_delivered'})
+    basis = [dict(source_ref=s['source_ref'], quote=s['excerpt'], document_id=s['document_id'],
+                  document_name=s['document_name'], page_no=s['page_no'], child_run_id=child_run_id)
+             for s in {s['source_ref']: s for s in selected}.values()]
+    return basis, rejected
+
+
 def extract_child_result(obj, text, child, fmt):
     validate_result_format(fmt)
     sources = child.get('source_refs') or []
     rejected = child.get('rejected_citations') or []
-    clean = re.sub(r'\*\*|__|`', '', str(text or ''))
+    raw_text = str(text or '')
+    clean = re.sub(r'\*\*|__|`', '', raw_text)
     values = re.findall(r'^\s*(?:#{1,6}\s*)?' + re.escape(fmt['conclusion_label']) + r'\s*[:：]\s*(.*?)\s*$', clean, re.M)
-    mapped = []
-    for value in values:
-        match = next((v for k, v in sorted(fmt['verdict_map'].items(), key=lambda kv: -len(kv[0]))
-                      if value == k or (value.startswith(k) and value[len(k):len(k)+1] in '（(，,。；;：: ')), None)
-        mapped.append(match)
+    mapped = [_map_child_verdict(value, fmt) for value in values]
     verdict = mapped[0] if mapped and all(v == mapped[0] for v in mapped) else None
     gaps = []
     if verdict is None: gaps.append('conclusion_missing_or_ambiguous')
-    if verdict == '不合理' and not sources: gaps.append('basis_missing')
-    if rejected: gaps.append('citation_rejected')
     if obj.get('gaps'): gaps.append('input_gap')
     if child.get('status') != 'success': gaps.append('child_run_failed')
-    if gaps: verdict = '需人工'
-    # The complete output keeps each explanation, quoted passage and user field.
-    # Basis is exclusively host-returned text, not prose extracted from the model.
-    basis = [dict(source_ref=s['source_ref'], quote=s['excerpt'], document_id=s['document_id'],
-                  document_name=s['document_name'], page_no=s['page_no'], child_run_id=child['run_id']) for s in sources]
-    return dict(verdict=verdict, findings=[dict(verdict=verdict, reason=str(text or ''), basis=basis,
-                gap_reasons=gaps, rejected_citations=rejected)], item_key=obj['item_key'],
-                child_run_id=child['run_id'], child_output=str(text or ''),
+    # Split only identifiable numbered checks, never bullets inside a reason.
+    headings = list(re.finditer(r'^\s*(?:#{1,6}\s*)?\d+[.、)）]\s*([^\n：:]+)[:：]([^\n]*)$', clean, re.M))
+    sections = []
+    for index, heading in enumerate(headings):
+        end = headings[index+1].start() if index+1 < len(headings) else len(clean)
+        section = clean[heading.start():end].strip()
+        sections.append((section, _map_child_verdict(heading.group(2).strip(), fmt), heading.group(1).strip()))
+    if not sections:
+        sections = [(raw_text, verdict, None)]
+    findings = []
+    for section, own_verdict, label in sections:
+        basis, local_rejected = _child_basis(section, sources, child['run_id'])
+        finding_verdict = own_verdict or verdict
+        finding_gaps = list(gaps)
+        if finding_verdict == '不合理' and not basis: finding_gaps.append('basis_missing')
+        if rejected or local_rejected: finding_gaps.append('citation_rejected')
+        finding = dict(verdict='需人工' if finding_gaps else finding_verdict, reason=section, basis=basis,
+                       gap_reasons=finding_gaps, rejected_citations=[*rejected, *local_rejected])
+        if label: finding['check_label'] = label
+        findings.append(finding)
+    # Validate citations in the preamble too; a supported check cannot excuse a
+    # fabricated citation elsewhere in the child's answer.
+    _, all_rejected = _child_basis(clean, sources, child['run_id'])
+    if gaps or rejected or all_rejected or (verdict == '不合理' and not any(f['verdict']=='不合理' for f in findings)):
+        verdict = '需人工'
+    return dict(verdict=verdict, findings=findings, item_key=obj['item_key'],
+                child_run_id=child['run_id'], child_output=raw_text,
                 extracted_conclusion=values, pharmacist_review_status='pending')
 
 
@@ -317,7 +386,7 @@ def result_node(ctx,node,resolver):
                       trace={'item_count':1})
 
 
-def execute_items(ctx, callback):
+def execute_items(ctx, callback, *, control_conn=None):
     from app.services import workflow_v2_iteration_store as store
     with ctx.conn_factory() as conn: rows=store.items(conn,ctx.parent_run_id)
     def run_row(row):
@@ -326,7 +395,6 @@ def execute_items(ctx, callback):
         if row['attempt'] >= 3:
             return {'item_index': row['item_index'], 'status': 'failed', 'error_code': 'workflow_table_attempts_exhausted'}
         ctx.check_budget()
-        with ctx.conn_factory() as conn: row=store.update_table(conn,row,status='running',retry=True)
         item_ctx=copy(ctx)
         # A registry per object prevents cross-object receipt reuse, even within a run.
         item_ctx.registry=WorkflowReceiptRegistry(run_id=ctx.parent_run_id,request_id=f"table:{row['item_key']}")
@@ -344,14 +412,17 @@ def execute_items(ctx, callback):
         item_ctx.check_budget = check_item
         parent_probe = ctx.cancel_probe
         item_ctx.cancel_probe = lambda: item_ctx.user_table_stop.is_set() or time.monotonic() >= item_ctx.table_item_deadline or bool(parent_probe and parent_probe())
-        if ctx.llm_invoke_factory:
-            item_ctx.llm_invoke=ctx.llm_invoke_factory(item_ctx)
-        item_ctx.user_table_calls=[{'tool':'compute_supply_days','row':r['row'],'result':r['calculations']} for r in loads_json(row['frozen_input_json'],{}).get('rows',[]) if r.get('calculations')]
+        item_ctx.user_table_calls=[]
         try:
+            with ctx.conn_factory() as conn: row=store.update_table(conn,row,status='running',retry=True)
+            item_ctx.user_table_item=row
+            if ctx.llm_invoke_factory:
+                item_ctx.llm_invoke=ctx.llm_invoke_factory(item_ctx)
+            item_ctx.user_table_calls=[{'tool':'compute_supply_days','row':r['row'],'result':r['calculations']} for r in loads_json(row['frozen_input_json'],{}).get('rows',[]) if r.get('calculations')]
             if len(row['frozen_input_json'])>60000:
                 raise NodeFailure('workflow_table_input_too_large','对象输入过大，请缩小分组')
             _, value, refs, failure=callback(row['item_index'],item_ctx)
-            if failure: raise NodeFailure(failure.get('error_code','workflow_table_item_failed'),'对象审核失败')
+            if failure: raise NodeFailure(failure.get('error_code','workflow_table_item_failed'),failure.get('error_message') or '对象审核失败')
             if not isinstance(value,dict) or value.get('item_key')!=row['item_key']: raise NodeFailure('workflow_table_result_invalid')
             saved={'result':value,'tool_calls':item_ctx.user_table_calls,
                    'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
@@ -360,15 +431,18 @@ def execute_items(ctx, callback):
             return {'item_index':row['item_index'],'status':'success',**saved}
         except Exception as exc:
             # A persistence failure stops dispatch. Never return an unsaved success.
+            reason = str(exc)[:500] if isinstance(exc, NodeFailure) else f'{type(exc).__name__}: {str(exc)[:400]}'
+            logger.warning('table object %s failed: %s', row['item_index'], reason)
             with ctx.conn_factory() as conn:
-                store.update_table(conn,row,status='failed',error_code=getattr(exc,'code','workflow_table_item_failed'),
+                store.update_table(conn,row,status='failed',retry=row['status'] != 'running',
+                                   safe_reason=reason, error_code=getattr(exc,'code','workflow_table_item_failed'),
                                    result={'tool_calls':item_ctx.user_table_calls,'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
-                                           'child_run':deepcopy(item_ctx.user_table_child)})
+                                           'child_run':deepcopy(item_ctx.user_table_child),'safe_reason':reason})
             # Execution failures belong to this object; persistence exceptions
             # from the UPDATE above still stop the table rather than fake success.
             from app.services.general_workflow_v2_executors import RunCancelled
             if isinstance(exc, RunCancelled): raise
-            return {'item_index':row['item_index'],'status':'failed','error_code':getattr(exc,'code','workflow_table_item_failed')}
+            return {'item_index':row['item_index'],'status':'failed','error_code':getattr(exc,'code','workflow_table_item_failed'),'safe_reason':reason}
         finally:
             item_ctx.user_table_stop.set()
     loop = next(n for n in ctx.user_table_definition['nodes'] if n['id'] == ITERATION_ID)
@@ -391,7 +465,10 @@ def execute_items(ctx, callback):
             if ctx.table_journal_drain is not None: ctx.table_journal_drain()
             if time.monotonic() - last_heartbeat >= 5:
                 from app.services.batch_check_service import heartbeat
-                with ctx.conn_factory() as conn: heartbeat(conn, ctx.parent_run_id)
+                # The coordinator already owns a connection while children borrow
+                # theirs for the full run. Heartbeat must not contend for another.
+                with nullcontext(control_conn) if control_conn is not None else ctx.conn_factory() as conn:
+                    heartbeat(conn, ctx.parent_run_id)
                 last_heartbeat = time.monotonic()
             values.extend(future.result() for future in done)
             dispatch()
@@ -412,7 +489,7 @@ def summary(conn,run_id,*,user_id):
         items.append(dict(item_index=r['item_index'],item_key=r['item_key'],group_key=obj.get('group_key'),
                           row_indices=obj['row_indices'],status=status,execution_status=r['status'],attempt=r['attempt'],
                           result=result,tool_calls=saved.get('tool_calls',[]),deliveries=saved.get('deliveries',[]),
-                          child_run=saved.get('child_run'),error_code=r['error_code']))
+                          child_run=saved.get('child_run'),error_code=r['error_code'],safe_reason=r.get('safe_reason')))
     return dict(kind=PROFILE,run_id=run_id,status=row['status'],counts=dict(counts),items=items,
                 unfinished=any(i['execution_status'] in ('pending','running') for i in items))
 

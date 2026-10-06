@@ -2029,6 +2029,11 @@ def run_skill_sync(
                 receipt_registry=grounding_registry,
                 **({'execution_check': execution_check} if execution_check is not None else {}),
             )
+            if (options_override or {}).get('_table_capture_tool_receipts'):
+                # Private table replay evidence: served is distinct from adopted.
+                # Never reconstruct a delivery from the truncated tool preview.
+                result.setdefault('trace', {}).setdefault('knowledge_grounding_audit', {})['served_sources'] = [
+                    receipt.to_public() for receipt in grounding_registry.receipts]
 
         _validate_general_authoring_result_contract(version, result)
         duration_ms = int((time.monotonic() - start_ts) * 1000)

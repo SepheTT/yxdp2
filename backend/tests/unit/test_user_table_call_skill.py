@@ -89,6 +89,32 @@ class CallSkillContracts(TestCase):
         for text in ('没有结论', '总体结论：合理\n总体结论：不合理', '总体结论：不合理的可能性待排除'):
             self.assertEqual(table.extract_child_result(obj,text,child,table.DEFAULT_RESULT_FORMAT)['verdict'],'需人工')
 
+    def test_real_output_replay_maps_negative_and_eight_findings(self):
+        replay = json.loads((Path(__file__).parents[1] / 'support/table_call_skill_real_replay.json').read_text())
+        child = dict(run_id=replay['sources'][0]['origin_run_id'], status='success',
+                     source_refs=replay['sources'], rejected_citations=[])
+        result = table.extract_child_result({'item_key': 'one'}, replay['text'], child, table.DEFAULT_RESULT_FORMAT)
+        self.assertEqual(result['verdict'], '不合理')
+        self.assertEqual(len(result['findings']), 8)
+        self.assertEqual(result['findings'][1]['verdict'], '不合理')
+        self.assertEqual(result['findings'][0]['verdict'], '合理')
+        self.assertTrue(result['findings'][1]['basis'])
+        self.assertEqual(result['child_output'], replay['text'])
+
+    def test_each_finding_uses_own_citation_and_fake_quote_downgrades(self):
+        sources = [dict(source_ref='s1', excerpt='原文一', document_id='d1', document_name='标准一.pdf', page_no=1),
+                   dict(source_ref='s2', excerpt='原文二', document_id='d2', document_name='标准二.pdf', page_no=2)]
+        child = dict(run_id='child', status='success', source_refs=sources, rejected_citations=[])
+        text = '总体结论：不合理\n1. 项目甲：不合理\n依据：《标准一》第1页\n原文：原文一\n2. 项目乙：合理\n依据：《标准二》第2页\n原文：原文二'
+        result = table.extract_child_result({'item_key':'one'}, text, child, table.DEFAULT_RESULT_FORMAT)
+        self.assertEqual([f['verdict'] for f in result['findings']], ['不合理','合理'])
+        self.assertEqual([[b['source_ref'] for b in f['basis']] for f in result['findings']], [['s1'],['s2']])
+        for bad in (text.replace('标准一','伪造标准'), text.replace('原文：原文一','原文：伪造原文'), text.replace('第1页','第99页')):
+            result = table.extract_child_result({'item_key':'one'}, bad, child, table.DEFAULT_RESULT_FORMAT)
+            self.assertEqual(result['verdict'], '需人工')
+            self.assertEqual(result['findings'][0]['verdict'], '需人工')
+            self.assertEqual(result['findings'][1]['verdict'], '合理')
+
     def test_group_render_keeps_all_rows_fields_repeats_and_empty(self):
         text=table.render_object(dict(item_key='one', group_key='rx', rows=[
             {'row':4,'fields':{'诊断':'病情','药品':'A','数量':'','年龄':'30'}},
@@ -128,6 +154,15 @@ class CallSkillPG(TestCase):
             agent_trace={'tool_calls':[{'tool':'search_skill_kb','args':{'query':'价格'}},{'tool':'search_skill_kb','args':{'query':'例外'}}],
                          'knowledge_grounding_audit':{'rejected_citations':[]}},
             knowledge_grounding={'status':'used','scope':'skill_kb','sources':[receipt.to_public()]})
+        if getattr(self, 'served_only', False):
+            trace['agent_trace']['knowledge_grounding_audit']['served_sources'] = [receipt.to_public()]
+            trace['knowledge_grounding']['sources'] = []
+            trace['knowledge_grounding']['status'] = 'not_used'
+        if getattr(self, 'real_replay', False):
+            replay = json.loads((Path(__file__).parents[1] / 'support/table_call_skill_real_replay.json').read_text())
+            from app.services.knowledge_source_projection_service import seal_persisted_source_receipt
+            trace['knowledge_grounding']['sources'] = [seal_persisted_source_receipt({**source, 'origin_run_id':child_id}) for source in replay['sources']]
+            output = replay['text']
         if getattr(self,'fake_source',False):
             trace['knowledge_grounding']['sources'][0]['excerpt']='伪造内容'
         if getattr(self,'fake_foreign',False):
@@ -164,6 +199,59 @@ class CallSkillPG(TestCase):
             self.assertIn('原表第 ',call.kwargs['input_text'])
         with self.connection() as conn:
             self.assertEqual(conn.execute('SELECT count(*) FROM general_runs WHERE parent_run_id=%s',(self.run_id,)).fetchone()['count'],2)
+
+    def test_real_persisted_output_replay_through_coordinator(self):
+        self.real_replay=True
+        result,_=self.coordinator(self.graph())
+        self.assertIsNone(result['error'],result)
+        for item in result['output_object']['reports']:
+            self.assertEqual(item['result']['verdict'],'不合理')
+            self.assertEqual(len(item['result']['findings']),8)
+            self.assertFalse(item['child_run']['rejected_citations'])
+
+    def test_served_unadopted_receipt_is_evidence_but_foreign_and_unsealed_are_not(self):
+        self.served_only=True
+        result,_=self.coordinator(self.graph())
+        self.assertIsNone(result['error'],result)
+        self.assertTrue(all(i['result']['verdict']=='不合理' for i in result['output_object']['reports']))
+        for tamper in ('origin_run_id','excerpt'):
+            with self.connection() as conn:
+                conn.execute('DELETE FROM workflow_v2_iteration_items WHERE parent_run_id=%s',(self.run_id,))
+            original=self.fake_child
+            def corrupted(conn,**kwargs):
+                child=original(conn,**kwargs)
+                row=conn.execute('SELECT trace_json FROM general_runs WHERE run_id=%s',(child['run_id'],)).fetchone()
+                trace=json.loads(row['trace_json'])
+                trace['agent_trace']['knowledge_grounding_audit']['served_sources'][0][tamper]='forged'
+                conn.execute('UPDATE general_runs SET trace_json=%s WHERE run_id=%s',(json.dumps(trace),child['run_id']));conn.commit()
+                return child
+            self.fake_child=corrupted
+            result,_=self.coordinator(self.graph())
+            self.assertIsNone(result['error'],result)
+            self.assertTrue(all(i['result']['verdict']=='需人工' for i in result['output_object']['reports']),tamper)
+            self.fake_child=original
+
+    def test_fifty_mock_child_runs_finish_with_failure_and_keep_readable_reason(self):
+        self.path.write_text('组,值\n'+''.join(f'obj{i},{i}\n' for i in range(50)))
+        original=self.fake_child
+        def child(conn,**kwargs):
+            if '原表第 3 行：' in kwargs['input_text']:
+                raise RuntimeError('synthetic unexpected reviewer exception')
+            return original(conn,**kwargs)
+        self.fake_child=child
+        self.fail_first=True
+        result,calls=self.coordinator(self.graph())
+        self.assertIsNone(result['error'],result)
+        items=result['output_object']['reports']
+        self.assertEqual(len(calls),50)
+        self.assertEqual(len(items),50)
+        self.assertEqual([i['status'] for i in items[:3]],['failed','failed','success'])
+        self.assertTrue(all(i['status']=='success' for i in items[2:]))
+        self.assertTrue(all(i['safe_reason'] for i in items[:2]))
+        with self.connection() as conn:
+            statuses=conn.execute('SELECT status,safe_reason FROM workflow_v2_iteration_items WHERE parent_run_id=%s',(self.run_id,)).fetchall()
+        self.assertTrue(all(r['status'] in ('success','failed') for r in statuses))
+        self.assertTrue(all(r['safe_reason'] for r in statuses if r['status']=='failed'))
 
     def test_failure_isolated_parent_finishes_and_resume_keeps_success(self):
         self.fail_first=True
@@ -218,6 +306,68 @@ class CallSkillPG(TestCase):
             self.assertEqual(peak,concurrency); self.assertEqual(len(values),6)
             self.assertEqual(values[0]['status'],'failed'); self.assertTrue(all(v['status']=='success' for v in values[1:]))
             with self.connection() as conn:conn.execute('DELETE FROM workflow_v2_iteration_items WHERE parent_run_id=%s',(self.run_id,))
+
+    def test_fifty_objects_initialization_failure_is_saved_and_dispatch_continues(self):
+        self.path.write_text('组,值\n' + ''.join(f'obj{i},{i}\n' for i in range(50)))
+        self.ctx.user_table_definition = self.graph(3)
+        table.prepare(self.ctx, self.inputs)
+        from psycopg_pool import PoolTimeout
+        original = self.connection
+        from contextlib import contextmanager
+        failed = False
+        @contextmanager
+        def transient_connection():
+            nonlocal failed
+            if threading.current_thread().name.startswith('ThreadPoolExecutor') and not failed:
+                failed = True
+                raise PoolTimeout("couldn't get a connection after 5.00 sec")
+            with original() as conn:
+                yield conn
+        self.ctx.conn_factory = transient_connection
+        def callback(index, ctx):
+            if index == 25:
+                raise RuntimeError('synthetic unexpected object failure')
+            return index, dict(item_key=ctx.user_table_item['item_key'], verdict='合理', findings=[]), frozenset(), {}
+        with original() as control:
+            values = table.execute_items(self.ctx, callback, control_conn=control)
+        self.assertEqual(len(values), 50)
+        self.assertEqual(sum(v['status']=='failed' for v in values), 2)
+        with original() as conn:
+            rows = conn.execute('SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s ORDER BY item_index', (self.run_id,)).fetchall()
+        self.assertTrue(all(r['status'] in ('success','failed') for r in rows))
+        self.assertTrue(all(r['safe_reason'] for r in rows if r['status']=='failed'))
+        self.assertTrue(all(r['attempt']==1 for r in rows))
+        self.assertIn('RuntimeError', rows[25]['safe_reason'])
+        self.ctx.conn_factory = original
+        called=[]
+        def retry(index, ctx):
+            called.append(index)
+            return index, dict(item_key=ctx.user_table_item['item_key'], verdict='合理', findings=[]), frozenset(), {}
+        values = table.execute_items(self.ctx, retry)
+        self.assertEqual(len(called),2)
+        self.assertTrue(all(v['status']=='success' for v in values))
+
+    def test_control_heartbeat_does_not_borrow_pool_connection(self):
+        self.ctx.user_table_definition = self.graph(3)
+        table.prepare(self.ctx,self.inputs)
+        original=self.connection
+        from contextlib import contextmanager
+        from psycopg_pool import PoolTimeout
+        coordinator_borrows=0
+        @contextmanager
+        def no_coordinator_borrow():
+            nonlocal coordinator_borrows
+            if threading.current_thread() is threading.main_thread():
+                coordinator_borrows+=1
+                if coordinator_borrows>1:
+                    raise PoolTimeout('coordinator cannot acquire another connection')
+            with original() as conn: yield conn
+        def callback(index,ctx):
+            return index,dict(item_key=ctx.user_table_item['item_key'],verdict='合理',findings=[]),frozenset(),{}
+        with original() as control:
+            self.ctx.conn_factory=no_coordinator_borrow
+            values=table.execute_items(self.ctx,callback,control_conn=control)
+        self.assertTrue(all(v['status']=='success' for v in values))
 
     def test_heartbeat_keeps_long_table_live_and_expires_at_budget(self):
         from datetime import datetime,timedelta,timezone

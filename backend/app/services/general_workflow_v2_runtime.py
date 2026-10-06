@@ -574,7 +574,8 @@ def _run_node_slot(
             node,
             iteration_index=iteration_index,
             code=CODE_NODE_FAILED,
-            message="该步骤执行失败",
+            message=(f"对象步骤 {node_id} 执行失败（{type(exc).__name__}）"
+                     if state.ctx.user_table_item is not None else "该步骤执行失败"),
             started=started,
             attempts=1,
         )
@@ -1112,7 +1113,7 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
 
         if state.ctx.user_table_definition is not None and node_id == 'review_objects':
             from app.services.user_table_review import execute_items
-            values=execute_items(state.ctx,run_item)
+            values=execute_items(state.ctx,run_item,control_conn=state.conn)
             return NodeResult(outputs={'items':RuntimeValue(values),'item_statuses':RuntimeValue([{'index':i,'status':v['status']} for i,v in enumerate(values)]),'count':RuntimeValue(len(values))},
                               warnings=['部分对象失败，请重跑失败对象'] if any(v['status']!='success' for v in values) else [],
                               trace={'item_count':len(values),'max_concurrency':concurrency})
