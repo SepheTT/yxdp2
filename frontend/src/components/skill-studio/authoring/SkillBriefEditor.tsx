@@ -34,7 +34,8 @@ export function SkillBriefEditor({ value, onChange, choices, onChoicesChange, op
   }, [choices.object, examples]);
   const example = examples.examples.find(e => e.id === exampleId) ?? examples.examples[0];
   const selected = options?.objects.find(o => o.id === choices.object);
-  const selectedChild = options?.batch_children?.find(c => c.skill_version_id === choices.batch_child?.skill_version_id);
+  const selectedChild = options?.batch_children?.find(c => c.skill_id === choices.batch_child?.skill_id && c.skill_version_id === choices.batch_child?.skill_version_id);
+  const batch = choices.object === "batch";
   const clinical = choices.object === "single" || choices.object === "batch";
   function chooseObject(object: SkillBriefChoices["object"]) {
     const clinical = object === "single" || object === "batch";
@@ -90,14 +91,17 @@ export function SkillBriefEditor({ value, onChange, choices, onChoicesChange, op
       </section>
 
       <section className="space-y-4 rounded-lg border border-border bg-card p-4 sm:p-5">
-        <div><Label htmlFor="brief-text" className="text-base font-semibold">写下你的需求</Label><p id="brief-writing-help" className="mt-1 text-sm text-muted-foreground">像给同事交代工作一样写，顺序、篇幅由你决定。</p></div>
+        {batch ? <div className="space-y-2"><Label htmlFor="brief-inherited">单份检查的专业要求（来自已发布版本，只读）</Label>
+          {selectedChild ? <><p className="text-xs text-muted-foreground">{selectedChild.display_name} · 版本 {selectedChild.skill_version_id}</p><Textarea id="brief-inherited" readOnly value={selectedChild.professional_requirements} rows={8} className="leading-7" /></> : <p role="status" className="text-sm text-muted-foreground">选择单份检查后，这里会自动显示它的专业要求，无需复制粘贴。</p>}
+        </div> : null}
+        <div><Label htmlFor="brief-text" className="text-base font-semibold">{batch ? "汇总/展示方面的要求（可选）" : "写下你的需求"}</Label><p id="brief-writing-help" className="mt-1 text-sm text-muted-foreground">{batch ? "专业检查会沿用上面的单份版本。这里只写希望怎样汇总、展示结果；留空也能创建固定批量流程。" : "像给同事交代工作一样写，顺序、篇幅由你决定。"}</p></div>
         <div id="brief-quality-note" className="rounded-md border border-warning-border bg-warning-bg px-3 py-3 text-sm leading-relaxed text-warning-fg">
-          写得越具体，生成的能力越贴合你的要求。写得太简单、太粗略，效果通常不好；平台不会替你补专业判断。
-          <p className="mt-1 text-xs">没写判断标准或依据，只能形成待人工核对的提示，不能给出已核实结论。</p>
+          {batch ? "已支持每份问题数、总问题数、执行状态和逐份报告链接。分类计数、优先复核名单等要求会单独说明是否支持，不影响创建固定流程。" : "写得越具体，生成的能力越贴合你的要求。写得太简单、太粗略，效果通常不好；平台不会替你补专业判断。"}
+          <p className="mt-1 text-xs">{batch ? "要新增检查项或改变判断标准，请先修改单份检查、试跑、核对并发布，再选择新版本。" : "没写判断标准或依据，只能形成待人工核对的提示，不能给出已核实结论。"}</p>
         </div>
-        <Textarea ref={editor} id="brief-text" aria-describedby="brief-writing-help brief-quality-note brief-length" value={value} disabled={disabled} onChange={e => onChange(e.target.value)} rows={12} className="min-h-[20rem] resize-y leading-7" placeholder="写清要处理什么、怎么检查或整理、按什么依据、哪些情况例外，以及结果给谁看。可以分段写，也可以直接粘贴自己已有的说明。" />
+        <Textarea ref={editor} id="brief-text" aria-describedby="brief-writing-help brief-quality-note brief-length" value={value} disabled={disabled} onChange={e => onChange(e.target.value)} rows={batch ? 5 : 12} className={cn("resize-y leading-7", batch ? "min-h-[8rem]" : "min-h-[20rem]")} placeholder={batch ? "例如：显示每份问题数、各类问题出现份数、哪些需药师优先复核。下一步会逐项说明支持范围。" : "写清要处理什么、怎么检查或整理、按什么依据、哪些情况例外，以及结果给谁看。可以分段写，也可以直接粘贴自己已有的说明。"} />
         <p id="brief-length" className="text-xs text-muted-foreground">已写 {Array.from(value).length} 字。{Array.from(value).length > 32000 ? "超过单次接收范围，请自行拆分；已输入内容未截断。" : "内容是否清楚不按字数评分。"}</p>
-        <details className="rounded-md border border-border bg-surface-raised">
+        {!batch ? <details className="rounded-md border border-border bg-surface-raised">
           <summary className="cursor-pointer px-3 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="inline-flex items-center gap-2"><BookOpen aria-hidden="true" className="h-4 w-4 text-primary" />仔细写是什么样子<ChevronDown aria-hidden="true" className="h-3.5 w-3.5" /></span></summary>
           <div className="space-y-3 border-t border-border p-3 sm:p-4">
             <p className="text-xs text-muted-foreground">仅示范描述的详细程度，请按自己的需要写；范例不是已核实的医学规则。</p>
@@ -109,7 +113,7 @@ export function SkillBriefEditor({ value, onChange, choices, onChoicesChange, op
             </div>
             <div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" size="sm" disabled={disabled} onClick={insertExample}>把详细范例插到文末</Button><span className="text-xs text-muted-foreground">保留你已经写的内容，插入后请自行改写。</span></div>
           </div>
-        </details>
+        </details> : null}
         {children}
       </section>
     </div>

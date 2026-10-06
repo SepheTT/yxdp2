@@ -4534,7 +4534,8 @@ export type SkillBrief = {
   raw_text_hash: string;
   content_hash: string;
   choices: SkillBriefChoices;
-  points: Array<{ id: string; text: string; source_spans: Array<{ start: number; end: number; quote: string }> }>;
+  inherited_requirements?: { text: string; skill_id: string; skill_version_id: string; display_name: string; content_hash: string; prompt_hash: string };
+  points: Array<{ id: string; text: string; source_spans: Array<{ start: number; end: number; quote: string }>; origin?: "published_child" | "user"; assessment?: "inherited" | "supported" | "unsupported" | "needs_confirmation" | "professional_change"; message?: string; supported_fields?: string[] }>;
   notices: string[];
   platform_gaps: Array<{ point_ids: string[]; message: string }>;
   route: { object_type: "skill" | "workflow"; catalog_revision: string; exact_entry_refs: CatalogEntryRef[]; binding_refs: string[] };
@@ -4544,10 +4545,10 @@ export type SkillBriefCoverage = {
   brief_hash: string; candidate_hash: string;
   structural_check: "passed" | "blocked";
   semantic_review_state: "needs_human" | "user_reviewed";
-  items: Array<{ point_id: string; status: "retained" | "missing"; executable_targets: Array<{ path: string; quote: string; target_hash: string; skill_id?: string; skill_version_id?: string; content_hash?: string }> }>;
+  items: Array<{ point_id: string; status: "retained" | "missing" | "supported" | "unsupported" | "needs_confirmation" | "professional_change"; executable_targets: Array<{ path: string; quote: string; target_hash: string; skill_id?: string; skill_version_id?: string; content_hash?: string }> }>;
 };
 export type SkillBriefOptions = {
-  batch_children?: Array<{ skill_id: string; skill_version_id: string; display_name: string; wrapper?: { skill_id: string; skill_version_id: string } }>;
+  batch_children?: Array<{ skill_id: string; skill_version_id: string; display_name: string; professional_requirements: string; wrapper?: { skill_id: string; skill_version_id: string } }>;
   catalog_revision: string;
   objects: Array<{ id: SkillBriefChoices["object"]; title: string; description: string; available: boolean; note: string }>;
   templates: Array<{ variant: SkillBriefChoices["template_variant"]; label: string; selectable: boolean; catalog_status: string }>;

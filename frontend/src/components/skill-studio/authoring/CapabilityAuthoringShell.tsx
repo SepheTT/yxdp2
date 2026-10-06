@@ -81,7 +81,7 @@ export function CapabilityAuthoringShell({ onChooseClinical }: { onChooseClinica
   }, [adoptSession, workflowEnabled]);
 
   async function review() {
-    if (!choices.object || !description.trim() || !options || !selectedObject?.available || readiness?.authoring_ready !== true || Array.from(description).length > 32000) return;
+    if (!choices.object || (choices.object !== "batch" && !description.trim()) || (choices.object === "batch" && !choices.batch_child) || !options || !selectedObject?.available || readiness?.authoring_ready !== true || Array.from(description).length > 32000) return;
     if (choices.multiple_steps && !workflowAvailable) { setError(WORKFLOW_ENTRY_DISABLED_TEXT); return; }
     setBusy("review"); setError(null);
     try {
@@ -146,7 +146,7 @@ export function CapabilityAuthoringShell({ onChooseClinical }: { onChooseClinica
         </div>
         {collectionsSupported && choices.source === "bound" ? <AuthoringCollectionPicker selected={collectionIds} onChange={setCollectionIds} disabled={busy !== null} /> : null}
         {readiness && !readiness.authoring_ready ? <p role="status" className="rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning-fg">{generalAuthoringReasonMessage(readiness.reason_code)}。</p> : null}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-xs text-muted-foreground">下一步只列出原文供你核对，不会调用生成模型。</p><Button type="button" onClick={() => void review()} disabled={busy !== null || !description.trim() || Array.from(description).length > 32000 || !selectedObject?.available || readiness?.authoring_ready !== true || (choices.multiple_steps && !workflowAvailable) || (choices.object === "single" && !choices.template_variant)}>{busy === "review" ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}整理需求，先核对</Button></div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-xs text-muted-foreground">下一步只列出原文供你核对，不会调用生成模型。</p><Button type="button" onClick={() => void review()} disabled={busy !== null || (choices.object !== "batch" && !description.trim()) || (choices.object === "batch" && !choices.batch_child) || Array.from(description).length > 32000 || !selectedObject?.available || readiness?.authoring_ready !== true || (choices.multiple_steps && !workflowAvailable) || (choices.object === "single" && !choices.template_variant)}>{busy === "review" ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}整理需求，先核对</Button></div>
         {onChooseClinical ? <Button type="button" variant="link" size="sm" className="px-0" onClick={onChooseClinical}>打开旧的临床结构化创建入口</Button> : null}
       </SkillBriefEditor> : null}
       {session?.brief ? <SkillBriefReview brief={session.brief} coverage={session.coverage} busy={busy !== null || session.state !== "ready"} onDirtyChange={setBriefDirty} onSave={saveBrief} onConfirm={() => void confirm()} onChangePath={text => { setDescription(text); setChoices(session.brief!.choices); setCarriedResources(session.available_resources); setCollectionIds((session.collections ?? []).map(c => c.collection_id)); setBriefDirty(false); setSession(null); writeSessionId(null); }} /> : null}

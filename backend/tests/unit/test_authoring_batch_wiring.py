@@ -61,13 +61,13 @@ class BatchWiringContract(TestCase):
     def test_patient_table_import_stays_a_gap(self):
         ch = batch_brief()['choices']; ch['source'] = 'runtime'
         b = brief.make_brief('不得估算', ch, batch_catalog())
-        self.assertIn('关联导入尚未接齐', str(b['platform_gaps']))
+        self.assertIn('不能从患者表自动导入', str(b['platform_gaps']))
         self.assertNotIn('batch_proof', b['route'])
 
     def test_only_child_true_prompt_covers_requirements_not_name_or_focus(self):
         cat = batch_catalog(); cat['batch_children'][0]['display_name'] = '新增检查项'
         b = brief.make_brief('新增检查项', batch_brief()['choices'], cat)
-        self.assertIn('真实执行内容', str(b['platform_gaps']))
+        self.assertIn('增加或改变单份的专业判断', str(b['platform_gaps']))
         c = brief.bind_requirements(candidate(), batch_brief())
         self.assertFalse(brief.executable_prompts(c))
         coverage = brief.coverage_for({'brief': batch_brief()}, c)
@@ -154,31 +154,40 @@ class BatchAuthoringPG(TestCase):
     def test_confirmed_session_creates_real_compilable_fixed_candidate_without_model(self):
         from tests.unit.test_general_authoring_session import _store
         from app.services.general_authoring_session_service import create_session, confirm_brief
-        store = _store()
-        with self.connection() as conn, patch('app.services.general_authoring_session_service._resolve_route', return_value=MagicMock()), \
-             patch('app.services.general_authoring_session_service.route_is_qualified', return_value=True), \
-             patch('app.services.general_authoring_session_service.route_provenance', return_value={'model_id': 'offline-route'}), \
-             patch('app.services.general_authoring_session_service._runtime_model_ready', return_value=True), \
-             patch('app.services.general_authoring_session_service._run_workflow_v2_turn') as model:
-            session = create_session(conn, payload=dict(request_id='req_batch_test', object_type='workflow', operation='create',
-                description=self.requirements, brief_choices=self.choices(), resources=[], collections=[]),
-                user_id=self.owner, is_admin=True, store=store)
-            self.assertEqual(session['brief']['route']['object_type'], 'workflow')
-            self.assertFalse(session['brief']['platform_gaps'])
-            result = confirm_brief(conn, session_id=session['session_id'], payload=dict(expected_revision=0,
-                expected_brief_revision=1, content_hash=session['brief']['content_hash'], turn_id='turn_batch_test'),
-                user_id=self.owner, is_admin=True, store=store)
-            model.assert_not_called()
-        self.assertEqual(result['revision'], 1, result)
-        self.assertEqual(result['coverage']['structural_check'], 'passed')
-        self.assertEqual(result['validation']['blocking'], [])
-        from app.services.general_workflow_v2_service import compile_workflow_v2_for_version
-        with self.connection() as conn:
-            status, _, graph = compile_workflow_v2_for_version(conn, parent_skill=self.skill,
-                workflow_definition=result['current']['workflow_spec']['workflow_definition'],
-                user_id=self.owner, is_admin=True, freeze_dependencies=True)
-            self.assertEqual(status, 'pass')
-            self.assertEqual(graph['frozen_dependencies']['skills']['check_record']['skill_version_id'], self.svid)
+        for description in ('对选中的多份住院病历逐份运行所选单份检查，最后汇总每份问题数、各类问题出现份数、哪些需药师优先复核', ''):
+            with self.subTest(description=description):
+                store = _store()
+                with self.connection() as conn, patch('app.services.general_authoring_session_service._resolve_route', return_value=MagicMock()), \
+                     patch('app.services.general_authoring_session_service.route_is_qualified', return_value=True), \
+                     patch('app.services.general_authoring_session_service.route_provenance', return_value={'model_id': 'offline-route'}), \
+                     patch('app.services.general_authoring_session_service._runtime_model_ready', return_value=True), \
+                     patch('app.services.general_authoring_session_service._run_workflow_v2_turn') as model:
+                    session = create_session(conn, payload=dict(request_id='req_batch_test', object_type='workflow', operation='create',
+                        description=description, brief_choices=self.choices(), resources=[], collections=[]),
+                        user_id=self.owner, is_admin=True, store=store)
+                    self.assertEqual(session['brief']['route']['object_type'], 'workflow')
+                    self.assertFalse(session['brief']['platform_gaps'])
+                    self.assertEqual(session['brief']['inherited_requirements']['text'], self.requirements)
+                    result = confirm_brief(conn, session_id=session['session_id'], payload=dict(expected_revision=0,
+                        expected_brief_revision=1, content_hash=session['brief']['content_hash'], turn_id='turn_batch_test'),
+                        user_id=self.owner, is_admin=True, store=store)
+                    model.assert_not_called()
+                self.assertEqual(result['revision'], 1, result)
+                self.assertEqual(result['coverage']['structural_check'], 'passed')
+                self.assertEqual(result['coverage']['items'][0]['status'], 'retained')
+                self.assertEqual(result['coverage']['items'][0]['executable_targets'][0]['quote'], self.requirements)
+                if description:
+                    self.assertTrue(any(i['status'] == 'unsupported' and not i['executable_targets'] for i in result['coverage']['items']))
+                else:
+                    self.assertEqual(len(result['coverage']['items']), 1)
+                self.assertEqual(result['validation']['blocking'], [])
+                from app.services.general_workflow_v2_service import compile_workflow_v2_for_version
+                with self.connection() as conn:
+                    status, _, graph = compile_workflow_v2_for_version(conn, parent_skill=self.skill,
+                        workflow_definition=result['current']['workflow_spec']['workflow_definition'],
+                        user_id=self.owner, is_admin=True, freeze_dependencies=True)
+                    self.assertEqual(status, 'pass')
+                    self.assertEqual(graph['frozen_dependencies']['skills']['check_record']['skill_version_id'], self.svid)
 
     def test_live_prompt_drift_revocation_and_legacy_source_are_not_covered(self):
         with self.connection() as conn:
@@ -186,7 +195,10 @@ class BatchAuthoringPG(TestCase):
             self.assertFalse(b['platform_gaps'])
             conn.execute('UPDATE skill_versions SET logic_notes=%s WHERE skill_version_id=%s', ('changed', self.svid)); conn.commit()
             changed = brief.make_brief(self.requirements, self.choices(), self.live_catalog(conn))
-            self.assertTrue(changed['platform_gaps'])
+            # The fresh brief inherits the fresh prompt; prior confirmation must drift.
+            self.assertTrue(brief.route_errors(b, changed))
+            self.assertNotEqual(b['content_hash'], changed['content_hash'])
+            self.assertNotEqual(b['route']['batch_proof']['prompt_hash'], changed['route']['batch_proof']['prompt_hash'])
             conn.execute("UPDATE skill_versions SET logic_notes=NULL WHERE skill_version_id=%s", (self.svid,)); conn.commit()
             self.assertNotIn(self.svid, [c['skill_version_id'] for c in self.live_catalog(conn)['batch_children']])
             conn.execute('UPDATE users SET is_active=false WHERE user_id=%s', (self.owner,)); conn.commit()
