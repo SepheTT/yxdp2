@@ -162,7 +162,7 @@ _PROCEDURE_EN_RE = re.compile(
 
 # ─── Public API ───────────────────────────────────────────────────────
 
-def extract_entities(text: str) -> list[MedicalEntity]:
+def extract_entities(text: str, *, include_spacy: bool = True) -> list[MedicalEntity]:
     """Unified NER entry point.
 
     Priority order:
@@ -200,7 +200,8 @@ def extract_entities(text: str) -> list[MedicalEntity]:
     _rule_based_ner(text, _add)
 
     # Layer 3: spaCy (optional)
-    _optional_spacy_ner(text, _add)
+    if include_spacy:
+        _optional_spacy_ner(text, _add)
 
     # Stable sort: by start position, then longer entity first
     entities.sort(key=lambda e: (e.start, -(e.end - e.start)))

@@ -793,8 +793,59 @@ kb_documents = Table(
     Column("retrieval_tier", String),
     Column("lifecycle_identity", String),
     Column("lifecycle_hash", String),
+    Column("identity_card_json", JSONB),
+    Column("identity_card_draft_json", JSONB),
+    Column("identity_card_revision", Integer, nullable=False, server_default="0"),
+    Column("identity_card_state", String, nullable=False, server_default="pending"),
+    Column("identity_confirmed_by", String),
+    Column("identity_confirmed_at", String),
+    Column("document_family_key", String),
+    Column("source_version_state", String, nullable=False, server_default="current"),
+    Column("replaced_by_doc_id", String, ForeignKey("kb_documents.doc_id")),
     Index("idx_kb_documents_retrieval_lifecycle", "retrieval_tier", "lifecycle_identity"),
 )
+
+# Document identity is additive; no existing source/ACL/search field is rewritten.
+kb_document_identity_events = Table(
+    "kb_document_identity_events", metadata,
+    Column("event_id", String, primary_key=True),
+    Column("doc_id", String, ForeignKey("kb_documents.doc_id", ondelete="CASCADE"), nullable=False),
+    Column("operation_id", String, nullable=False, unique=True),
+    Column("action", String, nullable=False),
+    Column("actor", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("before_revision", Integer, nullable=False),
+    Column("after_revision", Integer, nullable=False),
+    Column("before_hash", String),
+    Column("after_hash", String),
+    Column("source_snapshot", JSONB, nullable=False),
+    Column("payload_json", JSONB, nullable=False),
+    Index("idx_kb_identity_events_doc", "doc_id", "created_at"),
+)
+
+IDENTITY_CARD_COLUMNS = {
+    "identity_card_json": "JSONB",
+    "identity_card_draft_json": "JSONB",
+    "identity_card_revision": "INTEGER NOT NULL DEFAULT 0",
+    "identity_card_state": "VARCHAR NOT NULL DEFAULT 'pending'",
+    "identity_confirmed_by": "VARCHAR",
+    "identity_confirmed_at": "VARCHAR",
+    "document_family_key": "VARCHAR",
+    "source_version_state": "VARCHAR NOT NULL DEFAULT 'current'",
+    "replaced_by_doc_id": "VARCHAR REFERENCES kb_documents(doc_id)",
+}
+
+
+def migrate_document_identity_cards(conn) -> None:
+    """Idempotent additive DDL. NULL family means independent doc_id family."""
+    for name, ddl in IDENTITY_CARD_COLUMNS.items():
+        conn.execute(text(f"ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS {name} {ddl}"))
+    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_kb_identity_family ON kb_documents(document_family_key,source_version_state)"))
+    conn.execute(text("""CREATE INDEX IF NOT EXISTS idx_kb_identity_label ON kb_documents
+        ((identity_card_json->'product'->>'generic_name'),(identity_card_json->'product'->>'dosage_form'))
+        WHERE doc_type='drug_label' AND identity_card_state='confirmed'"""))
+
 
 system_settings = Table(
     "system_settings",
@@ -6816,6 +6867,7 @@ def init_pg_tables() -> None:
         _ensure_schema_ddl(conn, "ALTER TABLE patient_record_qa_runs ADD COLUMN cancel_requested BOOLEAN NOT NULL DEFAULT false",
                            kind="column", relation="patient_record_qa_runs", name="cancel_requested")
         conn = _StartupMigrationConnection(conn)
+        migrate_document_identity_cards(conn)
         _ensure_kb_document_identities(conn)
 
         # Dedup tool_results before creating unique index (prevents startup failure)

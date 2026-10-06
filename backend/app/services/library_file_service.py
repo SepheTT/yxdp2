@@ -92,6 +92,7 @@ def list_library_files(
     doc_type: Optional[str] = None,
     storage_status: Optional[str] = None,
     document_knowledge: Optional[str] = None,
+    identity_state: Optional[str] = None,
     hide_system_kb: bool = False,
     page: int = 1,
     page_size: int = 20,
@@ -176,9 +177,27 @@ def list_library_files(
         where_clauses.append("kd.index_status = %s")
         params.append(index_status)
 
+    if identity_state:
+        if identity_state not in {'pending', 'confirmed', 'needs_review', 'awaiting_review'}:
+            raise ValueError('INVALID_IDENTITY_STATE_FILTER')
+        source_valid = """(kd.identity_card_json->'source_snapshot'->>'parse_run_id'=kd.active_parse_run_id
+            AND kd.identity_card_json->'source_snapshot'->>'projection_id'=kd.active_retrieval_projection_id
+            AND (kd.identity_card_json->'source_snapshot'->>'file_sha256') IS NOT DISTINCT FROM f.file_sha256
+            AND (kd.identity_card_json->'source_snapshot'->>'projection_hash') IS NOT DISTINCT FROM kd.active_projection_hash)"""
+        if identity_state == 'awaiting_review':
+            where_clauses.append(f"kd.doc_id IS NOT NULL AND (kd.identity_card_state<>'confirmed' OR NOT COALESCE({source_valid},false))")
+        elif identity_state == 'needs_review':
+            where_clauses.append(f"(kd.identity_card_state='needs_review' OR (kd.identity_card_json IS NOT NULL AND NOT COALESCE({source_valid},false)))")
+        elif identity_state == 'confirmed':
+            where_clauses.append(f"kd.identity_card_state='confirmed' AND {source_valid}")
+        else:
+            where_clauses.append("kd.identity_card_state='pending'")
     if doc_type:
-        where_clauses.append("kd.doc_type = %s")
-        params.append(doc_type)
+        if doc_type == 'drug_label':
+            where_clauses.append("(kd.doc_type='drug_label' OR kd.identity_card_draft_json->'proposed_changes'->>'doc_type'='drug_label')")
+        else:
+            where_clauses.append("kd.doc_type = %s")
+            params.append(doc_type)
 
     if linked_skill_id:
         where_clauses.append("""
