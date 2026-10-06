@@ -167,6 +167,8 @@ _ALLOWED_LOW_LEVEL = {
 # The only user-query SQL remains inside the authorized gateway; removing an
 # owner requires removing its tuple so the test also detects stale exceptions.
 _ALLOWED_DIRECT_SQL = {
+    # Deterministic identity metadata preparation; exact active pair only, no ranking.
+    ("app/services/document_identity_extractor.py", "generate_candidate", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "discover_canonical_documents_literal", "kb_chunks"),
     ("app/services/document_source_reading_service.py", "read_bound_parent_siblings", "kb_chunks"),
     ("app/core/database_pg.py", "<module>", "kb_chunks"),
@@ -225,6 +227,7 @@ _CASE_ONLY_QUERY_OWNERS = {
 # that exact enclosing function.  This makes adding an allowlist exception an
 # explicit semantic choice instead of a comment beside a broad path rule.
 _EXACT_BROWSE_REQUIREMENTS = {
+    ("app/services/document_identity_extractor.py", "generate_candidate", "kb_chunks"): frozenset({"load_document", "doc_id=%s", "parse_run_id=%s", "projection_id=%s", "active_parse_run_id", "active_retrieval_projection_id", "order by chunk_order"}),
     (
         "app/services/document_source_retrieval_service.py",
         "read_current_source_chunks",

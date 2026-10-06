@@ -1,5 +1,6 @@
 """0.3.9 synthetic label, delivery, repair, trace and protected-draft regressions."""
 from tests.support import test_env  # noqa: F401
+from contextlib import nullcontext
 from copy import deepcopy
 import json
 import unittest
@@ -157,7 +158,8 @@ class Replay(unittest.TestCase):
         original='```json\n'+json.dumps(raw,ensure_ascii=False)+'\n```'
         reader=Mock(return_value=dict(results=[],matched_doc_ids=[],reason_codes=['label_not_found']))
         conn=Mock();conn.execute.return_value.fetchone.return_value=None
-        with patch.object(labels,'LabelReader',return_value=reader),patch.object(drafts,'persist') as persist:
+        with patch.object(labels,'LabelReader',return_value=reader),patch.object(drafts,'persist') as persist, \
+             patch('app.services.material_blocks.transaction.bounded_lock_wait', return_value=nullcontext()):
             result,steps=run_record_agent(conn=conn,run_id='run',context=runtime.context,version_meta=runtime.meta,
                 prompt=gate.report_prompt(runtime.context),user_input='合成检查',tool_set=runtime.tools,registry=runtime.registry,
                 call_model=Mock(return_value=dict(content=original)),llm_kwargs={},source_context={})

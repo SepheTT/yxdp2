@@ -85,6 +85,7 @@ def update(conn, item, *, status, child_run_id=None, error_code=None, retry=Fals
         AND child_run_id IS NOT DISTINCT FROM %s RETURNING *''',
         (status, child_run_id, attempt, dumps_json(history), error_code,
          ('创建时未能冻结该病历，请新建批次' if error_code == 'workflow_batch_freeze_missing'
+          else '子检查超时/仍在运行，可稍后继续核对' if error_code == 'workflow_batch_child_still_running'
           else '该份检查失败，请核对后继续') if error_code else None, utc_now_iso(),
          item['parent_run_id'], item['iteration_node_id'], item['item_index'],
          item['attempt'], item['child_run_id']))

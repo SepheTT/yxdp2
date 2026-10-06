@@ -1,0 +1,375 @@
+"""Deterministic candidates from one exact active projection; never confirms."""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+from app.core.database import fetch_all, fetch_one
+from app.services.material_blocks.label_sections import assemble, catalog, same_drug, split_sections
+from functools import lru_cache
+from app.retrieval.linearrag.medical_ner import _load_dictionary_sections
+from app.services.document_retrieval_projection_service import chunk_text_hash
+
+EXTRACTOR_VERSION = 'document_identity/v2'
+PRODUCT_FIELDS = ('generic_name', 'brand_name', 'manufacturer', 'marketing_authorization_holder',
+                  'ingredient_qualifier', 'dosage_form', 'specifications', 'approval_number', 'revision_date')
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def snapshot(row):
+    return dict(file_sha256=row.get('file_sha256'), parse_run_id=row.get('active_parse_run_id'),
+                projection_id=row.get('active_retrieval_projection_id'), projection_hash=row.get('active_projection_hash'))
+
+
+def load_document(conn, doc_id, *, lock=False):
+    row = fetch_one(conn, '''SELECT d.*, f.file_sha256 FROM kb_documents d
+        LEFT JOIN files f ON f.file_id=d.source_file_id WHERE d.doc_id=%s''' + (' FOR UPDATE OF d' if lock else ''), (doc_id,))
+    if not row:
+        raise ValueError('IDENTITY_DOCUMENT_NOT_FOUND')
+    if lock and row.get('source_file_id'):
+        file = fetch_one(conn, 'SELECT file_sha256 FROM files WHERE file_id=%s FOR SHARE', (row['source_file_id'],))
+        row['file_sha256'] = file['file_sha256'] if file else None
+    return row
+
+
+class LocatorError(ValueError):
+    """Only reason codes; source text must never enter error messages."""
+
+
+def _anchors(spans, start, end, row):
+    result = []
+    covered = 0
+    for a, b, hit, overlap in spans:
+        left, right = max(a, start), min(b, end)
+        if right <= left:
+            continue
+        ref = hit.get('source_ref') or {}
+        if isinstance(ref, str):
+            try:
+                ref = json.loads(ref)
+            except (ValueError, TypeError):
+                raise LocatorError('anchor_source_ref_invalid')
+        if not isinstance(ref, dict):
+            raise LocatorError('anchor_source_ref_invalid')
+        base, finish, value = ref.get('char_start'), ref.get('char_end'), hit['text']
+        if (type(base) is not int or type(finish) is not int or base < 0
+                or finish-base != len(value)):
+            raise LocatorError('anchor_char_range_invalid')
+        if (not hit.get('source_unit_id') or not hit.get('chunk_id')
+                or type(hit.get('page_no')) is not int or hit['page_no'] < 1):
+            raise LocatorError('anchor_identity_missing')
+        for key, expected in (('source_unit_id', hit['source_unit_id']), ('page_no', hit['page_no']),
+                              ('projection_id', row['active_retrieval_projection_id']),
+                              ('parse_run_id', row['active_parse_run_id']), ('doc_id', row['doc_id'])):
+            if key in ref and ref[key] != expected:
+                raise LocatorError('anchor_identity_mismatch')
+            if key in hit and hit[key] != expected:
+                raise LocatorError('anchor_identity_mismatch')
+        # Canonical projections store sha256:<hex>, not a naked hexdigest.
+        if chunk_text_hash(value) != hit.get('evidence_text_hash'):
+            raise LocatorError('anchor_evidence_hash_mismatch')
+        result.append(dict(doc_id=row['doc_id'], parse_run_id=row['active_parse_run_id'],
+            projection_id=row['active_retrieval_projection_id'], source_unit_id=hit['source_unit_id'],
+            chunk_id=hit['chunk_id'], page_no=hit['page_no'], char_start=base+overlap+left-a,
+            char_end=base+overlap+right-a, evidence_text_hash=hit['evidence_text_hash']))
+        covered += right-left
+    # assemble inserts exactly one newline between units. It is not evidence.
+    gaps = end-start-covered
+    separators = sum(start <= spans[i][0]-1 < end and spans[i][0]-spans[i-1][1] == 1
+                     for i in range(1, len(spans)))
+    if not result or gaps != separators:
+        raise LocatorError('anchor_span_uncovered')
+    return result
+
+
+def anchors(spans, start, end, row):
+    try:
+        return _anchors(spans, start, end, row)
+    except LocatorError:
+        return []
+
+
+def _store(card, field, value, spans, start, end, row):
+    try:
+        fragments = _anchors(spans, start, end, row)
+    except LocatorError as exc:
+        card['issues'].append(field + ':' + str(exc))
+        return False
+    if field.startswith('product.'):
+        card['product'][field.split('.', 1)[1]] = value
+    else:
+        card[field] = value
+    card['provenance'][field] = fragments
+    return True
+
+
+_LABEL_PREFIX = re.compile(r'^(?:(?:企业名称|生产企业|上市许可持有人|名称|通用名称|商品名称|商品名)\s*[:：]\s*)+')
+_APPROVAL = re.compile(r'国药准字\s*([A-Z]{1,2})\s*(\d{8})(?!\d)', re.I)
+_SPEC = re.compile(r'\d+(?:\.\d+)?\s*(?:mg|μg|ug|mcg|g|ml|l|IU|单位|毫克|微克|克|毫升|升|%)', re.I)
+
+
+def clean_product(field, raw):
+    value = _LABEL_PREFIX.sub('', raw.strip())
+    if field == 'approval_number':
+        numbers = list(dict.fromkeys('国药准字'+m[1].upper()+m[2] for m in _APPROVAL.finditer(value)))
+        return numbers[0] if len(numbers) == 1 else None
+    if field == 'specifications':
+        values = []
+        for part in re.split(r'[；;\n]+', value):
+            part = re.sub(r'^\s*(?:[（(]\d+[）)]|\d+[、.]\s*(?!\d))\s*', '', part).strip()
+            part = re.sub(r'\s+', ' ', part).replace('（', '(').replace('）', ')')
+            part = re.sub(r'(?<=\d)\s+(?=(?:mg|g|ml|μg|IU)\b)', '', part, flags=re.I)
+            part = re.sub(r'\s*([/:：()])\s*', r'\1', part)
+            # Do not accept narrative, markup, or a strength mixed with approval/organization fields.
+            if (not _SPEC.search(part) or len(part) > 120
+                    or re.search(r'<|>|准字|企业|地址|电话|生产|持有人|适应|用法|药品|见|如下', part)):
+                return None
+            if part not in values:
+                values.append(part)
+        return values or None
+    if not value or len(value) > (500 if field == 'ingredient_qualifier' else 160):
+        return None
+    if re.search(r'<|>|(?:地址|电话|传真)\s*[:：]', value) or (field != 'ingredient_qualifier' and re.search(r'[:：]', value)):
+        return None
+    if field in ('generic_name', 'brand_name') and re.search(r'\s(?:英文名称|汉语拼音|商品名|通用名)', value):
+        return None
+    return value
+
+
+def _product_matches(text, sections, field):
+    if field == 'revision_date':
+        return [(m[1], m.start(1), m.end(1)) for m in re.finditer(
+            r'(?:修订日期|修改日期)\s*[】:：]?\s*(\d{4}[年./-]\s*\d{1,2}[月./-]\s*\d{1,2}日?)', text)]
+    names = {'generic_name': ('药品名称',), 'brand_name': ('药品名称',),
+             'manufacturer': ('生产企业',), 'marketing_authorization_holder': ('上市许可持有人',),
+             'approval_number': ('批准文号',), 'specifications': ('规格',),
+             'ingredient_qualifier': ('成份', '成分')}
+    patterns = {'generic_name': r'通用名称\s*[:：]\s*([^\n]+)',
+                'brand_name': r'(?:商品名称|商品名)\s*[:：]\s*([^\n]+)',
+                'manufacturer': r'((?:企业名称|生产企业|名称)\s*[:：]\s*[^\n]+)',
+                'marketing_authorization_holder': r'((?:企业名称|名称)\s*[:：]\s*[^\n]+)',
+                'approval_number': r'([\s\S]+)', 'specifications': r'([\s\S]+)',
+                'ingredient_qualifier': r'^\s*([^\n]+)'}
+    matches = []
+    for section in sections:
+        if section['section_name'] not in names[field]:
+            continue
+        # splitter owns heading spelling and section boundaries, including spaced or [] headings.
+        heading_end = re.search(r'[】\]]', text[section['start']:section['end']])
+        if not heading_end:
+            continue
+        base = section['start']+heading_end.end()
+        body = text[base:section['end']]
+        found = list(re.finditer(patterns[field], body))
+        if not found and field in ('manufacturer', 'marketing_authorization_holder'):
+            # The explicit section itself labels an unlabeled first organization line.
+            found = list(re.finditer(r'^\s*([^\n]+)', body))
+        matches.extend((m[1], base+m.start(1), base+m.end(1)) for m in found)
+    return matches
+
+
+@lru_cache(maxsize=1)
+def _tag_patterns():
+    # The curated dictionary is deliberately used without suffix regex or auto-merged NER entries.
+    return {field: re.compile('|'.join(re.escape(n) for n in sorted(set(_load_dictionary_sections(file)[0]),
+                key=lambda n: (-len(n), n)) if len(n) >= 3))
+            for field, file in (('diseases', 'disease_names.txt'), ('drugs', 'drug_names.txt'))}
+
+
+TAG_LIMITS = {'diseases': 10, 'drugs': 5}
+_TAG_NOISE = {'适应症', '不适', '疾病', '感染', '出血', '炎症', '症状', '不良反应'}
+
+
+def _front_range(text, spans):
+    # Only the first two source pages, additionally bounded against unpaginated long units.
+    pages = [h['page_no'] for _, _, h, _ in spans if type(h.get('page_no')) is int]
+    if not pages:
+        return 0
+    first_page = min(pages)
+    end = next((a for a, _, h, _ in spans if type(h.get('page_no')) is int and h['page_no'] > first_page+1), len(text))
+    return min(end, 8000)
+
+
+def _title_range(text, row, end):
+    from app.services.patient_record_result_contract import _compact
+    title = re.sub(r'\.(?:pdf|docx?|md)$', '', row['doc_title'], flags=re.I)
+    norm, positions = _compact(text[:end])
+    needle = _compact(title)[0]
+    start = norm.find(needle) if needle else -1
+    if start < 0:
+        return None
+    return positions[start], positions[start+len(needle)-1]+1
+
+
+def _tag_ranges(text, sections, row, spans, is_label):
+    if is_label:
+        return {field: [(s['start'], s['end']) for s in sections if s['section_name'] == name]
+                for field, name in (('diseases', '适应症'), ('drugs', '药品名称'))}
+    end = _front_range(text, spans)
+    title = _title_range(text, row, end)
+    ranges = [title] if title else []
+    # Explicit abstract/scope paragraphs, not every disease mentioned by the document.
+    for m in re.finditer(r'(?im)^[ \t]*(?:【|\[)?(?:摘\s*要|abstract|适用范围|适用人群)(?:】|\])?\s*[:：]?', text[:end]):
+        stop = re.search(r'(?im)\n\s*(?:关键词|key\s*words|引言|前言|背景|参考文献|references|\d+[.、 ]|【)', text[m.end():end])
+        right = min(end, m.end()+1500, m.end()+stop.start() if stop else end)
+        ranges.append((m.end(), right))
+    return {field: ranges for field in TAG_LIMITS}
+
+
+def _tags(card, text, spans, sections, row, is_label):
+    ranges = _tag_ranges(text, sections, row, spans, is_label)
+    for field, pattern in _tag_patterns().items():
+        found = {}
+        if is_label and field == 'drugs':
+            name = card['product']['generic_name']
+            if name and ranges[field] and card['provenance'].get('product.generic_name'):
+                found[name] = card['provenance']['product.generic_name']
+        for left, right in ([] if is_label and field == 'drugs' else ranges[field]):
+            for m in pattern.finditer(text[left:right]):
+                if m[0] not in _TAG_NOISE and m[0] not in found:
+                    fragments = anchors(spans, left+m.start(), left+m.end(), row)
+                    if fragments:
+                        found[m[0]] = fragments
+        names = [n for n in found if not any(n != other and n.casefold() in other.casefold() for other in found)]
+        if len(names) > TAG_LIMITS[field]:
+            card['issues'].append(field+'_candidates_truncated')
+        card[field] = names[:TAG_LIMITS[field]]
+        for name in card[field]:
+            card['provenance'][field+'.'+name] = found[name]
+        if not card[field]:
+            card['issues'].append(field+'_unknown')
+
+
+def _publication(card, text, spans, row):
+    end = _front_range(text, spans)
+    front = text[:end]
+    # Reference-list dates never establish the document's own publication date.
+    ref = re.search(r'(?im)^\s*(?:参考文献|references)\b', front)
+    if ref:
+        front = front[:ref.start()]
+    years = list(re.finditer(r'(?:出版年份|出版年|发表年份|出版日期|发表日期)\s*[:：]\s*((?:19|20)\d{2})', front))
+    years += list(re.finditer(r'(?:©|copyright)\s*((?:19|20)\d{2})', front, re.I))
+    title = _title_range(text, row, len(front))
+    if title:
+        years += [m for m in re.finditer(r'(?<!\d)((?:19|20)\d{2})(?!\d)', front)
+                  if title[0] <= m.start() and m.end() <= title[1]]
+    # Journal masthead date: year followed by a volume/issue, on title pages only.
+    years += list(re.finditer(r'(?m)^([^\n]{0,60}(?:杂志|学报|Journal)[^\n]{0,60}?)\b((?:19|20)\d{2})\s*[,，;；]\s*\d+\s*[(（]', front, re.I))
+    year_values = [(m[2] if m.lastindex == 2 else m[1], m.start(2) if m.lastindex == 2 else m.start(1),
+                    m.end(2) if m.lastindex == 2 else m.end(1)) for m in years]
+    if len({v[0] for v in year_values}) == 1:
+        value, a, b = year_values[0]
+        _store(card, 'publication_year', int(value), spans, a, b, row)
+    elif year_values:
+        card['issues'].append('ambiguous_publication_year')
+    publishers = list(re.finditer(r'(?:发布机构|发行者|发布单位|出版单位|出版社|版权所有)\s*[:：]\s*([^\n【]+)', front))
+    values = {m[1].strip() for m in publishers}
+    if len(values) == 1:
+        m = publishers[0]
+        value = clean_product('publisher', m[1])
+        if value:
+            _store(card, 'publisher', value, spans, m.start(1), m.end(1), row)
+    elif values:
+        card['issues'].append('ambiguous_publisher')
+    for field in ('publication_year', 'publisher'):
+        if card[field] is None:
+            card['issues'].append(field+'_unknown')
+
+
+def extract(row, chunks):
+    card = dict(schema_version=1, extractor_version=EXTRACTOR_VERSION, source_snapshot=snapshot(row),
+        proposed_changes=dict(doc_type=row['doc_type'], version_label=row.get('version_label'), effective_date=row.get('effective_date')),
+        publication_year=None, publisher=None, authority_level='unknown', applicable_departments=[], diseases=[], drugs=[],
+        product={k: [] if k == 'specifications' else None for k in PRODUCT_FIELDS},
+        sections=[], provenance={}, issues=[])
+    if not row.get('active_parse_run_id') or not row.get('active_retrieval_projection_id') or not chunks:
+        card['issues'].append('canonical_source_unavailable')
+        return card
+    is_label = row['doc_type'] == 'drug_label' or bool(re.search(r'说明书|label|prescribing', row['doc_title'], re.I))
+    if is_label:
+        card['proposed_changes']['doc_type'] = 'drug_label'
+    if any(not isinstance(h.get('text'), str) for h in chunks):
+        card['issues'].append('projection_evidence_text_missing')
+        return card
+    try:
+        normalized = []
+        for hit in chunks:
+            ref = hit.get('source_ref') or {}
+            if isinstance(ref, str):
+                try:
+                    ref = json.loads(ref)
+                except (ValueError, TypeError):
+                    raise LocatorError('anchor_source_ref_invalid')
+            if not isinstance(ref, dict):
+                raise LocatorError('anchor_source_ref_invalid')
+            normalized.append({**hit, 'source_ref': ref})
+        text, spans = assemble(normalized)
+    except ValueError as exc:
+        card['issues'].append(str(exc))
+        if is_label:
+            card['sections'] = [dict(section_name=n, state='unlocatable', fragments=[], reason_codes=[str(exc)]) for n in ('用法用量', '儿童用药', '禁忌')]
+        return card
+    sections = split_sections(text)
+    if is_label:
+        root = Path(__file__).resolve().parents[1] / 'retrieval/linearrag/resources'
+        card['drug_catalog_ref'] = {name: hashlib.sha256((root/name).read_bytes()).hexdigest() for name in ('drug_names.txt', 'drug_aliases.txt')}
+        aliases = catalog()
+        from app.services.patient_record_result_contract import _compact
+        identity = _compact(row['doc_title'] + '\n' + '\n'.join(s['content'] for s in sections if s['section_name'] == '药品名称'))[0]
+        possible = {canonical for alias, canonical in aliases.items() if alias and alias in identity}
+        candidates = sorted(c for c in possible if same_drug(c, row['doc_title'], sections, aliases))
+        card['drug_name_candidates'] = candidates
+        # Candidate names are advisory; exact salt/form/combination is kept verbatim below.
+        for section in sections:
+            try:
+                fragments = _anchors(spans, section['start'], section['end'], row)
+                reasons = []
+            except LocatorError as exc:
+                fragments, reasons = [], [str(exc)]
+            card['sections'].append(dict(section_name=section['section_name'], state='ready' if fragments else 'unlocatable', fragments=fragments, reason_codes=reasons))
+        for name in ('用法用量', '儿童用药', '禁忌'):
+            if not any(s['section_name'] == name for s in card['sections']):
+                card['sections'].append(dict(section_name=name, state='missing', fragments=[], reason_codes=['section_heading_missing']))
+        for field in PRODUCT_FIELDS:
+            if field == 'dosage_form':
+                continue
+            matches = _product_matches(text, sections, field)
+            values = [clean_product(field, raw) for raw, _, _ in matches]
+            unique = []
+            for value in values:
+                if value is not None and value not in unique:
+                    unique.append(value)
+            if any(value is None for value in values):
+                ambiguous_approval = field == 'approval_number' and any(len({m[1].upper()+m[2] for m in _APPROVAL.finditer(raw)}) > 1 for raw, _, _ in matches)
+                card['issues'].append(('ambiguous_' if ambiguous_approval else 'invalid_')+field)
+            elif len(unique) == 1:
+                # Original range includes the uncleaned labels, strength prefixes and line wraps.
+                _store(card, 'product.'+field, unique[0], spans, matches[0][1], matches[0][2], row)
+            elif unique:
+                card['issues'].append('ambiguous_'+field)
+        name = card['product']['generic_name'] or ''
+        form = re.search(r'(注射用浓溶液|肠溶胶囊|肠溶片|缓释片|注射液|滴眼液|胶囊|颗粒|片|软膏|乳膏)$', name)
+        if form or name.startswith('注射用'):
+            card['product']['dosage_form'] = form[1] if form else '注射用'
+            card['provenance']['product.dosage_form'] = card['provenance'].get('product.generic_name', [])
+        for field in ('generic_name', 'manufacturer', 'dosage_form', 'specifications'):
+            if not card['product'][field]:
+                card['issues'].append('missing_'+field)
+    _tags(card, text, spans, sections, row, is_label)
+    _publication(card, text, spans, row)
+    return card
+
+
+def generate_candidate(conn, doc_id):
+    row = load_document(conn, doc_id)
+    chunks = fetch_all(conn, '''SELECT kb_chunk_id AS chunk_id, evidence_text AS text,
+        source_ref_json AS source_ref,source_unit_id,page_no,evidence_text_hash,chunk_order,
+        doc_id,parse_run_id,projection_id
+        FROM kb_chunks WHERE doc_id=%s AND parse_run_id=%s AND projection_id=%s
+        ORDER BY chunk_order''', (doc_id, row.get('active_parse_run_id'), row.get('active_retrieval_projection_id')))
+    return extract(row, chunks)

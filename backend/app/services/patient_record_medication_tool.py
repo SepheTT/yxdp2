@@ -52,6 +52,24 @@ def load_list(context):
         return result
 
 
+def material_list(context):
+    """One frozen projection per host preparation, never a process/global cache.
+
+    Tool dispatch still checks the caller and frozen binding on every page.
+    This only avoids re-scanning the same generation for each output cursor.
+    """
+    from app.services.material_blocks.assembly import MATERIAL_CACHE, MATERIAL_FETCH
+    cache = MATERIAL_CACHE.get() if MATERIAL_FETCH.get() else None
+    if cache is None:
+        return load_list(context)
+    from app.services.patient_record_output_budget import encoded
+    key = encoded({k: context.get(k) for k in ('general_run_id', 'user_id', 'encounter_id',
+        'version_id', 'parse_run_id', 'generation_id', 'structure_id', 'file_sha256', 'terminology_ref')})
+    if key not in cache:
+        cache[key] = load_list(context)
+    return cache[key]
+
+
 def navigation(source):
     return {**{k: source[k] for k in ('version_id', 'parse_run_id', 'generation_id', 'unit_id',
         'page_no', 'row_no', 'cell_index', 'columns', 'char_start', 'char_end') if k in source},

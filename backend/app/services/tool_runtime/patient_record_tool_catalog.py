@@ -64,9 +64,9 @@ def execute_general_tool(conn, run_id, name, params):
     else:context,version,run=contexts.new_qa_context(conn,run_id)
     call_id=str(uuid.uuid4())
     if name=='patient_record_medication_list':
-        from app.services.patient_record_medication_tool import bounded_list, load_list
+        from app.services.patient_record_medication_tool import bounded_list, material_list
         from app.services.material_blocks.assembly import MATERIAL_FETCH
-        result=bounded_list(load_list(context),args,material_sources=MATERIAL_FETCH.get())
+        result=bounded_list(material_list(context),args,material_sources=MATERIAL_FETCH.get())
     else:result=tools.EXECUTORS[name](conn,context,version,run,args,call_id)
     response=check(name,{**result,'tool':name,'qa_run_id':context['qa_run_id'],'tool_call_id':call_id,
             **{k:context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')}})
@@ -173,6 +173,20 @@ def tool_catalog(names=PATIENT_RECORD_TOOL_NAMES):
             def execute(args):
                 # Persisted host binding and live actor, never metadata supplied by the model.
                 from app.services.patient_record_run_context import start_run_context
+                from app.services.material_blocks.transaction import HOST_CONNECTION, bounded_lock_wait
+                host = HOST_CONNECTION.get()
+                if host is not None and tool.executor is _execute_read:
+                    if host is not dispatch_ctx.host_conn:
+                        raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
+                    # Planned material batches are synchronous on the owning
+                    # thread. Keep FOR UPDATE + receipt writes on that same
+                    # connection; a second writer waits on our earlier gate.
+                    # The caller alone owns commit/rollback.
+                    with bounded_lock_wait(host):
+                        context,_,_=start_run_context(host,run_ctx.run_id)
+                        if context['user_id']!=run_ctx.user_id:
+                            raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
+                        return ToolDispatchResult({'ok':True,**execute_general_tool(host,run_ctx.run_id,tool.name,args)})
                 with get_conn() as conn:
                     context,_,_=start_run_context(conn,run_ctx.run_id)
                     if context['user_id']!=run_ctx.user_id:
