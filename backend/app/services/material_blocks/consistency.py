@@ -57,7 +57,22 @@ def screen(name, requirements):
     return dict(status='undetermined', **rule, reason='药名未命中本地类别表，需人工核对；不得按注射剂猜基础输液')
 
 
-def prepare_consistency(materials, requirements):
+def prepare_checks(materials, plan, version_meta, *, encounter_medications=None):
+    """Run once after originals/supplements are ready, including rebuilt batches."""
+    requirements = version_meta.get('record_check_requirements') or version_meta.get('logic_notes') or version_meta.get('clinical_intent') or ''
+    confirmed = re.search(r'【用户已确认的专业要求[^】]*】(.*?)【用户要求结束】', requirements, re.S)
+    if confirmed:
+        requirements = confirmed[1]
+    if plan and any(d['block'] == 'compute.medication_math' for d in plan['blocks']):
+        prepare_consistency(materials, requirements, encounter_medications=encounter_medications)
+    elif '抗菌药物' in requirements and not re.search(r'(?:不检查|不包括|不包含|排除)\s*抗菌药物', requirements):
+        for material in materials:
+            if material['block_id'] == 'record.medications':
+                for item in material['items']:
+                    item['scope_screen'] = screen(item.get('name'), requirements)
+
+
+def prepare_consistency(materials, requirements, *, encounter_medications=None):
     meds = next((m for m in materials if m['block_id'] == 'record.medications'), None)
     if not meds:
         return
@@ -80,12 +95,16 @@ def prepare_consistency(materials, requirements):
     weight = weights[0] if weights and len({v for v,_ in weights}) == 1 else None
     groups=defaultdict(list)
     for i in items:
-        i.pop('computed',None)  # Never retain earlier arithmetic without provenance.
+        # The whole-encounter navigation span is frozen before partitioning.
+        # It is NOT a source-bound fact or a numeric citation authorization.
+        span = i.get('computed', {}).get('same_drug_span')
+        i.pop('computed',None)
+        if span:
+            i['computed'] = dict(same_drug_span=span)
         if '抗菌药物' in requirements and not re.search(r'(?:不检查|不包括|不包含|排除)\s*抗菌药物', requirements):
             i['scope_screen'] = screen(i.get('name'),requirements)
         start = _time(i.get('start_time')) if re.fullmatch(STAMP, str(i.get('start_time') or '')) else None
         stop = _time(i.get('stop_time')) if re.fullmatch(STAMP, str(i.get('stop_time') or '')) else None
-        groups[_core(i.get('name'))].append((start,stop,i))
         missing=[]
         if not start or not bound(i,meds,i.get('start_time')): missing.append('有原文出处的用药开始时间')
         if not stop or not bound(i,meds,i.get('stop_time')): missing.append('有原文出处的用药停止时间')
@@ -112,19 +131,34 @@ def prepare_consistency(materials, requirements):
         emit('daily_dose_per_kg',used,perkg*daily if perkg is not None and daily else None,'mg/kg/日',
              missing+([] if daily else ['有原文出处且可投影为每日次数的频次']),
              text=f'每日 {perkg*daily:.2f} mg/kg' if perkg is not None and daily else '')
+    # Per-entry arithmetic uses the batch's originals. Group arithmetic must
+    # use the full encounter, even when a same-drug group was split. Originals
+    # absent from this packet remain missing, never promoted from navigation.
+    visible = {i['entry_id']:i for i in items if i.get('entry_id')}
+    visible_names = {_core(i.get('name')) for i in items}
+    for original in (encounter_medications or meds)['items']:
+        i = visible.get(original.get('entry_id'), original)
+        name = _core(i.get('name'))
+        if encounter_medications is not None and name not in visible_names:
+            continue
+        start = _time(i.get('start_time')) if re.fullmatch(STAMP, str(i.get('start_time') or '')) else None
+        stop = _time(i.get('stop_time')) if re.fullmatch(STAMP, str(i.get('stop_time') or '')) else None
+        groups[name].append((start,stop,i))
     missing_events=set()
     for name,rows in groups.items():
         if not name: continue
         used=[i for _,_,i in rows]
         if not all(s and bound(i,meds,i.get('start_time')) for s,_,i in rows):
-            emit('same_drug_span',used,missing=['同名药各条有出处的开始时间']);continue
+            emit('same_drug_span',used,missing=['同名药各条有出处的开始时间'],
+                 scope='whole_encounter', entry_count=len(rows));continue
         first=min(s for s,_,_ in rows)
         complete=all(t and bound(i,meds,i.get('stop_time')) and t>=s for s,t,i in rows)
         last=max(t for _,t,_ in rows if t) if complete else None
         if len(rows)>1:
             hours=(last-first).total_seconds()/3600 if last else None
             emit('same_drug_span',used,hours,'小时',[] if complete else ['同名药各条完整起止时间'],
-                 text='同名药首次开始至最后停止 '+_hours(hours) if hours is not None else '')
+                 text='同名药首次开始至最后停止 '+_hours(hours) if hours is not None else '',
+                 scope='whole_encounter', entry_count=len(rows))
         if all((i.get('scope_screen') or {}).get('status') == 'outside_scope' for i in used):
             continue  # Arithmetic retained; irrelevant drugs need no surgical pairing.
         # Keep all procedure candidates separate. Never infer an operation-end
@@ -183,5 +217,5 @@ def prepare_consistency(materials, requirements):
                 if f['status']=='computed':
                     f['requirement_comparison']=dict(operator='>',threshold=float(rule[1]),exceeded=f['value']>float(rule[1]),requirement_excerpt=rule[0])
     meds['computed_facts']=out
-    meds['computed_note']='宿主只对有原文引用的明确输入计算；fact_ids 是输入出处；missing 是缺失输入。只解释，不自行计算或以医嘱开始冒充实际首剂执行时间。'
+    meds['computed_note']='computed.same_drug_span 是分批前按整次住院清单计算的首尾跨度导航，不是连续用药时长或可引用证据。computed_facts 只对有原文引用的明确输入计算；fact_ids 是输入出处；missing 是缺失输入。只解释，不自行计算或以医嘱开始冒充实际首剂执行时间。'
     return out

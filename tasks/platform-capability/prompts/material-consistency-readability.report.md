@@ -112,3 +112,44 @@ node node_modules/typescript/bin/tsc --noEmit --incremental --tsBuildInfoFile ..
 7. 真实生成由 Claude 在另行授权的验收环境执行，本轮未执行。先由药师对一份新病历冻结严重问题清单、需求/版本、病历版本、每条对应的检查条件；然后使用同一固定版本跑两次，不据第一次输出修改预先登记的条件。分别截图报告和原文页。
 8. 对两个新单运行 ID 执行同一脚本；也可传两个批量 ID，会按 encounter+version 配对子报告。显式 `--serious-keyword '药师事先确定的条件词'` 可多次传入；工具同时输出每条提示哈希、严重条件命中集合/数、问题/阻断数、台账类别/维度差异、真实交付事实 ID 和子范围内容哈希差异。未指定词且历史无 severity 时严重数为 null（未知）。关键词仅是辅助定位，不替代药师确认“同一个严重问题成立”。
 9. 默认任何差异返回 exit 2；`--allow-differences` 仅便于保存旧基线，不表示通过。即使正文哈希变化，只要每个预登记严重问题两次都被药师确认发现，才达到临床一致性条件；缺材料、无体重等需人工项必须明确给原因。若严重问题遗漏，保留两次报告与交付证据，不能把“同为 0”当合格。
+
+
+## 合并后
+
+本节覆盖 merge commit `8455e2445`（合入 `origin/main` 的 #686 大病历按药分批）；前文为合并前验证记录，以本节的合并后代码与复验结果为准。
+
+Now：闭合全程同药跨度与分批来源绑定计算/筛查的交互，复验原失败测试、相关定向与全量后端，独立库结束删除；允许本分支本地提交，不 push。Later：另行授权的真实生成与药师临床验收。Not needed：扩大到预算调度、模型政策、前端或真实 Skill 资产。
+
+### 根因与冲突解决核对
+
+1. `prepare_materials` 先通过 `registry.py` 的 `compute.medication_math → compute.add_computations` 对整次住院清单构造 `items[].computed`，#686 在分批时依赖它携带全程同药跨度。新增 `prepare_consistency` 却无条件 `pop('computed')`，把该跨度一起删除；原测试在模型输入读取 `i['computed']['same_drug_span']` 因而报 KeyError。已在修改前独立库重现：1 项，1 error；不是模型或测试断言的问题。
+2. 大病历父准备使用 `defer_medication_evidence`，清单有全程起止字段但暂未交付药品原文。父级来源绑定计算因此多数为 missing。`run_batches` 随后重新执行用药材料 executor 才取得批内原文，但原来的 `_prepared` 入口只复用材料、预算和检索结果，没有对新材料执行一致性计算或范围筛查；父级药品 item 上的筛查也未随重建自动复制。
+3. 最终 `merge → annotate_report` 原来从父级延期取证材料重新构造 `deterministic_checks`，不能代表每批实际交付的计算结果。
+
+Claude 将父级计算放在新准备 `else` 内、`supplements.prepare` 之后，**对正常准备路径的顺序正确，但分批接线不完整**。没有把整段直接搬到 `_prepared` 分支外：那会对复用材料重复执行，并可能按本批误算全程药组。
+
+### 最小修正与证据边界
+
+- 保留在分批前对整次住院清单算出的 `computed.same_drug_span`，每批拷贝同一个全程值；其他旧的无来源算术不再保留。材料说明明确它是首尾跨度导航，不是连续用药时长，也不直接授权数字引用。来源绑定算术仍由 `computed_facts` 和实际交付输入控制；原回归中 100 条同名医嘱的每批导航值均为 2400.0 小时。
+- 抽出 `consistency.prepare_checks`，统一提取已确认需求；父级在 supplements 后调用，各批在原文重建后、实际输入拟合前调用。`_prepared` 继续只复用已经准备的结果。自适应拆分的新材料重新准备一次，不在子 runtime 再算一遍，`computed_facts` 每次替换，不累加旧结果。
+- 批内单条起止/时长、mg/kg 与筛查使用该批可绑定的原文和共享背景。同名药组计算以整次住院药品集合为范围，再叠加批内已绑定 item；不会把一批 24 条的首尾当成 100 条的全程。跨批输入未交付时，来源绑定跨度标 missing（携带 whole_encounter 与条数），不生成局部跨度或手术时机数值冒充全程。整组原文都在本批时，来源绑定跨度可计算并获得现有交付授权。
+- 最终报告合并各批实际交付后的 `deterministic_checks`，随既有事实冲突处理映射 fact_id，再按完整内容去重；不使用父级延期取证的 missing 结果覆盖子批结果。范围筛查来自实际药品交付并保留。
+
+修改生产文件仅 `material_blocks/{consistency,medication_batches,runtime}.py`。`assembly.py` 的真实交付输入授权、`registry.py` 的计算 executor 和整次住院预计算顺序无需改动。
+
+### 验证
+
+- 修改前原复现：1 项，1 error，`KeyError: computed`；原测试方法体与 merge HEAD 完全一致，保存了 `original-test-proof.json`。
+- 最终相关定向：177 项，0 失败、0 错误、1 跳过（实际通过 176），29.810 秒；含原失败测试、既有大病历全部回归及 4 个新用例：逐批来源绑定计算只执行一次/正确合并、预算再次拆分后仍保留全程跨度且只授权实际可见输入、无逐药检索的完整药组可引用跨度、没有计算块时的范围筛查及确认需求优先。
+- 最终全量后端：12581 项，0 失败、0 错误、114 跳过（实际通过 12467），测试 593.500 秒；包含创建、结束清理与 drop 的外层耗时 610.815 秒。
+- 最终定向独立库 `material_consistency_a4c88711836c_test`、全量独立库 `material_consistency_7994e99efd94_test` 均已 drop。维护库只读查询再次确认本轮 6 个独立测试库全部不存在。最终两轮连接审计各只有对应独立库；非本地网络尝试日志均为 0 字节。
+- `git diff --check` 通过；冻结生产/测试 4 文件哈希、merge HEAD 与分支无漂移。仅补本节报告。代码从本 worktree 导入，复用主 checkout 已安装 Python 依赖；临时文件、日志、缓存与测试存储全部放 `.codex-out`，未导出仓库副本。`YXDP2_TEST_MODE=1` 阻止 dotenv，使用 mock 和独立 Redis；未读 `.env`、未调用真实生成模型、未 push 或部署。
+
+证据与复跑入口在 `.codex-out/postmerge/`：`reproduce/` 为修改前原失败，`targeted/` 与 `full/` 为最终复验；`frozen-code.json`、`original-test-proof.json` 与 `final-proof.json` 保存冻结和清理核对。中间新增用例的夹具/断言调试保留在 `targeted-fixture-error/`、`targeted-input-authority/`、`targeted-span-assertion/`，均未计为通过；分别涉及新夹具未授权列表工具、预算裁剪体重后的引用授权，以及把最后单条 2400 小时误当全程跨度的过宽字符串断言。原失败测试完全未改。
+
+```bash
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python .codex-out/postmerge/run-validation.py targeted
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python .codex-out/postmerge/run-validation.py full
+```
+
+READY 仅表示本次合并交互修复与离线复验完成；真实生成与药师对严重问题的两次运行临床验收仍未执行。

@@ -432,17 +432,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     preparation.budget = medication_batches.batch_budget(budget)
             if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
             if not cancelled(): materials.extend(supplements.prepare(conn, run_id, preparation.budget))
-            from app.services.material_blocks.consistency import prepare_consistency
-            requirements = version_meta.get('record_check_requirements') or version_meta.get('logic_notes') or version_meta.get('clinical_intent') or ''
-            confirmed = re.search(r'【用户已确认的专业要求[^】]*】(.*?)【用户要求结束】', requirements, re.S)
-            if confirmed: requirements = confirmed[1]
-            if plan and any(d['block'] == 'compute.medication_math' for d in plan['blocks']):
-                prepare_consistency(materials, requirements)
-            elif '抗菌药物' in requirements and not re.search(r'(?:不检查|不包括|不包含|排除)\s*抗菌药物', requirements):
-                from app.services.material_blocks.consistency import screen
-                for material in materials:
-                    if material['block_id'] == 'record.medications':
-                        for item in material['items']: item['scope_screen'] = screen(item.get('name'), requirements)
+            from app.services.material_blocks.consistency import prepare_checks
+            prepare_checks(materials, plan, version_meta)
             computed_texts = list(preparation.computed_texts)
             prepared_kb = None
             if per_medication and not large and len(preparation.delivery.expected) > 1:
