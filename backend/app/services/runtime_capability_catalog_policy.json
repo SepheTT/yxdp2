@@ -9623,6 +9623,19 @@
     },
     {
       "binding_scope": "support",
+      "canonical_ref": "source.rag_dependencies/kb_documents.identity_events",
+      "decision_ref": "tasks/platform-capability/document-identity-cards-plan.md#已确认决定; user-approved-Now1-2026-10-06",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "kb_documents.identity_events",
+        "source_id": "rag_dependencies"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "support",
       "canonical_ref": "source.rag_dependencies/kb_documents.kb_chunks",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
       "excluded_reason": null,
@@ -9630,6 +9643,19 @@
         "contract_revision": null,
         "environment": "code",
         "item_id": "kb_documents.kb_chunks",
+        "source_id": "rag_dependencies"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "support",
+      "canonical_ref": "source.rag_dependencies/kb_documents.replacement_pointer",
+      "decision_ref": "tasks/platform-capability/document-identity-cards-plan.md#已确认决定; user-approved-Now1-2026-10-06",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "kb_documents.replacement_pointer",
         "source_id": "rag_dependencies"
       },
       "verdict": "canonical"
@@ -14076,7 +14102,13 @@
     "source.rag_dependencies/kb_documents.document_structure_repairs": {
       "scope": "support"
     },
+    "source.rag_dependencies/kb_documents.identity_events": {
+      "scope": "support"
+    },
     "source.rag_dependencies/kb_documents.kb_chunks": {
+      "scope": "support"
+    },
+    "source.rag_dependencies/kb_documents.replacement_pointer": {
       "scope": "support"
     },
     "source.rag_dependencies/kb_documents.rule_asset_sources": {

@@ -139,7 +139,7 @@ export default function UploadDialog({
   targetFolderId,
   libraryCategory,
 }: UploadDialogProps) {
-  const [docType, setDocType] = useState<"other" | "paper">("other");
+  const [docType, setDocType] = useState<"other" | "paper" | "drug_label">("other");
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [result, setResult] = useState<LibraryUploadResponse | null>(null);
@@ -495,7 +495,7 @@ export default function UploadDialog({
 
             {result ? (
               <Badge variant="outline" className="h-8 rounded-sm bg-surface px-3 text-sm text-foreground">
-                {docType === "paper" ? "医疗文献" : "通用文件"}
+                {docType === "drug_label" ? "药品说明书" : docType === "paper" ? "医疗文献" : "通用文件"}
               </Badge>
             ) : (
               <div className="inline-flex rounded-sm border border-border bg-surface-subtle p-0.5" role="group" aria-label="文件类型">
@@ -523,6 +523,7 @@ export default function UploadDialog({
                 >
                   医疗文献
                 </button>
+                <button type="button" className="rounded-sm px-3 py-1.5 text-caption-light" onClick={() => setDocType("drug_label")} disabled={uploading} aria-pressed={docType === "drug_label"}>药品说明书</button>
               </div>
             )}
           </div>

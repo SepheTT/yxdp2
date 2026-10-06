@@ -62,6 +62,8 @@ def judgement_prompt(prompt, planned=False, phase='topics'):
     return prompt + steps + ('等级、分类照抄原文。'
         '输出紧凑JSON（不缩进、不换行）；facts每项只写fact_id、dimension、record_refs，'
         '不写raw_fields和assertion（系统会补原文）；台账只写有结论的维度，省略的维度宿主补not_checked／模型未判断；'
+        'scope_screen 是宿主按需求范围预分；异议必须写具体理由，未知类别不得宣称无关。'
+        'issues 正文只写结论、触发、解释和建议，不粘贴原文表格、摘录或内部引用标记，出处仅放 fact_ids/basis_refs。'
         '已知缺口保留原因和basis_not_found，不为缩短输出丢弃已形成的结论。')
 
 
@@ -244,6 +246,10 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
     report['material_coverage'] = dict(expected_count=len(universe), delivered_count=len(delivered_ids),
                                       pending_count=len(set(universe)-delivered_ids), expected_complete=delivery.expected_complete,
                                       blocks=material_gaps)
+    report['deterministic_checks'] = [deepcopy(f) for m in materials for f in m.get('computed_facts', [])
+        if f.get('fact_ids') and all(identity in delivery.facts for identity in f['fact_ids'])]
+    report['scope_screening'] = [{k:i[k] for k in ('entry_id','scope_screen')}
+        for page in delivery.medications for i in page.get('items',[]) if i.get('scope_screen')]
     if incomplete or not judged:
         report['gaps'].append(dict(code='coverage_incomplete',fact_ids=[],
             detail=('报告阶段重复返回检索主题，未完成报告。' if budget.reason == 'topics_after_lookup' else '') +
@@ -427,6 +433,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     preparation.budget = medication_batches.batch_budget(budget)
             if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
             if not cancelled(): materials.extend(supplements.prepare(conn, run_id, preparation.budget))
+            from app.services.material_blocks.consistency import prepare_checks
+            prepare_checks(materials, plan, version_meta)
             computed_texts = list(preparation.computed_texts)
             prepared_kb = None
             if per_medication and not large and len(preparation.delivery.expected) > 1:
@@ -564,7 +572,6 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 # still refuse a larger final payload or fail before sending.
                 if not model_saw_materials:
                     delivery.activate(round_materials); model_saw_materials = True
-                    delivery.computed_texts = computed_texts
                 else:
                     # Later packets may differ under the input budget. Only
                     # actual transmitted ranges become citable.

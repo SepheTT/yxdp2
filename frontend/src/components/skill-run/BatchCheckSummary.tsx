@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from 'react';
+import { ReportSources } from "./ReportSources";
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { getBatchCheckSummary, continueBatchCheck, downloadBatchCheck } from '@/lib/api';
@@ -43,16 +44,17 @@ export function BatchCheckSummary({ runId }: { runId: string }) {
           <span>{batchStatusLabel[item.status]}</span>
           {item.execution_status === 'running' ? <span>正在执行</span> : null}
           {item.report_url ? <Link className="ml-auto text-primary underline" href={item.report_url}>查看子报告</Link> : null}</div>
-        <p className="break-all text-xs text-muted-foreground">固定病历版本：{item.version_id}</p>
+        <p title={`就诊 ${item.encounter_id} · 固定版本 ${item.version_id}`} className="text-xs text-muted-foreground">使用固定病历版本</p>
         {item.safe_reason ? <p>{item.safe_reason}</p> : null}
         <p className="text-sm">问题提示：{item.issue_count ?? '未知'} · 已阻断：{item.blocked_issue_count ?? '未知'} · 未检查：{item.ledger_status === 'not_applicable' ? '不适用' : item.not_checked_count ?? '未知'}</p>
         {item.expected_complete === false ? <p>范围未全确定</p> : null}
         {item.report_url ? <p className="text-xs text-muted-foreground">台账：{verificationLabel(item.ledger_status)} · 病历引用：{verificationLabel(item.record_evidence_status)} · 依据：{verificationLabel(item.basis_status)} · {verificationLabel(item.clinical_review_status)}</p> : null}
         {item.issues.map((issue) => <div key={issue.issue_id} className="space-y-1 border-t border-border pt-3 text-sm">
-          <p className="font-medium">问题 {issue.issue_id} · {verificationLabel(issue.record_evidence_status)} · 依据 {verificationLabel(issue.basis_status)}</p>
+          <p className="font-medium">问题 {item.issues.indexOf(issue) + 1} · {verificationLabel(issue.record_evidence_status)} · 依据 {verificationLabel(issue.basis_status)}</p>
           {issue.record_evidence_status === 'blocked' ? <p className="text-muted-foreground">此项已阻断，以下为保存的未通过核实的提示。</p> : null}
           {([['problem', '问题点'], ['trigger', '触发条件'], ['reasoning', '推理链路'], ['recommendation', '建议动作']] as const).map(([key, label]) =>
             <p className="whitespace-pre-wrap break-words" key={key}>{label}：{issue[key]}</p>)}
+          <ReportSources sources={issue.original_sources || []} encounterRef={item} />
         </div>)}
       </article>)}
     </> : null}

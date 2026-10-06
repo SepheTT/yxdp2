@@ -79,7 +79,7 @@ def merge(results, delivery, materials, budget):
     for key in ('facts', 'issues', 'ledger', 'gaps'):
         report[key] = []
     facts, issue_keys, gaps, rows = {}, {}, {}, {}
-    warnings, audits = [], []
+    warnings, audits, checks = [], [], {}
     for batch_no, result in enumerate(results, 1):
         current = result['output_object']
         mapping = {}
@@ -120,6 +120,10 @@ def merge(results, delivery, materials, budget):
             value = deepcopy(original)
             value['fact_ids'] = [mapping.get(fid, fid) for fid in value.get('fact_ids', [])]
             gaps.setdefault(encoded(value), value)
+        for original in current.get('deterministic_checks', []):
+            value = deepcopy(original)
+            value['fact_ids'] = [mapping.get(fid, fid) for fid in value['fact_ids']]
+            checks.setdefault(encoded(value), value)
         warnings.extend(result['warnings'])
         audits.append(result['audit'])
     report.update(facts=list(facts.values()), ledger=list(rows.values()), gaps=list(gaps.values()), ledger_missing_entries=[])
@@ -154,7 +158,11 @@ def merge(results, delivery, materials, budget):
         batch_audits=audits, facts=report['facts'], issues=report['issues'], basis_status=report['basis_status'],
         clinical_review_status=report['clinical_review_status'], unreferenced_issue_count=report['unreferenced_issue_count'])
     incomplete = any(r['output_object'].get('analysis_completion') != 'completed' for r in results)
-    return annotate_report(final, delivery, materials, budget, bounded=incomplete)
+    final = annotate_report(final, delivery, materials, budget, bounded=incomplete)
+    # Parent preparation may have deferred every medication original. Only the
+    # gated child deliveries describe which calculations actually reached a model.
+    final['output_object']['deterministic_checks'] = list(checks.values())
+    return final
 
 
 def run_batches(*, materials, preparation, budget, steps, report_prompt, report_format,
@@ -200,6 +208,8 @@ def run_batches(*, materials, preparation, budget, steps, report_prompt, report_
                     computed.extend(item['computed'].values())
             if computed:
                 medication['computed_note'] = global_medications['computed_note']
+            from app.services.material_blocks.consistency import prepare_checks
+            prepare_checks(batch, plan, agent_args['version_meta'], encounter_medications=global_medications)
             # Check the actual medicine packet before the old fitter can shed
             # evidence. Oversized groups split, never fail the whole encounter.
             control = dict(instruction=REPORT_INSTRUCTION)

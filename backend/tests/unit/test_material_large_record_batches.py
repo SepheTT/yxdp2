@@ -244,6 +244,132 @@ class LargeRecordTests(unittest.TestCase):
         self.assertTrue(all(r['verdict']!='not_checked' for r in result['output_object']['ledger']))
         self.assertTrue(any(s['step']=='material_batch_plan' for s in steps))
 
+    def test_batch_source_bound_math_is_prepared_once_and_merged_without_local_spans(self):
+        self.check_batch_source_bound_math(48000)
+
+    def test_adaptive_batch_split_keeps_global_span_and_limits_numeric_authority_to_visible_inputs(self):
+        self.check_batch_source_bound_math(10000)
+
+    def check_batch_source_bound_math(self, max_prompt_tokens):
+        from app.services.material_blocks import consistency
+        from app.services.material_blocks.assembly import DeliverySet
+        self.rows = self.rows[:100]
+        for n, row in enumerate(self.rows):
+            row.update(name='头孢噻肟', frequency='bid', start_time='2026-01-01 00:00',
+                stop_time=(datetime(2026,1,1)+timedelta(days=n+1)).strftime('%Y-%m-%d %H:%M'))
+            source = self.sources[f'synthetic-{n}']
+            text = f"头孢噻肟 1 mg bid {row['start_time']} {row['stop_time']}"
+            source.update(excerpt=text, end=len(text), content_hash=gate.evidence.digest(text))
+        text = '体重 60kg。'
+        self.sources['synthetic-9000'] = {**self.runtime.source, 'source_ref':'synthetic-9000',
+            'excerpt':text, 'end':len(text), 'content_hash':gate.evidence.digest(text), 'page_no':9001}
+        self.tools.executors['patient_record_list_records'] = lambda args: ToolDispatchResult(dict(ok=True,
+            items=[dict(fact_id='weight', fields=dict(name='体重', value='60kg'), sources=[dict(page_no=9001, unit_id='shared')])]))
+        plan = self.runtime.meta['skill_config_json']['material_plan']
+        plan['limits'] = dict(max_prompt_tokens=max_prompt_tokens)
+        plan['blocks'] += [fixtures.declaration('record.basics', dict(names=['体重'])),
+                          fixtures.declaration('compute.medication_math')]
+        self.runtime.meta['record_check_requirements'] = '【用户已确认的专业要求】抗菌药物；单次超过 0.01 mg/kg【用户要求结束】'
+        seen = []
+        def model(messages, tools, **kwargs):
+            materials = next(json.loads(m['content'])['prepared_materials'] for m in messages
+                if m['role']=='user' and m['content'].startswith('{') and 'prepared_materials' in json.loads(m['content']))
+            medications = next(m for m in materials if m['block_id']=='record.medications')
+            local_ids = {i['fact_id'] for i in medications['items']}
+            for item in medications['items']:
+                self.assertIn('2400.0 小时', item['computed']['same_drug_span'])
+                self.assertEqual(set(item['computed']), {'same_drug_span'})
+                self.assertEqual(item['scope_screen']['status'], 'in_scope')
+            facts = medications['computed_facts']
+            dose = [f for f in facts if f['kind']=='single_dose_per_kg']
+            self.assertEqual(len(dose), len(local_ids))
+            self.assertTrue(all(f['status']=='computed' and f['requirement_comparison']['exceeded'] for f in dose))
+            durations = [f for f in facts if f['kind']=='order_duration']
+            self.assertEqual({f['fact_ids'][0] for f in durations}, local_ids)
+            self.assertTrue(all(f['status']=='computed' for f in durations))
+            spans = [f for f in facts if f['kind']=='same_drug_span']
+            self.assertEqual(len(spans), 1)
+            self.assertEqual((spans[0]['status'], spans[0]['scope'], spans[0]['entry_count']),
+                             ('missing', 'whole_encounter', 100))
+            self.assertNotIn('value', spans[0])
+            delivery = DeliverySet(self.runtime.context)
+            delivery.activate(materials)
+            # Existing fitting may shed weight before splitting medicine rows.
+            # Prepared arithmetic must never authorize a number without that input.
+            weight_visible = any(m['block_id']=='record.basics' and m['items'] for m in materials)
+            self.assertEqual(any('mg/kg' in t for t in delivery.computed_texts), weight_visible)
+            if max_prompt_tokens == 48000:
+                self.assertTrue(weight_visible)
+            self.assertFalse(any(t.startswith('同名药首次开始至最后停止') for t in delivery.computed_texts))
+            self.assertEqual(len(facts), len({json.dumps(f, sort_keys=True) for f in facts}))
+            seen.extend(durations)
+            return self.model(messages, tools, **kwargs)
+        with patch.object(consistency, 'prepare_consistency', wraps=consistency.prepare_consistency) as prepare:
+            result, steps = self.runtime.run_agent(model)
+        self.assertEqual(result['status'], 'success')
+        splits = [s for s in steps if s['step']=='material_batch_split']
+        if max_prompt_tokens == 10000:
+            self.assertTrue(splits)
+        self.assertEqual(prepare.call_count, 1+len(self.calls)+len(splits))  # Each preparation, never _prepared twice.
+        self.assertEqual(len(seen), 100)
+        merged = result['output_object']['deterministic_checks']
+        self.assertEqual([f for f in merged if f['kind']=='order_duration'], seen)
+        self.assertEqual(len(merged), len({json.dumps(f, sort_keys=True) for f in merged}))
+        self.assertEqual(len(result['output_object']['scope_screening']), 100)
+
+    def test_batch_whole_drug_groups_have_citable_spans_without_per_drug_lookup(self):
+        from app.services.material_blocks.assembly import DeliverySet
+        self.rows = self.rows[:100]
+        for n, row in enumerate(self.rows):
+            row.update(name=f'头孢合成{n//10}', start_time='2026-01-01 00:00',
+                stop_time=(datetime(2026,1,1)+timedelta(days=n%10+1)).strftime('%Y-%m-%d %H:%M'))
+            source = self.sources[f'synthetic-{n}']
+            text = f"{row['name']} 1 mg {row['start_time']} {row['stop_time']}"
+            source.update(excerpt=text, end=len(text), content_hash=gate.evidence.digest(text))
+        plan = self.runtime.meta['skill_config_json']['material_plan']
+        plan['medication_kb_lookup'] = False
+        plan['blocks'].append(fixtures.declaration('compute.medication_math'))
+        self.runtime.meta['record_check_requirements'] = '抗菌药物'
+        def model(messages, tools, **kwargs):
+            materials = next(json.loads(m['content'])['prepared_materials'] for m in messages
+                if m['role']=='user' and m['content'].startswith('{') and 'prepared_materials' in json.loads(m['content']))
+            medications = next(m for m in materials if m['block_id']=='record.medications')
+            local_ids = {i['fact_id'] for i in medications['items']}
+            spans = [f for f in medications['computed_facts'] if f['kind']=='same_drug_span']
+            self.assertTrue(spans)
+            self.assertTrue(all(f['status']=='computed' and f['value']==240 and f['entry_count']==10
+                and len(f['fact_ids'])==10 and set(f['fact_ids']) <= local_ids for f in spans))
+            delivery = DeliverySet(self.runtime.context)
+            delivery.activate(materials)
+            self.assertTrue(any('240.0 小时' in t for t in delivery.computed_texts))
+            return self.model(messages, tools, **kwargs)
+        result, _ = self.runtime.run_agent(model)
+        self.assertEqual(result['status'], 'success')
+        spans = [f for f in result['output_object']['deterministic_checks'] if f['kind']=='same_drug_span']
+        self.assertEqual(len(spans), 10)
+        self.assertTrue(all(f['value']==240 for f in spans))
+
+    def test_batch_scope_screening_without_math_uses_confirmed_requirement(self):
+        self.rows = self.rows[:100]
+        names = ('注射用奥美拉唑钠', '头孢噻肟', '新药注射液')
+        statuses = ('outside_scope', 'in_scope', 'undetermined')
+        for n, row in enumerate(self.rows):
+            row['name'] = names[n%3]
+        self.runtime.meta['record_check_requirements'] = '旧草稿：不检查抗菌药物；【用户已确认的专业要求】抗菌药物【用户要求结束】'
+        seen = []
+        def model(messages, tools, **kwargs):
+            materials = next(json.loads(m['content'])['prepared_materials'] for m in messages
+                if m['role']=='user' and m['content'].startswith('{') and 'prepared_materials' in json.loads(m['content']))
+            for item in next(m['items'] for m in materials if m['block_id']=='record.medications'):
+                self.assertEqual(item['scope_screen']['status'], statuses[names.index(item['name'])])
+                seen.append(item['entry_id'])
+            return self.model(messages, tools, **kwargs)
+        result, _ = self.runtime.run_agent(model)
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(len(seen), 100)
+        self.assertEqual(len(result['output_object']['scope_screening']), 100)
+        self.assertEqual(result['output_object']['deterministic_checks'], [])
+
     def test_repeated_shared_issue_is_deduplicated_and_all_verdicts_remap(self):
         self.rows = self.rows[:100]
         self.include_shared = self.issue_shared = True

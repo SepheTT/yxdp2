@@ -96,6 +96,6 @@ DEFINITIONS = (
         '检查疗程是否过长，或儿童、按体重给药的剂量。', '没有用药清单时不能用；只做算术，不判断剂量对不对。',
         '放在用药清单和基本信息后面：算出头孢噻肟钠前后共用 66.2 小时、单次 51.72 mg/kg。',
         executor=add_computations, kind='computation', requires=('record.medications',),
-        model_note='时长和每公斤剂量照抄用药清单里的computed，不要自己计算。'),
+        model_note='时长和每公斤剂量照抄用药清单里的computed_facts，不要自己计算；fact_ids 为输入出处；missing 为缺失输入，不能猜。'),
 )
 BLOCKS = {block.id: block for block in DEFINITIONS}

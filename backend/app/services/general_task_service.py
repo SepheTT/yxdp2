@@ -5085,6 +5085,8 @@ def _execute_deep_agent(
             from app.services.patient_record_models import resolve_skill_run_model, MODEL
 
             encounter_context, _, _ = start_run_context(conn, run_id)
+            # Exact Version requirements for host arithmetic/scope screening.
+            version_meta["record_check_requirements"] = version.get("logic_notes") or version.get("clinical_intent") or ""
             resolve_skill_run_model(conn)
             llm_config["model"] = MODEL
             frozen_inputs = fetch_one(conn, "SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
