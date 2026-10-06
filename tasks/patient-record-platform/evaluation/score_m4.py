@@ -10,6 +10,7 @@ import math
 import random
 import re
 import unicodedata
+from decimal import Decimal
 from pathlib import Path
 
 
@@ -453,6 +454,121 @@ def metric(golds: list[dict], systems: list[dict]) -> dict:
     return result
 
 
+# Policy B operates within one frozen admission snapshot. It never uses system
+# predictions as evidence to remove gold, and never changes legacy pairing.
+BODY_LAB_DOCUMENTS = {"入院记录", "出院记录", "日常病程记录", "首次病程记录",
+                      "术后首次病程记录", "查房记录", "麻醉记录", "麻醉小结",
+                      "术前讨论", "会诊记录", "手术记录", "正文（混合文书）"}
+
+
+def policy_b_page_types(snapshot: dict) -> dict[int, str]:
+    """Unique type or all-body ownership qualifies; report/body mixtures stay unknown."""
+    types = {}
+    for doc in snapshot["documents"]:
+        for page in range(doc["start_page"], doc["end_page"] + 1):
+            types.setdefault(page, set()).add(doc["document_type"])
+    return {page: next(iter(values)) if len(values) == 1 else
+            "正文（混合文书）" if values <= BODY_LAB_DOCUMENTS else "未识别"
+            for page, values in types.items()}
+
+
+def lab_name(value: object) -> str:
+    return re.sub(r"^[★*]+", "", normalize(value))
+
+
+def lab_value(value: object) -> tuple[str, object]:
+    text = normalize(value)
+    # Exact mathematical decimal equality, no rounding, thresholds or clinical
+    # synonym inference. Comparators/qualitative values stay literal.
+    if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", text):
+        return "number", Decimal(text)
+    return "literal", text
+
+
+def lab_date(fields: dict) -> tuple[str, str]:
+    dates = set()
+    for key in ("sampling_time", "report_time"):
+        text = normalize(fields.get(key))
+        if not text:
+            continue
+        match = re.fullmatch(r"(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})(?:日)?(?:[T ]?\d{1,2}:\d{2}(?::\d{2})?)?", text)
+        if not match:
+            return "uncertain", ""
+        from datetime import date
+        try:
+            dates.add(date(*map(int, match.groups())).isoformat())
+        except ValueError:
+            return "uncertain", ""
+    if len(dates) > 1:
+        return "uncertain", ""
+    return ("dated", next(iter(dates))) if dates else ("absent", "")
+
+
+def lab_policy_b(golds: list[dict], page_types: dict[int, str]) -> tuple[list[dict], dict]:
+    """Remove proven body copies; retain unmatched and ambiguous gold.
+
+    Exact name except whitespace/NFKC/leading test markers. Units, when both
+    present, must agree. If repeated tests exist, require a unique dated event;
+    absent/contradictory times, multiple reports on a date or date conflicts
+    retain the body denominator. A single undated report is enough only when
+    neither side asserts an incompatible date. Uncertain gold is no proof.
+    """
+    originals = [g for g in golds if g["dimension"] == "lab_result"
+                 and page_types.get(g["page"]) == "检验报告"]
+    stats = {"body_total": 0, "original_already_present": 0, "body_only": 0,
+             "ambiguous_retained": 0, "unknown_type_retained": 0,
+             "by_document_type": {}}
+    kept = []
+    for g in golds:
+        dtype = page_types.get(g["page"], "未识别")
+        if g["dimension"] != "lab_result" or dtype not in BODY_LAB_DOCUMENTS:
+            kept.append(g)
+            if g["dimension"] == "lab_result" and dtype == "未识别":
+                stats["unknown_type_retained"] += 1
+            continue
+        stats["body_total"] += 1
+        f = g["fields"]
+        named = [r for r in originals if lab_name(r["fields"].get("name")) == lab_name(f.get("name")) and lab_name(f.get("name"))]
+        candidates = [r for r in named if r["entry"].get("certainty", "clear") == "clear"
+                      and normalize(f.get("result"))
+                      and lab_value(r["fields"].get("result")) == lab_value(f["result"])
+                      and (not has_value(f, "unit") or not has_value(r["fields"], "unit")
+                           or equivalent_form("unit", f["unit"]) == equivalent_form("unit", r["fields"]["unit"]))]
+        status, day = lab_date(f)
+        duplicate = False
+        if candidates and status != "uncertain" and g["entry"].get("certainty", "clear") == "clear":
+            if len(named) == 1:
+                other_status, other_day = lab_date(named[0]["fields"])
+                duplicate = other_status != "uncertain" and (
+                    status == other_status == "absent" or
+                    other_status == "dated" and (status == "absent" or day == other_day))
+            elif status == "dated":
+                dated = [r for r in named if lab_date(r["fields"]) == ("dated", day)]
+                # Unknown dates may be another event on this same day.
+                duplicate = (len(dated) == 1 and dated[0] in candidates
+                             and all(lab_date(r["fields"])[0] == "dated"
+                                     and r["entry"].get("certainty", "clear") == "clear" for r in named))
+        category = "original_already_present" if duplicate else "ambiguous_retained" if candidates else "body_only"
+        stats[category] += 1
+        counts = stats["by_document_type"].setdefault(dtype, {"original_already_present": 0, "body_only": 0, "ambiguous_retained": 0})
+        counts[category] += 1
+        if not duplicate:
+            kept.append(g)
+    return kept, stats
+
+
+def policy_b_metric(golds: list[dict], systems: list[dict], kept: list[dict]) -> dict:
+    """Same legacy alignments: excluded copies cannot steal/reassign a match."""
+    pairs, _, _ = align(golds, systems)
+    keep_ids = {tuple(g["source_index"]) for g in kept}
+    legacy = metric(golds, systems)
+    retained = [(gi, si) for gi, si, _ in pairs if tuple(golds[gi]["source_index"]) in keep_ids]
+    return {"recall_n": len(retained), "recall_d": len(kept),
+            "excluded_gold": len(golds) - len(kept),
+            "excluded_matched": len(pairs) - len(retained),
+            "legacy_field_n": legacy["field_n"], "legacy_field_d": legacy["field_d"]}
+
+
 def critical_field(dimension: str, field: str, gold: dict | None = None) -> bool:
     if dimension == "basic_info":
         identity = {"姓名", "性别", "年龄", "病案号", "住院号", "身份证号", "入院日期", "出院日期"}
@@ -503,12 +619,17 @@ GROUPED: dict = {}
 
 
 def score(base: Path, samples: list[str] | None = None,
-          output_dir: Path | None = None, coverage_file: Path | None = None) -> str:
+          output_dir: Path | None = None, coverage_file: Path | None = None,
+          lab_policy_b_snapshot_dir: Path | None = None, counts_only: bool = False) -> str:
     samples = samples or ["s1", "s2", "s3"]
     canonical = Path(__file__).resolve().parent
     output_dir = output_dir or (base / "score-m4-output" if base.resolve() == canonical else base)
     repo = canonical.parents[2]
-    if any(path.resolve() == repo or repo in path.resolve().parents for path in (base, output_dir)):
+    if base.resolve() == repo or repo in base.resolve().parents:
+        raise ValueError("patient gold must stay outside the repository")
+    safe_counts = counts_only and ((repo / ".codex-out").resolve() == output_dir.resolve()
+                                 or (repo / ".codex-out").resolve() in output_dir.resolve().parents)
+    if not safe_counts and (output_dir.resolve() == repo or repo in output_dir.resolve().parents):
         raise ValueError("patient gold and scoring outputs must stay outside the repository")
     if (output_dir / "report-m4.md").resolve() == (canonical / "report-m4.md").resolve():
         raise ValueError("evaluation/report-m4.md is protected; choose another --output-dir")
@@ -521,6 +642,8 @@ def score(base: Path, samples: list[str] | None = None,
              "口径：仅纳入冻结清单中已有候选答案文件的页面；其余页面不进入暂定分母，也不把系统事实判为多抽。", "",
              "协议歧义的严格解释：名称包含配对仅在其余关键字段相同的前提下进行；缺失的关键字段仅在两边均缺失时视为相同。费用先比双方都有的金额，否则比双方都有的数量。长文本使用规范化后最长连续公共片段长度 ÷ 较短文本长度 ≥80%；单边缺值列为字段不一致，但不进入字段准确率分母。", "",
              "验收线仅适用于电子版且转录完整的页：召回率 ≥95%；字段准确率 ≥98%；关键事实不得有已确认但实际错误。出处跳转需另行按原页抽查，本脚本不作证明。", ""]
+    policy_b = {}
+    page_types_by_sample = {}
     total = {"recall_n": 0, "recall_d": 0, "field_n": 0, "field_d": 0}
     for sample in samples:
         golds, covered, illegible = load_gold(base, sample)
@@ -529,14 +652,20 @@ def score(base: Path, samples: list[str] | None = None,
         systems = load_system(base, sample, covered)
         disagreements, agreements = initial_comparison(sample, golds, systems)
         sampled = agreement_sample(agreements)
-        write_json(output_dir / "disagreements" / f"{sample}.json", disagreements)
-        write_json(output_dir / "agreement-sample" / f"{sample}.json", sampled)
+        if not counts_only:
+            write_json(output_dir / "disagreements" / f"{sample}.json", disagreements)
+            write_json(output_dir / "agreement-sample" / f"{sample}.json", sampled)
         adjudication_path = base / "adjudication" / f"{sample}.json"
         decisions = json.loads(adjudication_path.read_text(encoding="utf-8")) if adjudication_path.exists() else {}
         if not isinstance(decisions, dict):
             raise ValueError(f"adjudication must be a JSON object: {adjudication_path}")
         adjusted_g, adjusted_s, undecidable, awaiting_correction = apply_adjudications(sample, golds, systems, disagreements, sampled, decisions)
         GROUPED[sample] = (adjusted_g, adjusted_s)
+        if lab_policy_b_snapshot_dir is not None:
+            snapshot = json.loads((lab_policy_b_snapshot_dir / f"{sample}.snapshot.json").read_text(encoding="utf-8"))
+            page_types_by_sample[sample] = policy_b_page_types(snapshot)
+            kept, counts = lab_policy_b(adjusted_g, page_types_by_sample[sample])
+            policy_b[sample] = (kept, counts)
         errors = critical_errors(sample, adjusted_g, adjusted_s, disagreements, sampled, decisions)
         pending = sum(x["id"] not in decisions for x in disagreements)
         lines.extend([f"## {sample}", "", f"候选答案：{len(covered)}/{len(PAGES[sample])} 页；已覆盖页：{', '.join(map(str, covered)) or '无'}。",
@@ -608,6 +737,25 @@ def score(base: Path, samples: list[str] | None = None,
             for label, predicate in groups:
                 chosen = {int(p) for p, v in pages.items() if predicate(v)}
                 metrics_data[sample][label] = {"pages": sorted(chosen), "dimensions": {}}
+                if sample in policy_b:
+                    kept, counts = policy_b[sample]
+                    all_gold, all_system = GROUPED[sample]
+                    group_gold = [x for x in all_gold if x["page"] in chosen]
+                    group_system = [x for x in all_system if x["page"] in chosen]
+                    b_metrics = {}
+                    for b_dim in ("合计", "lab_result"):
+                        select = lambda x: b_dim == "合计" or x["dimension"] == b_dim
+                        b_metrics[b_dim] = policy_b_metric(
+                            [x for x in group_gold if select(x)], [x for x in group_system if select(x)],
+                            [x for x in kept if x["page"] in chosen and select(x)])
+                    # Classify against all admission originals, then select body counts
+                    # within this page group (do not lose originals on other pages).
+                    excluded = {tuple(x["source_index"]) for x in all_gold} - {tuple(x["source_index"]) for x in kept}
+                    body = [x for x in group_gold if x["dimension"] == "lab_result" and page_types_by_sample[sample].get(x["page"]) in BODY_LAB_DOCUMENTS]
+                    metrics_data[sample][label]["lab_policy_b"] = {
+                        "dimensions": b_metrics, "body_total": len(body),
+                        "original_already_present": sum(tuple(x["source_index"]) in excluded for x in body),
+                        "body_retained": sum(tuple(x["source_index"]) not in excluded for x in body)}
                 for dim in ("合计", *DIMENSIONS):
                     g = [x for x in GROUPED[sample][0] if x["page"] in chosen and (dim == "合计" or x["dimension"] == dim)]
                     sy = [x for x in GROUPED[sample][1] if x["page"] in chosen and (dim == "合计" or x["dimension"] == dim)]
@@ -621,6 +769,33 @@ def score(base: Path, samples: list[str] | None = None,
         lines.append("")
     else:
         raise FileNotFoundError(f"coverage file required: {coverage_path}")
+    if policy_b:
+        lines.extend(["## 化验口径 B（2026-10-06）", "",
+                      "旧口径全部保留。B 仅减少已证明原单重复的正文召回分母及对应已匹配分子；字段准确率仍报旧口径。原单匹配只用同一住院金标，重复检测日期或项目歧义保留分母。", "",
+                      "B 化验召回验收线为 90%（tasks/acceptance-criteria-2026-10-05.md，2026-10-06）；总召回仅作辅助统计。仅正文未匹配是有限字面规则未找到原单同名同值，未证明医学别名或概括性描述不存在。", "",
+                      "| 样例 | 原单已有正文 | 仅正文未匹配 | 歧义保留 | 分组 | B 化验召回 | B 总召回 |",
+                      "|---|---:|---:|---:|---|---:|---:|"])
+        for sample, (_, counts) in policy_b.items():
+            metrics_data[sample]["lab_policy_b_classification"] = counts
+            for label, group in list(metrics_data[sample].items()):
+                if "lab_policy_b" not in group:
+                    continue
+                b = group["lab_policy_b"]["dimensions"]
+                lab, overall = b["lab_result"], b["合计"]
+                lines.append(f"| {sample} | {counts['original_already_present']} | {counts['body_only']} | {counts['ambiguous_retained']} | {label} | {ratio(lab['recall_n'], lab['recall_d'])} | {ratio(overall['recall_n'], overall['recall_d'])} |")
+    if counts_only:
+        lines = ["# M4 counts only", "", "候选金标，非真实新双轮验收。旧口径字段指标保留。", "",
+                 "| 样例 | 分组 | 口径 | 维度 | 召回 |", "|---|---|---|---|---:|"]
+        for sample, groups in metrics_data.items():
+            for label, group in groups.items():
+                if "dimensions" not in group:
+                    continue
+                for dimension in ("合计", "lab_result"):
+                    old = group["dimensions"][dimension]
+                    lines.append(f"| {sample} | {label} | 旧 | {dimension} | {ratio(old['recall_n'], old['recall_d'])} |")
+                    if "lab_policy_b" in group:
+                        b = group["lab_policy_b"]["dimensions"][dimension]
+                        lines.append(f"| {sample} | {label} | B | {dimension} | {ratio(b['recall_n'], b['recall_d'])} |")
     report = "\n".join(lines)
     output_dir.mkdir(parents=True, exist_ok=True)
     write_json(output_dir / "metrics.json", metrics_data)
@@ -637,11 +812,14 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, help="isolated report/intermediate directory; defaults to evaluation/score-m4-output for the canonical evaluation directory")
     parser.add_argument("--coverage-file", type=Path, help="transcript coverage JSON; defaults to evaluation/transcript-coverage.json")
     parser.add_argument("--electronic-v2", action="store_true", help="opt in to the notation and page-group revisions in protocol section 7")
+    parser.add_argument("--counts-only", action="store_true", help="write aggregate counts only; safe output under .codex-out")
+    parser.add_argument("--lab-policy-b-snapshot-dir", type=Path,
+                        help="opt in to additional Policy B metrics using same-admission frozen M3 snapshot document types")
     args = parser.parse_args()
     global SYSTEM_DIR, ELECTRONIC_V2
     SYSTEM_DIR = args.system_dir
     ELECTRONIC_V2 = args.electronic_v2
-    score(args.evaluation_dir, args.samples, args.output_dir, args.coverage_file)
+    score(args.evaluation_dir, args.samples, args.output_dir, args.coverage_file, args.lab_policy_b_snapshot_dir, args.counts_only)
 
 
 if __name__ == "__main__":
