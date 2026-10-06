@@ -22,6 +22,7 @@ REASONS = {
     'label_not_current': '对应说明书尚非当前版本',
     'label_source_changed': '说明书确认卡或源快照失效，需重新核对',
     'label_access_denied': '对应说明书当前不可读',
+    'source_default_excluded': '对应说明书已排除默认检索',
     'label_catalog_scope_unavailable': '本运行未冻结确认说明书目录',
     'label_dosage_missing': '对应说明书用法用量章未交付',
     'label_pediatric_missing': '对应说明书儿童用药章未交付',
@@ -44,13 +45,19 @@ FORMS = ('注射用浓溶液', '口服溶液', '肠溶胶囊', '肠溶片', '缓
 
 
 def name_form(value):
+    from app.services.material_blocks.label_sections import core_drug_name
     base, notes = strip_name_notes(str(value or ''))
+    base = re.sub(r'\s+', '', base)
+    # The legacy helper strips arbitrary parentheses. Internal qualifiers may
+    # identify a salt/combination and must survive exact-card comparison.
+    core = norm(core_drug_name(base)) if not re.search(r'[()]', base) else None
     form = next((f for f in FORMS if base.endswith(f)), None)
     if form:
         base = base[:-len(form)]
     if base.startswith('注射用'):
         base, form = base[3:], form or '注射用'
-    return norm(base), form, notes
+    # Share the established affix normalization, retaining salts/combinations.
+    return core if core is not None else norm(base), form, notes
 
 
 def route(value):
@@ -68,7 +75,9 @@ def route(value):
 
 def product_input(row):
     # Keep every explicit field. A dose is NOT a product strength.
-    base, inferred, notes = name_form(row.get('name_raw') or row.get('name'))
+    # name is the host's parsed drug identity; name_raw is an evidence span and
+    # may contain the entire order or narrative, including administration dose.
+    base, inferred, notes = name_form(row.get('name') or row.get('name_raw'))
     return dict(generic_name=base, dosage_form=row.get('dosage_form') or inferred,
         route=route(row.get('route_raw') or row.get('route')),
         specifications=row.get('specifications') or row.get('specification') or row.get('specification_raw') or row.get('strength'),
@@ -94,6 +103,8 @@ def qualifies(row):
         return 'label_unconfirmed'
     if row.get('source_version_state') != 'current':
         return 'label_superseded' if row.get('source_version_state') == 'superseded' else 'label_not_current'
+    if row.get('default_retrieval_excluded'):
+        return 'source_default_excluded'
     if card and card.get('source_snapshot') != snapshot(row):
         return 'label_source_changed'
     if row.get('identity_card_state') != 'confirmed' or not card:
@@ -149,15 +160,14 @@ def select(row, documents, preferences=None, hospital_id=None):
         preferred = list({d['doc_id']: d for d in preferred}.values())
         if len(preferred) == 1:
             eligible, selection_reason = preferred, 'hospital_preferred_product'
-    # One card containing multiple strengths is still a product ambiguity.
     p = eligible[0]['card']['product']
     missing_identity = (not p.get('generic_name') or not p.get('dosage_form') or not p.get('specifications')
         or not (p.get('manufacturer') or p.get('marketing_authorization_holder')))
-    input_incomplete = (not request['approval_number'] and selection_reason != 'hospital_preferred_product'
-        and (not (request['manufacturer'] or request['marketing_authorization_holder'])
-             or not request['specifications'] or not request['dosage_form']))
-    if (len(eligible) != 1 or missing_identity or input_incomplete or request['notes']
-            or not request['specifications'] and len(p.get('specifications') or []) != 1):
+    # Missing order strength/manufacturer does not contradict a unique card.
+    # Its published strengths remain label metadata, never inferred order data.
+    # An unknown dosage form still cannot be completed from inventory alone.
+    input_incomplete = not request['dosage_form'] and not request['approval_number']
+    if len(eligible) != 1 or missing_identity or input_incomplete or request['notes']:
         reasons = ['needs_product_confirmation']
         if not hospital_id and not request['manufacturer'] and (preferences or {}).get('products'):
             reasons.append('hospital_identity_missing')

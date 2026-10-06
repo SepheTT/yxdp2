@@ -107,3 +107,108 @@ Not needed：生成模型抽身份、修改全局召回/模型策略、批量绑
 状态：本段实现与离线/阴性真实材料验证 READY；真实正向 Gold 和模型报告留给授权后的第 3 段复验。
 
 READY
+
+
+## 真实确认后
+
+本节对应 2026-10-06 的本轮根因修复，覆盖已合并第 3 段的 `feat/document-identity-cards-2`。完成条件：修复全部 `no_drug_label` 的错误原因，保持盐型/复方/剂型限制，已有完整身份卡的药能选卡并读取章节，缺库存与身份/匹配缺口分别报告；独立库全量后端 0 failures / 0 errors，并 drop 自建库。口服左乙拉西坦的真实正向验收另有下述已验证的数据阻塞，不能算作已完成。
+
+### 根因与改动
+
+1. **所有药在通用名层失败**：`product_input` 优先使用 `name_raw`。冻结材料中的该字段是整段原始医嘱/叙述，不是独立药名；附随信息使 s1/s4/s5 的 21/8/12 条全部无法与卡片通用名相等。`related` 同时用于目录冻结预筛，所以生产路径也会把本运行相关卡筛掉，问题并非 replay 独有。修复使用宿主已解析的 `name`，缺失时才沿用原字段；复用 `label_sections.core_drug_name`，独立保留剂型与括号备注。仅已知采购备注不阻塞选择；盐型、复方、内部括号成分限定仍参与精确匹配，陌生备注仍需确认。
+2. **药名修好后，唯一候选仍被拒绝**：旧 `input_incomplete` 无条件要求病历提供厂家/规格；本次涉及的有卡条目均缺这两项。按用户本轮明确规则，缺规格/厂家且只有一张不矛盾的完整确认卡时可选，包含该原说明书列出多个规格的情况；不把标签规格/厂家填入病历。不同候选卡保留 `needs_product_confirmation`，明确规格/厂家冲突保留 `no_exact_product_label`，未明确剂型仍需确认。这项规则以本节为准，替代上文“目录唯一也必须确认”和“单卡多规格必须确认”的旧描述。
+3. **第 3 段过滤未进入选卡资格**：`qualifies` 未检查 `default_retrieval_excluded`，可能先选中排除卡、到 gateway 才拒绝。本轮补上 `source_default_excluded`，使冻结目录、实时读取和第 3 段资格取交集。现场 7 张排除卡均不在 11 张说明书内，因此这是实际接线缺口，但不是本次全 0 的触发原因。
+4. **左乙拉西坦是卡片身份缺口**：UCB 英文说明书已 confirmed，但 `product` 的通用名/剂型/规格/厂家或持有人均空；现有确定性身份抽取没有提供该英文产品的可用身份。另一张是左乙拉西坦注射用浓溶液，不能用于口服。明确口服溶液条目在剂型层拒绝注射卡，裸通用名的口服条目在途径类别层拒绝注射卡；均为 `no_exact_product_label`，不是“目录无此药”。本轮没有由标题、候选标签或正文再抽一个未经确认的产品，也没有写真实库。只有外部补全并确认 UCB 产品身份后，才可复验这两条；多剂型/多产品仍必须消歧，不能承诺全部命中。
+
+只读目录核验：49 张 confirmed；7 张 default excluded；六个历史 run 的 actor 均能读到 11 张 current、非排除、源快照有效的说明书，其中 personal 5 张、system 6 张。不存在 ACL 将这些说明书全部排空的情况；11 张中有 1 张产品身份为空。目录预筛修复后 s1/s4/s5 分别保留 2/2/1 张本运行相关卡，最后一张为注射用左乙拉西坦，不是口服候选。卡片盐型保持甲泼尼龙琥珀酸钠、头孢噻肟钠；没有改成裸甲泼尼龙/头孢噻肟。
+
+### 逐组结果（每个样本的两次保存运行一致）
+
+下表仅药名类别、原因码、计数；完整安全计数见 `.codex-out/l7-card-replay-real-confirmed-final.json` 的 `diagnostics`。`no_drug_label` 表示当前可匹配身份的可读说明书目录无对应卡，不等于临床药品库存不存在。
+
+**s1**
+
+| 药名类别 | 原因码 | 计数 |
+| --- | --- | ---: |
+| 0.9%氯化钠 | `no_drug_label` | 1 |
+| 5%葡萄糖 | `no_drug_label` | 4 |
+| 地塞米松磷酸钠 | `no_exact_product_label` | 1 |
+| 奥美拉唑钠 | `no_drug_label` | 1 |
+| 开喉剑 | `no_drug_label` | 1 |
+| 氯化钠 | `no_drug_label` | 1 |
+| 甲泼尼龙琥珀酸钠 | `selected` | 1 |
+| 盐酸平阳霉素 | `no_drug_label` | 1 |
+| 碘克沙醇 | `no_drug_label` | 1 |
+| 维生素b6 | `no_drug_label` | 1 |
+| 维生素c | `no_drug_label` | 1 |
+| 聚多卡醇 | `no_drug_label` | 1 |
+| 聚桂醇 | `no_drug_label` | 1 |
+| 肠胃 | `no_drug_label` | 2 |
+| 苯扎氯铵溶液 | `no_drug_label` | 1 |
+| 蒙脱石 | `no_drug_label` | 1 |
+| 酪酸梭菌活菌 | `no_drug_label` | 1 |
+
+**s4**
+
+| 药名类别 | 原因码 | 计数 |
+| --- | --- | ---: |
+| 0.9%氯化钠 | `no_drug_label` | 3 |
+| 头孢噻肟钠 | `selected` | 2 |
+| 碘海醇 | `selected` | 1 |
+| 葡萄糖氯化钠 | `no_drug_label` | 1 |
+| 葡萄糖氯化钠钾 | `no_drug_label` | 1 |
+
+**s5**
+
+| 药名类别 | 原因码 | 计数 |
+| --- | --- | ---: |
+| 5%葡萄糖 | `no_drug_label` | 2 |
+| 复方紫草油 | `no_drug_label` | 1 |
+| 左乙拉西坦 | `no_exact_product_label` | 2 |
+| 甲钴胺 | `no_drug_label` | 1 |
+| 维生素ad | `no_drug_label` | 1 |
+| 胞磷胆碱 | `no_drug_label` | 1 |
+| 胞磷胆碱钠 | `no_drug_label` | 1 |
+| 艾地苯醌 | `no_drug_label` | 2 |
+| 醒脑静 | `no_drug_label` | 1 |
+
+
+### 取章与准入证据
+
+旧 `.codex-out/l7-card-replay-confirmed.json` 为 11 张说明书 / 精确选择 0，原因均 `no_drug_label`。修复重放复用完全相同六个 run 的冻结 fact generation 和 terminology，输入 hash 与旧基线一致；未重新解析、重新抽事实或调用模型。
+
+| 每个保存 run | 药条目 / 产品组 | 精确选择条目 | gateway 调用 / 取回 chunk | 有效章片段 read / fit admitted | 完整剂量 packet read / admitted | 通用名/剂型错配 |
+| --- | --- | ---: | --- | --- | --- | ---: |
+| s1，两次相同 | 21 / 20 | 1（甲泼尼龙琥珀酸钠） | 4 / 88 | 88 / 59 | 1 / 1 | 0 |
+| s4，两次相同 | 8 / 7 | 3（头孢噻肟钠 2、碘海醇 1） | 12 / 101 | 101 / 101 | 3 / 3 | 0 |
+| s5，两次相同 | 12 / 12 | 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 |
+
+s1 的地塞米松磷酸钠有同名同剂型卡，但该条目的特殊途径未在既有确定性 matcher 的途径类别内，保留 `no_exact_product_label`；没有通过删除途径约束凑命中。s1 29 个片段未全部准入的原因是现有 `input_budget`，完整剂量 packet 保持 1/1；未增加预算或删除困难条目。
+
+**证据边界**：旧脚本把 read/admitted 固定为 0，仅做选卡，不能验证章节可读。本次扩展 replay 使用真实 gateway 的 `user_chat` actor ACL/current 资格和 `fetch_evidence`，调用原 LabelReader 的 card/hash/源快照/章锚点校验及原 `lookup → fit → DeliverySet.receive`，仅在脚本内用 repeatable-read 替代写锁、以本次内存目录替代历史 run 不存在的新冻结范围。没有伪造已持久冻结的宿主 run，没有绕过 ACL，也没有修改生产 LabelReader 的锁或 skill-run 授权。真实 read 与 admitted 是只读说明书包重放证据；fit 使用相同 48k 限制和冻结药条目，但不是完整 L7 prompt 的实际生成调用，`actually_delivered=0`。宿主持久冻结/内部 purpose/无 binding 读取由独立 PostgreSQL 回归另外验证，不能混称真实新 run 验证。
+
+错配 0 的范围为事先独立列出的药品通用名与剂型期望，包括禁止口服左乙拉西坦读取注射卡；不是完整药师产品 Gold，也不证明病历未知厂家/规格已确认、剂量正确或模型报告正确。`positive_gold_verified=false` 保持不变。
+
+重放命令（显式 DSN，`YXDP2_TEST_MODE=1` 在脚本导入配置前设置）：
+
+```bash
+PYTHONPYCACHEPREFIX="$PWD/.codex-out/pycache" \
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python \
+scripts/replay_document_identity_labels.py \
+  --dsn 'postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review' \
+  --output .codex-out/l7-card-replay-real-confirmed-final.json
+```
+
+### 测试与交付
+
+修复前新增断言复现：21 项，2 failures / 2 errors（唯一卡拒绝两例、原跨度污染、排除资格）；`.codex-out/real-confirmed-before.log`。独立库聚焦最终 45 项，0 failures / 0 errors，2.468 秒：`.codex-out/real-confirmed-focused-final.log`。包含真实 PG 的唯一卡缺规格/厂家仍能冻结并无 binding 取章、排除卡不入目录、普通检索范围不扩大、ACL/revision/源漂移，以及内部盐型括号不被旧 helper 删除。
+
+最终固定源码、独立空库全量后端：**12,726 项，12,612 通过，114 skipped，0 failures / 0 errors，549.984 秒，退出码 0**。日志 `.codex-out/real-confirmed-final-full-backend.log`；连接日志只包含 `yxdp2_doccard2_confirmed_final_20261006_test`，外网尝试日志为空。源码 hash `.codex-out/real-confirmed-final-source-hashes.json` 核验漂移 0；汇总 `.codex-out/real-confirmed-final-validation.json`。本轮创建的两个独立库均已 drop，并通过 `pg_database` 核验剩余 0，证据 `.codex-out/real-confirmed-test-cleanup.json`。前一轮全量 12,725 项、114 skipped、0 failures/errors、561.812 秒，但在运行中加入了最终内部括号保护，故以前述最终冻结源码结果作为交付验收。
+
+未调用真实生成模型，未读取 `.env`，真实库所有读取均 repeatable-read/read-only、0 写入，未导出仓库副本。临时日志/缓存/结果均在 `.codex-out`（测试框架自身隔离 Redis/上传目录按既有框架清理）。一次初期交互式诊断误输出 `name_raw`，违反原文输出约束；已向用户说明，后续查询与报告仅输出药名类别/原因码/计数，未将该原文写入本报告或诊断文件。
+
+Now：matcher 两层根因和 excluded 接线修复；现有完整身份卡药品正向选卡/取章、负例收敛。Remaining：UCB 英文卡产品身份仍空，须由有授权的卡片维护流程补全确认后再重放；本轮禁止真实库写入，因此此项没有伪称完成。Not needed：标题回退、跨剂型补章、改全局检索/模型策略、发布 skill、扩大预算或真实模型运行。
+
+状态：matcher 修复、现有完整卡正向取章和离线回归 READY；UCB 口服卡仍需补全确认，s5 正向验收尚未通过。
+
+READY

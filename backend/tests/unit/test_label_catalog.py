@@ -71,17 +71,40 @@ class Selection(unittest.TestCase):
                             ('marketing_authorization_holder','丙厂'),('ingredient_qualifier','复方')]:
             self.assertEqual(self.choice(dict(name='某药口服溶液',**{'manufacturer':'乙厂','specification':'10mg',field:value}),[a,b])['reason_codes'],['no_exact_product_label'])
 
-    def test_single_inventory_card_does_not_fill_unknown_order_identity(self):
+    def test_unique_card_accepts_missing_order_strength_and_manufacturer(self):
         for row in [dict(name='某药口服溶液'), dict(name='某药口服溶液',manufacturer='甲厂'),
                     dict(name='某药口服溶液',specification='5mg')]:
-            self.assertEqual(self.choice(row,[document()])['reason_codes'],['needs_product_confirmation'])
+            self.assertEqual(self.choice(row,[document()])['selected']['doc_id'],'d')
         row=dict(name='某药口服溶液',approval_number='国药准字H20250001')
         self.assertEqual(self.choice(row,[document()])['selected']['doc_id'],'d')
 
     def test_multi_manufacturer_and_multi_strength_are_not_averaged(self):
         self.assertEqual(self.choice(dict(name='某药口服溶液'),[document(),document('b',manufacturer='乙厂')])['reason_codes'],['needs_product_confirmation'])
-        self.assertEqual(self.choice(dict(name='某药口服溶液'),[document(specs=['5mg','10mg'])])['reason_codes'],['needs_product_confirmation'])
+        self.assertEqual(self.choice(dict(name='某药口服溶液'),[document(specs=['5mg','10mg'])])['selected']['doc_id'],'d')
         self.assertEqual(self.choice(dict(name='某药口服溶液',manufacturer='甲厂'),[document(manufacturer=None)])['reason_codes'],['no_exact_product_label'])
+
+    def test_projected_name_not_original_span_is_product_identity(self):
+        row = dict(name='注射用头孢噻肟钠（国采）', name_raw='无结构原始跨度')
+        d = document(name='注射用头孢噻肟钠', specs=['1.0g', '2.0g'])
+        self.assertEqual(cards.product_input(row)['generic_name'], '头孢噻肟钠')
+        self.assertTrue(cards.related(row, d[0]['card']))
+        self.assertEqual(self.choice(row, [d])['selected']['doc_id'], 'd')
+        for name in ('头孢噻肟钠片', '头孢噻肟', '复方头孢噻肟钠'):
+            self.assertIsNone(self.choice(dict(name=name), [d])['selected'])
+
+    def test_unknown_form_never_selects_injection_from_bare_name(self):
+        self.assertEqual(self.choice(dict(name='某药'), [document(name='某药注射液')])['reason_codes'],
+                         ['needs_product_confirmation'])
+
+    def test_internal_ingredient_qualifier_is_not_stripped_by_legacy_helper(self):
+        row = dict(name='某药(钠盐)口服溶液')
+        self.assertEqual(cards.product_input(row)['generic_name'], '某药(钠盐)')
+        self.assertIsNone(self.choice(row, [document()])['selected'])
+
+    def test_confirmed_default_excluded_card_is_not_eligible(self):
+        d, row, _ = document()
+        row['default_retrieval_excluded'] = True
+        self.assertEqual(cards.qualifies(row), 'source_default_excluded')
 
     def test_opaque_notes_and_unknown_route_require_confirmation_or_gap(self):
         self.assertEqual(self.choice(dict(name='某药口服溶液（某品牌）'),[document()])['reason_codes'],['needs_product_confirmation'])

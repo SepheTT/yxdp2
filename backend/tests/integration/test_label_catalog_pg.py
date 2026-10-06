@@ -75,6 +75,27 @@ class CatalogPg(unittest.TestCase):
         # ContextVar must have reset; ordinary search is still empty after reading.
         self.assertIsNone(cards.purpose_pins(self.conn,'run','actor'))
 
+    def test_projected_identity_without_order_strength_freezes_and_reads(self):
+        self.row.pop('manufacturer'); self.row.pop('specification')
+        self.row['name_raw'] = '未结构化原始跨度'
+        self.freeze()
+        scope = cards.load_scope(self.conn, 'run', 'actor')
+        self.assertEqual(len(scope['documents']), 1)
+        result = self.read()
+        self.assertEqual(result['matched_doc_ids'], ['d'])
+        self.assertEqual(result['reason_codes'], [])
+        self.assertNotIn('manufacturer', self.row)
+        self.assertNotIn('specification', self.row)
+
+    def test_default_excluded_label_never_enters_frozen_scope(self):
+        self.conn.execute('ALTER TABLE kb_documents ADD COLUMN default_retrieval_excluded bool DEFAULT false')
+        self.conn.execute('UPDATE kb_documents SET default_retrieval_excluded=true')
+        self.freeze()
+        self.assertEqual(cards.load_scope(self.conn, 'run', 'actor')['documents'], [])
+        result = self.read()
+        self.assertEqual(result['results'], [])
+        self.assertEqual(result['reason_codes'], ['source_default_excluded'])
+
     def test_scope_frozen_once_and_new_medication_not_authorized(self):
         self.freeze();before=cards.load_scope(self.conn,'run','actor')
         cards.freeze(self.conn,'run','actor',[dict(name='别药')])
