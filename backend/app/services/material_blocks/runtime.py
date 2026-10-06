@@ -616,10 +616,10 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 from app.services.material_blocks import drafts
                 saved_draft = conn is not None and per_medication and phase == 'report'
                 if saved_draft:
-                    drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,response.get('content') or '')
+                    drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,response.get('content') or '',conn=conn)
                 if cancelled():
                     if saved_draft:
-                        drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,status='cancelled_before_review')
+                        drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,conn=conn,status='cancelled_before_review')
                     cancelled_run = True; bounded = True; break
                 content = strip_code_fence(response.get('content') or '')
                 requests = []
@@ -678,7 +678,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     bounded = True
                     report_topics_attempts += 1
                     if saved_draft:
-                        drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,status='failed',audit=dict(rejections=[dict(path='report',reason='topics_after_lookup')]))
+                        drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,conn=conn,status='failed',audit=dict(rejections=[dict(path='report',reason='topics_after_lookup')]))
                     steps.append(dict(step='material_draft_check', round=budget.outer_attempts, final_only=False,
                         status='failed', content_chars=len(content), rejections=[dict(path='report', reason='topics_after_lookup')]))
                     if report_topics_attempts >= 2:
@@ -689,7 +689,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 if planned:
                     requests = []   # no tools and no supplement rounds on the planned path
                 if saved_draft and raw is None:
-                    drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,status='failed',audit=dict(rejections=[dict(path='report',reason='empty_model_report')]))
+                    drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,conn=conn,status='failed',audit=dict(rejections=[dict(path='report',reason='empty_model_report')]))
                 if raw is not None:
                     if per_medication:
                         raw = medication_lookup.guard_label_dimensions(raw, kb_candidates, actual_kb)
@@ -701,7 +701,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     if json_repaired:
                         checked['audit']['json_repaired'] = True
                     if saved_draft:
-                        drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,status=checked['status'],audit=checked['audit'])
+                        drafts.persist(run_id,_draft_round_offset+budget.outer_attempts,conn=conn,status=checked['status'],audit=checked['audit'])
                     # Reasons only, never the model text: why each draft passed or not.
                     steps.append(dict(step='material_draft_check', round=budget.outer_attempts, final_only=final_only,
                         status=checked['status'], content_chars=len(content), json_repaired=json_repaired,

@@ -141,6 +141,7 @@ class Replay(unittest.TestCase):
                 prompt=gate.report_prompt(runtime.context),user_input='合成检查',tool_set=runtime.tools,registry=runtime.registry,
                 call_model=Mock(return_value=dict(content=original)),llm_kwargs={},source_context={})
         self.assertEqual(persist.call_args_list[0].args,('run',1,original))
+        self.assertTrue(all(call.kwargs.get('conn') is conn for call in persist.call_args_list))
         audit=persist.call_args_list[1].kwargs['audit']
         self.assertIn(dict(path='issues[0]',reason='issue_fact_not_verified'),audit['local_rejections'])
         self.assertEqual(result['output_object']['issues'],[])
