@@ -56,11 +56,14 @@ class TableOutputRecoveryTests(unittest.TestCase):
         self.assertEqual(result['status'], 'failed')
         self.assertEqual(result['trace']['steps'], [dict(tool='read')])
 
-    def test_accumulator_rejects_replay_column_change_and_invalid_batch_atomically(self):
+    def test_accumulator_acknowledges_replay_and_rejects_invalid_batch_atomically(self):
         acc = TableRowAccumulator()
         args = dict(start_row=0,columns=COLUMNS,rows=[self.row()])
         self.assertTrue(acc.append(args)['ok'])
-        for bad in [args, {**args, 'start_row':1,'columns':['不同列']},
+        replay = acc.append(args)
+        self.assertTrue(replay['ok'])
+        self.assertTrue(replay['already_saved'])
+        for bad in [{**args, 'start_row':1,'columns':['不同列']},
                     {**args, 'start_row':1,'rows':[self.row(),dict(cells={})]}]:
             self.assertFalse(acc.append(bad)['ok'])
             self.assertEqual(len(acc.table['rows']), 1)
