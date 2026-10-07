@@ -2,6 +2,7 @@
 import json
 import re
 import unicodedata
+from copy import deepcopy
 from functools import lru_cache
 from fastapi import HTTPException
 from app.services import patient_record_qa_evidence as evidence
@@ -704,6 +705,18 @@ def _delivered_basis(conn, run_id, registry, claim, model_delivery):
     return ref, reason
 
 
+def _evidence_reason(reason):
+    # Host-generated omissions must remain readable, independent of model gaps.
+    return {'basis_not_returned_this_run': '依据编号不在本次检索结果里（病历编号不能作指南依据）',
+        'basis_not_delivered_to_model': '依据原文没有交给模型',
+        'invalid_basis_ref': '依据引用写法不对',
+        'issue_fact_not_verified': '引用的病历事实未通过核对',
+        'issue_invalid_placeholder_or_text': '问题正文或引用写法不对',
+        'supplement_ref_invalid': '补充资料引用不合格',
+        'supplement_ref_not_delivered': '补充资料没有交给模型',
+        'supplement_range_not_delivered': '补充资料引用范围没有交给模型'}.get(reason, '引用未通过核对')
+
+
 def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(), model_delivery=None,
                     local_review=False):
     """Return one safe object/output/audit for every terminal saving path."""
@@ -815,17 +828,19 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                     raise ValueError('issue_shape_invalid')
                 reject(f'issues[{index}]', 'issue_shape_invalid')
                 report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
-                    detail=f'问题 I{index+1} 格式不合格，已移除，需人工复核'))
+                    removed_issue=deepcopy(issue),
+                    detail=f'问题 I{index+1} 格式不合格，已移除，需人工复核；原内容：' + str(issue.get('problem', '') if isinstance(issue, dict) else issue)))
                 continue
             path = f'issues[{index}]'
             claims = issue['basis_refs']
-            refs, reasons = [], []
+            refs, reasons, basis_rejections = [], [], []
             for claim in claims:
                 ref, reason = _delivered_basis(conn, run_id, registry, claim, model_delivery)
                 if reason:
                     reject(path + '.basis_refs', reason)
                     if getattr(model_delivery, 'skill_defined_scope', False):
-                        reasons.append(reason)
+                        basis_rejections.append(dict(claim=deepcopy(claim), reason_code=reason,
+                            reason=_evidence_reason(reason)))
                 else: refs.append(ref)
             basis_ids = [c.get('source_ref') for c in claims if isinstance(c, dict)]
             if not issue['fact_ids'] or not set(issue['fact_ids']) <= verified:
@@ -835,18 +850,32 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             for reason in reasons: reject(path, reason)
             if reasons and getattr(model_delivery, 'skill_defined_scope', False):
                 report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
-                    detail=f'问题 I{index+1} 的事实或依据引用未通过核对，已移除，需人工复核'))
+                    removed_issue=deepcopy(issue),
+                    detail=f'问题 I{index+1} 已移除，需人工复核；原因：' + '、'.join(_evidence_reason(r) for r in reasons)
+                        + '；原问题：' + str(issue['problem'])))
                 continue
+            issue = deepcopy(issue)
+            if basis_rejections:
+                good_ids = {ref['source_ref'] for ref in refs}
+                for field in ISSUE_FIELDS:
+                    issue[field] = TOKEN.sub(lambda m: '【依据未核实，需人工】'
+                        if m[1] == 'basis' and m[2] not in good_ids else m[0], issue[field])
+                report['gaps'].append(dict(code='coverage_incomplete', fact_ids=list(issue['fact_ids']),
+                    removed_basis_refs=deepcopy(basis_rejections),
+                    detail=f'问题 I{index+1} 已剔除 {len(basis_rejections)} 条依据，问题保留；依据未核实，需人工。原因：'
+                        + '、'.join(dict.fromkeys(r['reason'] for r in basis_rejections))))
             mentions, unmatched = ([], []) if reasons else _check_prose(issue,
                 [f for f in report['facts'] if f['fact_id'] in issue['fact_ids']], refs, matcher, names,
                 computed=getattr(model_delivery, 'computed_texts', ()))
             # Preserve unmatched prose for pharmacist review; only structure blocks.
             report['issues'].append({**issue, 'issue_id': f'I{index+1}', **({k: '' for k in ISSUE_FIELDS} if reasons else {}),
-                'basis_refs': refs, 'record_evidence_status': 'blocked' if reasons else 'partial' if unmatched else 'verified',
+                'basis_refs': refs, 'record_evidence_status': 'blocked' if reasons else 'partial' if unmatched or basis_rejections else 'verified',
                 'prose_check': 'blocked' if reasons else 'unreferenced_mentions' if unmatched else 'matched',
                 'prose_mentions': mentions, 'unreferenced_mentions': unmatched,
                 'basis_status': 'not_found' if not claims else ('source_verified' if len(refs) == len(claims) else 'unverified'),
-                'clinical_review_status': CLINICAL_STATUS})
+                'clinical_review_status': CLINICAL_STATUS,
+                **(dict(basis_rejections=basis_rejections, basis_review_reason='依据未核实，需人工',
+                        evidence_floor_verdict='需人工') if basis_rejections else {})})
         _validate_notes(draft, report, audit)
         # Model gaps disclose omissions; they are not evidence or coverage proof.
         fact_ids = set(ids)
