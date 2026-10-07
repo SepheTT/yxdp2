@@ -161,3 +161,27 @@ class CitationNormalizationRealCases(unittest.TestCase):
                                       [self.src('部门规章-处方管理办法.pdf', 8, '第十九条 处方一般不得超过7日用量。')], 'c1')
         self.assertTrue(rejected)
         self.assertEqual(basis, [])
+
+
+class TolerantQuoteMatchRealCases(unittest.TestCase):
+    """Real live acceptance run cc4c7218 (2026-10-08)."""
+
+    def test_enumerator_dropped_quote_is_supported(self):
+        from app.services.table_finding_evidence import _quote_supported
+        excerpt = '审核指标: 禁忌；审核内容: (1)对兰索拉唑过敏者禁用;(2)禁与人类免疫缺陷病毒蛋白酶抑制药(如阿扎那韦、奈非那韦)同时服用'
+        self.assertTrue(_quote_supported('对兰索拉唑过敏者禁用;禁与人类免疫缺陷病毒蛋白酶抑制药(如阿扎那韦、奈非那韦)同时服用', excerpt))
+
+    def test_unicode_superscript_unit_is_supported(self):
+        from app.services.table_finding_evidence import _quote_supported
+        excerpt = '肝功能异常: 重度肝功能损害(Child Pugh C级)者应考虑减量,推荐口服剂量为 15 mg·d^{-1}；肾功能异常: 针剂无需调整剂量'
+        self.assertTrue(_quote_supported('肝功能异常: 重度肝功能损害(Child Pugh C级)者应考虑减量,推荐口服剂量为 15 mg·d⁻¹；肾功能异常: 针剂无需调整剂量', excerpt))
+
+    def test_changed_number_is_rejected(self):
+        from app.services.table_finding_evidence import _quote_supported
+        excerpt = '第十九条 处方一般不得超过7日用量；急诊处方一般不得超过3日用量'
+        self.assertFalse(_quote_supported('处方一般不得超过14日用量；急诊处方一般不得超过3日用量', excerpt))
+
+    def test_fabricated_sentence_is_rejected(self):
+        from app.services.table_finding_evidence import _quote_supported
+        excerpt = '第十九条 处方一般不得超过7日用量；急诊处方一般不得超过3日用量'
+        self.assertFalse(_quote_supported('门诊处方一律禁止开具超过7日用量的质子泵抑制剂', excerpt))

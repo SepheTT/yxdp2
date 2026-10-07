@@ -84,7 +84,10 @@ USER_REASONS = {
     'child_citation_rejected': REASONS['citation_rejected'],
 }
 FINDING_FIELDS = {'check_label', 'verdict', 'reason', 'basis', 'basis_status', 'gap_reasons',
-                  'review_reasons', 'rejected_citations'}
+                  'review_reasons', 'rejected_citations',
+                  # Platform evidence-floor bookkeeping, never user result columns.
+                  'conclusion', 'derived_from', 'floor_verdict', 'require', 'child_run_id',
+                  'reason_classification', 'source', 'requirement'}
 
 
 def _manual_reasons(finding):

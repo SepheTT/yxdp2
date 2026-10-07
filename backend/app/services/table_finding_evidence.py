@@ -87,6 +87,33 @@ def _unavailable(prefix, suffix):
                 or re.search(r'未[^。；;《》]{0,20}(?:返回|检索到|获取|获得)|未直接用于本项判定', tail))
 
 
+_SUPERSCRIPT = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹⁻₀₁₂₃₄₅₆₇₈₉', '0123456789-0123456789')
+
+
+def _quote_supported(quote, excerpt):
+    """A quote is supported when it is (nearly) verbatim delivered text.
+
+    Exact containment after typography normalisation, or >=90% of the quote's
+    characters found in order in one delivered excerpt with every number of
+    the quote present in that excerpt. Enumerators, punctuation and
+    sub/superscript styling may differ; doses, pages and other numbers may not.
+    """
+    q = _passage_text(str(quote).translate(_SUPERSCRIPT))
+    e = _passage_text(str(excerpt).translate(_SUPERSCRIPT))
+    if not q:
+        return False
+    if q in e:
+        return True
+    if len(q) < 10:
+        return False
+    numbers = re.findall(r'\d+(?:\.\d+)?', q)
+    excerpt_numbers = set(re.findall(r'\d+(?:\.\d+)?', e))
+    if any(n not in excerpt_numbers for n in numbers):
+        return False
+    blocks = SequenceMatcher(None, q, e, autojunk=False).get_matching_blocks()
+    return sum(b.size for b in blocks) / len(q) >= 0.9
+
+
 def _quote_parts(quote):
     quote = re.sub(r'\[\[source:[^\]]+\]\]', '', quote).strip().strip('“”「」"')
     return [part.strip() for part in re.split(r'…+|\.{3,}', quote) if part.strip()]
@@ -120,7 +147,7 @@ def child_basis(text, sources, child_run_id):
         for quote in quotes:
             parts = _quote_parts(quote)
             matches = [s for s in candidates if parts and all(
-                _passage_text(part) and _passage_text(part) in _passage_text(s['excerpt']) for part in parts)]
+                _quote_supported(part, s['excerpt']) for part in parts)]
             if not matches:
                 rejected.append({'reason': 'child_quote_not_delivered'})
             for source in matches:
