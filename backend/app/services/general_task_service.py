@@ -873,7 +873,10 @@ def _create_general_task_internal(
         definition = version.get('compiled_dsl') or loads_json(version.get('compiled_dsl_json'), {}) or {}
         from app.services.general_workflow_v2_service import workflow_v2_start_fields
         from app.services.ppi_review_workflow import qualified_definition
-        table_workflow = qualified_definition(definition)
+        from app.services.user_table_review import qualified_definition as user_table_definition
+        # Both table profiles need the structured form at V2 start_input;
+        # the rendered "file: ...\nmapping: ..." text cannot fill those fields.
+        table_workflow = qualified_definition(definition) or user_table_definition(definition)
         resource_workflow = (runtime_mode == 'workflow' and definition.get('format') == 'general_workflow_v2'
             and (table_workflow or any(f['type'] in ('encounter', 'list<encounter>') for f in workflow_v2_start_fields(definition))))
         if resource_workflow:
@@ -1069,7 +1072,7 @@ def _create_general_task_internal(
             execute(conn, 'UPDATE general_runs SET parent_run_id=%s WHERE run_id=%s', (parent_run_id, run_id))
         if resource_workflow and not parent_run_id:
             from app.services.batch_check_service import freeze_batch_if_eligible
-            if not qualified_definition(definition):
+            if not table_workflow:
                 batch_marker = freeze_batch_if_eligible(conn, run_id, definition, workflow_inputs, user_id=user_id,
                                                         safe_mode=safe_mode)
 
