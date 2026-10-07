@@ -55,7 +55,7 @@ class SectionContracts(unittest.TestCase):
         progress=[dict(primary=True,item_key=item['item_key'],complete=True)]
         sources=[dict(source_ref='s',chunk_id='c0',delivery_window=[0,item['primary'][0]['end']],excerpt='原文')]
         def finish(**extra): return org.finish_section(dict(columns=['条目'],rows=[]),dict(findings=[],needs_manual=False),item=item,sources=sources,reading_progress=progress,**extra)[0]
-        self.assertEqual(finish()['completion']['status'],'partial')
+        self.assertEqual(finish()['completion']['status'],'failed')
         self.assertEqual(finish(no_entries_reason='只有参考文献',checked_ranges=item['primary'])['completion']['status'],'no_entries_declared')
         sources[0]['delivery_window'][1]-=1
         self.assertEqual(finish(no_entries_reason='无条目',checked_ranges=item['primary'])['completion']['reason'],'unread_source')
@@ -151,8 +151,11 @@ class SectionPG(unittest.TestCase):
             objects=org.freeze_document(conn,run_id=run,user_id=self.user,skill_id=entry['skill_id'],is_admin=True)
             self.assertEqual(sum(len(o['primary']) for o in objects),36)
             seen={}
-            fail_once=[True];boundary_once=[True]
+            fail_once=[True];boundary_once=[True];failed_child=[None];call_counts={}
             def model(messages,tools,**kwargs):
+                child_id=kwargs['source_context']['run_id']
+                call_counts[child_id]=call_counts.get(child_id,0)+1
+                self.assertLessEqual(call_counts[child_id],4)
                 tool_messages=[m for m in messages if m['role']=='tool']
                 # Every new child starts with its own blank history.
                 if not tool_messages:
@@ -161,13 +164,10 @@ class SectionPG(unittest.TestCase):
                 payload=json.loads(tool_messages[-1]['content'])
                 self.assertTrue(payload['ok'],payload)
                 self.assertTrue(payload['complete'])
-                if payload['results'][0]['page_no']==3 and fail_once[0]:
-                    fail_once[0]=False
+                if payload['results'][0]['page_no']==3 and (fail_once[0] or failed_child[0]==child_id):
+                    fail_once[0]=False;failed_child[0]=child_id
                     return {'content':'{"complete":true}','tool_calls':[]}
-                frozen=next(m['content'].split('宿主冻结主范围（定位，不是依据）：',1)[1] for m in messages if '宿主冻结主范围（定位，不是依据）：' in m.get('content',''))
-                frozen=json.JSONDecoder().raw_decode(frozen)[0]
-                owned={p['chunk_id'] for p in frozen['primary']}
-                selected=[r for r in payload['results'] if r['source_chunk_id'] in owned]
+                selected=[r for r in payload['results'] if 'range_index' in r]
                 rows=[dict(cells=dict(zip(COLUMNS,[r['content'].split('：')[1].split('的')[0],'内容','原文未说明','原文未说明',f'《{TITLE}》第{r["page_no"]}页'])),basis=[dict(source_ref=r['source_ref'],quote=r['content'],page_no=r['page_no'])]) for r in selected]
                 if selected[0]['page_no']==7 and boundary_once[0]:
                     boundary_once[0]=False

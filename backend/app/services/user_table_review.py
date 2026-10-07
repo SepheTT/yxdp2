@@ -568,9 +568,12 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
             saved={'result':value,'tool_calls':item_ctx.user_table_calls,
                    'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
                    'child_run':item_ctx.user_table_child}
-            status='failed' if item_ctx.document_section_definition is not None and value.get('table',{}).get('completion',{}).get('status') not in ('complete','no_entries_declared') else 'success'
+            status,error_code,safe_reason='success',None,None
+            if item_ctx.document_section_definition is not None:
+                from app.services.document_section_organize import section_outcome
+                status,error_code,safe_reason=section_outcome(value.get('table',{}))
             cost=item_ctx.user_table_child.get('cost') if item_ctx.document_section_definition is not None else None
-            with ctx.conn_factory() as conn: store.update_table(conn,row,status=status,result=saved,cost=cost)
+            with ctx.conn_factory() as conn: store.update_table(conn,row,status=status,result=saved,cost=cost,error_code=error_code,safe_reason=safe_reason)
             return {'item_index':row['item_index'],'status':status,**saved}
         except Exception as exc:
             if item_ctx.document_section_definition is not None:
