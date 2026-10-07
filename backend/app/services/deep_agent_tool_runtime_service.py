@@ -1679,6 +1679,14 @@ _GENERIC_KB_SOURCE_MARKER_RUNTIME_PROMPT = (
 )
 
 
+def _uses_patient_record_report(version_meta: dict) -> bool:
+    schema = _load_version_meta_object(version_meta, 'output_schema') or {}
+    if (schema.get('result_contract') or {}).get('kind') == 'patient_record_report':
+        return True
+    from app.services.patient_record_skill_input import schema_fields
+    return any(field.get('type') == 'encounter' for field in schema_fields(version_meta))
+
+
 def _append_generic_kb_marker_prompt(
     prompt: str,
     *,
@@ -1694,6 +1702,9 @@ def _append_generic_kb_marker_prompt(
     the Default Agent and bound skills; visible title/page citations remain part
     of the human-readable answer.
     """
+    # Encounter reports have one structured basis_refs contract, not prose citations.
+    if _uses_patient_record_report(version_meta):
+        return prompt
     # Structured rows carry refs in basis objects. Prose marker instructions
     # would put private markers into JSON cells and the exported workbook.
     if table_contract(version_meta):
@@ -1858,7 +1869,8 @@ def _build_tool_runtime_prompt(
             '下一行写 原文：“检索返回的原文片段”。原文不得改写，文件名与页码不得猜测。\n'
             '- 工具返回 source_ref 时，保留文字引用标记 [[source:<source_ref>]]，原样复制；'
             '标记不能替代上述文件名、页码和原文。缺少原文写“资料未提及，需人工核实”，不作无依据判断。\n'
-            if not table_contract(version_meta) and {'search_skill_kb', 'read_skill_kb_section'}.intersection(_tool_names_from_schemas(tool_schemas)) else ''
+            if not table_contract(version_meta) and not _uses_patient_record_report(version_meta)
+            and {'search_skill_kb', 'read_skill_kb_section'}.intersection(_tool_names_from_schemas(tool_schemas)) else ''
         )
         return (
             f"{base_prompt}\n\n## 执行协议\n"
