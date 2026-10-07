@@ -17,6 +17,7 @@ REASONS = {
     'basis_missing': '这条判断没有可核对的资料原文或审核对象原文。',
     'source_text_required': '这个检查项必须有资料原文；审核对象原文不能替代。',
     'citation_rejected': '引用的资料、页码或原文未在本次运行真实返回，需人工核实。',
+    'summary_unsupported': '下面没有一条已核对依据的判断。',
 }
 
 
@@ -137,6 +138,9 @@ def delivered_sources(registry, refs=None) -> list[dict]:
             and r.origin_run_id == registry.run_id and r.registry_id == registry.registry_id]
 
 
+SUMMARY_LINE = re.compile(r'^\s*(?:#{1,6}\s*)?(?:总体结论|综合结论|总结论|总体评价)\s*[:：]')
+
+
 def _terms(config):
     fmt = config.get('conclusion_format') or {}
     return tuple(dict.fromkeys((*DEFAULT_CONCLUSION_TERMS, *config.get('conclusion_terms', []), *fmt.get('values', []))))
@@ -210,11 +214,27 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
     raw = str(text or '')
     findings = []
     patches = []
+    summaries = []
     for start, end, section in _sections(raw, config):
+        if SUMMARY_LINE.match(re.sub(r'\*\*|__|`', '', section.splitlines()[0])):
+            # An overall line summarises the item judgements below it; it is
+            # supported by them, not by a citation of its own.
+            summaries.append((start, end, section))
+            continue
         finding = _check(section, config=config, records=records or {'rows': []}, sources=list(sources), run_id=run_id, rejected_claims=rejected_claims)
         findings.append(finding)
         if finding['gap_reasons']:
             patches.append((start, end, '【需人工】' + section + '\n原因：' + ' '.join(finding['review_reasons']) + '\n'))
+    supported = any(not f['gap_reasons'] for f in findings)
+    for start, end, section in summaries:
+        line = section.splitlines()[0]
+        gaps = [] if supported else ['summary_unsupported']
+        findings.insert(0, dict(conclusion=line, reason=line, verdict='需人工' if gaps else '已核对依据',
+            require='derived', basis=[], gap_reasons=gaps, review_reasons=[REASONS[g] for g in gaps],
+            rejected_citations=[], derived_from='item_judgements'))
+        if gaps:
+            patches.append((start, start + len(line), '【需人工】' + line + '（原因：' + REASONS['summary_unsupported'] + '）'))
+    patches.sort()
     output = raw
     for start, end, replacement in reversed(patches):
         output = output[:start] + replacement + output[end:]
