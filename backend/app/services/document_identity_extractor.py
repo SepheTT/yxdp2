@@ -12,7 +12,7 @@ from functools import lru_cache
 from app.retrieval.linearrag.medical_ner import _load_dictionary_sections
 from app.services.document_retrieval_projection_service import chunk_text_hash
 
-EXTRACTOR_VERSION = 'document_identity/v3'
+EXTRACTOR_VERSION = 'document_identity/v4'
 PRODUCT_FIELDS = ('generic_name', 'brand_name', 'manufacturer', 'marketing_authorization_holder',
                   'ingredient_qualifier', 'dosage_form', 'specifications', 'approval_number', 'revision_date')
 
@@ -178,6 +178,42 @@ def _product_matches(text, sections, field):
             found = list(re.finditer(r'^\s*([^\n]+)', body))
         matches.extend((m[1], base+m.start(1), base+m.end(1)) for m in found)
     return matches
+
+
+def _english_label_product(card, text, spans, row):
+    """FDA title-page patterns, preserving exact source offsets and Chinese values."""
+    front = text[:_front_range(text, spans)]
+    matches = {}
+    signature = re.compile(
+        r'(?m)^[ \t]*([A-Z][A-Z0-9 -]{1,50}?)[ \t]*[®™]?\s*'
+        r'\(([A-Za-z][A-Za-z0-9 ,+\-/]{1,100})\)\s*'
+        r'(tablets?|capsules?|injection|oral solution|oral suspension|cream|ointment)\b', re.I)
+    for m in signature.finditer(front):
+        for field, group in (('brand_name', 1), ('generic_name', 2), ('dosage_form', 3)):
+            matches.setdefault(field, []).append((m[group].strip(), m.start(group), m.end(group)))
+    for m in re.finditer(r'(?im)\b(Distributed by|Manufactured for|Manufactured by)\s*:?\s*([^\n]+)', front):
+        field = 'manufacturer' if m[1].lower() == 'manufactured by' else 'marketing_authorization_holder'
+        matches.setdefault(field, []).append((m[2].strip(), m.start(2), m.end(2)))
+    # Only labelled strength lines: prescribing doses elsewhere are not product strengths.
+    for m in re.finditer(r'(?im)\b(?:tablets?|capsules?|strengths)\s*:\s*'
+                         r'((?:\d+(?:\.\d+)?\s*(?:mg|mcg|g)?\s*(?:,|and)\s*)*'
+                         r'\d+(?:\.\d+)?\s*(?:mg|mcg|g))\b', front):
+        unit = re.search(r'(mg|mcg|g)\s*$', m[1], re.I)[1]
+        strengths = [part.strip() for part in re.split(r'\s*(?:,|\band\b)\s*', m[1], flags=re.I)]
+        strengths = [v if re.search(r'[a-z]$', v, re.I) else v+' '+unit for v in strengths]
+        matches.setdefault('specifications', []).append((strengths, m.start(1), m.end(1)))
+    for field, candidates in matches.items():
+        if card['product'][field] or 'ambiguous_'+field in card['issues'] or 'invalid_'+field in card['issues']:
+            continue
+        unique = []
+        for value, _, _ in candidates:
+            if value not in unique:
+                unique.append(value)
+        if len(unique) == 1:
+            value, start, end = candidates[0]
+            _store(card, 'product.'+field, value, spans, start, end, row)
+        else:
+            card['issues'].append('ambiguous_'+field)
 
 
 @lru_cache(maxsize=1)
@@ -413,6 +449,7 @@ def extract(row, chunks):
         if form or name.startswith('注射用'):
             card['product']['dosage_form'] = form[1] if form else '注射用'
             card['provenance']['product.dosage_form'] = card['provenance'].get('product.generic_name', [])
+        _english_label_product(card, text, spans, row)
         for field in ('generic_name', 'manufacturer', 'dosage_form', 'specifications'):
             if not card['product'][field]:
                 card['issues'].append('missing_'+field)

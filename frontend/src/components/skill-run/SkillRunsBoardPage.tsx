@@ -588,7 +588,6 @@ export function SkillRunsBoardPage(): JSX.Element {
                     const canRetry =
                       isCaseRun && (authUser?.role === "admin" || record.operator === authUser?.user_id);
                     const canCancel =
-                      isCaseRun &&
                       (authUser?.role === "admin" || record.operator === authUser?.user_id) &&
                       isCancellableSkillRunStatus(record.status);
                     const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
@@ -708,7 +707,6 @@ export function SkillRunsBoardPage(): JSX.Element {
                         const canRetry =
                           isCaseRun && (authUser?.role === "admin" || record.operator === authUser?.user_id);
                         const canCancel =
-                          isCaseRun &&
                           (authUser?.role === "admin" || record.operator === authUser?.user_id) &&
                           isCancellableSkillRunStatus(record.status);
                         const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;

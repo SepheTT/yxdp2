@@ -1346,10 +1346,25 @@ async def cancel_skill_run(
             raise SkillRunRouteError(404, "skill run not found")
         if acl_error:
             raise SkillRunRouteError(403, "access denied")
-        raise SkillRunRouteError(
-            409,
-            _error_detail("general_cancel_not_supported", "Phase 1 暂不支持 general run 取消"),
-        )
+        if role != 'admin' and str(base_row.get('owner_user_id') or base_row.get('user_id') or '') != user_id:
+            raise SkillRunRouteError(403, "can only cancel your own runs")
+        from app.services.general_run_lifecycle_service import request_cancel_cascade
+        from app.services.general_run_event_service import append_general_run_event
+
+        row = fetch_one(conn, "SELECT status, cancel_requested_at FROM general_runs WHERE run_id=%s", (run_id,))
+        if row and row['status'] in ('queued', 'running') and not row.get('cancel_requested_at'):
+            # Persist intent for workflows and any children through their existing checks.
+            request_cancel_cascade(conn, run_id, reason='user_stop')
+            stopped = fetch_one(conn, """UPDATE general_runs
+                SET status='cancelled', ended_at=%s, error_text='user_stop'
+                WHERE run_id=%s AND status='queued' RETURNING run_id""", (utc_now_iso(), run_id))
+            if stopped:
+                append_general_run_event(conn, run_id, event_type='run_progress',
+                                         status='cancelled', label='已取消', detail='user_stop')
+            conn.commit()
+        current = fetch_one(conn, "SELECT status, cancel_requested_at FROM general_runs WHERE run_id=%s", (run_id,)) or row or {}
+        return {'run_id': run_id, 'runner_scope': 'general',
+                'status': current.get('status'), 'cancel_requested': bool(current.get('cancel_requested_at'))}
 
     review_row = _ensure_case_skill_run_access(
         conn,

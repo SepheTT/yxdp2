@@ -40,6 +40,10 @@ from app.services.external_operation_skill_tools import (
     resolve_eligible_version_bindings,
     resolve_external_write_test_mode,
 )
+from app.services.general_run_lifecycle_service import (
+    GeneralRunCancelled, check_general_run_control, mark_run_terminal,
+    run_heartbeat_sync, with_general_run_heartbeat,
+)
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
 from app.services.knowledge_source_projection_service import (
     ACCESS_STATUS_EMPTY,
@@ -495,15 +499,20 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
             managed_conn.commit()
             return cleaned
 
-    cutoff_iso = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).isoformat()
+    current_time = datetime.now(timezone.utc)
+    cutoff_iso = (current_time - timedelta(hours=max_age_hours)).isoformat()
+    heartbeat_seconds = get_settings().general_run_stale_heartbeat_seconds
+    heartbeat_cutoff = (current_time - timedelta(seconds=heartbeat_seconds)).isoformat()
     stale_rows = fetch_all(
         conn,
         """SELECT run_id, status, scheduled_task_id, started_at, inputs_json, last_heartbeat_at,
                   COALESCE(started_at, created_at) AS activity_at
            FROM general_runs
            WHERE status IN ('queued', 'running')
-             AND COALESCE(started_at, created_at) < %s""",
-        (cutoff_iso,),
+             AND ((CASE WHEN status='running' THEN COALESCE(last_heartbeat_at, started_at::timestamptz, created_at::timestamptz) END < %s::timestamptz)
+                  OR ((status='queued' OR inputs_json LIKE '%%"_batch_check"%%' OR inputs_json LIKE '%%"_table_review"%%')
+                      AND COALESCE(started_at, created_at) < %s))""",
+        (heartbeat_cutoff, cutoff_iso),
     )
     if not stale_rows:
         return 0
@@ -518,17 +527,21 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
         run_id = str(row.get("run_id") or "").strip()
         if not run_id:
             continue
-        reason = f"stale general run auto-recovered after {max_age_hours}h timeout"
-        execute(
+        reason = "服务重启或进程中断，运行已终止，可重新运行"
+        won = fetch_one(
             conn,
             """UPDATE general_runs
-               SET status = 'failed',
-                   error_text = COALESCE(error_text, %s),
-                   ended_at = %s,
-                   error_stage = COALESCE(error_stage, 'startup_recovery')
-               WHERE run_id = %s""",
-            (reason[:500], now, run_id),
+               SET status = 'failed', error_text = %s, ended_at = %s,
+                   error_stage = %s
+               WHERE run_id = %s AND status = %s
+                 AND ((CASE WHEN status='running' THEN COALESCE(last_heartbeat_at, started_at::timestamptz, created_at::timestamptz) END < %s::timestamptz)
+                      OR ((status='queued' OR inputs_json LIKE '%%"_batch_check"%%' OR inputs_json LIKE '%%"_table_review"%%')
+                          AND COALESCE(started_at, created_at) < %s))
+               RETURNING run_id""",
+            (reason, now, reason, run_id, row['status'], heartbeat_cutoff, cutoff_iso),
         )
+        if not won:
+            continue
         scheduled_task_id = str(row.get("scheduled_task_id") or "").strip()
         if scheduled_task_id:
             execute(
@@ -552,7 +565,7 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
             status="error",
             label="运行已过期",
             detail=reason,
-            payload={"error_stage": "startup_recovery", "max_age_hours": max_age_hours},
+            payload={"error_stage": reason, "reason_code": "heartbeat_timeout", "heartbeat_timeout_seconds": heartbeat_seconds},
         )
         logger.warning("Janitor marked stale general run as failed: %s", run_id)
         cleaned += 1
@@ -1896,6 +1909,8 @@ def run_skill_sync(
         conn.commit()
 
     start_ts = time.monotonic()
+    heartbeat = run_heartbeat_sync(run_id)
+    heartbeat.__enter__()
     try:
         if runtime_mode == "workflow":
             workflow_definition = (
@@ -2038,7 +2053,8 @@ def run_skill_sync(
 
         from app.services.common_result_exit_service import submit_result
         result = submit_result(result, version=version, original_input=input_text, run_id=run_id)
-        _validate_general_authoring_result_contract(version, result)
+        if result.get('status') != 'cancelled':
+            _validate_general_authoring_result_contract(version, result)
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         ended_at = utc_now_iso()
 
@@ -2280,6 +2296,10 @@ def run_skill_sync(
     except _RecordedRunError:
         raise
     except Exception as exc:
+        if isinstance(exc, GeneralRunCancelled) or (isinstance(exc, ValueError) and str(exc) == 'CANCELLED'):
+            conn.rollback()
+            mark_run_terminal(run_id, 'cancelled', 'user_stop')
+            return {'run_id': run_id, 'status': 'cancelled', 'output': '', 'artifacts': [], 'warnings': []}
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         quota_error = find_quota_error(exc)
         if quota_error is not None: exc = quota_error
@@ -2336,6 +2356,9 @@ def run_skill_sync(
             logger.exception("Failed to record sync run failure for %s", run_id)
         setattr(exc, "run_id", run_id)
         raise
+
+    finally:
+        heartbeat.__exit__(None, None, None)
 
 
 def _sanitize_artifacts(artifacts: list[dict]) -> list[dict]:
@@ -4062,7 +4085,7 @@ def _finalize_default_result(
     from app.services.tool_runtime.kb_citation_audit import audit_kb_citations
     visible_audit = audit_kb_citations(output, [{"status": "success", "results": [
         {"doc_title": r.document_name, "page_no": r.page_no} for r in receipt_registry.receipts]}]
-        if receipt_registry is not None else [])
+        if receipt_registry is not None else [], registry=receipt_registry)
     result["output"] = visible_audit.new_text
     result["warnings"] = [*result["warnings"], *visible_audit.warnings]
     if not output.strip():
@@ -4573,6 +4596,7 @@ def _call_llm_with_tools(
     raise last_error if last_error is not None else RuntimeError("LLM request failed without response")
 
 
+@with_general_run_heartbeat
 def _execute_default(
     version: dict,
     input_text: str,
@@ -4590,6 +4614,7 @@ def _execute_default(
     execution_check: Any | None = None,
 ) -> dict:
     """Execute default prompt-based LLM call with an optional runtime tool loop."""
+    check_general_run_control(run_id)
     if execution_check is not None: execution_check()
     from app.services.evidence_floor_service import evidence_prompt, original_records
     evidence_input = original_records(input_text)
@@ -4621,6 +4646,7 @@ def _execute_default(
                 "general_run_id": run_id,
             },
         )
+        check_general_run_control(run_id)
         if execution_check is not None: execution_check()
         return _finalize_default_result(
             output,
@@ -4685,6 +4711,7 @@ def _execute_default(
     _emit_progress("开始执行", "正在分析任务...")
 
     for _round in range(_DEFAULT_MAX_TOOL_ROUNDS):
+        check_general_run_control(run_id)
         if execution_check is not None: execution_check()
         stop_reason = loop_budget.stop_reason(messages, tools, llm_kwargs) or "max_rounds"
         if stop_reason != "max_rounds":
@@ -4693,6 +4720,7 @@ def _execute_default(
         try:
             with loop_budget.activate():
                 response = _call_llm_with_tools(messages, tools, **llm_kwargs)
+            check_general_run_control(run_id)
             if execution_check is not None: execution_check()
             # Keep the same boundary active when tests or future callers mock
             # the provider wrapper and return an unvalidated response.
@@ -4807,6 +4835,7 @@ def _execute_default(
 
         parsed_tool_args = response.get("parsed_tool_args") or []
         for tool_call, tool_args in zip(tool_calls, parsed_tool_args):
+            check_general_run_control(run_id)
             if execution_check is not None: execution_check()
             function = tool_call.get("function", {})
             tool_name = function.get("name", "")
@@ -4869,9 +4898,11 @@ def _execute_default(
             )
 
     _emit_progress("正在收尾", "工具预算已耗尽，基于已检索资料生成答复")
+    check_general_run_control(run_id)
     if execution_check is not None: execution_check()
     closing = loop_budget.finalize(messages, call_model=_call_llm_with_tools,
                                    kwargs=llm_kwargs, reason=stop_reason)
+    check_general_run_control(run_id)
     if execution_check is not None: execution_check()
     result = _finalize_default_result(
         closing["output"],
@@ -4999,6 +5030,7 @@ def _build_tool_runtime_audit_source_context(
     return context or None
 
 
+@with_general_run_heartbeat
 def _execute_deep_agent(
     run_id: str,
     version: dict,
@@ -5028,6 +5060,15 @@ def _execute_deep_agent(
     only gates the external-write sample option; the executor re-reads it from
     `general_runs` anyway, so a wrong value here cannot enable a fake write.
     """
+    original_progress_callback = progress_callback
+
+    def heartbeat_progress(event):
+        from app.services.general_run_lifecycle_service import _update_heartbeat_sync
+        _update_heartbeat_sync(run_id)
+        if original_progress_callback is not None:
+            original_progress_callback(event)
+
+    progress_callback = heartbeat_progress
     original_run_input = input_text
     import json as json_mod
     from app.services.general_agent_runtime_service import run_deep_agent
@@ -5272,7 +5313,7 @@ def _execute_deep_agent(
 def _run_task(run_id: str, payload: dict, version: dict) -> None:
     """Execute a general task in a background thread with an independent DB connection."""
     try:
-        with get_conn() as conn:
+        with get_conn() as conn, run_heartbeat_sync(run_id):
             now = utc_now_iso()
             started = fetch_one(
                 conn,
@@ -5557,7 +5598,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
 
             from app.services.common_result_exit_service import submit_result
             result = submit_result(result, version=version, original_input=user_message, run_id=run_id)
-            _validate_general_authoring_result_contract(version, result)
+            if result.get('status') != 'cancelled':
+                _validate_general_authoring_result_contract(version, result)
             duration_ms = int((time.monotonic() - start_ts) * 1000)
             ended_at = utc_now_iso()
 
@@ -5566,9 +5608,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             warnings.extend(runtime_file_warnings)
             workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
             final_status = _runtime_result_terminal_status(result)
-            if result.get('batch_check_active') is True or result.get('table_review_active') is True:
-                stop = fetch_one(conn, 'SELECT cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
-                final_status = _runtime_result_terminal_status(result, cancel_requested=bool((stop or {}).get('cancel_requested_at')))
+            stop = fetch_one(conn, 'SELECT cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
+            final_status = _runtime_result_terminal_status(result, cancel_requested=bool((stop or {}).get('cancel_requested_at')))
             # A4b: ECL write-back gated on the runtime's explicit active flag.
             ecl_active = result.get("evidence_convergence_active") is True
             structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
@@ -5670,6 +5711,9 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 )
             return
     except Exception as exc:
+        if isinstance(exc, GeneralRunCancelled) or (isinstance(exc, ValueError) and str(exc) == 'CANCELLED'):
+            mark_run_terminal(run_id, 'cancelled', 'user_stop')
+            return
         logger.exception("General task %s failed", run_id)
         partial_trace = getattr(exc, "partial_trace", None)
         from app.services.common_result_exit_service import submit_result

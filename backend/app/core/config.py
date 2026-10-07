@@ -272,6 +272,7 @@ class Settings:
     nl_authoring_alert_renotify_after_hours: int
     general_authoring_turn_budget_seconds: float
     review_run_stale_running_minutes: int
+    general_run_stale_heartbeat_seconds: float
     review_run_stale_enqueue_minutes: int
     feature_linearrag: bool
     feature_kb_flex_binding: bool
@@ -926,6 +927,7 @@ def _get_settings_cached() -> Settings:
             "GENERAL_AUTHORING_TURN_BUDGET_SECONDS", 240.0, minimum=1.0,
         ),
         review_run_stale_running_minutes=int(os.getenv("REVIEW_RUN_STALE_RUNNING_MINUTES", "40")),
+        general_run_stale_heartbeat_seconds=_bounded_float_env("GENERAL_RUN_STALE_HEARTBEAT_SECONDS", 600, minimum=60),
         review_run_stale_enqueue_minutes=int(os.getenv("REVIEW_RUN_STALE_ENQUEUE_MINUTES", "5")),
         feature_linearrag=os.getenv("FEATURE_LINEARRAG", "false").lower() in {"1", "true", "yes", "on"},
         # Default true (exception to OFF convention): legacy binding endpoint is flag-gated, OFF would regress existing flows

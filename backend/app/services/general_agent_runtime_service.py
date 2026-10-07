@@ -4,6 +4,8 @@ Orchestrates: bound file resolution → sandbox staging → agent execution → 
 """
 from __future__ import annotations
 
+from app.services.general_run_lifecycle_service import GeneralRunCancelled, check_general_run_control
+
 from app.services.document_figure_text_access import exclude_figure_text_sql
 
 import json as _json
@@ -1232,6 +1234,7 @@ def run_deep_agent(
                 return True
 
             while iteration < SAFETY_CAP:
+                check_general_run_control(run_id)
                 iteration += 1
                 step_start = time.monotonic()
 
@@ -1803,6 +1806,8 @@ def run_deep_agent(
                 rejected=completion_rejected,
             )
 
+    except GeneralRunCancelled:
+        raise
     except DeepAgentError:
         raise
     except Exception as exc:

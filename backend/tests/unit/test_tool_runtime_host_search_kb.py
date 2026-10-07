@@ -165,9 +165,29 @@ class TestToolRuntimeHostSearchKb(unittest.TestCase):
                     "results": [{"doc_title": "PPI指南", "page_no": 3}],
                 },
                 {"query": "missing", "status": "empty", "total": 0},
-                {"query": "boom", "status": "error", "error": "search_error"},
+                {"query": "boom", "status": "error", "error": "检索失败: boom"},
             ],
         )
+
+    def test_retrieval_failure_reason_and_code_survive_audit_and_access_projection(self):
+        from app.services.tool_runtime.search_skill_kb_tool import _record_kb_search_audit
+        from app.services.tool_runtime.kb_citation_audit import record_kb_search_accesses, audit_kb_citations
+        from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
+        for code, message in (('retrieval_deadline_exceeded', '知识库检索超时'),
+                              ('retrieval_exception', '检索失败: ValueError: invalid vector'),
+                              ('search_limit_reached', '本轮知识库检索已达到 1 次上限')):
+            with self.subTest(code=code):
+                ctx = SimpleNamespace(kb_search_audit=[])
+                _record_kb_search_audit({'query': 'q'}, {'ok': False, 'error': message,
+                                       'error_code': code}, ctx)
+                self.assertEqual(ctx.kb_search_audit[0]['error'], message)
+                self.assertEqual(ctx.kb_search_audit[0]['error_code'], code)
+                registry = HostReceiptRegistry(request_id='request', run_id='run', scope=SCOPE_SKILL_KB)
+                record_kb_search_accesses(registry, ctx.kb_search_audit)
+                self.assertEqual(registry.accesses[0]['detail'], message)
+                trace = audit_kb_citations('', ctx.kb_search_audit).trace_step
+                self.assertEqual(trace['search_errors'][0]['error'], message)
+                self.assertEqual(trace['search_errors'][0]['error_code'], code)
 
 
 if __name__ == "__main__":
