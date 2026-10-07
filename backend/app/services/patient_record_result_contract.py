@@ -7,7 +7,7 @@ from functools import lru_cache
 from fastapi import HTTPException
 from app.services import patient_record_qa_evidence as evidence
 from app.services import patient_record_run_context as contexts
-from app.services.knowledge_source_projection_service import SCOPE_SKILL_KB
+from app.services.knowledge_source_projection_service import SCOPE_SKILL_KB, extract_source_markers
 
 CLINICAL_STATUS = 'pending_pharmacist_review'
 ISSUE_FIELDS = ('problem', 'trigger', 'reasoning', 'recommendation')
@@ -357,6 +357,41 @@ def _issue_text(text, fact_ids, basis_refs):
     # Unclosed, stray, unknown or whitespace-bearing placeholders fail closed.
     residue = TOKEN.sub('', text)
     return '{' not in residue and '}' not in residue
+
+
+def _normalize_issue_references(issue, path, audit):
+    """Translate reference spelling only; all claims still pass _delivered_basis.
+
+    Limited to skill-defined record reports. Never infer refs from titles/quotes
+    or repair unknown placeholders, and never mutate the model's draft.
+    """
+    text_by_field = {field: issue[field] for field in ISSUE_FIELDS}
+    issue = deepcopy(issue)
+    claims = issue['basis_refs']
+    known = {c.get('source_ref') for c in claims if isinstance(c, dict) and isinstance(c.get('source_ref'), str)}
+    for field in ISSUE_FIELDS:
+        text = issue[field]
+        if not isinstance(text, str):
+            continue
+        clean, markers = extract_source_markers(text)
+        for ref in markers:
+            if ref not in known:
+                claims.append({'source_ref': ref})
+                known.add(ref)
+        issue[field] = clean
+    def split_basis(match):
+        refs = [ref.strip() for ref in match[1].split(',')]
+        if not all(ref in known and TOKEN.fullmatch('{basis:' + ref + '}') for ref in refs):
+            return match[0]
+        return ' '.join('{basis:' + ref + '}' for ref in refs)
+    for field in ISSUE_FIELDS:
+        if not isinstance(issue[field], str):
+            continue
+        issue[field] = re.sub(r'\{basis:([^{}]+,[^{}]+)\}', split_basis, issue[field])
+        if issue[field] != text_by_field[field]:
+            audit.setdefault('reference_normalizations', []).append({'path': path + '.' + field,
+                'action': 'structured_basis_refs'})
+    return issue
 
 
 def _check_prose(issue, facts, refs, matcher, names, computed=()):
@@ -832,6 +867,8 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                     detail=f'问题 I{index+1} 格式不合格，已移除，需人工复核；原内容：' + str(issue.get('problem', '') if isinstance(issue, dict) else issue)))
                 continue
             path = f'issues[{index}]'
+            if getattr(model_delivery, 'skill_defined_scope', False):
+                issue = _normalize_issue_references(issue, path, audit)
             claims = issue['basis_refs']
             refs, reasons, basis_rejections = [], [], []
             for claim in claims:
