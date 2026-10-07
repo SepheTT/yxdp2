@@ -27,6 +27,19 @@ function test(name: string, fn: () => void) {
   }
 }
 
+test("new policy inherits host budgets and old explicit limits round-trip", () => {
+  const draft = createEmptyEditorDraft();
+  const policy = JSON.parse(draft.agent_policy_text || "{}");
+  assert.equal(policy.max_steps, undefined);
+  assert.equal(policy.timeout_seconds, undefined);
+  const legacy = versionToEditorDraft({
+    skill_version_id: "legacy", skill_id: "s", runtime_mode: "deep_agent",
+    execution_protocol: "tool_runtime_v1", agent_policy_json: JSON.stringify({max_steps:10, timeout_seconds:120}),
+  } as SkillVersion);
+  const payload = editorDraftToPayload(legacy);
+  assert.deepEqual(payload.agent_policy, {max_steps:10, timeout_seconds:120});
+});
+
 const baseVersion: SkillVersion = {
   skill_version_id: "v1",
   skill_id: "s1",

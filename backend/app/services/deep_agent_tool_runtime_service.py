@@ -1697,7 +1697,8 @@ def _append_generic_kb_marker_prompt(
     # Structured rows carry refs in basis objects. Prose marker instructions
     # would put private markers into JSON cells and the exported workbook.
     if table_contract(version_meta):
-        return prompt
+        from app.services.structured_table_result_service import TABLE_BASIS_PROMPT
+        return prompt if TABLE_BASIS_PROMPT in prompt else f"{str(prompt or '').rstrip()}\n\n{TABLE_BASIS_PROMPT}"
     if dispatch_ctx.knowledge_receipt_registry is None:
         return prompt
     if not {'search_skill_kb', 'read_skill_kb_section'}.intersection(_tool_names_from_schemas(tool_schemas)):
@@ -1857,7 +1858,7 @@ def _build_tool_runtime_prompt(
             '下一行写 原文：“检索返回的原文片段”。原文不得改写，文件名与页码不得猜测。\n'
             '- 工具返回 source_ref 时，保留文字引用标记 [[source:<source_ref>]]，原样复制；'
             '标记不能替代上述文件名、页码和原文。缺少原文写“资料未提及，需人工核实”，不作无依据判断。\n'
-            if 'search_skill_kb' in _tool_names_from_schemas(tool_schemas) else ''
+            if not table_contract(version_meta) and {'search_skill_kb', 'read_skill_kb_section'}.intersection(_tool_names_from_schemas(tool_schemas)) else ''
         )
         return (
             f"{base_prompt}\n\n## 执行协议\n"
@@ -5382,6 +5383,13 @@ def run_tool_runtime_agent(
                     source_required=(False if _is_default_agent_chat_substrate(version_meta) or sandbox_available
                         else True if bound_files or 'search_skill_kb' in _tool_names_from_schemas(tool_schemas)
                         else None))
+            if table_contract(version_meta) and floor_result.get('output_object') is not None:
+                progress = list(dispatch_ctx.kb_read_progress.values())
+                if progress:
+                    floor_result['output_object']['reading_progress'] = progress
+                    floor_result['output'] = json.dumps(floor_result['output_object'], ensure_ascii=False)
+                    floor_result.setdefault('trace', {})['reading_progress'] = progress
+                    warnings.extend(p['notice'] for p in progress if not p['complete'])
             output_text = floor_result["output"]
             warnings.extend(floor_result["warnings"])
             if table_contract(version_meta) and dispatch_ctx.knowledge_receipt_registry is not None:
@@ -6044,6 +6052,8 @@ def run_tool_runtime_agent(
             result["trace"][PRIVATE_KEY] = patient_report[PRIVATE_KEY]
     if "floor_result" in locals() and floor_result.get("evidence_floor_active"):
         result["trace"]["evidence_floor"] = floor_result["trace"]["evidence_floor"]
+        if floor_result["trace"].get("reading_progress"):
+            result["trace"]["reading_progress"] = floor_result["trace"]["reading_progress"]
         result["trace"].setdefault("knowledge_grounding_audit", {}).update(
             floor_result["trace"].get("knowledge_grounding_audit", {}))
         result["evidence_floor_active"] = True

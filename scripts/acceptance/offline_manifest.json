@@ -60,7 +60,8 @@
     "tests.unit.test_table_authoring_draft"
   ],
   "绑定文档整理与章节续读": [
-    "tests.unit.test_document_organize_route"
+    "tests.unit.test_document_organize_route",
+    "tests.unit.test_organize_steps_basis"
   ],
   "运行心跳不阻塞运行": [
     "tests.unit.test_heartbeat_skip_locked"
