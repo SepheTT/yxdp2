@@ -35,7 +35,54 @@ def _same_document(cited, delivered, canonical):
                         or typography(a) == typography(b))
 
 
-def record_basis(obj, text):
+def record_basis(obj, text, *, rejected=None):
+    # Explicit object quotes are whole claims: a real drug name must never
+    # rescue a fabricated dose or another object's text later in that quote.
+    claims = []
+    for line in text.splitlines():
+        if '审核对象原文' in line:
+            claim_text = line.split('审核对象原文', 1)[1]
+            quoted = re.findall(r'[“「"\']([^”」"\'\n]+)[”」"\']', claim_text)
+            if not quoted:
+                unquoted = re.match(r'^\s*[:：]\s*(.+)', claim_text)
+                # Without quote marks, ordinary field descriptions (e.g.
+                # "原剂量80mg") retain the existing labelled-fact semantics.
+                if unquoted and re.search(r'…|\.{3,}', unquoted.group(1)):
+                    quoted = [unquoted.group(1)]
+            claims.extend(quoted)
+    if claims:
+        basis = []
+        for quote in claims:
+            matches = []
+            for row in obj.get('rows', []):
+                # A frozen row can expose drug/dose/frequency as separate cells.
+                fields = row['fields']
+                for column, value in fields.items():
+                    if _quote_supported(quote, value):
+                        matches.append(dict(kind='record', row=row['row'], column_name=column,
+                                            value=value, quote=quote))
+                for raw_row in ('，'.join(str(v) for v in fields.values()),
+                                '；'.join(f'{k}：{v}' for k, v in fields.items())):
+                    if not matches and _quote_supported(quote, raw_row):
+                        matches.append(dict(kind='record', row=row['row'], column_name='原文',
+                                            value=raw_row, quote=quote))
+            if not matches:
+                # Only original_records creates these host input scopes; it
+                # keeps nested objects separate rather than joining flat rows.
+                for passage in obj.get('passages', []):
+                    if _quote_supported(quote, passage):
+                        first = _quote_parts(quote)[0]
+                        row = next((r['row'] for r in obj.get('rows', []) if _quote_supported(
+                            first, '，'.join(f'{k}：{v}' for k, v in r['fields'].items()))),
+                            next((r['row'] for r in obj.get('rows', [])), 1))
+                        matches.append(dict(kind='record', row=row, column_name='审核对象原文',
+                                            value=passage, quote=quote))
+            if not matches:
+                if rejected is not None:
+                    rejected.append({'reason': 'record_quote_not_in_input'})
+                return []
+            basis.extend(matches)
+        return basis
     # External evidence and the check heading cannot masquerade as input facts.
     lines = []
     for line in text.splitlines():
@@ -94,28 +141,43 @@ def _unavailable(prefix, suffix):
 _SUPERSCRIPT = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹⁻₀₁₂₃₄₅₆₇₈₉', '0123456789-0123456789')
 
 
-def _quote_supported(quote, excerpt):
+def _quote_spans(quote, excerpt, *, exact_only=False):
     """A quote is supported when it is (nearly) verbatim delivered text.
 
-    Exact containment after typography normalisation, or >=90% of the quote's
-    characters found in order in one delivered excerpt with every number of
-    the quote present in that excerpt. Enumerators, punctuation and
-    sub/superscript styling may differ; doses, pages and other numbers may not.
+    Each ellipsis-delimited part must match after the preceding part: exact
+    containment after typography normalisation, or >=90% of its characters
+    with every number present in its matched span. Short parts are exact only.
+    Enumerators and sub/superscript styling may differ; doses may not.
     """
-    q = _passage_text(str(quote).translate(_SUPERSCRIPT))
     e = _passage_text(str(excerpt).translate(_SUPERSCRIPT))
-    if not q:
-        return False
-    if q in e:
-        return True
-    if len(q) < 10:
-        return False
-    numbers = re.findall(r'\d+(?:\.\d+)?', q)
-    excerpt_numbers = set(re.findall(r'\d+(?:\.\d+)?', e))
-    if any(n not in excerpt_numbers for n in numbers):
-        return False
-    blocks = SequenceMatcher(None, q, e, autojunk=False).get_matching_blocks()
-    return sum(b.size for b in blocks) / len(q) >= 0.9
+    parts = _quote_parts(str(quote))
+    spans, cursor = [], 0
+    for part in parts:
+        q = _passage_text(part.translate(_SUPERSCRIPT))
+        if not q:
+            return []
+        start = e.find(q, cursor)
+        if start >= 0:
+            end = start + len(q)
+        else:
+            if exact_only or len(q) < 10:
+                return []
+            blocks = [b for b in SequenceMatcher(None, q, e[cursor:], autojunk=False).get_matching_blocks() if b.size]
+            if not blocks or sum(b.size for b in blocks) / len(q) < 0.9:
+                return []
+            start, end = cursor + blocks[0].b, cursor + blocks[-1].b + blocks[-1].size
+            numbers = re.findall(r'\d+(?:\.\d+)?', q)
+            excerpt_numbers = set(re.findall(r'\d+(?:\.\d+)?', e[start:end]))
+            if any(n not in excerpt_numbers for n in numbers):
+                return []
+        spans.append((start, end))
+        cursor = end
+    return spans
+
+
+def _quote_supported(quote, excerpt):
+    """Every ellipsis-delimited part must match in order in one original."""
+    return bool(_quote_spans(quote, excerpt))
 
 
 def _quote_parts(quote):
@@ -131,7 +193,6 @@ def delivered_quote_basis(quote, source, read_windows=()):
     units. Windows retain actual returned spans, including long/re-read text
     that the display registry's bounded, idempotent excerpt cannot represent.
     """
-    q = _passage_text(quote.translate(_SUPERSCRIPT))
     for window in read_windows:
         for index, item in enumerate(window):
             if item['source_ref'] != source['source_ref']:
@@ -142,12 +203,12 @@ def delivered_quote_basis(quote, source, read_windows=()):
                     break
                 contiguous.append(next_item)
             texts = [_passage_text(s['excerpt'].translate(_SUPERSCRIPT)) for s in contiguous]
-            start = ''.join(texts).find(q) if q else -1
-            if start < 0 or start >= len(texts[0]):
+            spans = _quote_spans(quote, ''.join(texts), exact_only=True)
+            if not spans or spans[0][0] >= len(texts[0]):
                 continue
-            end, offset, used = start+len(q), 0, []
+            offset, used = 0, []
             for s, text in zip(contiguous, texts):
-                if offset < end and offset+len(text) > start:
+                if any(offset < end and offset+len(text) > start for start, end in spans):
                     used.append(s)
                 offset += len(text)
             return [(s, quote if len(used) == 1 else s['excerpt']) for s in used]
@@ -190,13 +251,13 @@ def child_basis(text, sources, child_run_id, *, read_windows=()):
 
     def bind(candidates, quotes=()):
         for quote in quotes:
-            parts = _quote_parts(quote)
-            matches = [s for s in candidates if parts and all(
-                delivered_quote_basis(part, s, read_windows) for part in parts)]
+            matches = [bound for s in candidates
+                       if (bound := delivered_quote_basis(quote, s, read_windows))]
             if not matches:
                 rejected.append({'reason': 'child_quote_not_delivered'})
-            for source in matches:
-                selected[source['source_ref']] = (source, quote)
+            for bound in matches:
+                for source, supported_quote in bound:
+                    selected[source['source_ref']] = (source, supported_quote)
         if not quotes:
             for source in candidates:
                 selected[source['source_ref']] = (source, source['excerpt'])
