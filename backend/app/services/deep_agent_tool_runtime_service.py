@@ -3545,6 +3545,7 @@ def run_tool_runtime_agent(
     run_tool_context: RunToolContext | None = None,
     host_conn: Any | None = None,
     external_write_test_mode: str = "real",
+    evidence_input: Any = None,
 ) -> dict:
     """Run imported bundle skills with structured tool-calling in the sandbox.
 
@@ -3567,7 +3568,19 @@ def run_tool_runtime_agent(
         else {}
     )
 
+    from app.services.evidence_floor_service import original_records
+    original_input_records = original_records(user_input if evidence_input is None else evidence_input)
     input_dir = stage_input_files(run_id, bound_files, runtime_files=runtime_files)
+    # Staging sets _staged_name after an actual successful copy. Bound templates
+    # and carried-over generated artifacts cannot become current-object evidence.
+    original_paths = set()
+    for file in runtime_files or []:
+        staged = file.get("_staged_name")
+        if staged and not file.get("_carry_over") and not file.get("_stage_error"):
+            name = Path(staged).name
+            original_paths.add("/input/" + name)
+            if name.lower().endswith(".pdf"):
+                original_paths.add("/input/" + Path(name).stem + ".parsed.txt")
     run_staged_dir = Path(settings.sandbox_staged_dir) / run_id
     output_dir = run_staged_dir / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -3847,8 +3860,9 @@ def run_tool_runtime_agent(
                 )
                 trace_steps.extend(material_steps)
 
+            from app.services.evidence_floor_service import evidence_prompt
             messages: list[dict[str, Any]] = [
-                {"role": "system", "content": prompt},
+                {"role": "system", "content": prompt + evidence_prompt(version_meta)},
                 {"role": "user", "content": user_input},
             ]
             output_text = patient_report["output"] if patient_report else ""
@@ -4877,6 +4891,9 @@ def run_tool_runtime_agent(
                     try:
                         dispatch_result = runtime_tool_set.dispatch(tool_name, tool_args)
                         tool_payload = dispatch_result.payload
+                        if (tool_name == "read_file" and str(tool_args.get("path") or "") in original_paths
+                                and tool_payload.get("ok") is True and tool_payload.get("content")):
+                            original_input_records["rows"].extend(original_records(tool_payload["content"])["rows"])
                         if tool_payload.get("terminal") and terminal_result_payload is None:
                             terminal_result_payload = dict(tool_payload)
                         _record_child_observation(tool_payload)
@@ -5190,6 +5207,16 @@ def run_tool_runtime_agent(
                 if patient_report["status"] == "failed":
                     terminal_status = "failed"
                     terminal_error = patient_report["error"]
+            from app.services.evidence_floor_service import apply_evidence_floor
+            # Encounter reports already bind each issue to host facts/source receipts.
+            # Their rendered prose deliberately omits internal receipt markers.
+            floor_result = {"output": output_text, "warnings": []}
+            if not patient_report_bound:
+                floor_result = apply_evidence_floor(floor_result,
+                    version=version_meta, original_input=original_input_records,
+                    registry=dispatch_ctx.knowledge_receipt_registry, run_id=run_id)
+            output_text = floor_result["output"]
+            warnings.extend(floor_result["warnings"])
             if not patient_report_bound and _is_default_agent_chat_substrate(version_meta):
                 registry = dispatch_ctx.knowledge_receipt_registry
                 marker_grounding = None
@@ -5837,4 +5864,11 @@ def run_tool_runtime_agent(
         from app.services.material_blocks.supplements import PRIVATE_KEY
         if PRIVATE_KEY in patient_report:
             result["trace"][PRIVATE_KEY] = patient_report[PRIVATE_KEY]
+    if "floor_result" in locals() and floor_result.get("evidence_floor_active"):
+        result["trace"]["evidence_floor"] = floor_result["trace"]["evidence_floor"]
+        result["trace"].setdefault("knowledge_grounding_audit", {}).update(
+            floor_result["trace"].get("knowledge_grounding_audit", {}))
+        result["evidence_floor_active"] = True
+        if not result.get("output_object"):
+            result["output_object"] = floor_result["output_object"]
     return result

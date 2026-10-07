@@ -29,6 +29,12 @@ def _mock_member():
     )
 
 
+class _RunId(str):
+    @property
+    def hex(self):
+        return "0" * 32
+
+
 class TestResolvePublicRunTarget(unittest.TestCase):
     def test_private_skill_hidden_from_non_owner(self):
         conn = MagicMock()
@@ -239,7 +245,7 @@ class TestStreamSkillRun(unittest.TestCase):
     )
     @patch("app.services.general_task_service._build_file_role_context", return_value={})
     @patch("app.services.skill_run_service.execute")
-    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-stream-scope")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value=_RunId("run-stream-scope"))
     def test_stream_skill_run_freezes_kb_scope_for_gateway_authorization(
         self,
         _mock_uuid,
@@ -275,7 +281,7 @@ class TestStreamSkillRun(unittest.TestCase):
         self.assertEqual(inputs_snapshot["options"]["kb_scope"], options["kb_scope"])
 
     @patch("app.services.skill_run_service.execute")
-    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-should-not-exist")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value=_RunId("run-should-not-exist"))
     @patch("app.services.general_task_service.run_skill_sync")
     @patch("app.services.launch_input_validator.get_settings")
     def test_stream_skill_run_validates_launch_contract_before_audit(
@@ -332,7 +338,7 @@ class TestStreamSkillRun(unittest.TestCase):
     @patch("app.services.skill_run_service.get_conn")
     @patch("app.services.skill_run_service.execute")
     @patch("app.services.skill_run_service.utc_now_iso", return_value="2026-04-01T00:00:00Z")
-    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-stream-1")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value=_RunId("run-stream-1"))
     @patch("app.services.general_task_service.run_skill_sync")
     @patch("app.services.general_task_service._build_file_role_context", return_value={})
     def test_stream_skill_run_workflow_marks_run_success(
@@ -380,7 +386,7 @@ class TestStreamSkillRun(unittest.TestCase):
     @patch("app.services.skill_run_service.get_conn")
     @patch("app.services.skill_run_service.execute")
     @patch("app.services.skill_run_service.utc_now_iso", return_value="2026-04-01T00:00:00Z")
-    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-stream-1")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value=_RunId("run-stream-1"))
     @patch("app.services.general_task_service.run_skill_sync")
     @patch("app.services.general_task_service._build_file_role_context", return_value={})
     def test_stream_skill_run_workflow_preserves_lifecycle_error(
@@ -486,7 +492,7 @@ class TestAuthoringResultContractInStream(unittest.TestCase):
     @patch("app.services.skill_run_service.get_conn")
     @patch("app.services.skill_run_service.execute")
     @patch("app.services.skill_run_service.utc_now_iso", return_value="2026-04-01T00:00:00Z")
-    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-auth-1")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value=_RunId("run-auth-1"))
     @patch("app.services.general_task_service._build_skill_runtime_tools", return_value=([], {}, []))
     @patch("app.services.general_task_service._build_file_role_context", return_value={})
     def test_no_tools_invalid_output_fails_and_streams_nothing(
@@ -507,7 +513,7 @@ class TestAuthoringResultContractInStream(unittest.TestCase):
             yield SimpleNamespace(type="text", data='{"摘要": "x", ')
             yield SimpleNamespace(type="text", data='"决议": []}')
 
-        with patch("app.llm.chat_stream.stream_chat_completion", _fake_stream):
+        with patch("app.services.general_task_service._call_llm_raw", return_value='{"摘要": "x", "决议": []}'):
             run_id, chunks = self._run(self._authoring_version())
 
         self.assertEqual(run_id, "run-auth-1")
@@ -525,7 +531,7 @@ class TestAuthoringResultContractInStream(unittest.TestCase):
     @patch("app.services.skill_run_service.get_conn")
     @patch("app.services.skill_run_service.execute")
     @patch("app.services.skill_run_service.utc_now_iso", return_value="2026-04-01T00:00:00Z")
-    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-auth-2")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value=_RunId("run-auth-2"))
     @patch("app.services.general_task_service._build_skill_runtime_tools", return_value=([], {}, []))
     @patch("app.services.general_task_service._build_file_role_context", return_value={})
     def test_no_tools_valid_output_streams_after_validation(
@@ -546,14 +552,15 @@ class TestAuthoringResultContractInStream(unittest.TestCase):
             yield SimpleNamespace(type="text", data=valid[:20])
             yield SimpleNamespace(type="text", data=valid[20:])
 
-        with patch("app.llm.chat_stream.stream_chat_completion", _fake_stream):
+        with patch("app.services.general_task_service._call_llm_raw", return_value=valid):
             run_id, chunks = self._run(self._authoring_version())
 
         streamed = "".join(chunks)
         self.assertIn("summary", streamed)
         self.assertIn("action_items", streamed)
         self.assertTrue(any('"finishReason": "stop"' in chunk for chunk in chunks))
-        mock_update_success.assert_called_once_with("run-auth-2", None, runtime_mode="default")
+        mock_update_success.assert_called_once()
+        self.assertEqual(mock_update_success.call_args.args[1]["output"], valid)
         mock_update_failed.assert_not_called()
 
     @patch("app.services.skill_run_service._update_run_failed")
@@ -561,7 +568,7 @@ class TestAuthoringResultContractInStream(unittest.TestCase):
     @patch("app.services.skill_run_service.get_conn")
     @patch("app.services.skill_run_service.execute")
     @patch("app.services.skill_run_service.utc_now_iso", return_value="2026-04-01T00:00:00Z")
-    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-auth-3")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value=_RunId("run-auth-3"))
     @patch("app.services.general_task_service._execute_default")
     @patch("app.services.general_task_service._build_skill_runtime_tools")
     @patch("app.services.general_task_service._build_file_role_context", return_value={})
@@ -594,7 +601,7 @@ class TestAuthoringResultContractInStream(unittest.TestCase):
     @patch("app.services.skill_run_service.get_conn")
     @patch("app.services.skill_run_service.execute")
     @patch("app.services.skill_run_service.utc_now_iso", return_value="2026-04-01T00:00:00Z")
-    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-auth-4")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value=_RunId("run-auth-4"))
     @patch("app.services.skill_run_service._has_deep_agent_resources", return_value=True)
     @patch("app.services.general_agent_runtime_service.freeze_bound_files_snapshot", return_value={})
     @patch("app.services.general_agent_runtime_service.resolve_bound_files", return_value=[{"file_id": "f1"}])

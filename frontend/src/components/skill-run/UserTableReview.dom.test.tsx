@@ -42,6 +42,9 @@ void(async()=>{
   assert.match(summary.container.textContent || '',/原表第 2 行 · 价格/);
   assert.match(summary.container.textContent || '',/通用标准 第4页 · source-one/);
   assert.equal(summary.container.querySelector('blockquote p:nth-child(2)')?.textContent,'1');
+  assert.ok(summary.getByText('展开依据（2）'));
+  assert.match(summary.container.textContent || '',/资料原文/);
+  assert.match(summary.container.textContent || '',/审核对象原文/);
   assert.match(summary.container.textContent || '',/search_skill_kb/);
   assert.doesNotMatch(summary.container.textContent || '',/PPI/);
   assert.equal(summary.getByRole('link',{name:'child-run'}).getAttribute('href'),'/skill-runs/child-run');

@@ -1125,6 +1125,12 @@ def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, 
     if detail.get("output_object") is not None:
         analysis_result["output_object"] = detail.get("output_object")
     trace = detail.get("trace")
+    if isinstance(trace, dict) and trace.get("evidence_floor") is not None:
+        analysis_result["evidence_floor"] = trace["evidence_floor"]
+    elif isinstance(detail.get("output_object"), dict) and detail["output_object"].get("evidence_floor"):
+        analysis_result["evidence_floor"] = detail["output_object"]["evidence_floor"]
+    elif isinstance(detail.get("output_object"), dict) and detail["output_object"].get("schema_version") == "evidence_floor/v1":
+        analysis_result["evidence_floor"] = detail["output_object"]
     if isinstance(trace, dict) and trace.get("patient_record_report") is not None:
         analysis_result["patient_record_report"] = trace["patient_record_report"]
     if detail.get("output_file") is not None:

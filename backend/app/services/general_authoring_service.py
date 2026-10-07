@@ -726,7 +726,7 @@ def _validate_bundle_files(bundle_files: list[dict[str, Any]]) -> None:
 def _draft_skill_config(draft):
     spec = draft.get("skill_spec") or {}
     from app.services.material_blocks.templates import normalize_material_config
-    config = {k:spec[k] for k in ("template", "material_plan") if spec.get(k) is not None}
+    config = {k:spec[k] for k in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format") if spec.get(k)}
     config["external_operations"] = _draft_external_operations(draft)
     return normalize_material_config(config, _input_schema(spec.get("input_schema")),
         runtime_mode=spec.get("runtime_mode"), execution_protocol=spec.get("execution_protocol") or "")
@@ -981,7 +981,8 @@ def _v2_version_payload(draft: dict[str, Any], *, label: str, frozen: dict[str, 
         "logic_notes": draft.get("description"),
         "input_schema": projected["input_schema"],
         "output_schema": projected["output_schema"],
-        "skill_config": {},
+        "skill_config": {k: v for k, v in (draft.get("workflow_spec") or {}).items()
+                         if k in ("evidence_requirements", "conclusion_terms", "conclusion_format") and v},
         "authoring_meta": _authoring_meta(draft),
         "runtime_mode": "workflow",
         "runtime_adapter": "workflow",

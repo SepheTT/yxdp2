@@ -209,6 +209,9 @@ _SKILL_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
             "use_bound_references_when_relevant": {"type": "boolean"},
             "template": {"type":"object", "properties":{"id":_STRING,"version":{"type":"integer"},"variant":_STRING}, "required":["id","version"], "additionalProperties":False},
             "material_plan": {"type":"object"},
+            "evidence_requirements": {"type":"array", "items": _obj({"item":_STRING,"require":{"type":"string","enum":["record","source_text"]}}, ["item","require"])},
+            "conclusion_terms": {"type":"array", "items":_STRING},
+            "conclusion_format": _obj({"label":_STRING,"values":{"type":"array","items":_STRING}},["label","values"]),
             "tool_runtime_tools": {"type": "array", "items": _STRING},
             "evidence_required": {"type": "boolean", "description": "草稿是否要求引用外部指南、规范或说明书等可核实依据；需要时必须设为 true。"},
         },
@@ -1269,10 +1272,10 @@ class SkillCandidateTools:
         spec["runtime_mode"] = runtime_mode
         spec["evidence_required"] = args.get("evidence_required", False)
         spec["tool_runtime_tools"] = list(args.get("tool_runtime_tools") or [])
-        for key in ("template", "material_plan"):
+        for key in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format"):
             if key in args:
                 spec[key] = copy.deepcopy(args[key])
-            else:
+            elif key in ("template", "material_plan"):
                 spec.pop(key, None)
         input_schema = dict(args["input_schema"])
         input_schema["source"] = "prompt_editor"

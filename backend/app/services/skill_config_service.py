@@ -88,6 +88,9 @@ def normalize_skill_config(
     if strict and raw_config not in (None, {}) and not isinstance(raw_config, dict):
         raise ValueError("skill_config must be an object")
 
+    from app.services.evidence_floor_service import validate_evidence_config
+    validate_evidence_config(data)
+
     required_case_views = _dedupe_string_list(data.get("required_case_views"))
     invalid_case_views = [item for item in required_case_views if item not in ALLOWED_CASE_VIEWS]
     if strict and invalid_case_views:

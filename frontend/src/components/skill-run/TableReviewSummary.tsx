@@ -5,6 +5,8 @@ import { getTableReviewSummary, continueBatchCheck, cancelSkillRun, downloadTabl
 import { downloadBlob } from '@/lib/artifact-export';
 import { tableCountLabels, type TableSummary, type TableGroup } from './table-review-types';
 
+import { FindingEvidence } from './EvidenceFloorPanel';
+
 const costLabels: Record<string, string> = { logical_calls: '逻辑判断次数', http_attempts: 'HTTP尝试次数', prompt_tokens: '输入token', completion_tokens: '输出token', duration_ms: '耗时ms', model_duration_ms: '模型耗时ms', retrieval_duration_ms: '检索耗时ms' };
 
 function Groups({ title, groups }: { title: string; groups: TableGroup[] }) {
@@ -56,8 +58,7 @@ export function TableReviewSummary({ runId }: { runId: string }) {
         <p className="text-xs">尝试 {item.attempt} 次 · {Object.entries(item.cost).map(([k, v]) => `${costLabels[k] || k}: ${v ?? '未知'}`).join(' · ')}</p>
         {item.checks.map((c) => <article key={c.check_key} className="space-y-2 border-t py-3 text-sm">
           <p className="font-medium">{c.title || c.issue_type} · {c.verdict} · {c.assessability}</p><p className="whitespace-pre-wrap">理由：{c.reason}</p><p>建议动作：{c.recommendation}</p>
-          {c.gap_reasons.length ? <p>缺口：{c.gap_reasons.join('；')}</p> : null}
-          {c.basis.map((b, i) => <blockquote key={`${b.source_ref}-${i}`} className="whitespace-pre-wrap border-l-2 pl-3"><p>{b.document_name} 第{b.page_no}页</p><p>{b.quote}</p><p className="break-all text-xs text-muted-foreground">{b.document_id} · {b.source_ref}</p></blockquote>)}
+          <FindingEvidence finding={c} />
         </article>)}
       </details>)}
     </> : null}

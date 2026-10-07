@@ -159,6 +159,12 @@ class AuthoringExternalOperation(BaseModel):
     operation_id: str = Field(min_length=1, max_length=160)
 
 
+class EvidenceRequirement(BaseModel):
+    model_config = {"extra": "forbid"}
+    item: str = Field(min_length=1, max_length=120)
+    require: Literal["source_text", "record"] = "record"
+
+
 class SkillDraftSpec(BaseModel):
     model_config = {"extra": "forbid"}
 
@@ -167,6 +173,9 @@ class SkillDraftSpec(BaseModel):
     output_schema: AuthoringOutputSchema
     prompt_template: str | None = Field(default=None)
     knowledge_policy: KnowledgePolicy | None = None
+    evidence_requirements: list[EvidenceRequirement] = Field(default_factory=list, max_length=100)
+    conclusion_terms: list[str] = Field(default_factory=list, max_length=100)
+    conclusion_format: dict[str, Any] | None = None
     evidence_required: bool = Field(default=False, strict=True)
     system_prompt: str | None = Field(default=None)
     execution_protocol: Literal["code_block_v1", "tool_runtime_v1"] | None = None
@@ -196,6 +205,8 @@ class SkillDraftSpec(BaseModel):
         a draft; the host re-derives eligibility from the live rows at Apply, so
         a candidate that got past this could still never reach a live system.
         """
+        from app.services.evidence_floor_service import validate_evidence_config
+        validate_evidence_config(self.model_dump())
         if not self.external_operations:
             return self
         if self.runtime_mode == "deep_agent" and self.execution_protocol != "tool_runtime_v1":
@@ -536,6 +547,15 @@ class WorkflowV2DraftSpec(BaseModel):
 
     format: Literal["general_workflow_v2"] | None = None
     workflow_definition: dict[str, Any]
+    evidence_requirements: list[EvidenceRequirement] = Field(default_factory=list, max_length=100)
+    conclusion_terms: list[str] = Field(default_factory=list, max_length=100)
+    conclusion_format: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def validate_evidence(self):
+        from app.services.evidence_floor_service import validate_evidence_config
+        validate_evidence_config(self.model_dump())
+        return self
 
 
 class WorkflowV2ManualCandidate(BaseModel):
