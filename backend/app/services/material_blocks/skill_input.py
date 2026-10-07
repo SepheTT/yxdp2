@@ -96,8 +96,25 @@ class RecordSkillInput:
                 from app.services.material_blocks.label_catalog import freeze
                 freeze(conn, run_id, context['user_id'], list(self.delivery.expected.values()))
         self._install_tools()
+        from app.services.material_blocks.record_index import catalogue
+        self.index_snapshot = deepcopy(self.index_objects())
+        self.record_index = catalogue(self.index_snapshot)
+        # Receipt excerpts are host state. Sending them beside a narrowed text
+        # leaked the enclosing unread interval and duplicated the largest text.
+        for material in self.materials:
+            for original in material.get('originals', []) + material.get('items', []):
+                if isinstance(original.get('source'), dict) and isinstance(original.get('text'), str):
+                    original['source'].pop('excerpt', None)
         self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget,
-            reserve_tokens=min(12000, loop_budget.max_input // 4))
+            reserve_tokens=min(12000, loop_budget.max_input // 4),
+            extra=[dict(role='user', content=encoded(dict(record_index=self.record_index)))])
+        self.steps.append(dict(step='record_initial_input_composition',
+            prompt_chars=len(prompt), user_input_chars=len(user_input),
+            tool_schema_chars=len(encoded(tool_set.schemas)),
+            material_blocks=[dict(block_id=m['block_id'], chars=len(encoded(m))) for m in self.materials],
+            catalogue_chars=len(encoded(self.record_index)),
+            model_message_chars=len(self.message()['content']),
+            estimate_policy='ceil(serialized_request_chars * 0.5) + 512; provider usage is authoritative'))
         self.steps.append(dict(step='material_prefetch', execution_owner='python_skill_tool_loop',
             prepared_material_chars=len(self.message()['content']),
             resource_snapshot={k:context[k] for k in ('encounter_id', 'version_id', 'parse_run_id')},
@@ -175,6 +192,17 @@ class RecordSkillInput:
         args = dict(args)
         if name == 'patient_record_search':
             args['page_size'] = min(args.get('page_size', 20), 20)
+        if name == 'patient_record_read_original' and 'read_ref' in args:
+            read_ref = args.pop('read_ref')
+            objects = [o for o in self.index_objects() if o['object_id'] == read_ref]
+            if not objects:
+                return ToolDispatchResult(dict(ok=False, error_code='RECORD_INDEX_REF_UNKNOWN'))
+            if args:
+                return ToolDispatchResult(dict(ok=False, error_code='RECORD_INDEX_REF_EXCLUSIVE'))
+            locations = objects[0].get('locations') or []
+            if not locations:
+                return ToolDispatchResult(dict(ok=False, error_code='RECORD_INDEX_LOCATION_MISSING'))
+            args = {k:v for k,v in locations[0].items() if k in ('page_no','unit_id')}
         token = OUTPUT_LIMITS.set({'patient_record_search':4000})
         try:
             with material_connection_scope(self.conn, self.cancelled):
@@ -200,17 +228,24 @@ class RecordSkillInput:
 
     def message(self):
         return dict(role='user', content=encoded(dict(prepared_materials=self.materials,
+            record_index=self.record_index,
             instruction='默认材料是预取片段，不代表整份病历已读。缺原文用工具按页补读；检查项、范围、专业判断和例外来自本 skill 说明与绑定资料。')))
 
     def _install_tools(self):
         for schema in self.tool_set.schemas:
+            if schema['function']['name'] == 'patient_record_read_original':
+                parameters = schema['function']['parameters']
+                parameters['properties']['read_ref'] = dict(type='string', description='冻结目录中的 read_ref；仅导航，读取原文后才可引用。不可与其他参数混用。')
+                # The base tool already accepts alternative locator forms.
+                if 'anyOf' in parameters:
+                    parameters['anyOf'].append(dict(required=['read_ref']))
             if schema['function']['name'] == 'patient_record_search':
                 properties = schema['function']['parameters']['properties']
                 if 'page_size' in properties: properties['page_size']['default'] = 20
                 schema['function']['description'] = schema['function'].get('description', '') + ' 本次每页最多20条、4000字符；has_more=true时保持筛选翻next_cursor，候选不能引用。'
         tools = [
             ('prepare_record_materials', '读取冻结材料对象目录及未交付对象的位置；不产生判断，原文须补读。',
-             dict(cursor=dict(type='integer', minimum=0), page_size=dict(type='integer', minimum=1, maximum=100)), [], self.objects),
+             dict(cursor=dict(type='integer', minimum=0), page_size=dict(type='integer', minimum=1, maximum=200)), [], self.objects),
             ('read_record_reference', '按本次已枚举药品的精确产品身份读取绑定说明书的指定章节；身份不一致返回缺口，不猜替代产品。',
              dict(entry_id=dict(type='string'), sections=dict(type='array', minItems=1, maxItems=30, items=dict(type='string', minLength=1, maxLength=100))),
              ['entry_id', 'sections'], self.reference),
@@ -235,14 +270,13 @@ class RecordSkillInput:
             self.tool_set.redact_result_table[name] = lambda result: {k:result[k] for k in ('ok','reason_codes','status') if k in result}
 
     def objects(self, args):
-        rows = []
-        for obj in self.preparation.enumerated_objects.values():
-            obj = deepcopy(obj)
-            obj['delivery_status'] = 'delivered' if self._object_delivered(obj) else 'not_delivered'
-            rows.append(obj)
-        return dict(ok=True, **paginate('prepare_record_materials', rows,
-            {k:self.context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')},
-            args.get('cursor', 0), args.get('page_size', 50)))
+        from app.services.material_blocks.record_index import catalogue, INDEX_PAGE_SIZE
+        return dict(ok=True, **catalogue(self.index_snapshot,
+            cursor=args.get('cursor', 0), page_size=args.get('page_size', INDEX_PAGE_SIZE)))
+
+    def index_objects(self):
+        return [o for o in self.preparation.enumerated_objects.values()
+                if o['block_id'] != 'record.original_pages'] + list(self.preparation.navigation_pages.values())
 
     def reference(self, args):
         row = self.delivery.expected.get(args['entry_id'])
@@ -353,6 +387,8 @@ class RecordSkillInput:
                     identity = 'm_' + key if kind == 'medications' else kind + '_' + re.sub(r'[^\w-]', '-', key)
                     obj = dict(
                         block_id=block, object_id=identity, entry_id=row.get('entry_id'), record_refs=[],
+                        name=str((row.get('fields') or row).get('name') or ''),
+                        date=str((row.get('fields') or row).get('date') or ''),
                         locations=[{k:s[k] for k in ('page_no','unit_id','start','end') if k in s}
                                    for s in row.get('sources', [])])
                     if (block, identity) not in self.preparation.enumerated_objects:
@@ -448,7 +484,7 @@ class RecordSkillInput:
             check_status=rows.get(o.get('entry_id'), {}).get('verdict', 'not_checked'))
             for o in self.preparation.enumerated_objects.values()]
         expected_complete = self.delivery.expected_complete and all(self.preparation.enumeration_complete.values())
-        incomplete = failed or bounded or not expected_complete or any(c['delivery_status'] != 'delivered' for c in coverage)
+        incomplete = failed or bounded or checked['audit'].get('degraded_items_to_manual', False) or not expected_complete or any(c['delivery_status'] != 'delivered' for c in coverage)
         incomplete |= any(r['verdict'] in ('not_checked', 'partial_checked', 'class_confirmation_required') for r in rows.values())
         incomplete |= any(g['code'] in ('field_not_found', 'projection_partial', 'basis_retrieval_failed')
             or g['code'].startswith('prefetch_') for m in self.materials for g in m['gaps'])

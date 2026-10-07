@@ -1,0 +1,15 @@
+{
+  "provenance": "Only live run structure/counts/ranges; all record text and identifiers are synthetic in tests",
+  "s1": {"medications":21,"procedures":22,"diagnoses":48,"basics":7,"original_pages":96,"initial_material_chars":53619,"initial_input_estimated":35447,"initial_input_actual":31740,"tool_calls":4},
+  "s4": {"medications":8,"procedures":28,"diagnoses":90,"basics":6,"original_pages":122,"initial_material_chars":47735,"initial_input_estimated":32210,"initial_input_actual":29024,"tool_calls":7},
+  "s4_refs": [
+    {"receipt_end":469,"delivered":[[80,330],[138,390]]},
+    {"receipt_end":1193,"delivered":[[174,424],[221,467],[577,826],[672,924],[886,1136]]},
+    {"receipt_end":570,"delivered":[[58,309]]},
+    {"receipt_end":44,"delivered":[[0,44]]},
+    {"receipt_end":16,"delivered":[[0,16]]},
+    {"receipt_end":2400,"delivered":[[0,176]]},
+    {"receipt_end":50,"delivered":[[0,50]]}
+  ],
+  "s4_fact_ref_indices": [[0,1],[2,3,4],[5,6]]
+}

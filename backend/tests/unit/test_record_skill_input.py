@@ -105,7 +105,10 @@ class RecordSkillInputTests(unittest.TestCase):
         draft = self.empty_report()
         item = reader.materials[0]['items'][0]
         draft['facts'] = [{k:item[k] for k in ('fact_id','dimension','record_refs')}]
-        self.assertEqual(reader.finish(draft)['status'], 'failed')
+        unread = reader.finish(draft)
+        self.assertEqual(unread['status'], 'success')
+        self.assertFalse(unread['output_object']['facts'])
+        self.assertTrue(unread['audit']['rejections'])
         reader.input_sent([reader.message()])
         checked = reader.finish(draft)
         self.assertEqual(checked['status'], 'success', checked['audit'])
