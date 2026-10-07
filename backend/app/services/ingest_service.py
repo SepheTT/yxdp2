@@ -11,7 +11,6 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any, Mapping
-from urllib.parse import urlparse
 
 from app.core.config import get_settings
 from app.core.database import execute
@@ -72,24 +71,10 @@ def enqueue_library_ingest(
 
 
 def _is_worker_alive() -> bool:
-    """Check if an ARQ worker is actively consuming jobs.
+    """Use the same queue health and Redis URL as KB enqueue routing."""
+    from app.services.kb_service import KB_INGEST_QUEUE_NAME, _has_live_arq_worker, default_queue_name
 
-    ARQ workers set a health-check key with a TTL. If the key exists,
-    a worker registered recently and is presumably still running.
-    """
-    import redis as redis_lib
-
-    try:
-        settings = get_settings()
-        parsed_url = urlparse(settings.redis_url)
-        r = redis_lib.Redis(
-            host=parsed_url.hostname or "127.0.0.1",
-            port=parsed_url.port or 6379,
-            socket_connect_timeout=1,
-        )
-        return r.exists("arq:queue:health-check") > 0
-    except Exception:
-        return False
+    return _has_live_arq_worker(KB_INGEST_QUEUE_NAME) or _has_live_arq_worker(default_queue_name)
 
 
 # ─── Fast-path inline context ────────────────────────────────────────

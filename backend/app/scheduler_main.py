@@ -323,31 +323,10 @@ def _update_next_run_at(task_id: str, next_run_at: Optional[str]) -> None:
 
 def _cleanup_zombie_runs() -> None:
     """Clean up zombie queued/running runs from crashed executions."""
-    from app.core.database import execute, get_conn
+    from app.services.general_task_service import janitor_cleanup_stale_general_runs
 
     try:
-        with get_conn() as conn:
-            # CTE: mark zombie runs as failed AND release their leases
-            result = execute(
-                conn,
-                """WITH cleaned_runs AS (
-                    UPDATE general_runs
-                    SET status = 'failed',
-                        error_text = 'zombie run cleaned by scheduler',
-                        ended_at = to_char(NOW(), 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-                        error_stage = 'scheduler_cleanup'
-                    WHERE scheduled_task_id IS NOT NULL
-                      AND status IN ('queued', 'running')
-                      AND COALESCE(started_at, created_at)::timestamptz
-                          < NOW() - INTERVAL '2 hours'
-                    RETURNING run_id
-                )
-                UPDATE scheduled_tasks
-                SET current_run_id = NULL, lease_acquired_at = NULL, updated_at = to_char(NOW(), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-                WHERE current_run_id IN (SELECT run_id FROM cleaned_runs)""",
-            )
-            conn.commit()
-            logger.info("Zombie cleanup completed")
+        janitor_cleanup_stale_general_runs()
     except Exception:
         logger.exception("Zombie cleanup failed")
 

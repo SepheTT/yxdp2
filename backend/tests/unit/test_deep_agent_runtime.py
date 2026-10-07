@@ -8119,6 +8119,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
 
 class TestGeneralRunJanitor(unittest.TestCase):
 
+    @patch(f"{_SVC}.fetch_one", return_value={"run_id": "run-1"})
     @patch(f"{_SVC}.append_general_run_event")
     @patch(f"{_SVC}.execute")
     @patch(f"{_SVC}.fetch_all")
@@ -8127,6 +8128,7 @@ class TestGeneralRunJanitor(unittest.TestCase):
         mock_fetch_all,
         mock_execute,
         mock_append_event,
+        mock_terminal_update,
     ):
         from app.services.general_task_service import janitor_cleanup_stale_general_runs
 
@@ -8144,7 +8146,8 @@ class TestGeneralRunJanitor(unittest.TestCase):
 
         self.assertEqual(cleaned, 1)
         sqls = [call.args[1] for call in mock_execute.call_args_list]
-        self.assertTrue(any("UPDATE general_runs" in sql for sql in sqls))
+        self.assertIn("UPDATE general_runs", mock_terminal_update.call_args.args[1])
+        self.assertIn("RETURNING run_id", mock_terminal_update.call_args.args[1])
         self.assertTrue(any("UPDATE scheduled_tasks" in sql for sql in sqls))
         mock_append_event.assert_called_once()
         conn.commit.assert_called_once()

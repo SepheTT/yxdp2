@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import inspect
+from functools import wraps
 import subprocess
 import threading
 from contextlib import asynccontextmanager, contextmanager, suppress
@@ -422,3 +424,37 @@ def run_heartbeat_sync(
         stop_event.set()
         # Don't join — daemon thread will exit promptly. Avoiding the join
         # keeps the caller from blocking if the heartbeat UPDATE is mid-flight.
+
+
+class GeneralRunCancelled(Exception):
+    """Cooperative stop at a generic runtime boundary."""
+
+
+def check_general_run_control(run_id: str | None) -> None:
+    """Read durable stop intent and commit one round's heartbeat independently."""
+    if not run_id:
+        return
+    with bounded_run_connection(get_conn) as conn:
+        row = fetch_one(conn, "SELECT status, cancel_requested_at FROM general_runs WHERE run_id=%s", (run_id,))
+        if row and (row.get('cancel_requested_at') or row.get('status') in ('cancelled', 'failed', 'success')):
+            raise GeneralRunCancelled('user_stop')
+        _update_heartbeat_sync(run_id, conn)
+
+
+def with_general_run_heartbeat(fn):
+    """Keep long model/tool calls live, and turn cooperative stop into a result."""
+    signature = inspect.signature(fn)
+
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        run_id = signature.bind(*args, **kwargs).arguments.get('run_id')
+        try:
+            with run_heartbeat_sync(run_id):
+                check_general_run_control(run_id)
+                result = fn(*args, **kwargs)
+                check_general_run_control(run_id)
+                return result
+        except GeneralRunCancelled:
+            return {'status': 'cancelled', 'output': '', 'artifacts': [],
+                    'warnings': ['general_run_cancelled'], 'trace': {'cancelled': True}}
+    return wrapped

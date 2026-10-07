@@ -1261,6 +1261,20 @@ def normalize_mineru_blocks(
     pages = structured_content.get("pages")
     if not isinstance(pages, list):
         return []
+    # A parser role alone cannot prove a running header. Unique clinical prose
+    # is sometimes labelled page_header across an entire short final page.
+    margin_text_pages: dict[str, set[int]] = {}
+    for page in pages:
+        if not isinstance(page, dict):
+            continue
+        for item in page.get('items') or []:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get('type') or '').lower() in _HEADER_TYPES | _FOOTER_TYPES:
+                content = item.get('content') or {}
+                key = _semantic_text_key(content.get('text')) if isinstance(content, dict) else ''
+                if key and type(page.get('page_idx')) is int:
+                    margin_text_pages.setdefault(key, set()).add(page['page_idx'])
     page_anchors = page_item_order_map(structured_content)
     pdf_geometry = _pdf_text_geometry(source_path)
     source_bound = manifest.get("mineru_content_policy") == MINERU_CONTENT_POLICY
@@ -1298,6 +1312,16 @@ def normalize_mineru_blocks(
                 continue
             content = item.get("content") if isinstance(item.get("content"), dict) else {}
             text = _normalize_text(content.get("text"))
+            if item_type in _HEADER_TYPES | _FOOTER_TYPES and text:
+                box = _valid_normalized_bbox(item.get('bbox'))
+                in_margin = box is not None and (
+                    box[3] <= 50 if item_type in _HEADER_TYPES else box[1] >= 950)
+                repeated = len(margin_text_pages.get(_semantic_text_key(text), set())) >= 2
+                administrative = bool(re.match(
+                    r'(?i)^(?:\d+|Reference ID\s*:\s*\d+|This label may not be the latest approved by FDA\..*|'
+                    r'For current labeling information,.*)$', text.strip()))
+                if not (in_margin and (repeated or administrative)):
+                    item_type = 'paragraph'
             is_figure = item_type in {"image", "chart", "flowchart", "diagram"}
             if not text and not is_figure:
                 continue

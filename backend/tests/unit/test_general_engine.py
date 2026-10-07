@@ -1049,7 +1049,7 @@ class TestToolCallProtocolFailurePropagation(unittest.TestCase):
              patch("app.services.general_task_service._execute_default", return_value=result), \
              patch(
                  "app.services.general_task_service.fetch_one",
-                 side_effect=[{"run_id": "run-failed"}, run_row, {"run_id": "run-failed"}],
+                 side_effect=[{"run_id": "run-failed"}, run_row, {"cancel_requested_at": None}, {"run_id": "run-failed"}],
              ) as fetch_one, \
              patch("app.services.general_task_service.append_general_run_event") as append_event:
             _run_task("run-failed", {"input_text": "test", "options": {}}, version)
