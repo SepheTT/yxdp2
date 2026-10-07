@@ -437,11 +437,27 @@ async def startup() -> None:
 
         app.state.agent_runtime_reconciler_task = start_agent_runtime_reconciler()
     app.state.startup_complete = True
+    # Startup and periodic scans share the same heartbeat-aware CAS transition.
+    async def _reap_general_runs() -> None:
+        while True:
+            await asyncio.sleep(60)
+            try:
+                await asyncio.to_thread(janitor_cleanup_stale_general_runs)
+            except Exception:
+                logger.exception("general run heartbeat cleanup failed")
+
+    app.state.general_run_reaper_task = asyncio.create_task(_reap_general_runs())
 
 
 @app.on_event("shutdown")
 async def shutdown() -> None:
     app.state.startup_complete = False
+    general_reaper = getattr(app.state, 'general_run_reaper_task', None)
+    if general_reaper is not None:
+        general_reaper.cancel()
+        with suppress(asyncio.CancelledError):
+            await general_reaper
+        app.state.general_run_reaper_task = None
     reconciler_task = getattr(app.state, "agent_runtime_reconciler_task", None)
     if reconciler_task is not None:
         reconciler_task.cancel()

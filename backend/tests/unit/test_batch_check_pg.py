@@ -4,6 +4,7 @@ import json
 import tempfile
 import uuid
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -36,7 +37,7 @@ class BatchLaunchPG(unittest.TestCase):
         self.parent = str(uuid.uuid4())
         with self.connection() as conn:
             conn.execute("""INSERT INTO general_runs(run_id,skill_id,user_id,input_text,status,created_at)
-                VALUES(%s,%s,%s,'','running','fixture')""", (self.parent, self.sid, self.owner))
+                VALUES(%s,%s,%s,'','running',%s)""", (self.parent, self.sid, self.owner, datetime.now(timezone.utc).isoformat()))
         # Material plan is frozen without doing material preparation at launch.
         self.version['skill_config_json'] = json.dumps({'material_plan': plan([declaration('record.original_pages', {'pages': [1]})])})
         with self.connection() as conn:
