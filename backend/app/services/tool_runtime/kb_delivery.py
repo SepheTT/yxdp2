@@ -3,13 +3,14 @@ MAX_KB_CHUNK_CHARS = 4000
 TRUNCATION_NOTICE = '（已截断）'
 
 
-def render_chunk(text):
+def render_chunk(text, *, max_chars=MAX_KB_CHUNK_CHARS):
     text = str(text or '')
-    if len(text) <= MAX_KB_CHUNK_CHARS:
+    max_chars = max(1, min(int(max_chars), MAX_KB_CHUNK_CHARS))
+    if len(text) <= max_chars:
         return dict(content=text)
-    return dict(content=text[:MAX_KB_CHUNK_CHARS] + TRUNCATION_NOTICE,
+    return dict(content=text[:max_chars] + TRUNCATION_NOTICE,
                 truncated=True, original_chars=len(text), delivered_start=0,
-                delivered_end=MAX_KB_CHUNK_CHARS)
+                delivered_end=max_chars)
 
 
 def delivered_text(item):

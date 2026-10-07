@@ -165,10 +165,24 @@ class LabelReader:
 
     def general_references(self, hits):
         from app.core.database import fetch_all
-        ids = list({h.get('doc_id') for h in hits if h.get('doc_id')})
-        rows = fetch_all(self.conn, "SELECT doc_id FROM kb_documents WHERE doc_id=ANY(%s) AND doc_type <> 'drug_label' AND identity_card_json->'product'->>'generic_name' IS NULL AND COALESCE(identity_card_draft_json->'proposed_changes'->>'doc_type','') <> 'drug_label'", (ids,))
+        # Generic KB tools expose an opaque source_ref, not doc_id. Resolve
+        # identity from this run's host receipt, never from a title or a model
+        # supplied document id. Raw host hits without a ref retain their path.
+        def document_id(hit):
+            if hit.get('source_ref'):
+                receipt = self.registry.get(hit['source_ref'])
+                if receipt is None or receipt.origin_run_id != self.run_id:
+                    return None
+                return receipt.document_id
+            return hit.get('doc_id')
+        identities = [document_id(h) for h in hits]
+        ids = list({doc for doc in identities if doc})
+        if not ids:
+            return []
+        # A drug topic in a guideline card does not make it a product label.
+        rows = fetch_all(self.conn, "SELECT doc_id FROM kb_documents WHERE doc_id=ANY(%s) AND doc_type <> 'drug_label' AND COALESCE(identity_card_draft_json->'proposed_changes'->>'doc_type','') <> 'drug_label'", (ids,))
         allowed = {r['doc_id'] for r in rows}
-        return [h for h in hits if h.get('doc_id') in allowed]
+        return [h for h, doc in zip(hits, identities) if doc in allowed]
 
     def card_fragments(self, doc, sections=None):
         requested_sections = sections
