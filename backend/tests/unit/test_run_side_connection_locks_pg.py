@@ -173,15 +173,20 @@ class RunSideConnectionLocksPG(unittest.TestCase):
             self.assertEqual(side.execute('SHOW lock_timeout').fetchone()['lock_timeout'], '4s')
             self.assertEqual(side.execute('SELECT 1 AS n').fetchone()['n'], 1)
 
-    def test_heartbeat_and_terminal_side_writes_fail_bounded(self):
+    def test_locked_heartbeat_skips_and_terminal_side_write_fails_bounded(self):
         with self.connection() as host, patch.object(lifecycle, 'get_conn', self.connection):
             self.lock_run(host)
-            for operation in (lambda: lifecycle._update_heartbeat_sync(self.run_id),
-                              lambda: lifecycle.mark_run_terminal(self.run_id, 'failed', 'SYNTHETIC')):
-                before = time.monotonic()
-                with self.assertRaises(psycopg.errors.LockNotAvailable):
-                    operation()
-                self.assertLess(time.monotonic()-before, 2)
+            before = time.monotonic()
+            lifecycle._update_heartbeat_sync(self.run_id)
+            self.assertLess(time.monotonic()-before, 2)
+            with self.connection() as observer:
+                row = observer.execute('SELECT last_heartbeat_at FROM general_runs WHERE run_id=%s',
+                                       (self.run_id,)).fetchone()
+                self.assertIsNone(row['last_heartbeat_at'])
+            before = time.monotonic()
+            with self.assertRaises(psycopg.errors.LockNotAvailable):
+                lifecycle.mark_run_terminal(self.run_id, 'failed', 'SYNTHETIC')
+            self.assertLess(time.monotonic()-before, 2)
 
 
 from tests.unit import test_skill_run_encounter_contract as stream_fixture

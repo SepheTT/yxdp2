@@ -43,6 +43,7 @@
   ],
   "病历默认材料与同一智能体补读": [
     "tests.unit.test_s3_record_budget_report",
+    "tests.unit.test_s3_record_index_partial",
     "tests.unit.test_s3_record_trial_json",
     "tests.unit.test_record_skill_input",
     "tests.unit.test_patient_record_tool_catalog",
@@ -56,6 +57,7 @@
     "tests.unit.test_table_authoring_draft"
   ],
   "运行心跳不阻塞运行": [
-    "tests.unit.test_heartbeat_skip_locked"
+    "tests.unit.test_heartbeat_skip_locked",
+    "tests.unit.test_run_side_connection_locks_pg.RunSideConnectionLocksPG.test_locked_heartbeat_skips_and_terminal_side_write_fails_bounded"
   ]
 }

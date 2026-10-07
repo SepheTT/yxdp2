@@ -80,7 +80,9 @@ class S3BudgetReportTests(unittest.TestCase):
             draft = self.empty_report()
             draft['facts'] = [dict(fact_id='f', dimension='diagnosis', record_refs=[dict(source_ref=ref)])]
             checked = reader.finish('说明\n'+json.dumps(draft))
-            self.assertEqual(checked['status'], 'failed')
+            self.assertEqual(checked['status'], 'success')
+            self.assertFalse(checked['output_object']['facts'])
+            self.assertTrue(checked['audit']['rejections'])
             self.assertNotIn('report_degradation', checked['output_object'])
         draft = self.empty_report()
         draft['encounter_ref']['encounter_id'] = 'foreign'
@@ -188,6 +190,7 @@ class S3BudgetReportTests(unittest.TestCase):
                 for k in ('expected_count','delivered_count','pending_count')},
             compactions=[s for s in reader.steps if s['step']=='record_context_compaction'])
         # The omitted-object navigation tool must itself paginate successfully.
+        reader.index_snapshot = copy.deepcopy(list(reader.preparation.enumerated_objects.values()))
         self.assertTrue(reader.objects(dict(cursor=0,page_size=20))['has_more'])
 
     def runtime(self, model, *, steps=7):
