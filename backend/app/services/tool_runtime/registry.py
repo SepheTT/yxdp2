@@ -329,6 +329,12 @@ def build_runtime_tool_set(
             pass
         elif spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name == "read_case_context":
             pass
+        elif (spec.realm is Realm.HOST_CONTEXT and spec.access == 'write'
+              and spec.name == 'append_table_rows' and not spec.side_effect and not spec.mints_evidence
+              and getattr(dispatch_ctx, 'table_row_accumulator', None) is not None):
+            from app.services.structured_table_result_service import table_contract
+            if not table_contract(dispatch_ctx.version_meta):
+                raise ValueError('table_result_contract_required')
         elif spec.name in PATIENT_RECORD_TOOL_NAMES and authorized_spec(spec,run_ctx,dispatch_ctx):
             pass
         elif spec.realm is Realm.RUN_STATE and _run_state_tool_allowed(spec):
