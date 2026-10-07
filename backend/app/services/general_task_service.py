@@ -121,6 +121,12 @@ def _assert_skill_active_published(skill: dict | None) -> None:
         raise ValueError("skill_not_active_published")
 
 
+def _assert_batch_trial_access(conn, skill, user_id):
+    from app.services.patient_record_run_context import load_user
+    if not skill or load_user(conn, user_id).role != 'admin' or skill.get('status') == 'archived':
+        raise ValueError('BATCH_ADMIN_TRIAL_REQUIRED')
+
+
 def _clean_ocr_html(text: str) -> str:
     """Strip HTML artifacts from OCR output for cleaner LLM consumption.
 
@@ -808,9 +814,7 @@ def _create_general_task_internal(
 
     # Gate 3: active published
     if batch_trial:
-        from app.services.patient_record_run_context import load_user
-        if load_user(conn, user_id).role != 'admin' or skill.get('status') == 'archived':
-            raise ValueError('BATCH_ADMIN_TRIAL_REQUIRED')
+        _assert_batch_trial_access(conn, skill, user_id)
     else:
         _assert_skill_active_published(skill)
 
@@ -1520,7 +1524,7 @@ def run_skill_sync(
             is_admin=is_admin,
             purpose=run_purpose or "run_skill_sync",
             explicit_version_id=str(version.get("skill_version_id") or "").strip() or None,
-            require_published_version=frozen_row is None,
+            require_published_version=frozen_row is None or bool(frozen_record_object_run_id),
             require_general=True,
             fetch_one_fn=fetch_one,
             fetch_all_fn=fetch_all,
@@ -1560,8 +1564,15 @@ def run_skill_sync(
                 raise ValueError("required_check_conditions_must_be_object")
             required_check_conditions = _json.loads(_json.dumps(raw_required_check_conditions))
 
+    # Only a host-frozen per-object Studio child inherits the saved-version
+    # preview exception. Caller-supplied purpose/options cannot unlock it.
+    record_object_trial = bool(frozen_record_object_run_id and frozen_row
+                               and effective_run_purpose == 'studio_eval')
+    if record_object_trial:
+        skill = fetch_one(conn, 'SELECT status FROM skills WHERE skill_id=%s', (skill_id,))
+        _assert_batch_trial_access(conn, skill, user_id)
     # Runtime checks
-    if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
+    if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready" and not record_object_trial:
         raise ValueError("RUNTIME_NOT_READY")
     if runtime_mode == "deep_agent" and safe_mode:
         raise ValueError("DEEP_AGENT_DISABLED")
@@ -2371,6 +2382,10 @@ def run_skill_sync(
 
     finally:
         heartbeat.__exit__(None, None, None)
+        from app.services.record_per_object_fanout import enabled, finish_terminal_run
+        if enabled(version):
+            finish_terminal_run(conn, run_id)
+            conn.commit()
 
 
 def _sanitize_artifacts(artifacts: list[dict]) -> list[dict]:
@@ -5801,6 +5816,11 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     )
         except Exception:
             logger.exception("Failed to mark general task %s as failed in DB", run_id)
+    finally:
+        from app.services.record_per_object_fanout import enabled, finish_terminal_run
+        if enabled(version):
+            with get_conn() as cleanup_conn:
+                finish_terminal_run(cleanup_conn, run_id)
 
 
 # ─── System prompt construction ──────────────────────────────────────

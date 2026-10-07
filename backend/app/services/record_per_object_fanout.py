@@ -73,6 +73,10 @@ def load_child(conn, run_id):
 
 def clone_child(conn, parent, item):
     """Clone the host freeze, including trial purpose, without rebinding live inputs."""
+    live = fetch_one(conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s FOR UPDATE',
+                     (parent['run_id'],))
+    if not live or live['status'] in ('failed', 'cancelled') or live.get('cancel_requested_at'):
+        raise InterruptedError('record_object_parent_stopped')
     identity = str(uuid.uuid4())
     columns = ('skill_id', 'skill_version_id', 'user_id', 'engine_profile', 'input_text',
         'input_files_json', 'inputs_json', 'options_json', 'skill_snapshot_json',
@@ -100,6 +104,56 @@ def clone_child(conn, parent, item):
     conn.commit()
     return fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
         WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s''', (parent['run_id'], NODE, item['item_index']))
+
+
+def cancel_items(conn, run_id, *, reason):
+    """Queued children have no terminal writer; live children keep theirs."""
+    for item in store.items(conn, run_id):
+        if item.get('profile') != PROFILE or item['status'] not in ('pending', 'running'):
+            continue
+        if item['child_run_id']:
+            # Admission can commit after the cascade's descendant query. The
+            # ledger is the second source of registered children to stop.
+            execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
+                WHERE run_id=%s AND status IN ('queued','running')''',
+                (utc_now_iso(), item['child_run_id']))
+            child = fetch_one(conn, '''UPDATE general_runs SET status='cancelled',
+                cancel_requested_at=COALESCE(cancel_requested_at,%s),ended_at=%s,
+                error_text=COALESCE(error_text,%s)
+                WHERE run_id=%s AND status='queued' RETURNING run_id''',
+                (utc_now_iso(), utc_now_iso(), reason, item['child_run_id']))
+            if child:
+                from app.services.general_run_event_service import append_general_run_event
+                append_general_run_event(conn, child['run_id'], event_type='run_progress',
+                    status='cancelled', label='已取消', detail=reason)
+            child = fetch_one(conn, 'SELECT status FROM general_runs WHERE run_id=%s', (item['child_run_id'],))
+            if child and child['status'] in ('queued', 'running'):
+                continue
+        # The shared ledger has pending/running/success/failed states. The
+        # cancel reason distinguishes stopped work without a schema change.
+        live = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
+            WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s FOR UPDATE''',
+            (item['parent_run_id'], NODE, item['item_index']))
+        if (live and live['status'] in ('pending', 'running') and live['attempt'] == item['attempt']
+                and live['child_run_id'] == item['child_run_id']):
+            store.update_table(conn, live, status='failed', error_code=reason, commit=False)
+
+
+def finish_terminal_run(conn, run_id):
+    """Called by terminal writers, including a late cooperative child stop."""
+    row = fetch_one(conn, 'SELECT status,parent_run_id,skill_version_snapshot_json FROM general_runs WHERE run_id=%s', (run_id,))
+    if not row or row['status'] not in ('success', 'failed', 'cancelled'):
+        return
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {})
+    if (snapshot.get('_material_plan_snapshot') or {}).get('record_reading_contract') != PER_OBJECT_MARKER:
+        return
+    from app.services.general_run_lifecycle_service import request_cancel_cascade
+    if row['status'] in ('failed', 'cancelled'):
+        request_cancel_cascade(conn, run_id, reason='record_object_parent_'+row['status'])
+    if row.get('parent_run_id'):
+        parent = fetch_one(conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (row['parent_run_id'],))
+        if parent and (parent['status'] in ('failed', 'cancelled') or parent.get('cancel_requested_at')):
+            cancel_items(conn, row['parent_run_id'], reason='record_object_parent_stopped')
 
 
 def execute_child(run_id):
@@ -323,6 +377,11 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
         def observe(task, stopping):
             nonlocal stop
             item = task.data
+            current = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
+                WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s''',
+                (item['parent_run_id'], NODE, item['item_index']))
+            if current['status'] != 'running':
+                return True  # cancellation/another terminal writer already closed it
             child = fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s',(item['child_run_id'],))
             if child['status'] in ('queued','running'):
                 if task.future is not None and task.future.done():
