@@ -1,0 +1,46 @@
+"""Extract a unique complete JSON object; never repair its content."""
+import json
+import re
+
+
+def parse(raw, object_pairs, warnings):
+    if not isinstance(raw, str): return raw
+    text = raw.strip()
+    if text.startswith('<think>'):
+        match = re.match(r'<think>.*?</think>', text, flags=re.S)
+        if not match: raise ValueError('unclosed_think_block')
+        text = text[match.end():].strip()
+        warnings.append('report_think_wrapper_removed')
+    try:
+        return json.loads(text, object_pairs_hook=object_pairs)
+    except json.JSONDecodeError:
+        pass
+    # Never recover nested objects from incomplete reports, arrays or multiple
+    # possible final answers. No key/value, comma or bracket repair occurs.
+    objects = []
+    start = None
+    stack = []
+    quoted = escaped = False
+    for index, char in enumerate(text):
+        if start is None:
+            if char not in '{[': continue
+            start = index
+        if quoted:
+            if escaped: escaped = False
+            elif char == '\\': escaped = True
+            elif char == '"': quoted = False
+            continue
+        if char == '"': quoted = True
+        elif char in '{[': stack.append(char)
+        elif char in '}]':
+            if not stack or stack.pop() != ('{' if char == '}' else '['):
+                raise ValueError('malformed_json_wrapper')
+            if not stack:
+                candidate = json.loads(text[start:index+1], object_pairs_hook=object_pairs)
+                if not isinstance(candidate, dict): raise ValueError('report_object_required')
+                objects.append(candidate)
+                start = None
+    if start is not None: raise ValueError('report_json_truncated')
+    if len(objects) != 1: raise ValueError('report_json_not_unique_or_missing')
+    warnings.append('report_json_wrapper_removed')
+    return objects[0]

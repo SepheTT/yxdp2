@@ -4130,6 +4130,12 @@ def _tool_call_attempt_generation_params(
     return audit_params
 
 
+def _record_raw_output_fields(content):
+    from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
+    budget = ACTIVE_TOOL_LOOP_BUDGET.get()
+    return {'raw_content': content} if budget is not None and budget.output_observer is not None else {}
+
+
 def _parse_non_stream_tool_response(
     body: Any,
     *,
@@ -4155,11 +4161,13 @@ def _parse_non_stream_tool_response(
             finish_reason=str(choice.get("finish_reason")) if choice.get("finish_reason") is not None else None,
         )
     content = _coerce_message_content(message.get("content", ""))
+    raw_fields = _record_raw_output_fields(content)
     content = _sanitize_user_visible_llm_text(content, strip_think=strip_think)
     usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
     return validate_tool_call_response(
         {
             "content": content.strip(),
+            **raw_fields,
             "tool_calls": message.get("tool_calls") or None,
             "finish_reason": (
                 str(choice.get("finish_reason"))
@@ -4276,6 +4284,7 @@ def _parse_stream_tool_response(
                         entry["_arg_parts"].append(arguments_delta)
 
     full_content = "".join(content_parts)
+    raw_fields = _record_raw_output_fields(full_content)
     full_content = _sanitize_user_visible_llm_text(full_content, strip_think=strip_think).strip()
 
     if invalid_fragment is not None:
@@ -4302,6 +4311,7 @@ def _parse_stream_tool_response(
     return validate_tool_call_response(
         {
             "content": full_content,
+            **raw_fields,
             "tool_calls": assembled_tools,
             "finish_reason": finish_reason,
             "sse_done_seen": sse_done_seen,

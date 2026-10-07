@@ -3882,6 +3882,7 @@ def run_tool_runtime_agent(
                     tool_set=runtime_tool_set, registry=dispatch_ctx.knowledge_receipt_registry,
                     loop_budget=loop_budget, prompt=prompt + evidence_prompt(version_meta), user_input=user_input,
                     cancelled=lambda: _general_run_cancel_requested(host_conn, run_id))
+                llm_kwargs['max_tokens'] = max(int(llm_kwargs.get('max_tokens') or 0), loop_budget.final_output_tokens)
 
             from app.services.evidence_floor_service import evidence_prompt
             messages: list[dict[str, Any]] = [
@@ -4383,6 +4384,13 @@ def run_tool_runtime_agent(
                     return _cancelled_result()
                 tool_calls = response.get("tool_calls") or []
                 content = str(response.get("content") or "").strip()
+                if record_input is not None and not tool_calls:
+                    record_input.observe_output(response, max_tokens=effective_llm_kwargs.get('max_tokens'))
+                    if str(response.get('finish_reason') or '').lower() == 'length':
+                        # S3 reports do not recover via file/tool actions. Reserve
+                        # one report-only call with the existing larger output cap.
+                        budget_stop_reason = 'report_output_truncated'
+                        break
 
                 # A provider-side length stop without a completed tool call is
                 # not a final answer and must not fall through to the artifact
@@ -5241,13 +5249,15 @@ def run_tool_runtime_agent(
                     reason=budget_stop_reason,
                 )
                 output_text = closing["output"]
-                if closing.get("status") == "failed":
+                if closing.get("status") == "failed" and record_input is None:
                     terminal_status = "failed"
                     terminal_error = closing["error"]
                 warnings.append(f"tool_loop_{budget_stop_reason}_reached")
                 trace_steps.append({"tool": "tool_loop_finalize", **closing["audit"]})
-                if record_input is not None and closing.get('status') != 'failed':
-                    patient_report = record_input.finish(output_text, bounded=True)
+                if record_input is not None:
+                    patient_report = record_input.finish(
+                        '' if closing.get('status') == 'failed' else output_text, bounded=True,
+                        failure_reason=closing['audit'].get('failure'))
 
             if patient_report_bound:
                 from app.services.patient_record_result_contract import validate_report

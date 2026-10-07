@@ -46,6 +46,7 @@ class ToolLoopBudget:
         self.finalizing = False
         self.final_output_tokens = int(_positive(getattr(settings, "skill_tool_loop_final_output_tokens", None), 8192))
         self.input_observer = None
+        self.message_compactor = self.output_observer = None
         self.max_total_input = self.max_attempts = None
         self.total_input = self.attempts = 0
 
@@ -70,6 +71,8 @@ class ToolLoopBudget:
         return payload
 
     def stop_reason(self, messages, tools, kwargs):
+        if self.message_compactor is not None:
+            self.message_compactor(messages, tools, kwargs)
         if self.max_attempts is not None and self.attempts >= self.max_attempts - 1:
             return 'model_attempt_cap'
         if self.max_total_input is not None and self.total_input + estimate_tokens(self.payload(messages, tools, kwargs)) + self.max_input > self.max_total_input:
@@ -101,6 +104,8 @@ class ToolLoopBudget:
 
     def finalize(self, messages, *, call_model, kwargs, reason):
         """Never send oversized input or execute a tool during finalization."""
+        if self.message_compactor is not None:
+            self.message_compactor(messages, [], kwargs, force=True)
         final_messages = copy.deepcopy(messages)
         final_messages.append({"role": "system", "content": _FINAL_INSTRUCTION.format(reason=reason)})
         before = estimate_tokens(self.payload(final_messages, [], kwargs))
@@ -133,6 +138,8 @@ class ToolLoopBudget:
                 if self.max_attempts is not None and self.attempts == before_attempts:
                     self.reserve_attempt(self.payload(final_messages, [], final_kwargs))
                 self.input_sent(final_messages)
+            if self.output_observer is not None:
+                self.output_observer(response, phase='finalize', max_tokens=final_kwargs['max_tokens'])
             content = str(response.get("content") or "").strip()
             if response.get("tool_calls"):
                 raise ToolLoopBudgetExceeded("finalize_returned_tool_calls")

@@ -18,7 +18,8 @@ from app.services.material_blocks.assembly import DeliverySet, Preparation, prep
 from app.services.material_blocks.run_budget import RunBudget
 from app.services.material_blocks.runtime import select_materials, item_names
 from app.services.material_blocks.transaction import material_connection_scope, validate_report
-from app.services.patient_record_output_budget import encoded, paginate
+from app.services.patient_record_output_budget import encoded, paginate, OUTPUT_LIMITS
+from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.tool_runtime.registry import ToolSpec, ToolDispatchResult, Realm, BudgetClass
 
 CONTRACT = 'skill_loop_v1'
@@ -53,7 +54,9 @@ def skill_report_prompt(context):
         '当前兼容报告的维度键为 ' + ','.join(MEDICATION_CHECKS) + '，未要求或未完成的维度明确写原因；'
         '药物不适用必须说明 skill 的范围/例外依据。原文交付不等于已经完成检查；材料缺口、身份冲突和预算未完成须说明需人工。'
         '导航对象不可引用；补读返回的 source_ref 和绝对 subrange 才可用于 record_refs。'
-        '等级、类别、剂量、日期照原文；不得把医嘱开始时间当实际给药时间。只做确定性工具返回的计算。')
+        '等级、类别、剂量、日期照原文；不得把医嘱开始时间当实际给药时间。只做确定性工具返回的计算。'
+        '输出紧凑JSON，不加围栏或说明；facts只写fact_id、dimension、record_refs，原文由宿主补全；'
+        'issues不重复摘录原文。未完成的台账维度可省略，宿主补为not_checked。')
 
 
 class RecordSkillInput:
@@ -74,10 +77,14 @@ class RecordSkillInput:
         self.delivery.ledger_mode = self.plan['ledger_mode']
         self.budget = RunBudget(self.plan['limits'], started=loop_budget.started, clock=loop_budget.clock)
         loop_budget.max_input = min(loop_budget.max_input, self.budget.limits['max_prompt_tokens'])
+        self.budget.limits['max_prompt_tokens'] = loop_budget.max_input
         loop_budget.max_seconds = min(loop_budget.max_seconds, self.budget.limits['max_run_seconds'])
         loop_budget.reserve_seconds = min(loop_budget.reserve_seconds, loop_budget.max_seconds)
         loop_budget.max_total_input = self.budget.limits['max_total_prompt_tokens']
-        loop_budget.max_attempts = self.budget.limits['max_outer_model_attempts']
+        # The old five-attempt envelope included a separate planning/report
+        # protocol. Here navigation and every continuation use this same loop.
+        loop_budget.max_attempts = min(self.budget.limits['max_model_attempts_total'],
+            max(8, self.budget.limits['max_outer_model_attempts']))
         self.preparation = Preparation(self.dispatch, self.budget, self.delivery,
             profiles=self.plan.get('profiles'), available_tools=set(tool_set.executors), cancelled=cancelled)
         self.tool_set = tool_set
@@ -89,8 +96,10 @@ class RecordSkillInput:
                 from app.services.material_blocks.label_catalog import freeze
                 freeze(conn, run_id, context['user_id'], list(self.delivery.expected.values()))
         self._install_tools()
-        self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget)
+        self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget,
+            reserve_tokens=min(12000, loop_budget.max_input // 4))
         self.steps.append(dict(step='material_prefetch', execution_owner='python_skill_tool_loop',
+            prepared_material_chars=len(self.message()['content']),
             resource_snapshot={k:context[k] for k in ('encounter_id', 'version_id', 'parse_run_id')},
             declaration_hash=hashlib.sha256(encoded(self.plan).encode()).hexdigest(),
             expected_entry_ids=list(self.delivery.expected), expected_complete=self.delivery.expected_complete,
@@ -104,12 +113,74 @@ class RecordSkillInput:
         self.enumeration_pages = {}
         self._supplement_sources = []
         loop_budget.input_observer = self.input_sent
+        loop_budget.message_compactor = self.compact_history
+        loop_budget.output_observer = self.observe_output
+        self.last_output_hash = None
+        self.steps.append(dict(step='record_loop_budget', max_input=loop_budget.max_input,
+            max_attempts=loop_budget.max_attempts, max_total_input=loop_budget.max_total_input,
+            supplement_reserve_tokens=min(12000, loop_budget.max_input // 4),
+            search_page_size=20, search_output_chars=4000))
+
+    def observe_output(self, response, *, phase='report', max_tokens=None):
+        raw = str(response.get('raw_content', response.get('content')) or '')
+        self.last_output_hash = hashlib.sha256(str(response.get('content') or '').encode()).hexdigest()
+        self.steps.append(dict(step='patient_record_final_model_output', phase=phase,
+            raw_output=raw[:12000], raw_output_chars=len(raw), raw_output_hash=hashlib.sha256(raw.encode()).hexdigest(),
+            trace_truncated=len(raw) > 12000, finish_reason=response.get('finish_reason'),
+            max_tokens=max_tokens, usage=response.get('usage'), empty_output=not raw.strip()))
+
+    def compact_history(self, messages, tools, kwargs, force=False):
+        before = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
+        if not force and before < self.loop_budget.max_input * .8:
+            return
+        count = 0
+        def compact(value):
+            if isinstance(value, list): return [compact(v) for v in value]
+            if not isinstance(value, dict): return value
+            result = {k:compact(v) for k,v in value.items()}
+            source = value.get('source', value)
+            if isinstance(source, dict) and source.get('source_ref'):
+                for key in ('text', 'excerpt', 'content'):
+                    text = value.get(key)
+                    if not isinstance(text, str) or len(text) <= 400: continue
+                    result[key] = text[:400]
+                    result['previously_delivered_original'] = dict(source_ref=source['source_ref'],
+                        start=source.get('start'), end=source.get('end'), chars=len(text),
+                        text_hash=hashlib.sha256(text.encode()).hexdigest(),
+                        notice='此前已交付完整原文；此处仅保留原文前400字及定位。关键内容不在片段内时须按source_ref补读，不可猜测。')
+            # Search is navigation, never patient evidence. Preserve locations.
+            if isinstance(value.get('snippet'), str):
+                result['snippet'] = value['snippet'][:160]
+            return result
+        for message in messages:
+            if message.get('role') not in ('user','tool'): continue
+            try: payload = json.loads(message.get('content') or '')
+            except (ValueError, TypeError): continue
+            digest = hashlib.sha256(encoded(payload).encode()).hexdigest()
+            # Never compress before the observer has seen the original request.
+            if digest not in self.sent_hashes: continue
+            reduced = compact(payload)
+            if reduced != payload:
+                message['content'] = encoded(reduced)
+                count += 1
+        if count:
+            self.steps.append(dict(step='record_context_compaction', messages=count,
+                input_tokens_before=before,
+                input_tokens_after=estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
+                evidence_policy='previously_delivered_only; exact_prefix_and_source_coordinates'))
 
     def dispatch(self, name, args):
         if self.cancelled():
             raise HTTPException(409, 'PATIENT_RECORD_RUN_CANCELLED')
-        with material_connection_scope(self.conn, self.cancelled):
-            result = self.tool_set.dispatch(name, args)
+        args = dict(args)
+        if name == 'patient_record_search':
+            args['page_size'] = min(args.get('page_size', 20), 20)
+        token = OUTPUT_LIMITS.set({'patient_record_search':4000})
+        try:
+            with material_connection_scope(self.conn, self.cancelled):
+                result = self.tool_set.dispatch(name, args)
+        finally:
+            OUTPUT_LIMITS.reset(token)
         payload = result.payload
         if name in READ_TOOLS and payload.get('ok') is True:
             if any(payload.get(k) != self.context[k] for k in
@@ -132,6 +203,11 @@ class RecordSkillInput:
             instruction='默认材料是预取片段，不代表整份病历已读。缺原文用工具按页补读；检查项、范围、专业判断和例外来自本 skill 说明与绑定资料。')))
 
     def _install_tools(self):
+        for schema in self.tool_set.schemas:
+            if schema['function']['name'] == 'patient_record_search':
+                properties = schema['function']['parameters']['properties']
+                if 'page_size' in properties: properties['page_size']['default'] = 20
+                schema['function']['description'] = schema['function'].get('description', '') + ' 本次每页最多20条、4000字符；has_more=true时保持筛选翻next_cursor，候选不能引用。'
         tools = [
             ('prepare_record_materials', '读取冻结材料对象目录及未交付对象的位置；不产生判断，原文须补读。',
              dict(cursor=dict(type='integer', minimum=0), page_size=dict(type='integer', minimum=1, maximum=100)), [], self.objects),
@@ -244,6 +320,7 @@ class RecordSkillInput:
                 self.delivery.activate(packets)
                 refs = [o['source'] for m in packets for o in m.get('originals', [])]
                 self.steps.append(dict(step='material_model_delivery', payload_hash=digest,
+                    input_tokens_estimated=estimate_tokens(self.loop_budget.payload(messages, self.tool_set.schemas, {})),
                     blocks=[dict(block_id=m['block_id'], coverage=m['coverage']) for m in packets],
                     record_ranges=[{k:r[k] for k in ('source_ref','start','end')} for r in refs],
                     fact_ids=sorted(self.delivery.facts), basis_refs=list(self.delivery.kb_content)))
@@ -331,12 +408,29 @@ class RecordSkillInput:
                  if self.delivery.allows(o['source']['source_ref'], o['source']['start'], o['source']['end'])],
                 getattr(self, '_supplement_sources', [])]
 
-    def finish(self, raw, *, bounded=False):
+    def finish(self, raw, *, bounded=False, failure_reason=None):
+        raw_text = raw if isinstance(raw, str) else encoded(raw)
+        if hashlib.sha256(raw_text.encode()).hexdigest() != self.last_output_hash and not failure_reason:
+            self.observe_output(dict(content=raw_text))
         with material_connection_scope(self.conn, self.cancelled):
             checked = validate_report(self.conn, self.run_id, raw, self.registry,
                 medication_deliveries=self.delivery.medications, model_delivery=self.delivery)
         failed = checked['status'] != 'success'
         report = checked['output_object']
+        # Discard malformed drafts, not evidence errors. An empty safe report
+        # makes no patient claim and preserves the actual-delivery coverage below.
+        rejections = checked['audit']['rejections']
+        degraded = failed and checked['audit'].get('report_exception_type') != 'HTTPException' and bool(rejections) and all(r['path'] == 'report' and
+            r['reason'] not in ('encounter_ref_mismatch', 'PATIENT_RECORD_SCOPE_INVALID',
+                               'PATIENT_RECORD_RUN_CANCELLED') for r in rejections)
+        if degraded:
+            checked.update(status='success', error=None)
+            checked['warnings'].append('patient_record_report_degraded_needs_manual')
+            checked['audit']['degraded_to_manual'] = True
+            detail = '报告格式不合格，未完成检查，需人工复核' + ('（' + failure_reason + '）' if failure_reason else '')
+            report['facts'], report['issues'], report['summary_notes'] = [], [], []
+            report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], detail=detail))
+            report['report_degradation'] = dict(reason=failure_reason or 'report_format_invalid', detail=detail)
         report['record_reading_contract'] = CONTRACT
         rows = {r['entry_id']:r for r in report['ledger']}
         for key, entry in self.delivery.expected.items():
@@ -344,7 +438,8 @@ class RecordSkillInput:
                 source_role=entry.get('source_role'), verdict='not_checked', reason='未完成判断'))
             objects = [o for o in self.preparation.enumerated_objects.values() if o.get('entry_id') == key]
             if failed or not objects or not any(self._object_delivered(o) for o in objects):
-                row.update(verdict='not_checked', reason='病历原文未交付，需补查')
+                row.update(verdict='not_checked', reason=('报告格式不合格，未完成检查，需人工复核' if degraded
+                    else '报告未通过依据核验，需人工复核' if failed else '病历原文未交付，需补查'))
                 row.pop('dimensions', None)
         report['ledger'] = list(rows.values())
         report['ledger_missing_entries'] = []
