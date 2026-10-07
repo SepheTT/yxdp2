@@ -2322,6 +2322,10 @@ def run_skill_sync(
             conn.rollback()
             mark_run_terminal(run_id, 'cancelled', 'user_stop')
             return {'run_id': run_id, 'status': 'cancelled', 'output': '', 'artifacts': [], 'warnings': []}
+        if frozen_record_object_run_id:
+            # SQL preparation errors abort this child's transaction. Roll back
+            # before submission_input or the terminal writer issues any SQL.
+            conn.rollback()
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         quota_error = find_quota_error(exc)
         if quota_error is not None: exc = quota_error
