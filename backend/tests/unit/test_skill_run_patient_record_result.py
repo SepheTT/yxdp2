@@ -131,6 +131,8 @@ class PatientReportSavingPG(unittest.TestCase):
         return asyncio.run(collect())
 
     def reopen(self, run_id, expected):
+        from app.services.common_result_exit_service import submit_result
+        expected = submit_result(expected, run_id=run_id)
         from app.services.skill_run_router_service import get_skill_run_detail
         with self.connection() as conn:
             row=conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(run_id,)).fetchone()

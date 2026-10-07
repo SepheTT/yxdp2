@@ -186,12 +186,10 @@ def _sections(text, config):
             yield start, end, section
 
 
-def _check(section, *, config, records, sources, run_id, rejected_claims=()):
-    source_basis, rejected = child_basis(section, sources, run_id)
-    record = record_basis(records, section)
-    rejected.extend(rejected_claims)
+def qualify_basis(section, *, config, record, source_basis, rejected=()):
+    """The shared decision rule; readers supply only identity-checked bases."""
     source_only = any(e.get('require') == 'source_text' and (e['item'].strip() in section
-                      or any(e['item'].strip() == b['column_name'] for b in record))
+                      or any(e['item'].strip() == b.get('column_name') for b in record))
                       for e in config.get('evidence_requirements', []))
     gaps = []
     if rejected:
@@ -200,9 +198,17 @@ def _check(section, *, config, records, sources, run_id, rejected_claims=()):
         gaps.append('source_text_required')
     elif not source_basis and not record:
         gaps.append('basis_missing')
+    return ('source_text' if source_only else 'record'), gaps
+
+
+def _check(section, *, config, records, sources, run_id, rejected_claims=()):
+    source_basis, rejected = child_basis(section, sources, run_id)
+    record = record_basis(records, section)
+    rejected.extend(rejected_claims)
+    requirement, gaps = qualify_basis(section, config=config, record=record, source_basis=source_basis, rejected=rejected)
     display = re.sub(r'\[\[source:[^\]]+\]\]', '', section)
     return dict(conclusion=display.splitlines()[0], reason=display,
-                verdict='需人工' if gaps else '已核对依据', require='source_text' if source_only else 'record',
+                verdict='需人工' if gaps else '已核对依据', require=requirement,
                 basis=[*source_basis, *record], gap_reasons=gaps,
                 review_reasons=[REASONS[g] for g in gaps], rejected_citations=rejected)
 
@@ -243,7 +249,7 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
 
 
 def apply_evidence_floor(result: dict, *, version=None, original_input=None, registry=None, refs=None,
-                         sources=None, run_id='') -> dict:
+                         sources=None, run_id='', rejected_claims=()) -> dict:
     text_before = result.get('output') or ''
     records = original_records(original_input)
     served = delivered_sources(registry, refs) if sources is None else sources
@@ -253,11 +259,11 @@ def apply_evidence_floor(result: dict, *, version=None, original_input=None, reg
         structured = None
     if isinstance(structured, (dict, list)):
         safe, audit = audit_structured_floor(structured, version=version, records=records,
-            sources=served, run_id=run_id or getattr(registry, 'run_id', ''))
+            sources=served, run_id=run_id or getattr(registry, 'run_id', ''), rejected_claims=rejected_claims)
         audit['output'] = json.dumps(safe, ensure_ascii=False) if audit['findings'] else text_before
     else:
         audit = audit_evidence_floor(text_before, version=version, records=records, sources=served,
-            run_id=run_id or getattr(registry, 'run_id', ''))
+            run_id=run_id or getattr(registry, 'run_id', ''), rejected_claims=rejected_claims)
     if audit['findings']:
         result['output'] = audit.pop('output')
         audit['original_output'] = str(text_before)

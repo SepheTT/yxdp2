@@ -226,21 +226,16 @@ def _runtime_result_terminal_status(
     cancel_requested: bool = False,
 ) -> str:
     """Map every runtime result onto the persisted success/failed/cancelled contract."""
-    payload = result if isinstance(result, dict) else {}
-    trace = payload.get("trace") if isinstance(payload.get("trace"), dict) else {}
-    raw_status = str(payload.get("status") or "").strip().lower()
-    if cancel_requested or raw_status == "cancelled" or bool(trace.get("cancelled")):
-        return "cancelled"
-    if raw_status and raw_status != "success":
-        return "failed"
-    return "success"
+    from app.services.common_result_exit_service import terminal_status
+    return terminal_status(result, cancel_requested=cancel_requested)
 
 
 def _persisted_result_output(result: dict[str, Any]) -> str:
     output = result.get("output", "")
     # The encounter object is canonical; preserve its complete rendered view
     # across stream and worker saves. Legacy general runs keep their limit.
-    return output if result.get("patient_record_report_active") is True else output[:32000]
+    return output if (result.get("patient_record_report_active") is True
+        or (result.get('trace') or {}).get('result_submission')) else output[:32000]
 
 
 def _tool_runtime_allowed_for_version(version: dict) -> bool:
@@ -1929,6 +1924,7 @@ def run_skill_sync(
 
                 result = execute_general_workflow(
                     conn,
+                    evidence_version=version,
                     parent_skill_id=skill_id,
                     workflow_definition=workflow_definition,
                     input_text=input_text,
@@ -2039,6 +2035,8 @@ def run_skill_sync(
                 result.setdefault('trace', {}).setdefault('knowledge_grounding_audit', {})['served_sources'] = [
                     receipt.to_public() for receipt in grounding_registry.receipts]
 
+        from app.services.common_result_exit_service import submit_result
+        result = submit_result(result, version=version, original_input=input_text, run_id=run_id)
         _validate_general_authoring_result_contract(version, result)
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         ended_at = utc_now_iso()
@@ -2286,6 +2284,10 @@ def run_skill_sync(
         if quota_error is not None: exc = quota_error
         error_text = str(exc)[:500]
         partial_trace = getattr(exc, "partial_trace", None)
+        from app.services.common_result_exit_service import submit_result
+        partial_trace = submit_result({'status': 'failed', 'output': '',
+            'trace': partial_trace or {}}, version=version, original_input=input_text,
+            run_id=run_id)['trace']
         # A4.0: surface a typed error_stage consistently across all three sinks
         # (trace payload / DB column / event payload). Plain DeepAgentError has no
         # error_stage attr → stays "execution" (zero change); EvidenceConvergenceInputError
@@ -2822,6 +2824,7 @@ def _execute_workflow(
     # execution order. Read from the DB per step (see _read_workflow_child_grounding),
     # never from the in-flight child result.
     child_groundings: list[tuple[str, dict[str, Any]]] = []
+    child_floors = []
     start_node_id = str(start_nodes[0]["id"])
     step_results[start_node_id] = {
         "node_id": start_node_id,
@@ -2954,6 +2957,13 @@ def _execute_workflow(
                     "workflow_node_id": current,
                 },
             )
+            child_trace = child_result.get('trace') or {}
+            child_trace = child_trace.get('agent_trace', child_trace) if isinstance(child_trace, dict) else {}
+            if 'evidence_floor' in child_trace:
+                from app.services.common_result_exit_service import adopt_child_result
+                adopted = adopt_child_result(child_result, run_id=str(child_result.get('run_id') or ''),
+                    version_id=str(version_info['skill_version_id']))
+                child_floors.append(adopted['trace']['evidence_floor'])
             step_result = {
                 "node_id": current,
                 "skill_id": version_info["skill_id"],
@@ -3015,7 +3025,8 @@ def _execute_workflow(
             # when a later step fails — run_skill_sync persists the projection for
             # controlled failure exactly as it does for success.
             _attach_workflow_child_grounding(failed_result, child_groundings)
-            return failed_result
+            from app.services.common_result_exit_service import inherit_floors
+            return inherit_floors(failed_result, child_floors)
 
     final_output = str(last_result.get("output") or "")
     final_artifacts: list[dict[str, Any]] = []
@@ -3031,7 +3042,8 @@ def _execute_workflow(
         "workflow_trace": trace,
     }
     _attach_workflow_child_grounding(result, child_groundings)
-    return result
+    from app.services.common_result_exit_service import inherit_floors
+    return inherit_floors(result, child_floors)
 
 
 def _resolve_general_skill(
@@ -4025,10 +4037,10 @@ def _finalize_default_result(
     Adoption markers are stripped unconditionally — a runtime without a registry
     (e.g. the public run-stream) must never show `[[source:...]]` to a user. The
     `knowledge_grounding` projection is added only when this run actually accessed
-    knowledge, so a run that never touched the KB keeps today's payload verbatim.
+    knowledge. Every result now also carries the common host submission receipt.
     """
-    from app.services.evidence_floor_service import apply_evidence_floor
-    floor_result = apply_evidence_floor({"output": output, "warnings": []},
+    from app.services.common_result_exit_service import submit_result
+    floor_result = submit_result({"output": output, "warnings": []},
         version=evidence_version, original_input=evidence_input, registry=receipt_registry)
     output = floor_result["output"]
     grounding: dict[str, Any] | None = None
@@ -4076,7 +4088,9 @@ def _finalize_default_result(
         result["warnings"] = [*result["warnings"], *floor_result["warnings"]]
     if trace_data:
         result["trace"] = trace_data
-    return result
+    from app.services.common_result_exit_service import seal_submission
+    return seal_submission(result, run_id=getattr(receipt_registry, 'run_id', ''),
+        version=evidence_version, original_input=evidence_input)
 
 
 def _coerce_message_content(content: Any) -> str:
@@ -5424,6 +5438,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
 
                     result = execute_general_workflow(
                         conn,
+                        evidence_version=version,
                         parent_skill_id=str(version.get("skill_id") or (run_row or {}).get("skill_id") or ""),
                         workflow_definition=workflow_definition,
                         input_text=user_message,
@@ -5526,6 +5541,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     receipt_registry=grounding_registry,
                 )
 
+            from app.services.common_result_exit_service import submit_result
+            result = submit_result(result, version=version, original_input=user_message, run_id=run_id)
             _validate_general_authoring_result_contract(version, result)
             duration_ms = int((time.monotonic() - start_ts) * 1000)
             ended_at = utc_now_iso()
@@ -5641,6 +5658,10 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
     except Exception as exc:
         logger.exception("General task %s failed", run_id)
         partial_trace = getattr(exc, "partial_trace", None)
+        from app.services.common_result_exit_service import submit_result
+        partial_trace = submit_result({'status': 'failed', 'output': '',
+            'trace': partial_trace or {}}, version=locals().get('version'),
+            original_input=locals().get('user_message'), run_id=run_id)['trace']
         # A4.0: typed error_stage consistent across trace payload / DB column / event
         # payload (mirrors run_skill_sync). Plain errors stay "execution".
         quota_error = find_quota_error(exc)

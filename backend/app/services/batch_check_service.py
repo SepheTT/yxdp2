@@ -527,9 +527,22 @@ def project_item(item, child, report, *, record_label=None):
         return result
     # Report identity must agree with the ledger; no cross-record projection.
     ref = report.get('encounter_ref')
-    if ref != {key: item[key] for key in ('encounter_id', 'version_id')}:
+    if (ref != {key: item[key] for key in ('encounter_id', 'version_id')}
+            or child.get('run_id') != item['child_run_id']):
         result.update(status='failed', error_code='workflow_batch_report_identity_invalid', safe_reason='报告身份不一致')
         return result
+    saved_trace = loads_json(child.get('trace_json'), {}) or {}
+    if (saved_trace.get('agent_trace') or {}).get('result_submission'):
+        from app.services.common_result_exit_service import verify_submission
+        if not verify_submission({'output': child.get('output'), 'output_object': report,
+                'trace': saved_trace}, run_id=item['child_run_id'], version_id=child.get('skill_version_id')):
+            result.update(status='failed', error_code='workflow_batch_result_submission_invalid',
+                safe_reason='子运行提交结果无法验证')
+            return result
+    if report.get('evidence_floor') is not None:
+        result['evidence_floor'] = report['evidence_floor']
+        result['evidence_authority'] = 'child_result_submission'
+        result['platform_rule_change'] = report.get('platform_rule_change')
     completion = report.get('analysis_completion') or ('partial' if report.get('ledger_status') == 'partial' else 'completed')
     result.update(error_code=None, safe_reason=None)
     result['status'] = {'completed': 'success', 'partial': 'partial', 'not_completed': 'not_completed'}.get(completion, 'success')
@@ -542,7 +555,7 @@ def project_item(item, child, report, *, record_label=None):
     # Preserve all four issue fields and verification states, never infer categories.
     result['issues'] = [{key: issue.get(key) for key in (
         'issue_id', 'problem', 'trigger', 'reasoning', 'recommendation',
-        'record_evidence_status', 'basis_status', 'clinical_review_status')}
+        'record_evidence_status', 'basis_status', 'clinical_review_status', 'evidence_floor_verdict', 'evidence_floor_reasons')}
         for issue in report.get('issues', [])]
     from app.services.patient_record_report_presentation import issue_fields, summary_note_text
     result['summary_notes'] = [summary_note_text(report, note) for note in report.get('summary_notes', [])]
@@ -593,7 +606,7 @@ def summary(conn, run_id, *, user_id):
     if len(items) != len(marker['inputs']['encounters']):
         raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
     for item in items:
-        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output_object_json FROM general_runs WHERE run_id=%s',
+        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id FROM general_runs WHERE run_id=%s',
                           (item['child_run_id'],)) if item['child_run_id'] else None
         if child and child['parent_run_id'] != run_id:
             raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')

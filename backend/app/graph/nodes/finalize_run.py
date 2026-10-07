@@ -232,6 +232,10 @@ def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
             if isinstance(table_batch_report, dict) and table_batch_report.get("schema_version") == "v2"
             else "case_platform_v1"
         )
+    from app.services.common_result_exit_service import submit_legacy_review
+    analysis_result = submit_legacy_review(analysis_result, run_id=state['run_id'],
+        version={'skill_version_id': str(state.get('skill_version_id') or '')},
+        original_input=state.get('case_basic'))
     analysis_result_json = dumps_json(analysis_result)
     if (
         isinstance(table_batch_report, dict)

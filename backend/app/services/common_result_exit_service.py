@@ -1,0 +1,257 @@
+"""One host result submission boundary; wrappers consume its saved decision.
+
+Readers still own source identity and delivery checks. This module owns the
+finding floor and terminal projection, not clinical judgement or execution.
+"""
+from copy import deepcopy
+import hashlib
+import hmac
+import json
+
+from app.services.evidence_floor_service import (
+    apply_evidence_floor, audit_structured_floor, evidence_config,
+    original_records, qualify_basis, REASONS,
+)
+
+RULE_CHANGE = '平台底线规则变化：缺少本次已核对依据的判断改为需人工。'
+
+
+def terminal_status(result, *, cancel_requested=False):
+    payload = result if isinstance(result, dict) else {}
+    raw_status = str(payload.get('status') or '').strip().lower()
+    trace = payload.get('trace') if isinstance(payload.get('trace'), dict) else {}
+    if cancel_requested or raw_status == 'cancelled' or trace.get('cancelled'):
+        return 'cancelled'
+    return 'failed' if raw_status and raw_status != 'success' else 'success'
+
+
+def _digest(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
+        separators=(',', ':'), default=str).encode()).hexdigest()
+
+
+def _body(result, run_id, version_id, input_hash):
+    trace = result.get('trace') or {}
+    trace = trace.get('agent_trace', trace)
+    return dict(run_id=run_id, skill_version_id=version_id, input_hash=input_hash,
+        result_hash=_digest({k: result.get(k) for k in ('output', 'output_object')}),
+        floor_hash=_digest(trace.get('evidence_floor')))
+
+
+def seal_submission(result, *, run_id='', version=None, original_input=None):
+    """Called only by host executors after source/file gates and formatting."""
+    from app.services.knowledge_source_projection_service import _receipt_seal_secret
+    body = _body(result, run_id, str((version or {}).get('skill_version_id') or ''), _digest(original_input))
+    body['schema_version'] = 'common_result_exit/v1'
+    body['seal'] = hmac.new(_receipt_seal_secret(), b'common-result-exit/v1\0' +
+        json.dumps(body, sort_keys=True).encode(), hashlib.sha256).hexdigest()
+    result.setdefault('trace', {})['result_submission'] = body
+    return result
+
+
+def verify_submission(result, *, run_id, version_id=None, original_input=None, check_input=False):
+    from app.services.knowledge_source_projection_service import _receipt_seal_secret
+    trace = result.get('trace') or {}
+    receipt = trace.get('agent_trace', trace).get('result_submission')
+    if not isinstance(receipt, dict) or receipt.get('schema_version') != 'common_result_exit/v1':
+        return False
+    body = {k: v for k, v in receipt.items() if k != 'seal'}
+    expected = hmac.new(_receipt_seal_secret(), b'common-result-exit/v1\0' +
+        json.dumps(body, sort_keys=True).encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(str(receipt.get('seal') or ''), expected):
+        return False
+    return (receipt['run_id'] == run_id
+        and (version_id is None or receipt['skill_version_id'] == version_id)
+        and (not check_input or receipt['input_hash'] == _digest(original_input))
+        and receipt['result_hash'] == _body(result, run_id, receipt['skill_version_id'], receipt['input_hash'])['result_hash']
+        and receipt['floor_hash'] == _body(result, run_id, receipt['skill_version_id'], receipt['input_hash'])['floor_hash'])
+
+
+def _patient_floor(result, version):
+    """Translate the existing identity gate's accepted facts/refs, never re-match."""
+    report = result.get('output_object')
+    if result.get('status') not in ('success', 'cancelled'):
+        result['status'] = 'failed'
+    if not isinstance(report, dict):
+        result.update(status='failed', output='', error='PATIENT_RECORD_REPORT_INVALID')
+        return
+    facts = {f['fact_id']: f for f in report.get('facts', [])}
+    findings = []
+    config = evidence_config(version)
+    for issue in report.get('issues', []):
+        text = '\n'.join(str(issue.get(k) or '') for k in ('problem', 'trigger', 'reasoning', 'recommendation'))
+        records = [r for fid in issue.get('fact_ids', []) if fid in facts
+            and facts[fid].get('record_evidence_status') == 'verified' for r in facts[fid].get('record_refs', [])]
+        sources = issue.get('basis_refs', []) if issue.get('basis_status') == 'source_verified' else []
+        rejected = (['source_identity_or_prose_rejected'] if
+            issue.get('record_evidence_status') != 'verified' or issue.get('basis_status') == 'unverified' else [])
+        requirement, gaps = qualify_basis(text, config=config, record=records,
+            source_basis=sources, rejected=rejected)
+        finding = dict(conclusion=issue.get('problem', ''), reason=text,
+            verdict='需人工' if gaps else '已核对依据', require=requirement,
+            basis=[*({'kind': 'kb', **r} for r in sources), *({'kind': 'record', **r} for r in records)],
+            gap_reasons=gaps, review_reasons=[REASONS[g] for g in gaps], rejected_citations=[])
+        findings.append(finding)
+        issue['evidence_floor_verdict'] = finding['verdict']
+        issue['evidence_floor_reasons'] = finding['review_reasons']
+    floor = dict(schema_version='evidence_floor/v1', findings=findings,
+        needs_manual=any(f['gap_reasons'] for f in findings))
+    report['evidence_floor'] = floor
+    result.setdefault('trace', {})['evidence_floor'] = floor
+    result['evidence_floor_active'] = True
+    from app.services.patient_record_result_contract import render_report
+    if {'facts', 'unreferenced_issue_count', 'ledger', 'ledger_status'} <= report.keys():
+        result['output'] = render_report(report)
+    elif floor['needs_manual']:
+        result['output'] = '【需人工】' + str(result.get('output') or '')
+
+
+def submit_result(result, *, version=None, original_input=None, registry=None, refs=None,
+                  sources=None, run_id='', rejected_claims=()):
+    """Submit normal, budget, recovered or failed output before it is published.
+
+    Existing file/completion gates run before final sealing; their failures are
+    preserved. A saved host floor is authoritative and is never quote-matched twice.
+    """
+    result = deepcopy(result)
+    if registry is not None and run_id and registry.run_id != run_id:
+        sources = []
+    trace = result.get('trace')
+    if not isinstance(trace, dict):
+        trace = {'steps': trace} if isinstance(trace, list) else {}
+        result['trace'] = trace
+    if result.get('patient_record_report_active') and 'evidence_floor' not in trace:
+        _patient_floor(result, version)
+    elif 'evidence_floor' not in trace:
+        # Persisted sources must belong to this execution. Live registries have
+        # already enforced their own run/registry identity in delivered_sources.
+        if sources is not None:
+            sources = [s for s in sources if s.get('origin_run_id') == (run_id or getattr(registry, 'run_id', ''))]
+        result = apply_evidence_floor(result, version=version, original_input=original_input,
+            registry=registry, refs=refs, sources=sources, run_id=run_id,
+            rejected_claims=rejected_claims)
+        obj = result.get('output_object')
+        if isinstance(obj, (dict, list)) and not (isinstance(obj, dict) and obj.get('schema_version') == 'evidence_floor/v1'):
+            from app.services.evidence_floor_service import delivered_sources
+            obj, floor = audit_structured_floor(obj, version=version, records=original_records(original_input),
+                sources=sources if sources is not None else delivered_sources(registry, refs),
+                run_id=run_id, rejected_claims=rejected_claims)
+            result['output_object'] = obj
+            if floor['findings']:
+                prior = result.setdefault('trace', {}).setdefault('evidence_floor', floor)
+                if prior is not floor:
+                    prior['findings'].extend(floor['findings'])
+                    prior['needs_manual'] |= floor['needs_manual']
+                result['evidence_floor_active'] = True
+    floor = result.setdefault('trace', {}).setdefault('evidence_floor', dict(
+        schema_version='evidence_floor/v1', findings=[], needs_manual=False))
+    if floor.get('needs_manual'):
+        floor['rule_change'] = RULE_CHANGE
+        warnings = result.setdefault('warnings', [])
+        if RULE_CHANGE not in warnings:
+            warnings.append(RULE_CHANGE)
+        if result.get('patient_record_report_active'):
+            result['output_object']['platform_rule_change'] = RULE_CHANGE
+            if RULE_CHANGE not in result['output']:
+                result['output'] += '\n' + RULE_CHANGE
+    result['verification_status'] = ('needs_manual' if floor.get('needs_manual') else
+        'verified' if floor.get('findings') else 'not_applicable')
+    result['status'] = terminal_status(result)
+    return seal_submission(result, run_id=run_id or getattr(registry, 'run_id', ''),
+        version=version, original_input=original_input)
+
+
+def adopt_child_result(child, *, run_id, version_id=None, parent_version=None):
+    """Adopt host data after the caller checks persisted child/parent ownership.
+
+    Historical host floors remain usable; no new execution can omit submission.
+    A wrapper may tighten a requirement without re-evaluating any quote.
+    """
+    result = deepcopy(child)
+    trace = result.get('trace') or {}
+    trace = trace.get('agent_trace', trace)
+    if 'result_submission' in trace and not verify_submission(result, run_id=run_id, version_id=version_id):
+        raise ValueError('child_result_submission_invalid')
+    floor = trace.get('evidence_floor')
+    if not isinstance(floor, dict) or floor.get('schema_version') != 'evidence_floor/v1':
+        raise ValueError('child_result_submission_missing')
+    if not isinstance(floor.get('findings'), list) or not isinstance(floor.get('needs_manual'), bool):
+        raise ValueError('child_result_submission_invalid')
+    for finding in floor['findings']:
+        if (not isinstance(finding, dict) or finding.get('verdict') not in ('已核对依据', '需人工')
+                or not isinstance(finding.get('reason'), str)
+                or not isinstance(finding.get('conclusion'), str)
+                or any(not isinstance(finding.get(k), list) for k in
+                       ('basis', 'gap_reasons', 'review_reasons', 'rejected_citations'))):
+            raise ValueError('child_result_submission_invalid')
+        text = finding['reason']
+        source_only = any(e['require'] == 'source_text' and e['item'] in text
+            for e in evidence_config(parent_version).get('evidence_requirements', []))
+        if source_only and finding.get('require') != 'derived':
+            finding['require'] = 'source_text'
+            if not any(b.get('kind') == 'kb' for b in finding.get('basis', [])):
+                finding['verdict'] = '需人工'
+                if 'source_text_required' not in finding['gap_reasons']:
+                    finding['gap_reasons'].append('source_text_required')
+                    finding['review_reasons'].append(REASONS['source_text_required'])
+                    result['output'] = '【需人工】' + str(result.get('output') or '')
+                floor['needs_manual'] = True
+    items = [f for f in floor['findings'] if f.get('derived_from') != 'item_judgements']
+    if not any(not f['gap_reasons'] for f in items):
+        for summary in floor['findings']:
+            if summary.get('derived_from') == 'item_judgements' and 'summary_unsupported' not in summary['gap_reasons']:
+                summary['gap_reasons'].append('summary_unsupported')
+                summary['review_reasons'].append(REASONS['summary_unsupported'])
+                summary['verdict'] = '需人工'
+                floor['needs_manual'] = True
+    if floor['needs_manual']:
+        floor['rule_change'] = RULE_CHANGE
+        if RULE_CHANGE not in result.setdefault('warnings', []):
+            result['warnings'].append(RULE_CHANGE)
+    if isinstance(result.get('output_object'), dict) and result['output_object'].get('schema_version') == 'evidence_floor/v1':
+        result['output_object'] = deepcopy(floor)
+    result['verification_status'] = 'needs_manual' if floor['needs_manual'] else 'verified' if floor['findings'] else 'not_applicable'
+    result['trace'] = trace
+    result['evidence_floor_active'] = bool(floor['findings'])
+    return result
+
+
+def inherit_floors(result, floors):
+    """A composition projects host decisions; it does not match quotes again."""
+    if floors:
+        findings = [deepcopy(f) for floor in floors for f in floor['findings']]
+        result.setdefault('trace', {})['evidence_floor'] = dict(
+            schema_version='evidence_floor/v1', findings=findings,
+            needs_manual=any(f['gap_reasons'] for f in findings))
+        result['evidence_floor_active'] = bool(findings)
+    return result
+
+
+def submit_legacy_review(analysis, *, run_id, version=None, original_input=None):
+    """Adapter for the graph's existing bind_evidence/guardrail decisions."""
+    from app.graph.evidence_utils import is_valid_evidence_item, normalize_evidence_source_scope
+    analysis = deepcopy(analysis)
+    findings = []
+    for item in analysis.get('findings', []):
+        basis = [dict(kind='kb' if normalize_evidence_source_scope(e) == 'kb' else 'record', **e)
+            for e in item.get('evidence', []) if is_valid_evidence_item(e)]
+        gaps = ['citation_rejected'] if item.get('blocked') else []
+        if not basis:
+            gaps.append('basis_missing')
+        finding = dict(conclusion=str(item.get('finding_type') or ''),
+            reason=str(item.get('reasoning_path') or ''), verdict='需人工' if gaps else '已核对依据',
+            require='record', basis=basis, gap_reasons=gaps,
+            review_reasons=[REASONS[g] for g in gaps], rejected_citations=[])
+        item['evidence_floor_verdict'] = finding['verdict']
+        findings.append(finding)
+    floor = dict(schema_version='evidence_floor/v1', findings=findings,
+        needs_manual=any(f['gap_reasons'] for f in findings))
+    if floor['needs_manual']:
+        analysis['manual_review_recommended'] = True
+        analysis['platform_rule_change'] = RULE_CHANGE
+    analysis['evidence_floor'] = floor
+    result = submit_result({'output': '', 'output_object': analysis,
+        'trace': {'evidence_floor': floor}}, run_id=run_id, version=version, original_input=original_input)
+    analysis = result['output_object']
+    analysis['result_submission'] = result['trace']['result_submission']
+    return analysis

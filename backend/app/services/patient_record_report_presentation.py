@@ -64,6 +64,8 @@ def issue_fields(report,issue):
             lines.append(line)
         text=MARKER.sub('', '\n'.join(lines))
         result[field]=re.sub(r'\n{3,}','\n\n',text).strip()
+    if issue.get('evidence_floor_verdict') == '需人工':
+        result['problem'] = '【需人工】' + result['problem']
     return dict(**result,original_sources=sources+detached)
 
 
