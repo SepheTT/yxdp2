@@ -2035,7 +2035,7 @@ def create_skill_version(
         )
     from app.services.material_blocks.templates import normalize_material_config, assert_template_selection
     skill_config = normalize_material_config(skill_config, payload.get('input_schema') or {},
-        runtime_mode=runtime_mode, execution_protocol=execution_protocol)
+        runtime_mode=runtime_mode, execution_protocol=execution_protocol, new_version=True)
     assert_template_selection(skill_config, privileged=caller_is_admin)
     _assert_external_operations_allowed(
         conn,
@@ -2495,7 +2495,7 @@ def _create_general_skill(
     from app.services.material_blocks.templates import normalize_material_config, assert_template_selection
     config = normalize_material_config(overrides.get("skill_config") or {}, overrides.get("input_schema") or {},
         runtime_mode=overrides.get("runtime_mode", "default"),
-        execution_protocol=overrides.get("execution_protocol", "code_block_v1"))
+        execution_protocol=overrides.get("execution_protocol", "code_block_v1"), new_version=True)
     assert_template_selection(config, privileged=caller_is_admin)
     from app.services.runtime_capability_catalog_service import assert_new_catalog_declarations
     assert_new_catalog_declarations(conn, {**overrides, 'skill_config': config}, privileged=caller_is_admin,
@@ -2692,7 +2692,7 @@ def _create_general_version(
     skill_config = normalize_skill_config("general", overrides.get("skill_config") or {})
     from app.services.material_blocks.templates import normalize_material_config, assert_template_selection
     skill_config = normalize_material_config(skill_config, overrides.get("input_schema") or {},
-        runtime_mode=runtime_mode, execution_protocol=execution_protocol)
+        runtime_mode=runtime_mode, execution_protocol=execution_protocol, new_version=True)
     assert_template_selection(skill_config, privileged=caller_is_admin)
     output_schema = dict(overrides.get("output_schema") or {})
     if skill_meta:

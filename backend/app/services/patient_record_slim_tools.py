@@ -159,7 +159,7 @@ def read_original(conn, ctx, version, run, args, call_id):
                         structure_defect=unit.get('structure_defect'),
                         source=dict(source_ref='0' * 36, qa_run_id=ctx['qa_run_id'], general_run_id=ctx['general_run_id'],
                             tool_call_id=call_id, returned_to=ctx['user_id'], page_no=page, unit_id=unit['unit_id'],
-                            representation=representation, start=lo, end=end, citation_eligible=True, returned=True))
+                            representation=representation, start=lo, end=end, unit_length=len(text), citation_eligible=True, returned=True))
             item['source'].update(
                 **({'recognition': 'ocr'} if old.unit_recognition(unit, content['page'], representation, physical=True) == 'ocr' else {}),
                 **({'scan_origin': True} if old.unit_scan_origin(unit, content['page'], representation, physical=True) else {}),
@@ -199,6 +199,7 @@ def read_original(conn, ctx, version, run, args, call_id):
             **({'slim_read': saved, 'next_location': [page, unit['unit_id'], representation, end, uid is None]}
                if result['has_more'] and item is selected[-1][0] else {}))
         item['source'] = {k: receipt[k] for k in PUBLIC_SOURCE_FIELDS if k in receipt}
+        item['source']['unit_length'] = len(text)
     result['continuation'] = result['items'][-1]['source']['source_ref'] if result['has_more'] else None
     return result
 

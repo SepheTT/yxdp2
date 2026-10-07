@@ -470,7 +470,7 @@ def ledger_incomplete(row):
         d['verdict'] == 'not_checked' for d in row.get('dimensions', {}).values())
 
 
-def ledger_shape_diagnostics(rows):
+def ledger_shape_diagnostics(rows, *, allow_evidence=False):
     """Paths/rules only: unknown keys can be patient text, so use ordinals."""
     errors = []
     def check(value, path, required, allowed):
@@ -480,7 +480,7 @@ def ledger_shape_diagnostics(rows):
         errors.extend(dict(path=path + '.' + key, rule='required_field_missing') for key in sorted(required - set(value)))
         errors.extend(dict(path=path + f'.<extra_field[{n}]>', rule='additional_field_forbidden')
                       for n, _ in enumerate(set(value) - allowed))
-        for key in sorted(set(value) & (allowed - {'dimensions', 'category_code', 'drug_classification'})):
+        for key in sorted(set(value) & (allowed - {'dimensions', 'category_code', 'drug_classification', 'fact_ids', 'basis_refs'})):
             if not isinstance(value[key], str):
                 errors.append(dict(path=path + '.' + key, rule='string_required'))
             elif '.dimensions.' in path and key in required and not value[key].strip():
@@ -489,8 +489,11 @@ def ledger_shape_diagnostics(rows):
     for n, row in enumerate(rows):
         path = f'ledger[{n}]'
         required = {'entry_id'} if isinstance(row, dict) and ('dimensions' in row or 'drug_classification' in row) else {'entry_id', 'verdict', 'reason'}
-        if not check(row, path, required, {'entry_id', 'verdict', 'reason', 'category_code', 'dimensions', 'drug_classification'}):
+        if not check(row, path, required, {'entry_id', 'verdict', 'reason', 'category_code', 'dimensions', 'drug_classification'} |
+                     ({'fact_ids', 'basis_refs'} if allow_evidence else set())):
             continue
+        if allow_evidence and (not _strings(row.get('fact_ids', [])) or not isinstance(row.get('basis_refs', []), list)):
+            errors.append(dict(path=path, rule='ledger_evidence_shape_invalid'))
         if 'drug_classification' in row:
             cls = row['drug_classification']
             cls_path = path + '.drug_classification'
@@ -516,11 +519,11 @@ def ledger_shape_diagnostics(rows):
     return errors
 
 
-def _validate_ledger(report, draft, deliveries, run_id, context, audit):
+def _validate_ledger(report, draft, deliveries, run_id, context, audit, *, skill_defined_scope=False):
     """Use host tool envelopes delivered to the model, never model coverage claims."""
     from app.services.material_blocks.scope import exemption, decision
     rows = draft.get('ledger', [])
-    audit['ledger_shape_diagnostics'] = ledger_shape_diagnostics(rows)
+    audit['ledger_shape_diagnostics'] = ledger_shape_diagnostics(rows, allow_evidence=skill_defined_scope)
     if audit['ledger_shape_diagnostics']:
         raise ValueError('ledger_shape_invalid')
     entries, delivered = {}, False
@@ -552,7 +555,7 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
         errors = []
         if entry_id not in entries: errors.append('unknown_entry_id')
         if entry_id in seen: errors.append('duplicate_entry_id')
-        exempt = decision(row, entries.get(entry_id, {}))
+        exempt = None if skill_defined_scope else decision(row, entries.get(entry_id, {}))
         if exempt:
             if exempt['verdict'] in ('not_applicable', 'class_confirmation_required'):
                 row.pop('dimensions', None)
@@ -560,7 +563,7 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
                 row.pop('category_code', None)
             row.update(exempt)
             verdict = row['verdict']
-        if row.get('category_code') == 'outside_requirement' and not entries.get(entry_id, {}).get('scope_screen'):
+        if not skill_defined_scope and row.get('category_code') == 'outside_requirement' and not entries.get(entry_id, {}).get('scope_screen'):
             errors.append('outside_requirement_without_host_rule')
         if verdict == 'not_applicable' and entry_id in entries and entries[entry_id].get('scope_screen'):
             screen = entries[entry_id]['scope_screen']
@@ -617,7 +620,7 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
         host = {'entry_id': entry_id, 'name': entry.get('name') or entry.get('name_raw') or entry_id,
                 'source_role': entry['source_role']}
         if entry_id not in seen:
-            exempt = exemption({}, entry)
+            exempt = None if skill_defined_scope else exemption({}, entry)
             if exempt:
                 report['ledger'].append({**host, **exempt})
             else:
@@ -643,6 +646,28 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
         report['gaps'].append({'code': 'coverage_incomplete', 'fact_ids': [],
             'detail': '逐药检查未完整覆盖' if delivered else '用药清单未成功交付',
             'entry_ids': [e['entry_id'] for e in report['ledger_missing_entries']]})
+
+
+def _delivered_basis(conn, run_id, registry, claim, model_delivery):
+    """One source/actual-delivery gate for issues and positive ledger results."""
+    from app.services.material_blocks.supplements import resolve_ref
+    is_supplement = isinstance(claim, dict) and str(claim.get('source_ref', '')).startswith('sup_')
+    ref, reason = (resolve_ref(conn, run_id, claim, 'reference', model_delivery) if is_supplement
+                   else _basis_ref(registry, run_id, claim))
+    if ref and model_delivery is not None and not is_supplement:
+        visible = ' '.join(str(model_delivery.kb_content.get(ref['source_ref']) or '').split())
+        excerpt = ' '.join(str(ref['excerpt'] or '').split())
+        fragments = getattr(model_delivery, 'kb_section_content', {}).get(ref['source_ref'], [])
+        if fragments:
+            normalized = [' '.join(part.split()) for part in fragments]
+            if not excerpt or not all(part and part in excerpt for part in normalized):
+                return None, 'basis_not_delivered_to_model'
+            ref = {**ref, 'excerpt':'\n'.join(normalized)}
+        elif not visible or not excerpt or not (excerpt.startswith(visible) or visible.startswith(excerpt)):
+            return None, 'basis_not_delivered_to_model'
+        else:
+            ref = {**ref, 'excerpt':min(visible, excerpt, key=len)}
+    return ref, reason
 
 
 def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(), model_delivery=None,
@@ -738,30 +763,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             claims = issue['basis_refs']
             refs, reasons = [], []
             for claim in claims:
-                from app.services.material_blocks.supplements import resolve_ref
-                is_supplement = isinstance(claim, dict) and str(claim.get('source_ref', '')).startswith('sup_')
-                if is_supplement:
-                    ref, reason = resolve_ref(conn,run_id,claim,'reference',model_delivery)
-                else:
-                    ref, reason = _basis_ref(registry, run_id, claim)
-                if ref and model_delivery is not None and not is_supplement:
-                    # Receipts and model delivery cover the served raw prefix only;
-                    # normalize whitespace and retain their common span.
-                    visible = ' '.join(str(model_delivery.kb_content.get(ref['source_ref']) or '').split())
-                    excerpt = ' '.join(str(ref['excerpt'] or '').split())
-                    fragments = getattr(model_delivery, 'kb_section_content', {}).get(ref['source_ref'], [])
-                    if fragments:
-                        # Host section fragments are literal slices of the same verified
-                        # chunk, not new sources. Expose only actually transmitted text.
-                        normalized = [' '.join(part.split()) for part in fragments]
-                        if not excerpt or not all(part and part in excerpt for part in normalized):
-                            ref, reason = None, 'basis_not_delivered_to_model'
-                        else:
-                            ref = {**ref, 'excerpt': '\n'.join(normalized)}
-                    elif not visible or not excerpt or not (excerpt.startswith(visible) or visible.startswith(excerpt)):
-                        ref, reason = None, 'basis_not_delivered_to_model'
-                    else:
-                        ref = {**ref, 'excerpt': min(visible, excerpt, key=len)}
+                ref, reason = _delivered_basis(conn, run_id, registry, claim, model_delivery)
                 if reason: reject(path + '.basis_refs', reason)
                 else: refs.append(ref)
             basis_ids = [c.get('source_ref') for c in claims if isinstance(c, dict)]
@@ -807,7 +809,24 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 raise ValueError('ledger_not_applicable')
             audit['ledger_errors'] = []
         else:
-            _validate_ledger(report, draft, medication_deliveries, run_id, context, audit)
+            _validate_ledger(report, draft, medication_deliveries, run_id, context, audit,
+                skill_defined_scope=bool(getattr(model_delivery, 'skill_defined_scope', False)))
+        if getattr(model_delivery, 'skill_defined_scope', False):
+            report['record_reading_contract'] = 'skill_loop_v1'
+            for row in report['ledger']:
+                claims = row.get('basis_refs', [])
+                refs, errors = [], []
+                for claim in claims:
+                    ref, reason = _delivered_basis(conn, run_id, registry, claim, model_delivery)
+                    if reason:
+                        errors.append(reason)
+                    else:
+                        refs.append(ref)
+                row['basis_refs'] = refs
+                row['basis_status'] = 'unverified' if errors else 'source_verified' if refs else 'not_found'
+                row['record_evidence_status'] = ('verified' if row.get('fact_ids') and
+                    set(row['fact_ids']) <= verified else 'blocked')
+                row['evidence_rejections'] = errors
     except (ValueError, TypeError, HTTPException) as exc:
         reject('report', str(exc.detail) if isinstance(exc, HTTPException) else str(exc))
         report['facts'], report['issues'], report['gaps'] = [], [], []

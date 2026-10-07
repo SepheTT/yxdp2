@@ -7,6 +7,7 @@ from app.services.material_blocks.run_budget import LIMITS
 CHECK_ONE_RECORD_STATUS = 'trial'
 ORDER_GUIDANCE = '先写的材料优先保留；材料太多时，从最后一块开始减少。'
 TOPICS_JUDGEMENT = '先列出最多三个要查的指南主题，系统查好后一次交报告；不能调用工具，没有依据写“依据未核实”。'
+SKILL_LOOP_JUDGEMENT = '系统准备默认材料包；缺材料时在同一工具循环内按页补读本次病历、查询绑定依据。预算到限交已有结果，未读和未查项目明确留下状态。'
 MEDICATION_TOPIC_QUERY = '用药检查 指南 适应证 给药时机 疗程'
 JUDGEMENT = (
     '只检查这次交付的材料，先看完整程度、质量和缺口；冲突并列，不替原病历作决定。',
@@ -15,6 +16,7 @@ JUDGEMENT = (
     '按系统报告填事实ID和原文引用，原文、页码由系统补齐，临床提示待药师审核。',
     '系统要求停止时交当前报告；未检查项目写清原因，不能说成“无明显问题”。',
 )
+SKILL_LOOP_INSTRUCTIONS = tuple(SKILL_LOOP_JUDGEMENT if s == TOPICS_JUDGEMENT else s for s in JUDGEMENT)
 INPUT = {'fields': [
     {'key':'encounter', 'label':'一次就诊', 'type':'encounter', 'required':True},
     {'key':'focus_scope', 'label':'关注范围', 'type':'text', 'required':False},
@@ -57,7 +59,7 @@ class Template:
             description=self.description, when_to_use=self.when_to_use,
             when_not_to_use=self.when_not_to_use, example=self.example,
             order_guidance=ORDER_GUIDANCE, input_schema=deepcopy(INPUT), output_schema=deepcopy(REPORT),
-            judgement_instructions=list(JUDGEMENT), limits=dict(LIMITS),
+            judgement_instructions=list(SKILL_LOOP_INSTRUCTIONS), limits=dict(LIMITS),
             default_material_plan=self.default_plan(), ledger_mode=self.ledger_mode,
             acceptance='real_acceptance_pending_L7')
 
@@ -105,7 +107,7 @@ def assert_template_selection(config, *, privileged):
             raise ValueError('material_template_trial_admin_required')
 
 
-def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', authoring=False):
+def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', authoring=False, new_version=False):
     """Both package and Studio persist this exact declaration via skill_service."""
     from app.services.material_blocks.contracts import validate_plan
     result = deepcopy(config or {})
@@ -143,4 +145,11 @@ def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent'
             raise ValueError('material_template_invalid:ledger_mode_fixed')
         # LIMITS is the host ceiling for every template and free declaration.
         result['material_plan'] = plan
+    # Host-owned version boundary. Read/validation of historical versions does
+    # not upgrade them; every newly saved encounter version uses the skill loop.
+    if new_version or authoring:
+        if any(f.get('type') == 'encounter' for f in input_schema.get('fields', [])):
+            result['record_reading_contract'] = 'skill_loop_v1'
+        else:
+            result.pop('record_reading_contract', None)
     return result

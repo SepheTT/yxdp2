@@ -94,6 +94,39 @@ def _patient_floor(result, version):
         findings.append(finding)
         issue['evidence_floor_verdict'] = finding['verdict']
         issue['evidence_floor_reasons'] = finding['review_reasons']
+    if report.get('record_reading_contract') == 'skill_loop_v1':
+        downgraded = set()
+        for row in report.get('ledger', []):
+            if row.get('verdict') in ('not_checked', 'class_confirmation_required'):
+                continue
+            records = [r for fid in row.get('fact_ids', []) if fid in facts
+                and facts[fid].get('record_evidence_status') == 'verified' for r in facts[fid].get('record_refs', [])]
+            sources = row.get('basis_refs', []) if row.get('basis_status') == 'source_verified' else []
+            rejected = (['source_identity_or_prose_rejected'] if
+                row.get('record_evidence_status') != 'verified' or row.get('basis_status') == 'unverified' else [])
+            text = str(row.get('reason') or '')
+            requirement, gaps = qualify_basis(text, config=config, record=records,
+                source_basis=sources, rejected=rejected)
+            finding = dict(conclusion=row.get('verdict'), reason=text,
+                derived_from='patient_record_ledger', entry_id=row['entry_id'],
+                verdict='需人工' if gaps else '已核对依据', require=requirement,
+                basis=[*({'kind':'kb', **r} for r in sources), *({'kind':'record', **r} for r in records)],
+                gap_reasons=gaps, review_reasons=[REASONS[g] for g in gaps], rejected_citations=[])
+            findings.append(finding)
+            row['evidence_floor_verdict'] = finding['verdict']
+            row['evidence_floor_reasons'] = finding['review_reasons']
+            if gaps:
+                downgraded.add(row['entry_id'])
+                row.update(verdict='not_checked', reason='本次已交付依据不足，需人工核对：' + text)
+                for dimension in row.get('dimensions', {}).values():
+                    if dimension['verdict'] == 'checked':
+                        dimension.update(verdict='not_checked', reason='本次已交付依据不足，需人工核对')
+        if downgraded:
+            report['ledger_status'] = 'partial'
+            report['analysis_completion'] = 'partial' if report.get('issues') else 'not_completed'
+            for obj in report.get('material_coverage', {}).get('objects', []):
+                if obj.get('entry_id', obj.get('object_id')) in downgraded:
+                    obj['check_status'] = 'not_checked'
     floor = dict(schema_version='evidence_floor/v1', findings=findings,
         needs_manual=any(f['gap_reasons'] for f in findings))
     report['evidence_floor'] = floor

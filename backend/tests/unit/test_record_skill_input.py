@@ -1,0 +1,461 @@
+"""S3 offline: real assembly/gates, fake read/model transports only."""
+from tests.support import test_env  # noqa: F401
+import copy
+import json
+import tempfile
+import unittest
+from dataclasses import replace
+from contextlib import ExitStack
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi import HTTPException
+from app.services import patient_record_result_contract as gate
+from app.services.material_blocks.skill_input import RecordSkillInput, CONTRACT, enabled
+from app.services.material_blocks.templates import normalize_material_config
+from app.services.tool_loop_budget import ToolLoopBudget
+from app.services.tool_runtime.registry import RuntimeToolSet, ToolDispatchResult
+from app.services.patient_record_qa_evidence import digest
+from tests.unit.test_patient_record_material_blocks import INPUT, plan, declaration
+from tests.unit.test_patient_record_result_contract import fixture
+
+
+class RecordSkillInputTests(unittest.TestCase):
+    def setUp(self):
+        self.context, self.source, self.registry, _ = fixture()
+        self.source.update(unit_id='unit', unit_length=self.source['end'])
+        self.sources = {'record':self.source}
+        self.rows = {'procedure':[], 'diagnosis':[], 'basic_info':[], 'lab_result':[]}
+        self.calls = []
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(patch.object(gate.contexts, 'start_run_context', return_value=(self.context, {}, {})))
+        self.stack.enter_context(patch.object(gate.contexts, 'receipt_context', return_value=(self.context, {}, {})))
+        self.stack.enter_context(patch.object(gate.evidence, 'lookup', side_effect=lambda conn, ctx, ref:self.sources.get(ref)))
+
+    def add_rows(self, category, count):
+        for n in range(count):
+            text = f'手术记录{n}：2026-10-01；原文信息。'
+            ref = f'record-{category}-{n}'
+            source = dict(self.source, source_ref=ref, page_no=n+1, unit_id=f'unit{n}',
+                excerpt=text, start=0, end=len(text), unit_length=len(text), content_hash=digest(text))
+            self.sources[ref] = source
+            self.rows[category].append(dict(fact_id=f'object{n}', quality='needs_review',
+                fields=dict(name=f'手术记录{n}', date='2026-10-01'),
+                sources=[dict(page_no=n+1, unit_id=f'unit{n}', start=0, end=len(text))]))
+
+    def dispatch(self, name, args):
+        self.calls.append((name, copy.deepcopy(args)))
+        payload = dict(ok=True, **{k:self.context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')})
+        if name == 'patient_record_list_records':
+            payload.update(items=self.rows[args['category']], has_more=False)
+        elif name == 'patient_record_medication_list':
+            payload.update(items=getattr(self, 'medications', []), has_more=False)
+        elif name == 'patient_record_read_original':
+            candidates = [s for s in self.sources.values() if s['page_no'] == args.get('page_no', 1)
+                          and (not args.get('unit_id') or s['unit_id'] == args['unit_id'])]
+            payload.update(items=[dict(text=s['excerpt'], source=copy.deepcopy(s)) for s in candidates], has_more=False)
+        elif name == 'search_skill_kb':
+            payload.update(results=[])
+        return ToolDispatchResult(payload)
+
+    def make(self, material_plan=None, limits=None):
+        names = ('patient_record_medication_list','patient_record_list_records','patient_record_read_original','search_skill_kb')
+        tool_set = RuntimeToolSet(schemas=[dict(type='function', function=dict(name=n,
+            parameters=dict(type='object', properties={}))) for n in names],
+            executors={n:(lambda args, n=n:self.dispatch(n, args)) for n in names})
+        version = dict(input_schema=INPUT, material_inputs={}, skill_config_json={
+            'record_reading_contract':CONTRACT, 'material_plan':material_plan or plan([declaration('record.diagnoses')])})
+        budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=48000, **(limits or {})))
+        return RecordSkillInput(conn=None, run_id='run', context=self.context, version=version,
+            tool_set=tool_set, registry=self.registry, loop_budget=budget, prompt='system', user_input='check')
+
+    def empty_report(self):
+        return dict(encounter_ref={k:self.context[k] for k in ('encounter_id','version_id')}, facts=[], issues=[], notes=[], ledger=[], gaps=[])
+
+    def sent_tool(self, reader, name, args):
+        payload = reader.dispatch(name, args).payload
+        reader.returned(name, payload)
+        message = dict(role='tool', content=json.dumps(payload, ensure_ascii=False))
+        return payload, message
+
+    def test_new_versions_automatically_use_loop_old_versions_keep_exact_path(self):
+        old = {'material_plan':plan()}
+        self.assertFalse(enabled(dict(skill_config_json=normalize_material_config(old, INPUT))))
+        saved = normalize_material_config(old, INPUT, new_version=True)
+        self.assertTrue(enabled(dict(skill_config_json=saved)))
+        saved['record_reading_contract'] = 'legacy'
+        self.assertEqual(normalize_material_config(saved, INPUT, new_version=True)['record_reading_contract'], CONTRACT)
+        self.assertNotIn('record_reading_contract', old)
+
+    def test_frozen_new_reader_enables_identity_lookup_without_old_automatic_block(self):
+        from app.services.material_blocks.label_catalog import declaration as frozen_declaration
+        from app.services.general_task_service import build_skill_version_snapshot
+        version = dict(input_schema=INPUT, skill_config_json={'record_reading_contract':CONTRACT})
+        snapshot = build_skill_version_snapshot(version)
+        self.assertTrue(frozen_declaration(dict(skill_version_snapshot_json=snapshot))['medication_kb_lookup'])
+        snapshot['_material_plan_snapshot'].pop('record_reading_contract')
+        self.assertEqual(frozen_declaration(dict(skill_version_snapshot_json=snapshot)), {})
+
+    def test_prefetch_is_not_delivered_until_actual_model_input(self):
+        self.add_rows('diagnosis', 1)
+        reader = self.make()
+        self.assertFalse(reader.delivery.ranges)
+        draft = self.empty_report()
+        item = reader.materials[0]['items'][0]
+        draft['facts'] = [{k:item[k] for k in ('fact_id','dimension','record_refs')}]
+        self.assertEqual(reader.finish(draft)['status'], 'failed')
+        reader.input_sent([reader.message()])
+        checked = reader.finish(draft)
+        self.assertEqual(checked['status'], 'success', checked['audit'])
+        self.assertEqual(checked['output_object']['material_coverage']['pending_count'], 0)
+        reader.input_sent([reader.message()])
+        self.assertEqual(sum(s['step'] == 'material_model_delivery' for s in reader.steps), 1)
+
+    def test_surgery_4_of_22_supplements_leave_22_delivery_and_check_states(self):
+        self.add_rows('procedure', 22)
+        reader = self.make(plan([declaration('record.procedures', max_chars=6000)]))
+        material = reader.materials[0]
+        # Freeze a realistic 4/22 first packet; discarded items retain coordinates.
+        material['items'] = material['items'][:4]
+        kept = {r['source_ref'] for i in material['items'] for r in i['record_refs']}
+        material['originals'] = [o for o in material['originals'] if o['source']['source_ref'] in kept]
+        material['coverage'].update(delivered_count=4, pending_count=18)
+        reader.input_sent([reader.message()])
+        self.assertEqual(sum(reader._object_delivered(o) for o in reader.preparation.enumerated_objects.values()), 4)
+        draft = self.empty_report()
+        last = 'record-procedure-21'
+        draft['facts'] = [dict(fact_id='last', dimension='procedure', record_refs=[dict(source_ref=last)])]
+        for n in range(4, 22):
+            _, message = self.sent_tool(reader, 'patient_record_read_original', dict(page_no=n+1, unit_id=f'unit{n}'))
+            self.assertFalse(reader.delivery.allows(f'record-procedure-{n}', 0, self.sources[f'record-procedure-{n}']['end']))
+            reader.input_sent([message])
+        result = reader.finish(draft)
+        self.assertEqual(result['status'], 'success', result['audit'])
+        coverage = result['output_object']['material_coverage']
+        self.assertEqual((coverage['expected_count'], coverage['delivered_count'], coverage['pending_count']), (22,22,0))
+        self.assertEqual(len(coverage['objects']), 22)
+        self.assertTrue(all(o['check_status'] == 'not_checked' for o in coverage['objects']))
+        self.assertTrue(any(s['step'] == 'material_supplement_delivery' for s in reader.steps))
+
+    def test_cross_encounter_version_patient_and_parse_rejected(self):
+        reader = self.make()
+        for field in ('encounter_id','version_id','parse_run_id','general_run_id'):
+            with self.subTest(field=field):
+                original = self.dispatch('patient_record_read_original', {'page_no':1}).payload
+                original[field] = 'foreign'
+                reader.tool_set.executors['patient_record_read_original'] = lambda _:ToolDispatchResult(original)
+                with self.assertRaises(HTTPException): reader.dispatch('patient_record_read_original', {'page_no':1})
+        reader.tool_set.executors['patient_record_read_original'] = lambda _:(_ for _ in ()).throw(HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID'))
+        with self.assertRaises(HTTPException): reader.dispatch('patient_record_read_original', {'source_ref':'other-patient'})
+
+    def test_missing_weight_labs_and_partial_materials_remain_gaps(self):
+        self.add_rows('procedure', 22)
+        reader = self.make(plan([declaration('record.basics'), declaration('record.key_labs', {'terms':['肌酐']}),
+                                 declaration('record.procedures', max_chars=2000)]))
+        reader.input_sent([reader.message()])
+        result = reader.finish(self.empty_report())
+        report = result['output_object']
+        self.assertGreater(report['material_coverage']['pending_count'], 0)
+        self.assertIn('体重', json.dumps(report['material_coverage'], ensure_ascii=False))
+        self.assertTrue(any(g['code'] == 'coverage_incomplete' for g in report['gaps']))
+        self.assertEqual(report['analysis_completion'], 'not_completed')
+        self.assertFalse(reader.calculate(dict(operation='divide', output_unit='mg/kg', inputs=[
+            dict(source_ref='not-read-weight', subrange=dict(start=0,end=1), value=60, unit='kg')]))['status'] == 'computed')
+
+    def test_unread_or_finalizer_reduced_source_cannot_be_cited(self):
+        reader = self.make()
+        payload, message = self.sent_tool(reader, 'patient_record_read_original', {'page_no':1})
+        modified = copy.deepcopy(payload)
+        modified['items'][0]['text'] = '[未引用长段落已省略]'
+        reader.input_sent([dict(role='tool', content=json.dumps(modified))])
+        self.assertFalse(reader.delivery.ranges)
+        reader.input_sent([message])
+        self.assertTrue(reader.delivery.allows('record', 0, self.source['end']))
+
+    def test_identity_reference_requests_cannot_select_unknown_object_or_own_scope(self):
+        reader = self.make()
+        with self.assertRaises(HTTPException): reader.reference(dict(entry_id='foreign', sections=['用法用量']))
+        with self.assertRaises(Exception):
+            reader.tool_set.dispatch('read_record_reference', dict(entry_id='foreign', sections=['用法用量'], encounter_id='other'))
+
+    def test_generic_ledger_does_not_invoke_business_scope_decision(self):
+        report = self.empty_report()
+        report['ledger'] = [dict(entry_id='drug', verdict='not_applicable', category_code='outside_requirement', reason='按skill要求不属于检查范围')]
+        payload = dict(ok=True, **{k:self.context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')},
+            items=[dict(entry_id='drug', name='药品', classification='drug', source_role='order')])
+        delivery = SimpleNamespace(skill_defined_scope=True, ledger_mode='medication_entries')
+        with patch('app.services.material_blocks.scope.decision', side_effect=AssertionError('host business decision')):
+            result = gate.validate_report(None, 'run', report, self.registry, medication_deliveries=[payload], model_delivery=delivery)
+        self.assertEqual(result['status'], 'success', result['audit'])
+        self.assertEqual(result['output_object']['ledger'][0]['verdict'], 'not_applicable')
+
+    def test_identity_mismatch_returns_gap_and_never_reads_another_product(self):
+        from tests.unit.test_label_catalog import document, reader_fixture
+        # A tablet label cannot be selected for the frozen injectable product.
+        row = dict(name='某药注射液', entry_id='drug', manufacturer='甲厂', specification='5mg')
+        reader = self.make()
+        reader.delivery.expected['drug'] = row
+        reader.conn = SimpleNamespace()
+        with reader_fixture([document(name='某药口服溶液')], row) as label_reader, \
+             patch('app.services.material_blocks.label_sections.LabelReader', return_value=label_reader):
+            result = reader.reference(dict(entry_id='drug', sections=['用法用量']))
+        self.assertEqual(result['results'], [])
+        self.assertIn('no_exact_product_label', result['reason_codes'])
+        self.assertFalse(reader.delivery.kb_content)
+
+    def test_positive_ledger_uses_shared_floor_and_actual_source_delivery(self):
+        from app.services.common_result_exit_service import submit_result
+        from app.services.material_blocks.assembly import DeliverySet
+        _, _, registry, raw = fixture()
+        raw.update(issues=[], ledger=[dict(entry_id='drug', verdict='no_concern',
+            reason='用药依据已核对', fact_ids=['f1'], basis_refs=raw['issues'][0]['basis_refs'])])
+        delivery = DeliverySet(self.context)
+        delivery.skill_defined_scope = True
+        delivery.ranges['record'] = [(0, self.source['end'])]
+        payload = dict(ok=True, **{k:self.context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')},
+            items=[dict(entry_id='drug', name='药品', classification='drug', source_role='order')])
+        version = dict(skill_config=dict(evidence_requirements=[dict(item='用药依据', require='source_text')]))
+        ref = raw['ledger'][0]['basis_refs'][0]['source_ref']
+        for delivered in (False, True):
+            with self.subTest(delivered=delivered):
+                delivery.kb_content = {ref:'应核对用药'} if delivered else {}
+                checked = gate.validate_report(None, 'run', raw, registry,
+                    medication_deliveries=[payload], model_delivery=delivery)
+                self.assertEqual(checked['status'], 'success', checked['audit'])
+                result = submit_result(checked, version=version, run_id='run')
+                row = result['output_object']['ledger'][0]
+                self.assertEqual(row['verdict'], 'no_concern' if delivered else 'not_checked')
+                self.assertEqual(result['trace']['evidence_floor']['needs_manual'], not delivered)
+                if not delivered:
+                    self.assertEqual(row['evidence_rejections'], ['basis_not_delivered_to_model'])
+
+    def test_positive_ledger_without_verified_patient_fact_cannot_finish(self):
+        from app.services.common_result_exit_service import submit_result
+        raw = self.empty_report()
+        raw['ledger'] = [dict(entry_id='drug', verdict='no_concern', reason='模型认为无问题')]
+        payload = dict(ok=True, **{k:self.context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')},
+            items=[dict(entry_id='drug', name='药品', classification='drug', source_role='order')])
+        delivery = SimpleNamespace(skill_defined_scope=True, ledger_mode='medication_entries')
+        checked = gate.validate_report(None, 'run', raw, self.registry,
+            medication_deliveries=[payload], model_delivery=delivery)
+        result = submit_result(checked, run_id='run')
+        self.assertEqual(result['output_object']['ledger'][0]['verdict'], 'not_checked')
+        self.assertEqual(result['output_object']['analysis_completion'], 'not_completed')
+        self.assertEqual(result['verification_status'], 'needs_manual')
+
+    def test_calculation_carries_exact_sources_units_and_missing_status(self):
+        text = '剂量250mg；体重10kg；开始2026-10-01 10:00，停止2026-10-02 10:00。'
+        self.source.update(excerpt=text, end=len(text), unit_length=len(text), content_hash=digest(text))
+        reader = self.make()
+        _, message = self.sent_tool(reader, 'patient_record_read_original', {'page_no':1})
+        reader.input_sent([message])
+        operand = dict(source_ref='record', subrange=dict(start=0,end=len(text)))
+        result = reader.calculate(dict(operation='divide', output_unit='mg/kg', inputs=[
+            dict(operand, value=250, unit='mg'), dict(operand, value=10, unit='kg')]))
+        self.assertEqual(result['result'], 25)
+        self.assertEqual(result['unit'], 'mg/kg')
+        self.assertTrue(result['record_refs'])
+        self.assertIn('250 / 10', result['formula'])
+        self.assertNotIn('是否合理', str(result))
+        self.assertEqual(reader.calculate(dict(operation='hours_between', output_unit='h', inputs=[
+            dict(operand, value='2026-10-01 10:00', unit='datetime'),
+            dict(operand, value='2026-10-02 10:00', unit='datetime')]))['result'], 24)
+        missing = reader.calculate(dict(operation='convert_mass', output_unit='mg', inputs=[dict(operand, value=999, unit='g')]))
+        self.assertEqual(missing['status'], 'missing')
+        self.assertTrue(missing['missing'])
+        self.assertNotIn('result', missing)
+
+    def test_input_and_time_caps_reserve_tool_free_finalization(self):
+        budget = self.make().loop_budget
+        budget.total_input = budget.max_total_input - budget.max_input
+        messages = [dict(role='user', content='资料')]
+        self.assertEqual(budget.stop_reason(messages, [], {}), 'cumulative_input_cap')
+        budget.total_input = 0
+        budget.clock = lambda:budget.started + budget.max_seconds - budget.reserve_seconds + 1
+        self.assertEqual(budget.stop_reason(messages, [], {}), 'time_cap')
+        self.assertEqual(budget.finalize(messages, call_model=lambda m,t,**kw:dict(content='报告'), kwargs={}, reason='time_cap')['output'], '报告')
+
+    def test_prefetch_budget_never_drops_enumerated_medication_states(self):
+        self.medications = [dict(entry_id=f'drug{n}', name=f'药品{n}', classification='drug', source_role='order',
+            sources=[dict(page_no=1,unit_id='unit')]) for n in range(60)]
+        reader = self.make(plan(limits={'max_prefetch_responses':1}))
+        self.assertEqual(len(reader.delivery.expected), 60)
+        self.assertEqual(len(reader.preparation.enumerated_objects), 60)
+        reader.input_sent([reader.message()])
+        result = reader.finish(self.empty_report(), bounded=True)
+        self.assertEqual(len(result['output_object']['ledger']), 60)
+        self.assertTrue(all(r['verdict'] == 'not_checked' for r in result['output_object']['ledger']))
+        self.assertEqual(result['output_object']['material_coverage']['pending_count'], 60)
+
+    def test_missing_unit_locator_cannot_borrow_another_objects_delivery(self):
+        reader = self.make()
+        _, message = self.sent_tool(reader, 'patient_record_read_original', {'page_no':1})
+        reader.input_sent([message])
+        self.assertFalse(reader._object_delivered(dict(record_refs=[], locations=[{}])))
+        self.assertFalse(reader._object_delivered(dict(record_refs=[], locations=[dict(page_no=1)])))
+        self.assertFalse(reader._object_delivered(dict(record_refs=[], locations=[
+            dict(page_no=1,unit_id='unit',start=None,end=None), dict(page_no=2,unit_id='unread')])) )
+
+    def test_supplementary_enumeration_keeps_every_object_before_delivery(self):
+        self.add_rows('procedure', 3)
+        reader = self.make()
+        args = dict(category='procedure', detail=True)
+        payload = reader.dispatch('patient_record_list_records', args).payload
+        reader.returned('patient_record_list_records', payload, args)
+        objects = [o for o in reader.preparation.enumerated_objects.values() if o['block_id'] == 'record.procedures']
+        self.assertEqual(len(objects), 3)
+        self.assertFalse(reader.delivery.ranges)
+        result = reader.finish(self.empty_report())
+        self.assertEqual(result['output_object']['material_coverage']['pending_count'], 3)
+        self.assertEqual(len(result['output_object']['material_coverage']['objects']), 3)
+        for n in range(3):
+            _, message = self.sent_tool(reader, 'patient_record_read_original', dict(page_no=n+1, unit_id=f'unit{n}'))
+            reader.input_sent([message])
+        self.assertEqual(reader.finish(self.empty_report())['output_object']['material_coverage']['pending_count'], 0)
+
+    def test_original_packet_cap_retains_all_returned_object_states(self):
+        self.add_rows('procedure', 5)
+        for source in self.sources.values(): source['page_no'] = 1
+        reader = self.make(plan([declaration('record.original_pages', {'pages':[1]}, max_chars=2000)]))
+        self.assertEqual(len(reader.preparation.enumerated_objects), 6)
+        reader.input_sent([reader.message()])
+        report = reader.finish(self.empty_report())['output_object']
+        self.assertEqual(report['material_coverage']['expected_count'], 6)
+        self.assertGreater(report['material_coverage']['pending_count'], 0)
+
+    def test_same_loop_budget_reserves_a_final_call_for_attempt_input_and_time_limits(self):
+        reader = self.make()
+        budget = reader.loop_budget
+        message = [dict(role='user', content='资料')]
+        for _ in range(budget.max_attempts-1): budget.reserve_attempt(budget.payload(message, [], {}))
+        self.assertEqual(budget.stop_reason(message, [], {}), 'model_attempt_cap')
+        calls = []
+        final = budget.finalize(message, call_model=lambda m,t,**kw:(calls.append(t) or dict(content=json.dumps(self.empty_report()))),
+                                kwargs={}, reason='model_attempt_cap')
+        self.assertEqual(calls, [[]])
+        self.assertNotEqual(final.get('status'), 'failed')
+        self.assertEqual(budget.attempts, budget.max_attempts)
+        self.assertEqual(reader.finish(final['output'], bounded=True)['output_object']['analysis_completion'], 'not_completed')
+
+    def test_encounter_runs_in_existing_loop_never_calls_old_report_agent(self):
+        from app.services import deep_agent_tool_runtime_service as runtime, general_task_service as tasks
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+        from tests.unit.test_deep_agent_runtime import _FakeToolRuntimeSession
+        self.add_rows('diagnosis', 1)
+        names = ('patient_record_list_records','patient_record_read_original')
+        tool_set = RuntimeToolSet(schemas=[dict(type='function', function=dict(name=n, parameters=dict(type='object', properties={}))) for n in names],
+            executors={n:(lambda a,n=n:self.dispatch(n,a)) for n in names})
+        seen = []
+        def call(messages, tools, **kw):
+            seen.append((copy.deepcopy(messages), copy.deepcopy(tools)))
+            raw = self.empty_report()
+            raw['facts'] = [dict(fact_id='f', dimension='diagnosis', record_refs=[dict(source_ref='record-diagnosis-0')])]
+            return dict(content=json.dumps(raw))
+        with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
+            root = Path(temp); input_dir = root/'input'; input_dir.mkdir()
+            cfg = SimpleNamespace(sandbox_image='test', sandbox_timeout_seconds=120,
+                storage_root=str(root), sandbox_staged_dir=root, execution_budget_shadow_enabled=False)
+            stack.enter_context(patch.object(runtime, 'get_settings', return_value=cfg))
+            stack.enter_context(patch.object(runtime, 'stage_input_files', return_value=input_dir))
+            stack.enter_context(patch.object(runtime, 'cleanup_staged_dir'))
+            stack.enter_context(patch.object(runtime, '_persist_artifacts', side_effect=lambda _,__,a:a))
+            stack.enter_context(patch.object(runtime, '_build_tool_runtime_tool_set', return_value=tool_set))
+            stack.enter_context(patch('app.services.sandbox_backend_adapter.create_sandbox_session', return_value=_FakeToolRuntimeSession()))
+            stack.enter_context(patch('app.services.material_blocks.runtime.run_record_agent', side_effect=AssertionError('old report agent')))
+            stack.enter_context(patch.object(tasks, '_call_llm_with_tools', side_effect=call))
+            ctx = replace(RunToolContext.from_run(run_id='run', user_id='owner', is_admin=True), encounter_context=self.context)
+            result = runtime.run_tool_runtime_agent(run_id='run', system_prompt='检查病历', user_input='check',
+                bound_files=[], agent_policy={'max_steps':5}, run_tool_context=ctx,
+                version_meta=dict(skill_version_id='new', runtime_mode='deep_agent', runtime_adapter='deep_agent',
+                    execution_protocol='tool_runtime_v1', input_schema=INPUT,
+                    skill_config_json={'record_reading_contract':CONTRACT, 'material_plan':plan([declaration('record.diagnoses')])}))
+        self.assertEqual(result['status'], 'success', result)
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(seen[0][1])
+        self.assertTrue(result['patient_record_report_active'])
+        self.assertIn('result_submission', result['trace'])
+        self.assertEqual(result['output_object']['material_coverage']['pending_count'], 0)
+
+
+class RecordSkillInputPG(unittest.TestCase):
+    from tests.unit.test_skill_run_patient_record_result import PatientReportSavingPG as _base
+    setUpClass = classmethod(_base.setUpClass.__func__)
+    tearDownClass = classmethod(_base.tearDownClass.__func__)
+    connection = _base.connection
+    client = _base.client
+    upload = _base.upload
+    encounter = _base.encounter
+    readable = _base.readable
+    setUp = _base.setUp
+    raw = _base.raw
+    launch = _base.launch
+
+    def install_original(self, conn):
+        parse_id = conn.execute('SELECT parse_run_id FROM encounter_versions WHERE version_id=%s', (self.vid,)).fetchone()['parse_run_id']
+        conn.execute("UPDATE document_parse_pages SET quality_grade='needs_review' WHERE parse_run_id=%s AND page_no=1", (parse_id,))
+        conn.execute('''INSERT INTO document_content_units(parse_run_id,unit_id,page_no,order_index,unit_type,full_text,
+            table_ref_json,coordinates_json,quality_json,usage_restrictions_json,source_json,content_json)
+            VALUES(%s,'1:blocks:0',1,0,'paragraph','合成病历原文：用药信息待核对。','{}','{}','{}','[]',
+                '{"collection":"blocks","method":"text_layer","index":0}','{}')''', (parse_id,))
+
+    def test_real_pg_receipt_delivery_and_common_exit_persist_without_report_agent(self):
+        from app.services import deep_agent_tool_runtime_service as runtime, general_task_service as tasks, skill_run_service as streams
+        from app.services.patient_record_run_context import start_run_context
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+        self.version['skill_config_json'] = json.dumps({'record_reading_contract':CONTRACT,
+            'material_plan':plan([declaration('record.original_pages', {'pages':[1]})])})
+        with self.connection() as conn:
+            self.install_original(conn)
+            run_id = self.launch(conn, False)
+            conn.execute("UPDATE general_runs SET status='running',started_at=NOW() WHERE run_id=%s", (run_id,))
+            context, _, _ = start_run_context(conn, run_id)
+            seen = []
+            def call(messages, tools, **kw):
+                seen.append(copy.deepcopy(messages))
+                materials = json.loads(messages[2]['content'])['prepared_materials']
+                source = materials[0]['items'][0]['source']
+                return dict(content=json.dumps(dict(encounter_ref={k:context[k] for k in ('encounter_id','version_id')},
+                    facts=[dict(fact_id='pg_fact', dimension='other', record_refs=[dict(source_ref=source['source_ref'])])],
+                    issues=[], notes=[], ledger=[], gaps=[])))
+            with patch.object(tasks, '_call_llm_with_tools', side_effect=call), \
+                 patch('app.services.material_blocks.runtime.run_record_agent', side_effect=AssertionError('old report agent')):
+                result = runtime.run_tool_runtime_agent(run_id=run_id, system_prompt='核对原文', user_input='分析',
+                    bound_files=[], agent_policy={'max_steps':3}, version_meta=self.version, host_conn=conn,
+                    run_tool_context=RunToolContext.from_run(run_id=run_id, user_id=self.owner, encounter_context=context))
+            self.assertEqual(result['status'], 'success', result)
+            self.assertEqual(len(seen), 1)
+            self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
+            self.assertTrue(any(s.get('step') == 'material_model_delivery' for s in result['trace']['steps']))
+            self.assertEqual(result['output_object']['material_coverage']['pending_count'], 0)
+            conn.commit()
+        with patch.object(streams, 'get_conn', self.connection):
+            streams._update_run_success(run_id, result, runtime_mode='deep_agent')
+        with self.connection() as conn:
+            row = conn.execute('SELECT output_object_json,agent_trace_json FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+            saved = json.loads(row['output_object_json'])
+            self.assertEqual(saved['material_coverage'], result['output_object']['material_coverage'])
+            self.assertIn('result_submission', json.dumps(json.loads(row['agent_trace_json'])))
+
+    def test_real_pg_cross_run_source_cannot_be_delivered_in_new_reader(self):
+        from app.services.patient_record_run_context import start_run_context
+        from app.services.tool_runtime.patient_record_tool_catalog import execute_general_tool, deep_agent_schema, CATALOG
+        with self.connection() as conn:
+            self.install_original(conn)
+            first = self.launch(conn, False)
+            context, _, _ = start_run_context(conn, first)
+            source = execute_general_tool(conn, first, 'patient_record_read_original', {'page_no':1})['items'][0]['source']['source_ref']
+            original = execute_general_tool(conn, first, 'patient_record_read_original', {'source_ref':source})['items'][0]
+            self.assertEqual(original['source']['unit_length'], len(original['text']))
+            other = self.launch(conn, False)
+            other_context, _, _ = start_run_context(conn, other)
+            names = ('patient_record_read_original','patient_record_list_records')
+            tool_set = RuntimeToolSet(schemas=[deep_agent_schema(CATALOG[n]) for n in names],
+                executors={n:(lambda args,n=n:ToolDispatchResult(dict(ok=True, **execute_general_tool(conn, other, n, args)))) for n in names})
+            reader = RecordSkillInput(conn=conn, run_id=other, context=other_context,
+                version=dict(input_schema=INPUT, skill_config_json={'record_reading_contract':CONTRACT,
+                    'material_plan':plan([declaration('record.original_pages', {'pages':[1]})])}),
+                tool_set=tool_set, registry=None, loop_budget=ToolLoopBudget(SimpleNamespace()), prompt='检查', user_input='分析')
+            with self.assertRaises(HTTPException): reader.dispatch('patient_record_read_original', {'source_ref':source})
+            self.assertFalse(reader.delivery.ranges)
