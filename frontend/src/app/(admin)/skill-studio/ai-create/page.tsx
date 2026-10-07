@@ -1121,6 +1121,7 @@ function ClinicalMethodAuthoringPanel() {
             </div>
 
             <EnhancedFilePicker
+              referenceDocumentsOnly
               open={filePickerOpen}
               onClose={() => setFilePickerOpen(false)}
               onConfirm={(selections) => {

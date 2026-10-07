@@ -86,6 +86,7 @@ import {
 } from "./external-write-test-state";
 import { useExternalWriteRunControl } from "./use-external-write-run";
 import SkillResourcePanel from "./SkillResourcePanel";
+import { AuthoringTableBatchNotice } from "./AuthoringTableBatchNotice";
 import SkillResourcesOverviewPanel from "./SkillResourcesOverviewPanel";
 import ClinicalOverlayGovernancePanel from "./ClinicalOverlayGovernancePanel";
 import PublishReadinessChecklistPanel from "./PublishReadinessChecklistPanel";
@@ -804,6 +805,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         ]}
       />
       <Main fixed className="gap-6">
+        <AuthoringTableBatchNotice metadata={selectedVersion?.authoring_meta} />
         <section className="shrink-0 rounded-[12px] border border-faint bg-white px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
             <div className="space-y-4">

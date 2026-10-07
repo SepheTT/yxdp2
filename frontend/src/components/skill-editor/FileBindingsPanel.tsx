@@ -110,7 +110,7 @@ export default function FileBindingsPanel({
     <>
       <Card>
         <CardHeader className="py-3 flex flex-row items-center justify-between">
-          <CardTitle className="text-sm">资料文件绑定</CardTitle>
+          <CardTitle className="text-sm">资料文件绑定{!loading ? ` · 已绑定 ${bindings.filter(b => b.enabled && (b.binding_role ?? 'reference') === 'reference').length} 份` : ''}</CardTitle>
           <Button
             size="sm"
             variant="outline"

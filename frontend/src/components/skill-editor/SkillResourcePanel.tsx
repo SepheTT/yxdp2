@@ -542,6 +542,7 @@ export default function SkillResourcePanel({
           </Button>
         }
       >
+        {!bindingsQ.loading && !bindingsQ.error ? <p role="status" data-testid="skill-bound-reference-count" className="text-xs text-muted-foreground">已绑定 {refDocs.filter(b => b.enabled).length} 份</p> : null}
         {bindingsQ.loading
           ? renderLoading()
           : bindingsQ.error

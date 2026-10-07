@@ -3661,6 +3661,8 @@ def publish_version(
         ):
             raise ValueError(f"deep_agent preflight failed: {preflight_error}")
         warnings.append(f"deep_agent preflight 失败: {preflight_error}")
+    from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
+    materialize_table_batch_after_publish(conn, skill_id=skill_id, version_id=version_id)
     hook_warning = _run_external_interface_profile_publish_hook(conn, skill_id, version_id)
     if hook_warning:
         warnings.append(hook_warning)

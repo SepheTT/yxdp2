@@ -94,6 +94,7 @@ def list_library_files(
     document_knowledge: Optional[str] = None,
     identity_state: Optional[str] = None,
     hide_system_kb: bool = False,
+    reference_documents_only: bool = False,
     page: int = 1,
     page_size: int = 20,
 ) -> dict[str, Any]:
@@ -104,6 +105,10 @@ def list_library_files(
     params: list = list(vis_params)
     where_clauses.append("COALESCE(f.source_channel, '') <> 'sentinel'")
     where_clauses.append(exclude_private_source_channels("f.source_channel"))
+
+    if reference_documents_only:
+        from app.core.knowledge_reference_policy import reference_document_where
+        where_clauses.append(reference_document_where('kd', 'f'))
 
     if scope in ("system", "user"):
         where_clauses.append("f.visibility_scope = %s")

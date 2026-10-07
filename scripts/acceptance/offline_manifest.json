@@ -46,5 +46,9 @@
     "tests.unit.test_skill_run_patient_record_result",
     "tests.unit.test_label_catalog",
     "tests.unit.test_l7_label_sections"
+  ],
+  "创建助手资料与表格关联": [
+    "tests.unit.test_authoring_gaps_batch1",
+    "tests.unit.test_table_authoring_draft"
   ]
 }

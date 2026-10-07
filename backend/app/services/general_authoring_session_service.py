@@ -1102,7 +1102,7 @@ def _selected_resources(session: dict[str, Any]) -> list[dict[str, Any]]:
     from).  For create sessions the candidate holds the chosen subset; revise
     sessions inherit skill-level bindings read-only.
     """
-    if str(session.get("operation") or "create") != "create":
+    if session.get('brief') or str(session.get("operation") or "create") != "create":
         return session.get("resources") or []
     current = session.get("current_valid_snapshot")
     if isinstance(current, dict) and isinstance(current.get("resources"), list):
@@ -1136,6 +1136,8 @@ def _authorized_subset(session: dict[str, Any], requested: Any) -> list[dict[str
             continue
         seen.add(file_id)
         selected.append(dict(allowed))
+    if session.get('brief') and set(catalog) != seen:
+        raise AuthoringError('candidate_invalid', '不能丢弃需求卡已确认的资料；请返回需求卡调整并重新确认。')
     return selected
 
 
@@ -1281,6 +1283,8 @@ def create_session(
         skill_id, version_id = str(base.get("skill_id") or ""), str(base.get("version_id") or "")
         if not skill_id or not version_id:
             raise AuthoringError("base_version_conflict", "revise requires skill_id and version_id")
+        if payload.get('resources') or payload.get('collections'):
+            raise AuthoringError('resource_change_requires_new_object', '绑定资料属于整个 skill，改造版本继承已有绑定；请在编辑器的绑定资料区调整。')
         projected = project_baseline_snapshot(conn, skill_id=skill_id, version_id=version_id, user_id=user_id, is_admin=is_admin)
 
     resolved = _resolve_route(conn)
@@ -1412,9 +1416,21 @@ def _inherited_resources(conn, *, skill_id: str) -> list[dict[str, Any]]:
     ]
 
 
+def _binding_readback(conn, public, *, user_id):
+    skill_id = (public.get('apply_result') or {}).get('skill_id') or (public.get('base') or {}).get('skill_id')
+    if skill_id:
+        from app.services.file_binding_service import list_file_bindings
+        from app.core.database import fetch_one
+        actor = fetch_one(conn, 'SELECT role FROM users WHERE user_id=%s', (user_id,)) or {}
+        bound = list_file_bindings(conn, skill_id=skill_id, user_id=user_id, is_admin=actor.get('role') == 'admin')
+        public['bound_resources'] = [dict(doc_id=r['doc_id'], display_name=r.get('file_name') or r.get('doc_title') or r['doc_id'])
+            for r in bound if r.get('enabled') and (r.get('binding_role') or 'reference') == 'reference']
+    return public
+
+
 def get_session(conn, *, session_id: str, user_id: str, store: GeneralAuthoringDraftStore | None = None) -> dict[str, Any]:
     session_store = store or GeneralAuthoringDraftStore()
-    return _public_session(session_store.get_session(user_id=user_id, session_id=session_id))
+    return _binding_readback(conn, _public_session(session_store.get_session(user_id=user_id, session_id=session_id)), user_id=user_id)
 
 
 # ---------------------------------------------------------------------------
@@ -2340,13 +2356,18 @@ def run_turn(
     try:
         should_continue()
         table_brief = session.get("brief") and session["brief"]["choices"]["object"] == "table"
+        paired_table = table_brief and session.get('object_type') == 'skill'
         batch_brief = session.get("brief") and session["brief"]["choices"]["object"] == "batch"
         from app.services.skill_brief import can_build_question_candidate, build_question_candidate
         question_brief = can_build_question_candidate(session)
         deterministic = batch_brief or table_brief or question_brief
         resolved = None if deterministic else _assert_route_stable(conn, session)
         client = None if deterministic else llm_client or LLMClient()
-        if table_brief:
+        if paired_table:
+            from app.services.skill_brief import build_table_reviewer_candidate
+            candidate = build_table_reviewer_candidate(session)
+            summary, trace = '已准备单对象审核草稿。发布此版本后自动生成关联的表格批量草稿，无需再次填写需求。', []
+        elif table_brief:
             from app.services.user_table_review import definition
             from app.services.skill_brief import retained_block
             selected = session['brief']['choices'].get('batch_child') or {}
@@ -2746,9 +2767,17 @@ def apply_session(
         brief_review_hash=brief_review_hash,
     )
     if str(session.get("state")) == "applied_unpublished":
-        return _public_session(session)
+        return _binding_readback(conn, _public_session(session), user_id=user_id)
     try:
         result = apply_session_candidate(conn, session=session, user_id=user_id, is_admin=is_admin)
+        conn.commit()
+        # Read the actual bindings before acknowledging success in Redis.
+        from app.core.database import fetch_all
+        expected = {r.get('doc_id') for r in _selected_resources(session) if r.get('role') == 'reference' and r.get('doc_id')}
+        if expected:
+            bound = fetch_all(conn, "SELECT doc_id FROM skill_kb_bindings WHERE skill_id=%s AND enabled IS TRUE AND (binding_role IS NULL OR binding_role='reference')", (result['skill_id'],))
+            if not expected <= {r['doc_id'] for r in bound}:
+                raise ValueError('binding_persistence_failed')
     except Exception as exc:  # noqa: BLE001
         from app.services.general_authoring_service import _reason_code
 
@@ -2766,4 +2795,4 @@ def apply_session(
         editor_kind=result["editor_kind"],
         editor_url=result["editor_url"],
     )
-    return _public_session(updated)
+    return _binding_readback(conn, _public_session(updated), user_id=user_id)

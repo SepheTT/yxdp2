@@ -41,6 +41,8 @@ const ROLE_OPTIONS: { value: FileRole; label: string; hint: string }[] = [
 ];
 
 type EnhancedFilePickerProps = {
+  /** Authoring/binding references use the server's formal-document filter. */
+  referenceDocumentsOnly?: boolean;
   open: boolean;
   onClose: () => void;
   onConfirm: (files: SelectedFileWithRole[]) => void;
@@ -61,6 +63,7 @@ export default function EnhancedFilePicker({
   onConfirm,
   excludeFileIds = new Set(),
   maxFiles = DEFAULT_MAX_FILES,
+  referenceDocumentsOnly = false,
 }: EnhancedFilePickerProps) {
   // ── Selection state (persists across pages/folders) ──
   const [selectedFiles, setSelectedFiles] = useState<Map<string, SelectedFileWithRole>>(new Map());
@@ -142,6 +145,7 @@ export default function EnhancedFilePicker({
           : scope;
       const res = await listLibraryFiles({
         category: category === "all" ? undefined : category,
+        reference_documents_only: referenceDocumentsOnly,
         scope: effectiveScope as "system" | "user" | undefined,
         folder_id: folderId ?? undefined,
         q: searchText || undefined,
@@ -159,7 +163,7 @@ export default function EnhancedFilePicker({
     } finally {
       setLoading(false);
     }
-  }, [category, scope, folderId, searchText, page, listRefreshKey]);
+  }, [category, scope, folderId, searchText, page, listRefreshKey, referenceDocumentsOnly]);
 
   useEffect(() => {
     if (open) void loadFiles();
@@ -487,7 +491,7 @@ export default function EnhancedFilePicker({
                                 setFileRole(file.file_id, e.target.value as FileRole);
                               }}
                             >
-                              {ROLE_OPTIONS.map((opt) => (
+                              {(referenceDocumentsOnly ? ROLE_OPTIONS.filter(o => o.value === 'reference') : ROLE_OPTIONS).map((opt) => (
                                 <option key={opt.value} value={opt.value}>
                                   {opt.label}
                                 </option>

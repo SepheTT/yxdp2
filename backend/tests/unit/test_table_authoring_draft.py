@@ -177,7 +177,7 @@ class ConfirmedDraftPG(unittest.TestCase):
         from app.services import general_task_service as runtime
         with self.connection() as conn:
             file_id, doc_id = uuid.uuid4().hex, uuid.uuid4().hex
-            conn.execute("INSERT INTO files(file_id,original_name,stored_path,storage_key,file_sha256,file_size_bytes,source_channel,created_at,owner_user_id,visibility_scope) VALUES(%s,'synthetic-guideline.md','/tmp/synthetic-guideline.md','synthetic-guideline.md',%s,20,'library','test',%s,'user')", (file_id, file_id, self.user))
+            conn.execute("INSERT INTO files(file_id,original_name,stored_path,storage_key,file_sha256,file_size_bytes,source_channel,created_at,owner_user_id,visibility_scope) VALUES(%s,'synthetic-guideline.md','/tmp/synthetic-guideline.md','synthetic-guideline.md',%s,20,'library_upload','test',%s,'user')", (file_id, file_id, self.user))
             conn.execute("INSERT INTO documents(document_id,owner_kind,created_at) VALUES(%s,'knowledge','test')", (doc_id,))
             conn.execute("INSERT INTO kb_documents(doc_id,doc_title,doc_type,source_file_id,upload_status,parse_status,index_status,is_searchable,created_at) VALUES(%s,'合成指南','guideline',%s,'success','success','success',true,'test')", (doc_id, file_id))
             generated, applied, row = self.create_confirm_apply(conn, "question", source="bound", resources=[{"file_id": file_id, "role": "reference"}])

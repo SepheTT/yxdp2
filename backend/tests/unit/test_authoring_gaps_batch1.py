@@ -1,0 +1,191 @@
+"""Creation-assistant regressions; only synthetic assets and isolated PostgreSQL."""
+from tests.support import test_env  # noqa: F401
+import unittest
+from unittest.mock import patch
+
+
+class AuthoringSelectionTests(unittest.TestCase):
+    def test_confirmed_resources_cannot_be_dropped_by_candidate(self):
+        from app.services.general_authoring_service import _session_draft_payload
+        session = {'session_id': 's', 'operation': 'create', 'brief': {'choices': {}},
+                   'resources': [{'file_id': 'guide', 'role': 'reference'}],
+                   'current_valid_snapshot': {'resources': []}}
+        self.assertEqual(_session_draft_payload(session)['resources'], session['resources'])
+
+    def test_unbindable_reference_identifies_file_and_reason(self):
+        from app.services.general_authoring_service import _resolve_resources
+        row = dict(file_id='f', original_name='内部样例', source_channel='skill_md',
+                   doc_id='d', doc_type='guideline', is_searchable=True, index_status='success')
+        with patch('app.services.general_authoring_service.fetch_one', return_value=row):
+            with self.assertRaisesRegex(ValueError, '内部样例.*正式知识库'):
+                _resolve_resources(None, resources=[{'file_id': 'f', 'role': 'reference'}], user_id='u', is_admin=False)
+
+    def test_table_without_existing_reviewer_has_one_authoring_route(self):
+        from app.services.skill_brief import make_brief, build_table_reviewer_candidate, choice_errors
+        from tests.unit.test_authoring_batch_wiring import batch_catalog
+        cat = batch_catalog()
+        cat['entries'].append({'id':'input.file','version':1,'selectable':True,'bindings':[
+            {'id':'file-input','availability':{'available':True},'selectable_as':['workflow_v2.start_input.fields']}]})
+        for kind in ('table_prepare','table_review_result','llm'):
+            cat['nodes'].append({'type':kind,'selectable':True})
+        ch = dict(object='table',source='runtime',result='json',multiple_steps=False,batch_child=None)
+        brief = make_brief('逐行审核，不估算；无依据需人工。', ch, cat)
+        self.assertEqual(brief['platform_gaps'], [])
+        self.assertEqual(brief['route']['object_type'], 'skill')
+        brief['confirmation'] = {'content_hash':brief['content_hash'],'brief_revision':1}
+        candidate = build_table_reviewer_candidate({'brief':brief, 'resources':[]})
+        self.assertEqual(choice_errors(brief, candidate), [])
+        self.assertEqual(candidate['skill_spec']['execution_protocol'], 'tool_runtime_v1')
+        self.assertIn(brief['raw_text'], candidate['skill_spec']['system_prompt'])
+
+from tests.unit import test_table_authoring_draft as draft_fixture
+REQUIREMENTS = draft_fixture.REQUIREMENTS
+from tests.unit.test_general_authoring_session import _store
+import json
+import uuid
+from app.services import general_authoring_session_service as sessions
+
+
+class AuthoringGapsPG(unittest.TestCase):
+    setUpClass = classmethod(draft_fixture.ConfirmedDraftPG.setUpClass.__func__)
+    tearDownClass = classmethod(draft_fixture.ConfirmedDraftPG.tearDownClass.__func__)
+    connection = draft_fixture.ConfirmedDraftPG.connection
+    setUp = draft_fixture.ConfirmedDraftPG.setUp
+    create_confirm_apply = draft_fixture.ConfirmedDraftPG.create_confirm_apply
+
+    def guide(self, conn, *, source='library_upload', doc_type='guideline', name='合成指南'):
+        fid, did = uuid.uuid4().hex, uuid.uuid4().hex
+        conn.execute('''INSERT INTO files(file_id,original_name,stored_path,storage_key,file_sha256,
+            file_size_bytes,source_channel,created_at,owner_user_id,visibility_scope,storage_status)
+            VALUES(%s,%s,'/tmp/synthetic',%s,%s,20,%s,'test',%s,'user','available')''', (fid,name,fid,fid,source,self.user))
+        conn.execute("INSERT INTO documents(document_id,owner_kind,created_at) VALUES(%s,'knowledge','test')", (did,))
+        conn.execute('''INSERT INTO kb_documents(doc_id,doc_title,doc_type,source_file_id,source_channel,
+            upload_status,parse_status,index_status,is_searchable,created_at)
+            VALUES(%s,%s,%s,%s,%s,'success','success','success',true,'test')''', (did,name,doc_type,fid,source))
+        return fid, did
+
+    def test_formal_picker_filters_before_count_and_page_without_filename_rules(self):
+        from app.services.library_file_service import list_library_files
+        from app.services.kb_service import get_selectable_kb
+        with self.connection() as conn:
+            good, did = self.guide(conn, name='SKILL.md')  # names do not define eligibility
+            excluded = [self.guide(conn, source=src, name='指南.pdf')[0] for src in
+                ('skill_md', 'system_seed', 'chat_artifact', 'skill_package', 'legacy')]
+            excluded += [self.guide(conn, doc_type='other', name='待审表格.xlsx')[0]]
+            # Storage probes are not classification and must not write/check local paths here.
+            with patch('app.services.library_file_service.refresh_storage_status_for_rows', side_effect=lambda c,r:r):
+                result = list_library_files(conn, user_id=self.user, is_admin=False, reference_documents_only=True, page_size=1)
+            self.assertEqual(result['total'], 1)
+            self.assertEqual([f['file_id'] for f in result['items']], [good])
+            offered = {d['doc_id'] for d in get_selectable_kb(conn, 'unused')}
+            self.assertIn(did, offered)
+            self.assertTrue(all(conn.execute('SELECT doc_id FROM kb_documents WHERE source_file_id=%s',(fid,)).fetchone()['doc_id'] not in offered for fid in excluded))
+            self.assertTrue(set(excluded).isdisjoint(f['file_id'] for f in result['items']))
+
+    def test_actual_bind_readback_recovery_duplicate_and_revise_preservation(self):
+        from app.services.general_authoring_service import _bind_resources
+        with self.connection() as conn:
+            fid, did = self.guide(conn)
+            generated, applied, row = self.create_confirm_apply(conn, 'question', source='bound', resources=[{'file_id':fid,'role':'reference'}])
+            self.assertEqual(applied['bound_resources'], [{'doc_id':did,'display_name':'合成指南'}])
+            recovered = sessions.get_session(conn, session_id=applied['session_id'], user_id=self.user, store=self.store)
+            self.assertEqual(recovered['bound_resources'], applied['bound_resources'])
+            _bind_resources(conn, skill_id=row['skill_id'], draft={'resources':generated['resources']}, user_id=self.user, is_admin=True)
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_kb_bindings WHERE skill_id=%s', (row['skill_id'],)).fetchone()['n'], 1)
+            payload=dict(request_id=uuid.uuid4().hex,object_type='skill',operation='revise',
+                base=dict(skill_id=row['skill_id'],version_id=row['skill_version_id']))
+            conn.execute('UPDATE skill_kb_bindings SET binding_role=NULL WHERE skill_id=%s',(row['skill_id'],));conn.commit()
+            revision_store=_store()
+            revised=sessions.create_session(conn,payload=payload,user_id=self.user,is_admin=True,store=revision_store)
+            self.assertEqual(revised['resources'][0]['doc_id'],did)
+            self.assertEqual(revised['resource_mode'],'inherited_readonly')
+            applied_revise=sessions.apply_session(conn,session_id=revised['session_id'],expected_revision=1,apply_request_id=uuid.uuid4().hex,
+                user_id=self.user,is_admin=True,store=revision_store)
+            self.assertEqual(applied_revise['bound_resources'],applied['bound_resources'])
+            with self.assertRaisesRegex(sessions.AuthoringError,'resource_change_requires_new_object'):
+                sessions.create_session(conn,payload={**payload,'resources':[{'file_id':fid,'role':'reference'}]},user_id=self.user,is_admin=True,store=_store())
+
+    def test_runtime_input_does_not_drop_explicit_reference_selections(self):
+        with self.connection() as conn:
+            fid, did = self.guide(conn)
+            _, applied, row = self.create_confirm_apply(conn, 'question', source='runtime', resources=[{'file_id':fid,'role':'reference'}])
+            self.assertEqual(applied['bound_resources'][0]['doc_id'],did)
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_kb_bindings WHERE skill_id=%s',(row['skill_id'],)).fetchone()['n'],1)
+
+    def test_reference_revocation_before_apply_leaves_no_partial_skill(self):
+        from app.services.general_authoring_service import apply_session_candidate, ResourceBindingError
+        with self.connection() as conn:
+            fid, did = self.guide(conn)
+            # Confirmed ordinary builder makes the actual candidate; no model involved.
+            from app.services.skill_brief import make_brief, build_question_candidate, bind_requirements
+            choices=dict(object='question', source='bound', result='text', multiple_steps=False)
+            b=make_brief('按资料回答，缺依据需人工。',choices,sessions._brief_catalog(conn,user_id=self.user,is_admin=True),resources=[{'file_id':fid,'role':'reference'}])
+            b['confirmation']={'content_hash':b['content_hash'],'brief_revision':1}
+            from app.services.general_authoring_service import _resolve_resources
+            resources=_resolve_resources(conn,resources=[{'file_id':fid,'role':'reference'}],user_id=self.user,is_admin=True)
+            session=dict(session_id='gas_'+uuid.uuid4().hex, request_id=uuid.uuid4().hex,object_type='skill',operation='create',brief=b,resources=resources)
+            session['current_valid_snapshot']=bind_requirements(build_question_candidate(session),b)
+            conn.execute("UPDATE files SET lifecycle_status='archived' WHERE file_id=%s",(fid,));conn.commit()
+            before=conn.execute('SELECT count(*) AS n FROM skills').fetchone()['n']
+            with self.assertRaisesRegex(ResourceBindingError,'合成指南.*归档'):
+                apply_session_candidate(conn,session=session,user_id=self.user,is_admin=True)
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM skills').fetchone()['n'],before)
+
+    def test_one_brief_creates_reviewer_then_exact_batch_at_publish_idempotently(self):
+        from app.services import skill_service, user_table_review
+        from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
+        with self.connection() as conn:
+            fid, did = self.guide(conn)
+            session=sessions.create_session(conn,payload=dict(request_id=uuid.uuid4().hex,object_type='skill',operation='create',description=REQUIREMENTS + '保留用户原文。' * 1200,
+                brief_choices=dict(object='table',source='bound',result='json',multiple_steps=False,batch_child=None),resources=[{'file_id':fid,'role':'reference'}]),
+                user_id=self.user,is_admin=True,store=self.store)
+            self.assertFalse(session['brief']['platform_gaps'])
+            generated=sessions.confirm_brief(conn,session_id=session['session_id'],payload=dict(expected_revision=0,expected_brief_revision=1,
+                content_hash=session['brief']['content_hash'],turn_id=uuid.uuid4().hex),user_id=self.user,is_admin=True,store=self.store,llm_client=self.model)
+            self.assertEqual(generated['revision'],1,generated.get('turn_validation'))
+            applied=sessions.apply_session(conn,session_id=session['session_id'],expected_revision=1,apply_request_id=uuid.uuid4().hex,
+                brief_review_hash=generated['coverage']['candidate_hash'],user_id=self.user,is_admin=True,store=self.store)
+            result=applied['apply_result'];sid,vid=result['skill_id'],result['skill_version_id']
+            with self.assertRaisesRegex(ValueError,'not_published'):
+                materialize_table_batch_after_publish(conn,skill_id=sid,version_id=vid)
+            skill_service.publish_version(conn,sid,vid,None,user_id=self.user,is_admin=True)
+            meta=json.loads(conn.execute('SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(vid,)).fetchone()['authoring_meta_json'])
+            entry=meta['table_batch_entry']
+            wrapper=conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(entry['skill_version_id'],)).fetchone()
+            graph=json.loads(wrapper['compiled_dsl_json'])
+            self.assertTrue(user_table_review.qualified_definition(graph))
+            self.assertFalse(wrapper['is_published'])
+            self.assertLess(len(graph['nodes'][2]['config']['body']['nodes'][0]['config']['template']), 1000)
+            self.assertEqual(wrapper['validation_result'],'pass')
+            child=graph['frozen_dependencies']['skills']['judge']
+            self.assertEqual((child['skill_id'],child['skill_version_id']),(sid,vid))
+            self.assertTrue(conn.execute('SELECT is_published FROM skill_versions WHERE skill_version_id=%s',(vid,)).fetchone()['is_published'])
+            self.assertEqual(conn.execute('SELECT doc_id FROM skill_kb_bindings WHERE skill_id=%s',(sid,)).fetchone()['doc_id'],did)
+            self.assertEqual(materialize_table_batch_after_publish(conn,skill_id=sid,version_id=vid),entry)
+            self.model.chat_tools_exact.assert_not_called()
+
+
+class AuthoringResourceBoundaryTests(unittest.TestCase):
+    def test_confirmed_candidate_may_not_remove_one_selected_document(self):
+        from app.services.general_authoring_session_service import _authorized_subset, AuthoringError
+        resources=[{'file_id':'a','role':'reference'},{'file_id':'b','role':'reference'}]
+        with self.assertRaisesRegex(AuthoringError,'candidate_invalid'):
+            _authorized_subset({'brief':{'content_hash':'confirmed'},'resources':resources},resources[:1])
+
+    def test_named_binding_failure_survives_api_response(self):
+        from fastapi import HTTPException
+        from app.api.v1.general_authoring import _raise_session_error
+        from app.services.general_authoring_service import ResourceBindingError
+        message='资料“合成指南”无法绑定：尚未完成知识库索引。'
+        with self.assertRaises(HTTPException) as caught:
+            _raise_session_error(ResourceBindingError(message))
+        self.assertEqual(caught.exception.status_code,422)
+        self.assertEqual(caught.exception.detail,message)
+
+    def test_index_and_permission_failures_name_the_selected_resource(self):
+        from app.services.general_authoring_service import _resolve_resources, ResourceBindingError
+        row=dict(file_id='f',original_name='合成指南',source_channel='library_upload',doc_type='guideline',is_searchable=False,index_status='failed')
+        with patch('app.services.general_authoring_service.fetch_one',return_value=row), self.assertRaisesRegex(ResourceBindingError,'合成指南.*索引'):
+            _resolve_resources(None,resources=[{'file_id':'f','role':'reference'}],user_id='u',is_admin=False)
+        with patch('app.services.general_authoring_service.fetch_one',return_value=None), self.assertRaisesRegex(ResourceBindingError,'已选指南.*无权'):
+            _resolve_resources(None,resources=[{'file_id':'f','role':'reference','display_name':'已选指南'}],user_id='u',is_admin=False)

@@ -126,6 +126,10 @@ def _reason_code(exc: Exception) -> str:
     return "authoring_failed"
 
 
+class ResourceBindingError(ValueError):
+    reason_code = "resource_binding_invalid"
+
+
 def _resolve_resources(
     conn,
     *,
@@ -154,7 +158,7 @@ def _resolve_resources(
             SELECT f.file_id, f.original_name, f.stored_path, f.storage_backend,
                    f.storage_key, f.lifecycle_status, f.visibility_scope,
                    f.owner_user_id, d.doc_id, d.doc_title, d.index_status,
-                   d.is_searchable
+                   d.is_searchable, f.source_channel, d.doc_type
             FROM files f
             LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
             WHERE f.file_id = %s
@@ -166,13 +170,18 @@ def _resolve_resources(
             """,
             (file_id, *vis_params),
         )
+        name = str((row or {}).get('original_name') or resource.get('display_name') or file_id)
         if not row:
-            raise ValueError("resource_not_accessible")
+            raise ResourceBindingError(f'资料“{name}”无法绑定：文件不存在、已归档或当前账号无权访问。')
+        if role == 'reference':
+            from app.core.knowledge_reference_policy import is_reference_document
+            if not is_reference_document(row):
+                raise ResourceBindingError(f'资料“{name}”无法绑定：不是已分类的正式知识库文档，请在资料库核对来源和文档类型。')
         suffix_source = str(row.get("original_name") or row.get("storage_key") or "")
         suffix = PurePosixPath(suffix_source).suffix.lower()
         searchable = bool(row.get("is_searchable")) and row.get("index_status") == "success"
         if role == "reference" and not searchable:
-            raise ValueError("resource_not_ready")
+            raise ResourceBindingError(f'资料“{name}”无法绑定：尚未完成知识库索引。')
         if role == "data_source" and suffix not in {".csv", ".tsv", ".xlsx"}:
             raise ValueError("resource_not_ready")
         resolved.append({
@@ -570,6 +579,9 @@ def _authoring_meta(draft: dict[str, Any]) -> dict[str, Any]:
     model = draft.get("authoring_model") if isinstance(draft.get("authoring_model"), dict) else {}
     return {
         **({"brief": draft["brief"], "coverage": draft.get("coverage")} if draft.get("brief") else {}),
+        **({"table_batch_intent": {"draft_id": draft['draft_id'] + '_table'}}
+           if (draft.get('brief') or {}).get('choices', {}).get('object') == 'table'
+           and draft.get('object_type') == 'skill' else {}),
         "schema_version": GENERAL_AUTHORING_SCHEMA,
         "general_authoring_draft_id": draft["draft_id"],
         "general_authoring_session_id": draft.get("general_authoring_session_id"),
@@ -611,14 +623,16 @@ def _bind_resources(conn, *, skill_id: str, draft: dict[str, Any], user_id: str,
         file_id = str(resource.get("file_id") or "")
         role = str(resource.get("role") or "")
         if role in {"reference", "sample"}:
-            create_file_binding(
-                conn,
-                skill_id=skill_id,
-                file_id=file_id,
-                user_id=user_id,
-                is_admin=is_admin,
-                binding_role=role,
-            )
+            try:
+                create_file_binding(conn, skill_id=skill_id, file_id=file_id,
+                    user_id=user_id, is_admin=is_admin, binding_role=role)
+            except ValueError as exc:
+                if not str(exc).startswith('already_bound:'):
+                    raise
+                stored = fetch_one(conn, "SELECT * FROM skill_kb_bindings WHERE skill_id=%s AND doc_id=%s",
+                                   (skill_id, resource.get('doc_id')))
+                if not stored or not stored.get('enabled') or (stored.get('binding_role') or 'reference') != role:
+                    raise ResourceBindingError(f'资料“{resource.get("display_name") or file_id}”已有绑定被禁用或角色不同，请核对后重试。') from exc
             continue
         if role != "data_source":
             raise ValueError("invalid_resource_role")
@@ -875,7 +889,9 @@ def _session_draft_payload(session: dict[str, Any]) -> dict[str, Any]:
         "workflow_spec": snapshot.get("workflow_spec"),
         "environment_requirements": snapshot.get("environment_requirements") or [],
         "resources": (
-            snapshot.get("resources")
+            session.get("resources") or []
+            if session.get('brief') and session.get('operation', 'create') == 'create'
+            else snapshot.get("resources")
             if isinstance(snapshot.get("resources"), list)
             else session.get("resources") or []
         ),
@@ -1319,6 +1335,11 @@ def apply_session_candidate(
     object_type = str(session.get("object_type") or "")
     operation = str(session.get("operation") or "create")
     workflow_format = session_workflow_format(session) if object_type == "workflow" else ""
+    if operation == 'create':
+        draft['resources'] = _resolve_resources(conn, resources=[
+            {'file_id': r.get('file_id'), 'role': r.get('role'), 'display_name': r.get('display_name')}
+            for r in draft.get('resources') or [] if isinstance(r, dict) and r.get('file_id')],
+            user_id=user_id, is_admin=is_admin)
     if object_type == "workflow":
         # The write boundary re-runs the same host validator the turns used, so
         # a stale session or a contract change cannot slip a graph past Apply.
@@ -1374,16 +1395,6 @@ def apply_session_candidate(
         if not _runtime_model_ready(conn):
             raise ValueError("runtime_route_unavailable")
         if operation == "create":
-            draft["resources"] = _resolve_resources(
-                conn,
-                resources=[
-                    {"file_id": item.get("file_id"), "role": item.get("role")}
-                    for item in (draft.get("resources") or [])
-                    if isinstance(item, dict) and item.get("file_id")
-                ],
-                user_id=user_id,
-                is_admin=is_admin,
-            )
             if object_type == "workflow":
                 result = apply_general_workflow_v2_draft(
                     conn, draft=draft, user_id=user_id, is_admin=is_admin

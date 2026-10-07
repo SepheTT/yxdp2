@@ -204,6 +204,9 @@ export function AuthoringSessionPanel({
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      {session.bound_resources ? <div role="status" data-testid="authoring-bound-resources" className="lg:col-span-2 text-sm">
+        已绑定 {session.bound_resources.length} 份：{session.bound_resources.map(r => r.display_name).join('、') || '暂无参考资料'}
+      </div> : null}
       <section className="flex min-h-[28rem] flex-col rounded-lg border border-border bg-card">
         <header className="border-b border-border px-4 py-3">
           <h3 className="text-sm font-medium">与构建助手对话</h3>
