@@ -27,6 +27,29 @@ READ_TOOLS = frozenset(('patient_record_overview', 'patient_record_list_records'
     'patient_record_search', 'patient_record_read_original', 'patient_record_medication_list'))
 
 
+def bound_kb_results(payload, char_budget):
+    """Share exact prefixes across ranked hits; never expose a ref without text."""
+    from app.services.tool_runtime.kb_delivery import render_chunk, delivered_text, MAX_KB_CHUNK_CHARS
+    hits = [(hit, delivered_text(hit)) for hit in payload.get('results', [])]
+    hits = [(hit, text) for hit, text in hits if text.strip()]
+    remaining, bounded = max(0, char_budget), []
+    for index, (hit, text) in enumerate(hits):
+        if remaining <= 0:
+            break
+        share = min(MAX_KB_CHUNK_CHARS, max(1, remaining // (len(hits) - index)))
+        item = {**hit, **render_chunk(text, max_chars=share)}
+        if hit.get('truncated'):
+            item['original_chars'] = hit.get('original_chars', len(text))
+        bounded.append(item)
+        remaining -= min(len(text), share)
+    truncated = len(bounded) < len(payload.get('results', [])) or any(h.get('truncated') for h in bounded)
+    payload.update(results=bounded, total=len(bounded), model_visible_count=len(bounded),
+                   content_char_budget=char_budget)
+    if truncated:
+        payload['limitations'] = list(dict.fromkeys([*payload.get('limitations', []), 'kb_content_truncated']))
+        payload['content_budget_notice'] = '检索原文已按预算截短或减少条数；仅已交付原文可引用，缺失部分须补读。'
+
+
 def config(version):
     value = version.get('skill_config_json', version.get('skill_config'))
     return value if isinstance(value, dict) else loads_json(value, {}) or {}
@@ -50,6 +73,8 @@ def skill_report_prompt(context):
     return '\n[病历输入与结果契约]\n' + encoded(report_shape(context)) + (
         '\n最终交严格报告JSON：encounter_ref/facts/issues/notes/ledger/gaps。facts 使用已交付原文的 fact_id、dimension、record_refs；'
         '只有原文来源核验通过才可作为患者事实。issues 的 fact_ids 引用全部患者事实，basis_refs 引用本次已交付的绑定资料。'
+        '病历原文 source_ref 只放 facts.record_refs，不得放 issues.basis_refs；后者只放已交付原文的指南、说明书或参考资料编号。'
+        '某条依据不能核实时只删除该依据，有病历事实支持的问题仍保留并说明依据未核实、需人工。'
         '台账中的完成、无问题及范围例外也须提供 fact_ids 与 basis_refs，接受共同依据核验；每个枚举用药对象保留一个 ledger 状态；未查写 not_checked 和原因。检查范围、例外和临床判断只按 skill 说明与绑定资料。'
         '当前兼容报告的维度键为 ' + ','.join(MEDICATION_CHECKS) + '，未要求或未完成的维度明确写原因；'
         '药物不适用必须说明 skill 的范围/例外依据。原文交付不等于已经完成检查；材料缺口、身份冲突和预算未完成须说明需人工。'
@@ -136,7 +161,8 @@ class RecordSkillInput:
         self.steps.append(dict(step='record_loop_budget', max_input=loop_budget.max_input,
             max_attempts=loop_budget.max_attempts, max_total_input=loop_budget.max_total_input,
             supplement_reserve_tokens=min(12000, loop_budget.max_input // 4),
-            search_page_size=20, search_output_chars=4000))
+            search_page_size=20, search_output_chars=min(40000, loop_budget.max_input // 2),
+            search_budget_policy='up_to_10_x_4000_chars; quarter_request_tokens; shared_ranked_prefixes'))
 
     def observe_output(self, response, *, phase='report', max_tokens=None):
         raw = str(response.get('raw_content', response.get('content')) or '')
@@ -156,7 +182,8 @@ class RecordSkillInput:
             if not isinstance(value, dict): return value
             result = {k:compact(v) for k,v in value.items()}
             source = value.get('source', value)
-            if isinstance(source, dict) and source.get('source_ref'):
+            if (isinstance(source, dict) and source.get('source_ref')
+                    and type(source.get('start')) is int and type(source.get('end')) is int):
                 for key in ('text', 'excerpt', 'content'):
                     text = value.get(key)
                     if not isinstance(text, str) or len(text) <= 400: continue
@@ -180,6 +207,51 @@ class RecordSkillInput:
             if reduced != payload:
                 message['content'] = encoded(reduced)
                 count += 1
+        # Only after shrinking already delivered patient history may references
+        # be reduced. Fit the serialized request (metadata/schemas included),
+        # rather than treat a character allowance as transport admission.
+        # Finalize appends a host instruction after this callback; leave room.
+        target_tokens = max(1, self.loop_budget.max_input - (512 if force else 0))
+        for message in messages:
+            if estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) <= target_tokens:
+                break
+            if message.get('role') != 'tool': continue
+            try: payload = json.loads(message.get('content') or '')
+            except (ValueError, TypeError): continue
+            digest = hashlib.sha256(encoded(payload).encode()).hexdigest()
+            if self.pending.get(digest) != 'search_skill_kb': continue
+            if not payload.get('results'): continue
+            from app.services.tool_runtime.kb_delivery import delivered_text
+            chars = sum(len(delivered_text(hit)) for hit in payload['results'])
+            # Measure the full serialized request, including per-hit metadata
+            # and truncation notices. Subtracting a rough token deficit can
+            # wrongly discard every hit when ten short prefixes still fit.
+            original = payload
+            payload = deepcopy(original)
+            bound_kb_results(payload, 0)
+            best = encoded(payload)
+            low, high = 1, chars
+            while low <= high:
+                middle = (low + high) // 2
+                candidate = deepcopy(original)
+                bound_kb_results(candidate, middle)
+                message['content'] = encoded(candidate)
+                if estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) <= target_tokens:
+                    payload, best = candidate, message['content']
+                    low = middle + 1
+                else:
+                    high = middle - 1
+            message['content'] = best
+            chars = payload['content_char_budget']
+            reduced_digest = hashlib.sha256(encoded(payload).encode()).hexdigest()
+            self.pending[reduced_digest] = 'search_skill_kb'
+            if digest in self.sent_hashes:
+                # A smaller historical view cannot revoke original delivery.
+                self.sent_hashes.add(reduced_digest)
+            self.steps.append(dict(step='record_kb_input_budget',
+                payload_hash=reduced_digest, model_visible_count=len(payload['results']),
+                content_char_budget=chars, previously_delivered=digest in self.sent_hashes))
+            count += 1
         if count:
             self.steps.append(dict(step='record_context_compaction', messages=count,
                 input_tokens_before=before,
@@ -226,27 +298,9 @@ class RecordSkillInput:
                 payload['identity_gap'] = 'reference_identity_not_eligible'
                 payload['reference_identity_excluded_count'] = len(hits) - len(payload['results'])
             if name == 'search_skill_kb':
-                from app.services.tool_runtime.kb_delivery import render_chunk, delivered_text
-                # Keep a bounded exact prefix rather than discard all evidence.
-                # At .5 estimated tokens/char this consumes at most a quarter
-                # of the per-request budget, with an emergency 4000-char cap.
-                char_budget = min(4000, max(1, self.loop_budget.max_input // 2))
-                remaining, bounded = char_budget, []
-                for hit in payload['results']:
-                    text = delivered_text(hit)
-                    if not text or remaining <= 0:
-                        continue
-                    item = {**hit, **render_chunk(text, max_chars=remaining)}
-                    if hit.get('truncated'):
-                        item['original_chars'] = hit.get('original_chars', len(text))
-                    bounded.append(item)
-                    remaining -= min(len(text), remaining)
-                truncated = len(bounded) < len(payload['results']) or any(h.get('truncated') for h in bounded)
-                payload['results'] = bounded
-                payload['content_char_budget'] = char_budget
-                if truncated:
-                    payload['limitations'] = list(dict.fromkeys([*payload.get('limitations', []), 'kb_content_truncated']))
-                    payload['content_budget_notice'] = '检索原文已按预算截短或减少条数；仅已交付原文可引用，缺失部分须补读。'
+                # Ordinary search allows 10 x 4000 chars. Reserve a quarter of
+                # the calibrated request tokens here, with ranked fair sharing.
+                bound_kb_results(payload, min(40000, max(1, self.loop_budget.max_input // 2)))
             payload['total'] = len(payload['results'])
             payload['model_visible_count'] = len(payload['results'])
         return result
@@ -441,7 +495,12 @@ class RecordSkillInput:
         self.steps.append(dict(step='material_tool_return', tool=name,
             payload_hash=hashlib.sha256(encoded(payload).encode()).hexdigest(),
             args={k:v for k,v in (args or {}).items() if k in ('page_no','unit_id','start_unit_id','end_unit_id','source_ref','continuation','cursor','page_size','entry_id','sections','operation')},
-            has_more=bool(payload.get('has_more')), continuation=payload.get('continuation')))
+            has_more=bool(payload.get('has_more')), continuation=payload.get('continuation'),
+            **(dict(model_visible_count=len(payload.get('results', [])),
+                delivered_basis=[dict(source_ref=h.get('source_ref'),
+                    content_chars=len(str(h.get('content') or '')), truncated=bool(h.get('truncated')))
+                    for h in payload.get('results', [])])
+                if name in ('search_skill_kb', 'read_record_reference', 'read_skill_kb_section') else {})))
 
     def _object_delivered(self, obj):
         refs = obj.get('record_refs') or []
