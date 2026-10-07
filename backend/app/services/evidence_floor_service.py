@@ -18,6 +18,7 @@ REASONS = {
     'source_text_required': '这个检查项必须有资料原文；审核对象原文不能替代。',
     'citation_rejected': '引用的资料、页码或原文未在本次运行真实返回，需人工核实。',
     'summary_unsupported': '下面没有一条已核对依据的判断。',
+    'answer_source_missing': '答案没有给出可核对的资料原文。',
 }
 
 
@@ -213,7 +214,40 @@ def _check(section, *, config, records, sources, run_id, rejected_claims=()):
                 review_reasons=[REASONS[g] for g in gaps], rejected_citations=rejected)
 
 
-def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), run_id='', rejected_claims=()) -> dict:
+def _has_answer_content(text):
+    # A bound QA answer is not exempt just because it avoids verdict keywords.
+    # Only greetings and whole no-answer/status clauses are exempt. Removing
+    # these clauses cannot hide an affirmative answer elsewhere in the output.
+    clean = re.sub(r'\[\[source:[^\]]+\]\]|\*\*|__|`', '', text).strip()
+    clauses = re.split(r'[。！!？?\n]+', clean)
+    no_answer = re.compile(
+        r'(?:你好|您好|谢谢|感谢|不客气|再见|好的|收到)[，,\s]*|'
+        r'(?:很高兴为你服务|有什么可以帮助您|请提供需要查询的问题|请补充资料)|'
+        r'(?:完整)?文字结果|(?:文件|报告|结果)?(?:已生成|已完成)|处理完毕|done|ok|'
+        r'(?:资料未提及|未检索到相关资料|没有检索到相关资料|未找到相关资料)'
+        r'(?:[，,；;\s]*(?:需人工核实|需人工核对|无法给出结论|无法判断|请补充资料))*')
+    return any(c.strip() and not no_answer.fullmatch(c.strip()) for c in clauses)
+
+
+def _answer_floor(text, *, sources, run_id, rejected_claims=()):
+    # Private refs and a bare locator can bind receipts in existing item checks,
+    # but cannot supply the verbatim text required of a visible QA answer.
+    visible = re.sub(r'\[\[source:[^\]]+\]\]', '', text)
+    basis, rejected = child_basis(visible, sources, run_id)
+    compact = re.sub(r'\s+', '', visible)
+    basis = [b for b in basis if re.sub(r'\s+', '', b['quote']) in compact]
+    rejected.extend(rejected_claims)
+    gaps = ['citation_rejected'] if rejected else []
+    if not basis:
+        gaps.append('answer_source_missing')
+    return dict(conclusion=visible.splitlines()[0], reason=visible,
+                verdict='需人工' if gaps else '已核对依据', require='source_text',
+                basis=basis, gap_reasons=gaps, review_reasons=[REASONS[g] for g in gaps],
+                rejected_citations=rejected, derived_from='text_answer')
+
+
+def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), run_id='', rejected_claims=(),
+                         source_required=None) -> dict:
     config = evidence_config(version)
     # Invalid historical configs cannot silently weaken the floor.
     validate_evidence_config(config)
@@ -240,6 +274,15 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
             rejected_citations=[], derived_from='item_judgements'))
         if gaps:
             patches.append((start, start + len(line), '【需人工】' + line + '（原因：' + REASONS['summary_unsupported'] + '）'))
+    # Keep finding-local record/source semantics (including table sub-runs).
+    # This closes the empty-findings hole for evidence-bound text answers only.
+    if source_required is None:
+        source_required = any(e['require'] == 'source_text' for e in config.get('evidence_requirements', []))
+    if not findings and source_required and _has_answer_content(raw):
+        finding = _answer_floor(raw, sources=list(sources), run_id=run_id, rejected_claims=rejected_claims)
+        findings.append(finding)
+        if finding['gap_reasons']:
+            patches.append((0, len(raw), '【需人工】' + raw + '\n原因：' + ' '.join(finding['review_reasons']) + '\n'))
     patches.sort()
     output = raw
     for start, end, replacement in reversed(patches):
@@ -249,7 +292,7 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
 
 
 def apply_evidence_floor(result: dict, *, version=None, original_input=None, registry=None, refs=None,
-                         sources=None, run_id='', rejected_claims=()) -> dict:
+                         sources=None, run_id='', rejected_claims=(), source_required=None) -> dict:
     text_before = result.get('output') or ''
     records = original_records(original_input)
     served = delivered_sources(registry, refs) if sources is None else sources
@@ -263,7 +306,8 @@ def apply_evidence_floor(result: dict, *, version=None, original_input=None, reg
         audit['output'] = json.dumps(safe, ensure_ascii=False) if audit['findings'] else text_before
     else:
         audit = audit_evidence_floor(text_before, version=version, records=records, sources=served,
-            run_id=run_id or getattr(registry, 'run_id', ''), rejected_claims=rejected_claims)
+            run_id=run_id or getattr(registry, 'run_id', ''), rejected_claims=rejected_claims,
+            source_required=source_required)
     if audit['findings']:
         result['output'] = audit.pop('output')
         audit['original_output'] = str(text_before)
@@ -289,7 +333,8 @@ def audit_structured_floor(value, *, version=None, records=None, sources=(), run
             return [walk(v) for v in obj]
         if not isinstance(obj, dict):
             if isinstance(obj, str):
-                a = audit_evidence_floor(obj, version=version, records=records, sources=sources, run_id=run_id, rejected_claims=rejected_claims)
+                a = audit_evidence_floor(obj, version=version, records=records, sources=sources, run_id=run_id,
+                    rejected_claims=rejected_claims, source_required=False)
                 audits.extend(a['findings'])
                 return a['output']
             return obj
