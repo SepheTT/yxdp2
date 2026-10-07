@@ -5,7 +5,7 @@ import json
 import re
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, RootModel, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, RootModel, field_validator, model_validator, model_serializer
 
 
 from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS, validate_authoring_message
@@ -54,6 +54,14 @@ class ResultContract(BaseModel):
     kind: Literal["text", "json", "file", "patient_record_report"]
     description: str = Field(min_length=1)
     required_keys: list[str] = Field(default_factory=list)
+    export_formats: list[Literal["xlsx"]] | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        result = handler(self)
+        if not self.export_formats:
+            result.pop('export_formats', None)
+        return result
 
     @model_validator(mode="after")
     def validate_required_keys(self) -> "ResultContract":
@@ -65,6 +73,8 @@ class ResultContract(BaseModel):
         if self.kind != "json" and normalized:
             raise ValueError("required_keys is only valid for json results")
         self.required_keys = normalized
+        if self.export_formats and (self.kind != "json" or set(normalized) != {"columns", "rows"}):
+            raise ValueError("table export requires json columns and rows")
         return self
 
 
@@ -81,8 +91,6 @@ class AuthoringInputSchema(BaseModel):
             raise ValueError("input_schema field keys must be unique")
         if sum(field.type == "encounter" for field in self.fields) > 1:
             raise ValueError("only one encounter input may be declared")
-        if not any(field.required for field in self.fields):
-            raise ValueError("input_schema requires at least one required field")
         return self
 
 

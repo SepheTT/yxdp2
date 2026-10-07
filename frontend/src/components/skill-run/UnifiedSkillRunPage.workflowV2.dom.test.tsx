@@ -305,6 +305,26 @@ test("[skill] an ordinary general Skill keeps its own page", async () => {
   );
 });
 
+test('[skill] optional notes allow a bound-document run without uploads', async () => {
+  await mount(baseConfig({ runtime_mode: 'deep_agent', preferred_entry_shell: null,
+    launch_contract: { contract_schema_version: 'v2', mode: 'job', entry_label: '开始整理',
+      result_surface: 'artifact_preview', supports_inline_edit: false, export_formats: ['xlsx'], history_mode: 'runs',
+      runner_scope: 'general', requires_upload: false, accepts_file_types: [], needs_case_pdf: false },
+    input_schema: { source: 'prompt_editor', fields: [{ key: 'notes', label: '补充说明（可选）', type: 'textarea', required: false }] },
+  } as Partial<RunConfig>));
+  const button = container.querySelector('[data-testid="create-run-button"]') as HTMLButtonElement;
+  assert.ok(button);
+  await act(async () => { button.click(); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  const created = calls.find(call => call.name === 'create-run');
+  assert.ok(created, text());
+  const payload = created.args[0] as Record<string, unknown>;
+  assert.equal(payload.skill_id, 'skill_1');
+  assert.equal(payload.input_text, undefined);
+  assert.equal(payload.input_files, undefined);
+  assert.equal(calls.some(call => call.name === 'upload'), false);
+});
+
 void (async () => {
   for (const item of queue) {
     await item();

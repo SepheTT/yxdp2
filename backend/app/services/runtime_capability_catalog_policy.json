@@ -11611,6 +11611,19 @@
       "verdict": "merged"
     },
     {
+      "binding_scope": "implementation",
+      "canonical_ref": "tool.read_skill_kb_section",
+      "decision_ref": "tasks/platform-capability/prompts/document-organize-route.report.md; user-confirmed-2026-10-07",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "read_skill_kb_section",
+        "source_id": "tool_runtime"
+      },
+      "verdict": "canonical"
+    },
+    {
       "binding_scope": "deferred_binding",
       "canonical_ref": "migration.read_uploaded_file",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
@@ -14247,6 +14260,9 @@
       "scope": "implementation"
     },
     "tool.read_file": {
+      "scope": "implementation"
+    },
+    "tool.read_skill_kb_section": {
       "scope": "implementation"
     },
     "tool.request_skill_selection": {

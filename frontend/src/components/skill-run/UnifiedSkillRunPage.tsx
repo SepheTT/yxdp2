@@ -1054,7 +1054,8 @@ export function UnifiedSkillRunPage({
       throw new Error("请先上传本次运行需要的文件");
     }
 
-    if (!hasNormalizedInputs && !trimmedFallbackText && selectedFiles.length === 0) {
+    if (!hasNormalizedInputs && !trimmedFallbackText && selectedFiles.length === 0
+        && !(generalFields.length > 0 && generalFields.every(field => !field.required))) {
       throw new Error("请先填写输入内容，或上传本次运行需要的文件");
     }
 

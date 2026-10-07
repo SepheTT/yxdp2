@@ -2360,7 +2360,9 @@ def run_turn(
         batch_brief = session.get("brief") and session["brief"]["choices"]["object"] == "batch"
         from app.services.skill_brief import can_build_question_candidate, build_question_candidate
         question_brief = can_build_question_candidate(session)
-        deterministic = batch_brief or table_brief or question_brief
+        from app.services.skill_brief import can_build_document_candidate, build_document_candidate
+        document_brief = can_build_document_candidate(session)
+        deterministic = batch_brief or table_brief or question_brief or document_brief
         resolved = None if deterministic else _assert_route_stable(conn, session)
         client = None if deterministic else llm_client or LLMClient()
         if paired_table:
@@ -2384,6 +2386,9 @@ def run_turn(
             from app.services.skill_brief import build_batch_candidate
             candidate = build_batch_candidate(conn, brief=session["brief"], user_id=user_id)
             summary, trace = "已生成固定批量草稿；需试跑、管理员核对并人工发布。", []
+        elif document_brief:
+            candidate = build_document_candidate(session)
+            summary, trace = '已保留要求并生成读取绑定资料、整理表格和平台Excel导出的草稿；无需上传运行材料。', []
         elif question_brief:
             candidate = build_question_candidate(session)
             summary, trace = "已原样保留你的要求，生成读取运行时文字、使用绑定资料的问答草稿；未绑定或资料不足的判断需人工核对。", []

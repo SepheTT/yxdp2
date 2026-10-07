@@ -30,6 +30,7 @@ TOOL_TEXT = {
     'patient_record_qa': ('需要回答绑定病历的事实问题时。', '不作临床判断；缺口不代表事实不存在。', '询问病历里记录了哪些过敏信息。'),
     'patient_record_medication_list': ('需要核对医嘱或出院带药时。', '清单只是导航，部分交付不代表完整。', '列出医嘱，随后读取对应原文。'),
     'search_skill_kb': ('需要查找指南或说明书依据时。', '不能证明患者事实；相邻上下文不可引用。', '查询已绑定资料中的给药时机。'),
+    'read_skill_kb_section': ('需读完整相关章节或续读时。', '未交付后文不可引用；只读绑定资料。', '从检索片段定位，按continuation续读本节。'),
 }
 NODE_TEXT = {
     'table_prepare': ('已确认列对应的CSV/XLSX需要逐行或按用户分组键审核时。', '不能猜测空分组键或把输入当作判断依据。', '确定性准备完整审核对象；旧PPI模式保持处方还原。'),
@@ -96,12 +97,16 @@ def read_definitions(*, settings, role, access_profile, conn=None):
     specs.append(SEARCH_SKILL_KB_SPEC)
     if kb:
         builders[SEARCH_SKILL_KB_SPEC.name] = kb
+    from app.services.tool_runtime.read_skill_kb_section_tool import SPEC, build_read_skill_kb_section_tool
+    specs.append(SPEC)
+    builders[SPEC.name] = build_read_skill_kb_section_tool(conn, receipt_minter=lambda _: None)
     result = []
     for spec in specs:
         tool = patient_tools.CATALOG.get(spec.name)
-        label = tool.label if tool else '检索能力知识库'
-        description = tool.description if tool else SEARCH_SKILL_KB_SCHEMA['function']['description']
-        params = tool.parameters if tool else SEARCH_SKILL_KB_SCHEMA['function']['parameters']
+        host_schema = builders[spec.name].schema['function'] if not tool else None
+        label = tool.label if tool else '读完整一节 / 续读' if spec.name == 'read_skill_kb_section' else '检索能力知识库'
+        description = tool.description if tool else host_schema['description']
+        params = tool.parameters if tool else host_schema['parameters']
         required = list(spec.required_context) + ([] if tool else ['readable_bound_references'])
         boundary = description if tool else '只引用实际返回的 content 与宿主来源回执；parent_context 不可引用，来源身份不证明临床正确。'
         item_reason = reason
@@ -253,6 +258,7 @@ def registered_source_keys():
     from app.services.general_workflow_v2_registry import NODE_SPECS, BASE_TYPES, START_FIELD_TYPES
     result = [SourceKey(source_id='tool_runtime', item_id=name) for name in patient_tools.CATALOG]
     result.append(SourceKey(source_id='tool_runtime', item_id=SEARCH_SKILL_KB_SPEC.name))
+    result.append(SourceKey(source_id='tool_runtime', item_id='read_skill_kb_section'))
     result.extend(SourceKey(source_id='runtime_authoring', item_id='input:' + t) for t in get_args(AuthoringField.model_fields['type'].annotation))
     result.extend(SourceKey(source_id='runtime_authoring', item_id=name) for name in [*patient_tools.CATALOG, SEARCH_SKILL_KB_SPEC.name])
     result.extend(SourceKey(source_id='material_blocks', item_id=b.id) for b in DEFINITIONS)

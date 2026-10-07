@@ -325,7 +325,7 @@ def build_runtime_tool_set(
                 raise ValueError(f"required role for {spec.name} not satisfied: {spec.required_role}")
         if spec.realm is Realm.SANDBOX:
             pass
-        elif spec.realm is Realm.HOST_DB and spec.access == "read" and spec.name == "search_skill_kb":
+        elif spec.realm is Realm.HOST_DB and spec.access == "read" and spec.name in {"search_skill_kb", "read_skill_kb_section"}:
             pass
         elif spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name == "read_case_context":
             pass

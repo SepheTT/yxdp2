@@ -189,7 +189,7 @@ class RecordSkillInput:
         if name in READ_TOOLS and payload.get('ok') is False:
             # Source/authority failures are fatal, not model-repairable gaps.
             raise HTTPException(409, str(payload.get('error_code') or payload.get('error') or 'PATIENT_RECORD_READ_REJECTED'))
-        if name == 'search_skill_kb' and self.conn is not None and self.registry is not None and payload.get('ok') is True:
+        if name in ('search_skill_kb', 'read_skill_kb_section') and self.conn is not None and self.registry is not None and payload.get('ok') is True:
             from app.services.material_blocks.label_sections import LabelReader
             # Semantic title/name matching cannot qualify a product label.
             hits = payload.get('results', [])
@@ -326,7 +326,7 @@ class RecordSkillInput:
                     fact_ids=sorted(self.delivery.facts), basis_refs=list(self.delivery.kb_content)))
             elif message.get('role') == 'tool' and digest in self.pending:
                 name = self.pending[digest]
-                self.delivery.receive('search_skill_kb' if name == 'read_record_reference' else name, payload)
+                self.delivery.receive('search_skill_kb' if name in ('read_record_reference', 'read_skill_kb_section') else name, payload)
                 if name == 'patient_record_read_original':
                     self._supplement_sources.extend(deepcopy(i['source']) for i in payload.get('items', []) if i.get('source'))
                 if payload.get('status') == 'computed':

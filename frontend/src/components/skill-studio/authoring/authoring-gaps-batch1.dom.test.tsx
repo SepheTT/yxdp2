@@ -97,6 +97,10 @@ async function main() {
   await waitFor(()=>assert.equal(creations.length,2));
   assert.equal(creations[1].object_type,'skill', 'one brief must create its reviewer without a prior published selection');
   cleanup();
+  const documentEditor=render(<SkillBriefEditor value="整理儿科条目并导出 Excel" onChange={()=>{}} choices={{object:'document',source:'bound',result:'file',multiple_steps:false}} onChoicesChange={()=>{}} options={options} examples={draftBriefExamples} />);
+  assert.match(documentEditor.container.textContent ?? '', /运行时无需上传/);
+  assert.match(documentEditor.container.textContent ?? '', /逐行原文依据和 Excel 下载/);
+  cleanup();
   console.log('Authoring gaps DOM: formal-reference pickers, sample separation, paired table creation, exact batch link and binding readback passed');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

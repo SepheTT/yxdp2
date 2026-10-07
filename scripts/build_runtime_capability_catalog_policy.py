@@ -22,6 +22,7 @@ DYNAMIC = {'external_operations', 'live_rules', 'db_packages', 'llm_models'}
 PENDING_KEEP = {('runtime_declarations', 'adapter:default_chat_agent'), ('guardrail_contracts', 'ecl')}
 # Explicit code additions after the frozen inventory; never infer a keep verdict.
 NEW_CODE_KEYS = {
+    ('tool_runtime', 'read_skill_kb_section'): 'tool.read_skill_kb_section',
     ('rag_dependencies', 'kb_documents.identity_events'): 'source.rag_dependencies/kb_documents.identity_events',
     ('rag_dependencies', 'kb_documents.replacement_pointer'): 'source.rag_dependencies/kb_documents.replacement_pointer',
     ('frontend_navigation', 'knowledge_admin.vocabulary'): 'source.frontend_navigation/knowledge_admin.vocabulary',
@@ -169,7 +170,8 @@ def compile_policy(snapshot: bytes):
         decisions.append(dict(source_key=source_key(source, item),
             verdict='merged' if ref == 'input.encounter' else 'canonical', canonical_ref=ref,
             excluded_reason=None, binding_scope=scope,
-            decision_ref=('tasks/platform-capability/document-identity-cards-plan.md#已确认决定; user-approved-Now1-2026-10-06' if source == 'rag_dependencies' else
+            decision_ref=('tasks/platform-capability/prompts/document-organize-route.report.md; user-confirmed-2026-10-07' if (source,item)==('tool_runtime','read_skill_kb_section') else
+                          'tasks/platform-capability/document-identity-cards-plan.md#已确认决定; user-approved-Now1-2026-10-06' if source == 'rag_dependencies' else
                           'tasks/platform-capability/vocabulary/vocabulary-plan.v1.md#7; user-approved-S5-2026-10-05' if source in {'frontend_navigation', 'policy_references'} else
                           'tasks/ppi-review/ppi-review-workflow-plan.v1.md#8; user-authorized-S3S4' if source == 'workflow_v2' else
                           'tasks/platform-capability/catalog-unify-plan.v1.md#3.2; user-requested-batch-type-registration-2026-10-04')))

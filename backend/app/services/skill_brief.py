@@ -85,7 +85,7 @@ def batch_points(raw_text, child):
 def options_from_catalog(catalog):
     objects = []
     for key, title, description, input_type in OBJECTS:
-        entry = next((e for e in catalog["entries"] if e["id"] == "input." + input_type), None)
+        entry = next((e for e in catalog["entries"] if e["id"] == "input." + ('text' if key == 'document' else input_type)), None)
         available = bool(entry and entry.get("selectable"))
         note = "" if available else "当前账号没有可用的处理路径。"
         if key == "table":
@@ -177,7 +177,7 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
                         refs.append({k: e[k] for k in ("id", "version", "variant") if k in e})
                         bindings.append(b["id"])
     # Preserve the exact input entry and its usable binding; no keyword routing.
-    input_type = 'text' if paired_table else dict((o[0], o[3]) for o in OBJECTS).get(choices["object"])
+    input_type = 'text' if paired_table or document_table_choices(choices) else dict((o[0], o[3]) for o in OBJECTS).get(choices["object"])
     entry = next((e for e in catalog["entries"] if e["id"] == "input." + str(input_type)), None)
     if entry:
         refs.append({k: entry[k] for k in ("id", "version", "variant") if k in entry})
@@ -296,6 +296,36 @@ def can_build_question_candidate(session):
             and choices.get("source") in ("runtime", "bound") and not choices.get("multiple_steps"))
 
 
+def document_table_choices(choices):
+    return (choices.get('object') == 'document' and choices.get('source') == 'bound'
+            and choices.get('result') in ('json', 'file') and not choices.get('multiple_steps'))
+
+
+def can_build_document_candidate(session):
+    return (session.get('operation') == 'create' and session.get('object_type') == 'skill'
+            and document_table_choices((session.get('brief') or {}).get('choices') or {}))
+
+
+def build_document_candidate(session):
+    if not can_build_document_candidate(session):
+        raise ValueError('brief_route_changed')
+    assert_confirmed(session)
+    return dict(object_type='skill', display_name='绑定资料整理', description='按用户要求整理绑定资料，提供逐行依据与Excel下载。',
+        skill_spec=dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1',
+            input_schema=dict(source='prompt_editor', fields=[dict(key='notes', label='补充说明（可选）', type='textarea', required=False)]),
+            output_schema=dict(source='prompt_editor', fields=[], result_contract=dict(kind='json',
+                description='按用户要求的中文栏目整理表格，平台导出Excel', required_keys=['columns', 'rows'], export_formats=['xlsx'])),
+            system_prompt='只整理已绑定资料，补充说明只是任务要求，不是原文依据。先检索定位，再用read_skill_kb_section读完整相关章节，按continuation续读。'
+                '不能把检索片段当成完整文档；预算不足时明确未读范围，不声称穷尽全部条目。'
+                '最终直接输出JSON：{"columns":["用户要求的中文栏目"],"rows":[{"cells":{"栏目":"内容"},"basis":[{"source_ref":"实际返回编号","quote":"已交付原文","page_no":1}]}]}。'
+                '每行都必须有已交付原文依据；每个涉及出处的单元格在内容中注明《文件》第几页。没有依据写需人工。'
+                '栏目由用户要求决定，不增加专业判断；不要写文件或代码，Excel由平台导出。'
+                + retained_block(session['brief']), evidence_required=True,
+            tool_runtime_tools=['search_skill_kb', 'read_skill_kb_section'],
+            bundle_files=[dict(path='references/method.md', content=retained_block(session['brief']))]),
+        resources=deepcopy(session.get('resources') or []), environment_requirements=[], open_questions=[])
+
+
 def build_question_candidate(session):
     """Compile the active host-tool runtime without a model-generated graph.
 
@@ -410,8 +440,10 @@ def choice_errors(brief, candidate):
         if needs_runtime_input and not any(f.get("type") == required_type and f.get("required") for f in fields):
             errors.append("brief_input_not_connected")
         kind = ((spec.get("output_schema") or {}).get("result_contract") or {}).get("kind")
-        if kind != ('text' if paired_table else {"report": "patient_record_report"}.get(ch["result"], ch["result"])):
+        if kind != ('json' if document_table_choices(ch) else 'text' if paired_table else {"report": "patient_record_report"}.get(ch["result"], ch["result"])):
             errors.append("brief_result_not_connected")
+        if document_table_choices(ch) and ((spec.get('output_schema') or {}).get('result_contract') or {}).get('export_formats') != ['xlsx']:
+            errors.append('brief_result_not_connected')
         if ch["object"] != "single" and any(f.get("type") == "encounter" for f in fields):
             errors.append("brief_route_changed")
         if ch["object"] == "single":

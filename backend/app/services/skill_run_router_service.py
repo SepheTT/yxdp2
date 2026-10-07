@@ -379,10 +379,16 @@ def _create_general_skill_run(
     input_text = (str(payload.input_text or "").strip() if deferred_objects
                   else _build_general_input_text(payload))
     if not input_text and not _has_uploaded_input_files(payload) and not deferred_objects:
-        raise SkillRunRouteError(
-            422,
-            _error_detail("missing_general_input", "general scope 的 /skill-runs 请求需要 input_text、general_input 或 input_files"),
-        )
+        from app.services.skill_runtime_policy import resolve_runtime_policy
+        from app.services.skill_run_service import _parse_input_schema
+        policy = resolve_runtime_policy(conn, payload.skill_id, user_id=user_id, is_admin=is_admin,
+            purpose='general_task', explicit_version_id=payload.skill_version_id, require_general=True)
+        schema = _parse_input_schema(policy.get('version') or {}) or {}
+        fields = schema.get('fields') or []
+        if not policy.get('can_run') or not fields or any(f.get('required') for f in fields):
+            raise SkillRunRouteError(422, _error_detail('missing_general_input',
+                'general scope 的 /skill-runs 请求需要 input_text、general_input 或 input_files'))
+        input_text = '按已确认要求处理绑定资料。'
 
     task_options = dict(payload.runtime_options.options or {})
     task_options["_source"] = "skill_runs"

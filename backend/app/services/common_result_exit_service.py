@@ -155,7 +155,18 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
     if not isinstance(trace, dict):
         trace = {'steps': trace} if isinstance(trace, list) else {}
         result['trace'] = trace
-    if result.get('patient_record_report_active') and 'evidence_floor' not in trace:
+    from app.services.structured_table_result_service import table_contract, qualify_table
+    if table_contract(version) and 'evidence_floor' not in trace:
+        served = sources
+        if served is not None:
+            served = [s for s in served if s.get('origin_run_id') == run_id]
+        table, floor = qualify_table(result.get('output'), registry=registry, sources=served, run_id=run_id)
+        result.update(output=json.dumps(table, ensure_ascii=False), output_object=table, evidence_floor_active=True)
+        trace['evidence_floor'] = floor
+        if registry is not None:
+            from app.services.evidence_floor_service import delivered_sources
+            trace.setdefault('knowledge_grounding_audit', {})['served_sources'] = delivered_sources(registry)
+    elif result.get('patient_record_report_active') and 'evidence_floor' not in trace:
         _patient_floor(result, version)
     elif 'evidence_floor' not in trace:
         # Persisted sources must belong to this execution. Live registries have

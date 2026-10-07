@@ -15,6 +15,8 @@ STATUS_LABELS = {'skipped': '无PPI跳过', 'technical_failures': '技术失败'
 
 
 def workbook_bytes(projection):
+    if 'columns' in projection and 'rows' in projection:
+        return structured_workbook_bytes(projection)
     if projection.get('kind')=='user_table_review/v1':
         return user_workbook_bytes(projection)
     book = Workbook()
@@ -64,6 +66,18 @@ def workbook_bytes(projection):
 
 def export_table(conn, run_id, *, user_id):
     return workbook_bytes(summary(conn, run_id, user_id=user_id))
+
+
+def structured_workbook_bytes(table):
+    """Only host-qualified rows; preserve requested Chinese column order."""
+    book = Workbook()
+    sheet = book.active
+    sheet.title = '整理结果'
+    append_row(sheet, [*table['columns'], '依据', '依据核对', '需人工原因'])
+    for row in table['rows']:
+        append_row(sheet, [*[row['cells'].get(c) for c in table['columns']],
+            _basis_text(row['basis']), row['status'], '\n'.join(row['review_reasons'])])
+    return finish_workbook(book)
 
 
 USER_STATUS_LABELS = {'total': '总数', 'technical_failures': '失败', 'pending': '待处理',
