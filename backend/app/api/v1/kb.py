@@ -25,6 +25,7 @@ from app.services.kb_service import (
     IngestEnqueueError,
     batch_enqueue_failed_reindex,
     bind_existing_doc,
+    commit_and_verify_bindings,
     create_kb_document,
     create_kb_document_async,
     delete_binding,
@@ -460,19 +461,26 @@ def bind_kb(
     bound_count = 0
     skipped_duplicates = 0
     errors: list[str] = []
+    expected: list[dict] = []
     for doc_id in document_ids:
         try:
-            bind_existing_doc(conn, skill_id, doc_id, binding_scope=binding_scope)
+            expected.append(bind_existing_doc(conn, skill_id, doc_id, binding_scope=binding_scope))
             bound_count += 1
         except ValueError as exc:
             if str(exc).startswith("already_bound:"):
                 skipped_duplicates += 1
+                expected.append({"doc_id": doc_id})
                 continue
             errors.append(f"{doc_id}: {exc}")
 
     result = {"skill_id": skill_id, "bound_count": bound_count, "skipped_duplicates": skipped_duplicates}
     if errors:
-        result["errors"] = errors
+        conn.rollback()
+        raise HTTPException(status_code=400, detail={"errors": errors})
+    try:
+        commit_and_verify_bindings(conn, skill_id, expected)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return ok(result)
 
 
@@ -515,6 +523,7 @@ def bind_existing_doc_api(
             priority=payload.priority,
             binding_role=payload.binding_role or "reference",
         )
+        commit_and_verify_bindings(conn, skill_id, [result])
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok(result)
@@ -536,6 +545,7 @@ def update_binding_api(
             enabled=payload.enabled,
             priority=payload.priority,
         )
+        commit_and_verify_bindings(conn, skill_id, [result])
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok(result)

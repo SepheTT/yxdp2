@@ -2201,36 +2201,23 @@ def bind_existing_doc(
 
     binding_id = str(uuid.uuid4())
     now = utc_now_iso()
-    try:
-        execute(
-            conn,
-            """
-            INSERT INTO skill_kb_bindings(binding_id, skill_id, doc_id, binding_scope, enabled, priority, binding_role, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (binding_id, skill_id, doc_id, binding_scope, enabled, priority, binding_role, now),
-        )
-    except Exception as exc:
-        already_bound_msg = f"already_bound: doc {doc_id} already bound to skill {skill_id}"
-        # 1. psycopg native UniqueViolation (SQLSTATE 23505)
-        try:
-            from psycopg.errors import UniqueViolation
-            if isinstance(exc, UniqueViolation):
-                raise ValueError(already_bound_msg) from exc
-        except ImportError:
-            pass
-        # 2. SQLAlchemy IntegrityError wrapper
-        try:
-            from sqlalchemy.exc import IntegrityError
-            if isinstance(exc, IntegrityError):
-                raise ValueError(already_bound_msg) from exc
-        except ImportError:
-            pass
-        # 3. String fallback for other drivers/wrappers
-        exc_str = str(exc).lower()
-        if "unique" in exc_str or "duplicate" in exc_str or "uq_bindings_skill_doc" in exc_str:
-            raise ValueError(already_bound_msg) from exc
-        raise
+    # A caught unique violation leaves PostgreSQL's entire transaction aborted.
+    # DO NOTHING keeps earlier batch inserts alive, including concurrent duplicates.
+    execute(
+        conn,
+        """
+        INSERT INTO skill_kb_bindings(binding_id, skill_id, doc_id, binding_scope, enabled, priority, binding_role, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (skill_id, doc_id) DO NOTHING
+        """,
+        (binding_id, skill_id, doc_id, binding_scope, enabled, priority, binding_role, now),
+    )
+    stored = fetch_one(conn, "SELECT * FROM skill_kb_bindings WHERE skill_id = %s AND doc_id = %s",
+                       (skill_id, doc_id))
+    if not stored:
+        raise ValueError("binding_persistence_failed")
+    if stored["binding_id"] != binding_id:
+        raise ValueError(f"already_bound: doc {doc_id} already bound to skill {skill_id}")
 
     from app.services.trigraph_orchestrator import _check_graph_domain_drift
     _check_graph_domain_drift(conn, doc_id)
@@ -2245,6 +2232,17 @@ def bind_existing_doc(
         "binding_role": binding_role,
         "created_at": now,
     }
+
+
+def commit_and_verify_bindings(conn, skill_id: str, expected: list[dict]) -> None:
+    """Do not acknowledge a write until a post-commit read matches all fields."""
+    conn.commit()  # Commit errors must reach the API before it sends success.
+    for wanted in expected:
+        stored = fetch_one(conn, "SELECT * FROM skill_kb_bindings WHERE skill_id = %s AND doc_id = %s",
+                           (skill_id, wanted["doc_id"]))
+        fields = ("binding_id", "skill_id", "doc_id", "binding_scope", "enabled", "priority", "binding_role")
+        if not stored or any(stored.get(key) != wanted.get(key) for key in fields if key in wanted):
+            raise ValueError("binding_persistence_failed")
 
 
 def _assert_binding_not_required_by_published_workflow(
