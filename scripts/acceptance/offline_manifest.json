@@ -30,7 +30,8 @@
     "tests.unit.test_table_child_floor"
   ],
   "两类依据与伪引用": [
-    "tests.unit.test_evidence_floors"
+    "tests.unit.test_evidence_floors",
+    "tests.unit.test_object_quote_ellipsis"
   ],
   "导出软截断与中文表头": [
     "tests.unit.test_platform_live_check.LiveValidators",

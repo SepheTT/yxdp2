@@ -307,11 +307,19 @@ class TableRowAccumulator:
             if expected is not None and columns != expected:
                 issues.append(dict(field='columns', fix=f'保持已保存栏目及顺序：{expected}。'))
                 raise ValueError('columns_mismatch')
-            if rows == [] and type(args.get('start_row')) is int and args['start_row'] == count:
+            start = args.get('start_row')
+            if isinstance(start, str) and start.strip().isdigit():
+                # Models often send integers as JSON strings; the batch offset
+                # meaning is unchanged, so normalise before every later check.
+                start = args['start_row'] = int(start.strip())
+            if rows == [] and type(start) is int and start == count:
                 empty_paused = self.reads_since_submit >= 2
                 no_entries = args.get('no_entries_reason')
-                if (self.reads_since_submit and isinstance(no_entries, str)
-                        and no_entries.strip() and len(no_entries) <= 1000):
+                if not (isinstance(no_entries, str) and no_entries.strip()):
+                    # The read gate only exists to stop endless reading; an empty
+                    # batch after a real read already says "no entries here".
+                    no_entries = '模型提交空批，未说明原因（平台记录为本节无条目）'
+                if self.reads_since_submit and len(no_entries) <= 1000:
                     if hasattr(self, 'steps'):
                         self.steps.append(dict(tool='table_read_no_entries', reads=self.reads_since_submit,
                             source_refs=sorted(self.active_read_refs - {None}), reason=no_entries))
