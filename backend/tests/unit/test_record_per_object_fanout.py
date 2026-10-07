@@ -155,6 +155,7 @@ class FanoutEntriesPG(unittest.TestCase):
 
     def exercise(self, failure=None, entry='stream', resume=False):
         phase = {'failure':failure}
+        reference_trial = failure in ('valid_reference', 'reference_revoked')
         real_build = runtime._build_tool_runtime_tool_set
         def build(**kwargs):
             tools = real_build(**kwargs)
@@ -164,6 +165,21 @@ class FanoutEntriesPG(unittest.TestCase):
                 items=[dict(entry_id=f'o{i}',name='合成病历',source_role='order',
                     sources=[dict(page_no=1,unit_id='1:blocks:0',char_start=0,char_end=len('合成病历原文：用药信息待核对。'))]) for i in range(5 if failure == 'preclaim' else 3)],
                 total=5 if failure == 'preclaim' else 3,next_cursor=None,status='complete'))
+            if reference_trial:
+                registry = kwargs['dispatch_ctx'].knowledge_receipt_registry
+                def search(args):
+                    receipt = registry.mint(document_id='guide',document_name='合成指南',usage='citation',
+                        runtime_owner='tool_runtime',origin_run_id=c['general_run_id'],chunk_id='chunk',page_no=1,
+                        excerpt='合成规范原文',delivery_window=(0,6),channel='search_skill_kb',
+                        exact_evidence_scope=dict(doc_id='guide',retrieval_tier='canonical',
+                            active_parse_run_id='parse',active_projection_id='projection'))
+                    return ToolDispatchResult(dict(results=[dict(source_ref=receipt.source_ref,content='合成规范原文',
+                        delivered_start=0,delivered_end=6)],total=1))
+                tools.executors['search_skill_kb'] = search
+                # This synthetic skill has no library transport/bindings. Its
+                # host search fixture supplies safe metadata instead of the
+                # empty-scope builder's record-only progress projection.
+                tools.redact_result_table['search_skill_kb'] = lambda payload: {'total':payload['total']}
             return tools
         def model(messages, tools, **kwargs):
             child_id = kwargs['patient_record_run_id']
@@ -194,17 +210,34 @@ class FanoutEntriesPG(unittest.TestCase):
                 raise ProviderQuotaExhausted('insufficient_quota')
             if not results:
                 name,args = 'read_skill_kb_section',dict(source_kind='record',page_no=1)
-            elif len(results)==1:
+            elif len(results)==1 and reference_trial:
+                name,args='search_skill_kb',dict(query='合成检查')
+            elif len(results)==1 or reference_trial and len(results)==2:
                 original=results[0]['items'][0]
                 name,args='append_table_rows',dict(start_row=0,columns=COLUMNS,rows=[dict(cells=dict(
-                    object_id=oid,check_id=f'c{i}',conclusion_code='no_concern' if failure=='missing_reference' else 'not_applicable',
-                    conclusion='未见可疑' if failure=='missing_reference' else '本检查不适用',reason='合成对象在检查范围外',recommendation=''),
-                    basis=[dict(source_ref=original['source']['source_ref'],quote=original['text'])]) for i in range(4)])
+                    object_id=oid,check_id=f'c{i}',conclusion_code='no_concern' if failure=='missing_reference' or reference_trial else 'not_applicable',
+                    conclusion='未见可疑' if failure=='missing_reference' or reference_trial else '本检查不适用',reason='合成对象在检查范围外',recommendation=''),
+                    basis=[dict(source_ref=original['source']['source_ref'],quote=original['text'])]+
+                        ([dict(source_ref=results[1]['results'][0]['source_ref'],quote='合成规范原文')] if reference_trial else [])) for i in range(4)])
             else:
                 return dict(content='{"complete":true}',finish_reason='stop')
             return dict(content='',tool_calls=[dict(id='call'+str(len(results)),type='function',
                 function=dict(name=name,arguments=json.dumps(args,ensure_ascii=False)))])
-        with patch.object(runtime,'_build_tool_runtime_tool_set',side_effect=build),patch.object(tasks,'_call_llm_with_tools',side_effect=model):
+        from contextlib import nullcontext
+        from app.services.document_version_scope_service import CanonicalDocumentScope
+        from types import SimpleNamespace
+        def reference_scope(conn, auth, requested):
+            from app.services.material_blocks.label_catalog import _PURPOSE
+            self.assertIsNone(_PURPOSE.get(), 'guide must not use the confirmed-label purpose')
+            self.assertEqual(auth.kind,'skill_run')
+            scope=fanout.child_scope(conn,auth.persisted_run_id)
+            self.assertEqual(scope['snapshot']['skill_version_id'],self.version_id)
+            denied=failure=='reference_revoked' and scope['object']['entry_id']=='o1'
+            return SimpleNamespace(canonical_scopes=[] if denied else [CanonicalDocumentScope('guide','parse','projection')],
+                approved_derived_scopes=[],seed_scopes=[])
+        with patch.object(runtime,'_build_tool_runtime_tool_set',side_effect=build),patch.object(tasks,'_call_llm_with_tools',side_effect=model), \
+             (patch('app.services.document_retrieval_gateway.resolve_retrieval_scope',side_effect=reference_scope) if reference_trial else nullcontext()), \
+             (patch('app.services.material_blocks.label_sections.LabelReader.general_references',side_effect=lambda hits:hits) if reference_trial else nullcontext()):
             if entry=='stream':
                 response=self.preview(self.version_id)
                 self.assertEqual(response.status_code,200,response.text)
@@ -275,9 +308,9 @@ class FanoutEntriesPG(unittest.TestCase):
         if resume == 'api':
             failure = None
         self.assertEqual(c['expected_pairs'],12)
-        self.assertEqual(c['model_submitted_pairs'],8 if failure in ('ordinary','admission_sql') else 12)
+        self.assertEqual(c['model_submitted_pairs'],8 if failure in ('ordinary','admission_sql') else 12,report['object_execution'])
         self.assertEqual(c['host_missing_pairs'],4 if failure in ('ordinary','admission_sql') else 0)
-        self.assertEqual(c['resolved_pairs'],0 if failure=='missing_reference' else 8 if failure in ('ordinary','admission_sql') else 12)
+        self.assertEqual(c['resolved_pairs'],0 if failure=='missing_reference' else 8 if failure in ('ordinary','admission_sql','reference_revoked') else 12)
         self.assertEqual(report['object_execution']['called_objects'],2 if failure=='admission_sql' else 3)
         self.assertEqual([r['object_id'] for r in report['items']],['o0']*4+['o1']*4+['o2']*4)
         trace=json.loads(row['agent_trace_json'])
@@ -296,6 +329,16 @@ class FanoutEntriesPG(unittest.TestCase):
         return run_id,report
 
     def test_three_objects_independent_same_version_and_12_pairs(self): self.exercise()
+
+    def test_bound_guidelines_pass_all_children_and_parent_adoption(self):
+        self.exercise('valid_reference')
+
+    def test_reference_revocation_keeps_child_parent_and_sibling_results(self):
+        run_id,report=self.exercise('reference_revoked')
+        self.assertEqual([i['conclusion_code'] for i in report['items']],['no_concern']*4+['manual_required']*4+['no_concern']*4)
+        with self.connection() as conn:
+            children=conn.execute('SELECT status FROM general_runs WHERE parent_run_id=%s',(run_id,)).fetchall()
+        self.assertEqual([c['status'] for c in children],['success']*3)
 
     def test_draft_trial_children_execute_without_ready_status(self):
         with self.connection() as conn:

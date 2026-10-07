@@ -248,7 +248,7 @@ class LabelReader:
                         chunk_id=hit['kb_chunk_id'], page_no=hit['page_no'], exact_evidence_scope=asdict(identity),
                         excerpt=excerpt if self.registry.windowed_delivery else hit['text'],
                         delivery_window=(start,start+len(excerpt)) if self.registry.windowed_delivery else None,
-                        runtime_owner='tool_runtime', origin_run_id=self.run_id, usage='citation', channel='search_skill_kb',
+                        runtime_owner='tool_runtime', origin_run_id=self.run_id, usage='citation', channel='confirmed_label',
                         evidence_text_hash=hit.get('evidence_text_hash'))
                     if (' '.join(excerpt.split()) not in (receipt.excerpt or '')
                             and not (self.registry.windowed_delivery and excerpt == receipt.excerpt)):

@@ -208,7 +208,6 @@ def adopt(conn, parent_snapshot, item):
         trace=loads_json(child['agent_trace_json'], {})), run_id=child['run_id'],
         version_id=parent_snapshot['skill_version_id'], original_input=loads_json(child['inputs_json'], {}), check_input=True)
     report = result['output_object']
-    reauthorize_child(conn, child, result)
     expected = deepcopy(parent_snapshot)
     expected['object_ids'] = [item['item_key']]
     expected['objects'] = [o for o in expected['objects'] if o['object_id'] == item['item_key']]
@@ -217,6 +216,9 @@ def adopt(conn, parent_snapshot, item):
     validate_saved(report, snapshot=expected)
     if any(b.get('origin_run_id') != child['run_id'] for i in report['items'] for b in i['basis']):
         raise ItemIdentityError('record_object_child_basis_owner_invalid')
+    projected = reauthorize_child(conn, child, result)
+    if projected is not None:
+        result['reauthorized_report'] = projected
     return result
 
 
@@ -225,7 +227,7 @@ def reauthorize_child(conn, child, result):
     from app.services.knowledge_source_projection_service import HostReceiptRegistry, SourceReceipt, SCOPE_SKILL_KB
     from app.services.tool_runtime.document_delivery import DocumentDelivery
     from app.services.patient_record_run_context import start_run_context
-    from app.services.check_items_contract import authorize_source
+    from app.services.check_items_contract import authorize_source, authorize_saved_sources, CODES
     trace = result['trace']
     registry = HostReceiptRegistry(request_id=child['run_id'],scope=SCOPE_SKILL_KB,run_id=child['run_id'])
     registry.windowed_delivery = True
@@ -234,13 +236,12 @@ def reauthorize_child(conn, child, result):
     context, _, _ = start_run_context(conn,child['run_id'])
     public_keys = set(SourceReceipt(source_ref='x',registry_id='x',document_id='x',document_name='x',
         locator_kind='chunk',usage='citation',runtime_owner='tool_runtime',chunk_id='x').to_public())
-    checked = set()
+    checked = {}
     for row in result['output_object']['items']:
         for basis in row['basis']:
             ref = basis['source_ref']
             if ref in checked:
                 continue
-            checked.add(ref)
             window = registry.delivery_windows.get(ref)
             if not window:
                 raise ItemIdentityError('record_object_saved_window_missing')
@@ -250,11 +251,33 @@ def reauthorize_child(conn, child, result):
                                       if 'retrieval_tier' in source else set())
                 if 'delivery_window' in source:
                     keys.add('delivery_window')
-                registry.restore_public({k:source[k] for k in keys})
-            error = authorize_source(source,ref,registry=registry,run_id=child['run_id'],
+                # Window staging labels KB material as "reference"; the public
+                # receipt's signed source_kind remains "kb".
+                registry.restore_public({**{k:source[k] for k in keys}, 'source_kind':'kb'})
+            checked[ref] = authorize_source(source,ref,registry=registry,run_id=child['run_id'],
                 context=context,conn=conn,delivery=delivery)
-            if error:
-                raise ItemIdentityError('record_object_saved_source_invalid',cause=error)
+    if not any(checked.values()):
+        return None
+    # Keep the historical child seal; project current eligibility for the parent.
+    # Never overwrite or re-seal the child's persisted report.
+    from types import SimpleNamespace
+    report = deepcopy(result['output_object'])
+    acc = SimpleNamespace(run_id=child['run_id'], registry=registry,
+        item_input=SimpleNamespace(context=context,conn=conn,delivery=delivery),
+        item_snapshot=report['coverage_snapshot'],
+        item_rows={(i['object_id'],i['check_id']):i for i in report['items']},
+        item_findings={(f['object_id'],f['check_id']):f for f in report['evidence_floor']['findings']})
+    authorize_saved_sources(acc, checked=checked)
+    report['items'] = list(acc.item_rows.values())
+    report['evidence_floor'].update(findings=list(acc.item_findings.values()),
+        needs_manual=any(i['gap_reasons'] for i in report['items']))
+    resolved = sum(i['conclusion_code'] in ('issue','no_concern','not_applicable','out_of_scope')
+                   and i['evidence_floor_verdict'] == '已核对依据' for i in report['items'])
+    report['completion'].update(resolved_pairs=resolved,
+        status='complete' if resolved == len(report['items']) else 'partial' if resolved else 'not_completed',
+        counts={code:sum(i['conclusion_code']==code for i in report['items']) for code in CODES})
+    validate_saved(report)
+    return report
 
 
 def aggregate(snapshot, results, gaps, *, called_objects=0):
@@ -268,7 +291,7 @@ def aggregate(snapshot, results, gaps, *, called_objects=0):
         oid = obj['object_id']
         child = results.get(oid)
         if child:
-            report = validate_saved(child['output_object'])
+            report = validate_saved(child.get('reauthorized_report',child['output_object']))
             coverage = report['coverage_snapshot']
             if (coverage['object_ids'] != [oid] or coverage['check_ids'] != snapshot['check_ids']
                     or coverage['checks'] != snapshot['checks'] or coverage['skill_version_id'] != snapshot['skill_version_id']
@@ -460,6 +483,9 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
         result['status'] = 'cancelled' if final_parent.get('cancel_requested_at') else status
         result['trace']['object_iteration'] = [dict(object_id=r['item_key'],child_run_id=r['child_run_id'],
             status=r['status'],attempt=r['attempt'],error_code=r['error_code']) for r in latest]
+        result['trace']['reference_revalidation'] = [dict(object_id=oid,
+            rejected_citations=[r for i in child['reauthorized_report']['items'] for r in i['rejected_citations']])
+            for oid,child in results.items() if 'reauthorized_report' in child]
         return seal_submission(result,run_id=run_id,version=version,original_input=original_input)
 
 

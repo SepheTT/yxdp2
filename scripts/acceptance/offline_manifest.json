@@ -111,6 +111,7 @@
     "tests.unit.test_items_gate_submit_finalize"
   ],
   "病历逐药独立调用、草稿试跑与父子收尾": [
+    "tests.unit.test_per_object_reference_scope",
     "tests.unit.test_record_per_object_fanout.FanoutContracts",
     "tests.unit.test_record_per_object_fanout.FanoutEntriesPG",
     "tests.unit.test_per_object_context_txn"

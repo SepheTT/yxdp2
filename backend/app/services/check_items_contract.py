@@ -1,5 +1,6 @@
 """Explicit item contract on frozen host inputs; no clinical scope rules."""
 from copy import deepcopy
+from contextlib import nullcontext
 import hashlib
 import json
 import re
@@ -29,6 +30,13 @@ LOCAL_RECORD_ERRORS = frozenset({
     'candidate_not_citable', 'receipt_shape_invalid', 'missing_receipt_or_excerpt',
     'incorrect_explicit_range', 'excerpt_not_literal',
     'ambiguous_excerpt', 'resolved_range_invalid', 'PATIENT_RECORD_SOURCE_INVALID',
+})
+
+LOCAL_REFERENCE_ERRORS = frozenset({
+    'supplement_ref_invalid', 'supplement_ref_not_delivered', 'supplement_range_not_delivered',
+    'supplement_receipt_hash_changed', 'SUPPLEMENT_FILE_ACCESS_DENIED', 'SUPPLEMENT_FILE_EXPIRED',
+    'SUPPLEMENT_FILE_HASH_CHANGED', 'SUPPLEMENT_FILE_UNAVAILABLE', 'SUPPLEMENT_PARSE_IDENTITY_CHANGED',
+    'SUPPLEMENT_PAGE_HASH_CHANGED',
 })
 
 
@@ -299,29 +307,51 @@ def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
             return 'record_identity_missing'
     elif kind=='supplement':
         from app.services.material_blocks.supplements import resolve_ref
-        _,error=resolve_ref(conn,run_id,dict(source_ref=ref),
-            'reference' if source['source_role']=='reference' else 'patient_data',delivery)
+        from fastapi import HTTPException
+        try:
+            _,error=resolve_ref(conn,run_id,dict(source_ref=ref),
+                'reference' if source['source_role']=='reference' else 'patient_data',delivery)
+        except (ValueError, HTTPException) as exc:
+            error = str(exc.detail) if isinstance(exc, HTTPException) else str(exc)
+            if source['source_role']=='reference' and error in LOCAL_REFERENCE_ERRORS:
+                return error
+            raise ItemIdentityError(error, source_ref=ref) from exc
         if error:
-            raise ItemIdentityError(error)
+            if source['source_role']=='reference' and error in LOCAL_REFERENCE_ERRORS:
+                return error
+            raise ItemIdentityError(error, source_ref=ref)
     else:
         receipt=registry.get(ref)
         if (receipt is None or receipt.origin_run_id!=run_id or receipt.registry_id!=registry.registry_id
                 or source.get('runtime_owner')!='tool_runtime' or source.get('source_role')!='reference'):
             raise ItemIdentityError('check_items_reference_identity_invalid')
-        from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope
+        from app.services.document_retrieval_gateway import (
+            AuthorizationContext, RequestedScope, resolve_retrieval_scope, DocumentRetrievalGatewayError,
+        )
         from app.services.material_blocks.label_catalog import _host_read
-        with _host_read(run_id,context['user_id']):
-            scope=resolve_retrieval_scope(conn,AuthorizationContext(kind='skill_run',actor_user_id=context['user_id'],
-                persisted_run_id=run_id),RequestedScope(requested_doc_ids=(receipt.document_id,)))
+        # Ordinary KB search uses the child's frozen binding intersection.
+        # Only confirmed-card reads use the separate frozen label catalogue.
+        # The channel is host-owned and survives the sealed delivery snapshot.
+        purpose = (_host_read(run_id,context['user_id'])
+                   if source.get('channel') == 'confirmed_label' else nullcontext())
+        try:
+            with purpose:
+                scope=resolve_retrieval_scope(conn,AuthorizationContext(kind='skill_run',actor_user_id=context['user_id'],
+                    persisted_run_id=run_id),RequestedScope(requested_doc_ids=(receipt.document_id,)))
+        except (DocumentRetrievalGatewayError, ValueError) as exc:
+            if str(exc) in ('document_scope_unknown', 'projection_scope_missing',
+                            'unclassified_evidence_tier', 'label_catalog_scope_unavailable'):
+                return 'check_items_reference_access_or_content_changed'
+            raise ItemIdentityError(str(exc), source_ref=ref) from exc
         exact=receipt.exact_evidence_scope
         allowed=[*scope.canonical_scopes,*scope.approved_derived_scopes,*scope.seed_scopes]
         if exact is None or exact not in allowed:
-            raise ItemIdentityError('check_items_reference_access_or_content_changed')
+            return 'check_items_reference_access_or_content_changed'
 
 
-def authorize_saved_sources(accumulator):
+def authorize_saved_sources(accumulator, *, checked=None):
     from app.services.evidence_floor_service import qualify_item
-    checked={}
+    checked={} if checked is None else checked
     checks={c['check_id']:c for c in accumulator.item_snapshot['checks']}
     for key, item in list(accumulator.item_rows.items()):
         accepted, rejected = [], []
@@ -343,6 +373,7 @@ def authorize_saved_sources(accumulator):
             draft['conclusion']=item.get('proposed_conclusion',item['conclusion'])
             updated,finding=qualify_item(draft,checks[key[1]],accepted,
                 [*item['rejected_citations'],*rejected],item['unverified_mentions'],item['gap_reasons'])
+            updated={**item, **updated, 'origin':item['origin']}
             accumulator.item_rows[key],accumulator.item_findings[key]=updated,finding
 
 
