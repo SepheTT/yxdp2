@@ -4608,6 +4608,7 @@ export type GeneralAuthoringSession = {
   runtime_model_ready: boolean;
   resources: GeneralAuthoringResource[];
   available_resources: GeneralAuthoringResource[];
+  bound_resources?: { doc_id: string; display_name: string }[];
   resource_mode: "editable" | "inherited_readonly";
 };
 
@@ -9380,6 +9381,7 @@ export type LibraryFileQuery = {
   document_knowledge?: DocumentKnowledgeFilter;
   page?: number;
   page_size?: number;
+  reference_documents_only?: boolean;
 };
 
 export type DocumentKnowledgeFilter = "all" | "available" | "none";
@@ -9575,6 +9577,7 @@ export async function listLibraryFiles(
   return requestJson<LibraryFileListResponse>(
     withQuery("/library/files", {
       category: query?.category,
+      reference_documents_only: query?.reference_documents_only ? "true" : undefined,
       scope: query?.scope,
       folder_id: query?.folder_id,
       q: query?.q,

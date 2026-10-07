@@ -71,18 +71,18 @@ export function SkillBriefEditor({ value, onChange, choices, onChoicesChange, op
           <select id="brief-template" className={selectClass} disabled={disabled} value={choices.template_variant ?? ""} onChange={e => onChoicesChange({ ...choices, template_variant: e.target.value as SkillBriefChoices["template_variant"] })}>
             <option value="">请选择</option>{options?.templates.filter(t => t.selectable).map(t => <option key={t.variant} value={t.variant ?? ""}>{t.label}{t.catalog_status === "trial" ? "（试用）" : ""}</option>)}
           </select></div> : null}
-        {choices.object === "batch" || choices.object === "table" ? <div className="space-y-2"><Label htmlFor="brief-child">选择你已核对并发布的单对象检查</Label>
+        {choices.object === "batch" || choices.object === "table" ? <div className="space-y-2"><Label htmlFor="brief-child">{choices.object === 'table' ? '单对象审核者' : '选择你已核对并发布的单对象检查'}</Label>
           <select id="brief-child" className={selectClass} disabled={disabled} value={choices.batch_child?.skill_version_id ?? ""} onChange={e => {
             const child = childOptions?.find(c => c.skill_version_id === e.target.value);
             onChoicesChange({ ...choices, batch_child: child ? { skill_id: child.skill_id, skill_version_id: child.skill_version_id } : null });
-          }}><option value="">请选择精确版本</option>{childOptions?.map(c => <option key={c.skill_version_id} value={c.skill_version_id}>{c.display_name} · {c.skill_version_id}</option>)}</select>
+          }}><option value="">{choices.object === 'table' ? '一起创建单对象审核（推荐）' : '请选择精确版本'}</option>{childOptions?.map(c => <option key={c.skill_version_id} value={c.skill_version_id}>{c.display_name} · {c.skill_version_id}</option>)}</select>
           {selectedChild?.wrapper ? <p className="text-sm">已有精确匹配的已发布流程，优先<a className="underline" href={`/skills/${encodeURIComponent(selectedChild.wrapper.skill_id)}/run?skill_version_id=${encodeURIComponent(selectedChild.wrapper.skill_version_id)}`}>复用此流程</a>；需要另建时再继续核对需求。</p> : null}
-          <p className="text-xs text-muted-foreground">{selected?.note}{batch ? <> 已有匹配流程可在<a href="/patient-records" className="underline">病历中心</a>选择复用；</> : null}继续创建会生成逐项调用同一检查的流程草稿。</p>
+          <p className="text-xs text-muted-foreground">{choices.object === 'table' && !choices.batch_child ? '先生成单对象审核草稿；试跑、核对并发布后，自动生成关联的批量草稿，无需再次描述需求。批量也需核对、试跑并发布。' : selected?.note}{batch ? <> 已有匹配流程可在<a href="/patient-records" className="underline">病历中心</a>选择复用；</> : null}继续创建会生成逐项调用同一检查的流程草稿。</p>
         </div> : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2"><Label htmlFor="brief-source">资料从哪里来</Label><select id="brief-source" className={selectClass} disabled={disabled || clinical} value={choices.source} onChange={e => onChoicesChange({ ...choices, source: e.target.value as SkillBriefChoices["source"] })}>
             {clinical ? <option value="records">病历中心</option> : <><option value="runtime">运行时上传或提供资料</option><option value="bound">绑定已有资料</option><option value="undecided">还没决定</option>{options?.operations.length ? <option value="operation">信息中心已配置的取数操作</option> : null}</>}
-          </select><p className="text-xs text-muted-foreground">{clinical ? "运行时选择住院；患者补充资料不能当作普通知识绑定。" : choices.source === "bound" ? "下方绑定资料时，请区分判断依据与待检查的数据。" : "这一步不需要上传真实业务数据。"}</p></div>
+          </select><p className="text-xs text-muted-foreground">{clinical ? "运行时选择住院；患者补充资料不能当作普通知识绑定。" : choices.source === "bound" ? "下方只选择正式知识库判断依据；待审核表格在运行时上传。" : "这一步不需要上传真实业务数据。"}</p></div>
           <div className="space-y-2"><Label htmlFor="brief-result">希望拿到什么</Label><select id="brief-result" className={selectClass} disabled={disabled || clinical || choices.object === "table"} value={choices.result} onChange={e => onChoicesChange({ ...choices, result: e.target.value as SkillBriefChoices["result"] })}>
             {choices.object === "table" ? <option value="json">逐对象结构化结论与 Excel 导出</option> : clinical ? <option value="report">{choices.object === "batch" ? "逐份检查报告与汇总" : "检查报告"}</option> : <><option value="text">页面文字</option><option value="json">分项列出的结构化结果</option><option value="file">可下载文件</option></>}
           </select><p className="text-xs text-muted-foreground">{clinical ? "栏目要求可以写在下方；报告结构由系统核对。" : "具体栏目或文件格式写在需求里，草稿会说明可交付范围。"}</p></div>

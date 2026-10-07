@@ -117,7 +117,8 @@ def options_from_catalog(catalog):
 def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collections=None, original_text=None):
     if not raw_text.strip() and choices["object"] != "batch":
         raise ValueError("请先写下你的需求。")
-    route_type = "workflow" if choices.get("multiple_steps") or choices["object"] in ("batch","table") else "skill"
+    paired_table = choices['object'] == 'table' and not choices.get('batch_child')
+    route_type = 'skill' if paired_table else "workflow" if choices.get("multiple_steps") or choices["object"] in ("batch","table") else "skill"
     option = next((o for o in options_from_catalog(catalog)["objects"] if o["id"] == choices["object"]), None)
     gaps, refs, bindings = [], [], []
     if not option or not option["available"]:
@@ -153,8 +154,10 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
         selected = choices.get('batch_child') or {}
         child = next((c for c in catalog.get('table_children', []) if all(c.get(k) == selected.get(k)
                      for k in ('skill_id', 'skill_version_id'))), None)
-        if not child:
-            gaps.append(dict(point_ids=[], message='请先选择已核对并发布的单对象 skill；表格批量将逐项调用同一精确版本。'))
+        if selected and not child:
+            gaps.append(dict(point_ids=[], message='所选单对象版本已不可用，请重新选择或一起创建。'))
+        if paired_table and collections:
+            gaps.append(dict(point_ids=[], message='一起创建时请直接选择正式知识库文档；单对象审核者不支持资料库文件夹绑定。'))
     elif choices["source"] == "records":
         gaps.append(dict(point_ids=[], message="病历中心用于住院检查；表格和文档请使用独立资料。"))
     if choices["source"] == "undecided":
@@ -174,7 +177,7 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
                         refs.append({k: e[k] for k in ("id", "version", "variant") if k in e})
                         bindings.append(b["id"])
     # Preserve the exact input entry and its usable binding; no keyword routing.
-    input_type = dict((o[0], o[3]) for o in OBJECTS).get(choices["object"])
+    input_type = 'text' if paired_table else dict((o[0], o[3]) for o in OBJECTS).get(choices["object"])
     entry = next((e for e in catalog["entries"] if e["id"] == "input." + str(input_type)), None)
     if entry:
         refs.append({k: entry[k] for k in ("id", "version", "variant") if k in entry})
@@ -200,6 +203,8 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
                    platform_gaps=gaps,
                    route=dict(object_type=route_type, exact_entry_refs=refs, binding_refs=bindings,
                               catalog_revision=catalog["catalog_revision"]), confirmation=None)
+    if paired_table:
+        content['notices'].append('将一起准备单对象审核和表格批量入口。先试跑、核对并发布单对象审核；平台随后自动创建引用该精确版本的批量草稿，再试跑、发布批量入口。无需再次描述需求。')
     if choices["object"] == "batch" and child:
         content["points"] = batch_points(raw_text, child)
         content["inherited_requirements"] = dict(text=inherited_text(child),
@@ -313,6 +318,24 @@ def build_question_candidate(session):
         resources=deepcopy(session.get("resources") or []), environment_requirements=[], open_questions=[])
 
 
+def build_table_reviewer_candidate(session):
+    """One ordinary host-tool Skill; the V2 batch uses this same published version."""
+    assert_confirmed(session)
+    brief = session['brief']
+    return dict(object_type='skill', display_name='表格单对象审核',
+        description='审核一个表格对象；发布后自动准备逐对象调用此版本的表格批量草稿。',
+        skill_spec=dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1',
+            input_schema=dict(source='prompt_editor', fields=[dict(key='input', label='一个审核对象的文字', type='text', required=True)]),
+            output_schema=dict(source='prompt_editor', fields=[], result_contract=dict(kind='text', description='单对象审核结论、问题和实际资料依据')),
+            system_prompt='每次只审核输入的一个对象，严格按用户已确认的要求逐项审核，不补充专业标准。'
+                '需要资料依据时检索已绑定资料；无实际返回依据或不能判断时写需人工。'
+                '输出第一行：总体结论：合理、不合理或需人工。随后逐项说明问题、原因和实际引用；不省略用户要求的字段。'
+                + retained_block(brief),
+            evidence_required=True, tool_runtime_tools=['search_skill_kb'],
+            bundle_files=[dict(path='references/method.md', content=retained_block(brief))]),
+        resources=deepcopy(session.get('resources') or []), environment_requirements=[], open_questions=[])
+
+
 def bind_requirements(candidate, brief):
     candidate = deepcopy(candidate)
     if brief["choices"]["object"] == "batch":
@@ -360,7 +383,8 @@ def choice_errors(brief, candidate):
     """Selection is a binding contract, not advice the model can silently drop."""
     ch = brief["choices"]
     errors = []
-    if ch["object"] == "table":
+    paired_table = ch['object'] == 'table' and (brief.get('route') or {}).get('object_type') == 'skill'
+    if ch["object"] == "table" and not paired_table:
         from app.services.user_table_review import qualified_definition
         graph=(candidate.get('workflow_spec') or {}).get('workflow_definition') or {}
         if ch.get('result','json')!='json' or candidate.get('object_type')!='workflow' or not qualified_definition(graph):
@@ -376,17 +400,17 @@ def choice_errors(brief, candidate):
         return errors
     if ch["object"] == "batch":
         return [] if batch_target(brief, candidate) else ["brief_route_changed", "brief_result_not_connected"]
-    needs_runtime_input = ch["object"] in ("single", "question") or ch["source"] == "runtime"
+    needs_runtime_input = paired_table or ch["object"] in ("single", "question") or ch["source"] == "runtime"
     if candidate.get("object_type") != brief["route"]["object_type"]:
         errors.append("brief_route_changed")
     if candidate.get("object_type") == "skill":
         spec = candidate.get("skill_spec") or {}
         fields = (spec.get("input_schema") or {}).get("fields") or []
-        required_type = {"single": "encounter", "table": "file", "document": "file", "question": "text"}.get(ch["object"])
+        required_type = 'text' if paired_table else {"single": "encounter", "table": "file", "document": "file", "question": "text"}.get(ch["object"])
         if needs_runtime_input and not any(f.get("type") == required_type and f.get("required") for f in fields):
             errors.append("brief_input_not_connected")
         kind = ((spec.get("output_schema") or {}).get("result_contract") or {}).get("kind")
-        if kind != {"report": "patient_record_report"}.get(ch["result"], ch["result"]):
+        if kind != ('text' if paired_table else {"report": "patient_record_report"}.get(ch["result"], ch["result"])):
             errors.append("brief_result_not_connected")
         if ch["object"] != "single" and any(f.get("type") == "encounter" for f in fields):
             errors.append("brief_route_changed")
@@ -425,7 +449,7 @@ def choice_errors(brief, candidate):
         for ref in brief.get("collection_refs", []):
             if not any({'kind': 'collection', 'id': ref['collection_id']} in n.get('config', {}).get('scope_refs', []) for n in nodes if n.get('type') == 'knowledge_retrieval'):
                 errors.append("brief_source_not_connected")
-    if ch["source"] == "bound":
+    if brief.get('resource_refs'):
         chosen = {(r.get("file_id"), r.get("role")) for r in brief.get("resource_refs", [])}
         attached = {(r.get("file_id"), r.get("role")) for r in candidate.get("resources", [])}
         if not chosen <= attached:

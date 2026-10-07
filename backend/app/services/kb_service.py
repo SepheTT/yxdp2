@@ -2143,16 +2143,19 @@ def batch_enqueue_failed_reindex(conn) -> dict:
 
 def get_selectable_kb(conn, skill_id: str) -> list[dict]:
     """Return all indexed KB documents, annotating whether each is already bound to this skill."""
+    from app.core.knowledge_reference_policy import reference_document_where
     rows = fetch_all(
         conn,
-        """
+        f"""
         SELECT d.doc_id, d.doc_title, d.doc_type, d.version_label,
                d.index_status, d.created_at, d.source_channel,
                skb.binding_id
         FROM kb_documents d
+        LEFT JOIN files f ON f.file_id = d.source_file_id
         LEFT JOIN skill_kb_bindings skb
           ON skb.doc_id = d.doc_id AND skb.skill_id = %s
         WHERE d.index_status = 'success' AND d.is_searchable = TRUE
+          AND {reference_document_where()}
         ORDER BY d.created_at DESC
         """,
         (skill_id,),

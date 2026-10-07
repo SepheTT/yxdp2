@@ -838,6 +838,7 @@ def _decode_preview_text(raw: bytes) -> str:
 def list_files(
     category: Optional[str] = Query(default=None),
     scope: Optional[str] = Query(default=None),
+    reference_documents_only: bool = Query(default=False),
     folder_id: Optional[str] = Query(default=None),
     q: Optional[str] = Query(default=None),
     lifecycle_status: Optional[str] = Query(default=None),
@@ -862,6 +863,7 @@ def list_files(
             is_admin=is_admin,
             category=category,
             scope=scope,
+            reference_documents_only=reference_documents_only,
             folder_id=folder_id,
             q=q,
             lifecycle_status=lifecycle_status,

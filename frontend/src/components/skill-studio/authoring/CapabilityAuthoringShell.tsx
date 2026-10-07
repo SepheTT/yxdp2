@@ -50,7 +50,7 @@ export function CapabilityAuthoringShell({ onChooseClinical }: { onChooseClinica
   const abortRef = useRef<AbortController | null>(null);
   const resources: GeneralAuthoringResource[] = useMemo(() => [...carriedResources.filter(r => !files.some(f => f.file.file_id === r.file_id)), ...files.map(f => ({ file_id: f.file.file_id, role: f.role }))], [files, carriedResources]);
   const workflowAvailable = workflowEnabled === true && options?.workflow_available === true;
-  const collectionsSupported = choices.multiple_steps && workflowAvailable && readiness?.workflow_knowledge_scope_supported === true;
+  const collectionsSupported = !(choices.object === 'table' && !choices.batch_child) && choices.multiple_steps && workflowAvailable && readiness?.workflow_knowledge_scope_supported === true;
   const selectedObject = options?.objects.find(o => o.id === choices.object);
 
   useEffect(() => {
@@ -85,8 +85,8 @@ export function CapabilityAuthoringShell({ onChooseClinical }: { onChooseClinica
     if (choices.multiple_steps && !workflowAvailable) { setError(WORKFLOW_ENTRY_DISABLED_TEXT); return; }
     setBusy("review"); setError(null);
     try {
-      const next = await createGeneralAuthoringSession({ request_id: newRequestId(), object_type: choices.object === "batch" || choices.object === "table" || choices.multiple_steps ? "workflow" : "skill", operation: "create",
-        description, brief_choices: { ...choices, object: choices.object }, resources: choices.source === "bound" ? resources : [],
+      const next = await createGeneralAuthoringSession({ request_id: newRequestId(), object_type: choices.object === 'table' && !choices.batch_child ? 'skill' : choices.object === "batch" || choices.object === "table" || choices.multiple_steps ? "workflow" : "skill", operation: "create",
+        description, brief_choices: { ...choices, object: choices.object }, resources,
         ...(choices.source === "bound" && collectionsSupported && collectionIds.length ? { collections: authoringCollectionPayload(collectionIds) } : {}),
       });
       adoptSession(next);
@@ -140,8 +140,8 @@ export function CapabilityAuthoringShell({ onChooseClinical }: { onChooseClinica
       {!session && choices.multiple_steps && workflowEnabled !== null && !workflowAvailable ? <div role="alert" className="space-y-2 rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning-fg"><p>你选择了多步骤处理，但当前账号还不能创建这类流程。请保留需求，等待路径可用；也可以自己决定改成独立处理。</p><Button type="button" variant="outline" size="sm" onClick={() => setChoices(c => ({ ...c, multiple_steps: false }))}>改为独立处理，重新核对</Button></div> : null}
       {!session ? <SkillBriefEditor value={description} onChange={setDescription} choices={choices} onChoicesChange={setChoices} options={shownOptions} examples={examples} examplesNotice={examplesNotice} disabled={busy !== null}>
         <div className="flex flex-wrap items-center gap-2">
-          {choices.source === "bound" ? carriedResources.filter(r => !files.some(f => f.file.file_id === r.file_id)).map(r => <Badge key={r.file_id} variant="secondary" className="max-w-full gap-2 py-1"><span className="min-w-0 break-all">{r.display_name || "已有资料"}</span><button type="button" aria-label={`移除${r.display_name || "已有资料"}`} onClick={() => setCarriedResources(current => current.filter(item => item.file_id !== r.file_id))}>×</button></Badge>) : null}
-          {choices.source === "bound" ? files.map(f => <Badge key={f.file.file_id} variant="secondary" className="max-w-full gap-2 py-1"><FileText aria-hidden="true" className="h-3.5 w-3.5" /><span className="min-w-0 break-all">{f.file.original_name} · {ROLE_LABELS[f.role]}</span><button type="button" aria-label={`移除${f.file.original_name}`} className="rounded focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setFiles(current => current.filter(entry => entry.file.file_id !== f.file.file_id))}>×</button></Badge>) : null}
+          {carriedResources.filter(r => !files.some(f => f.file.file_id === r.file_id)).map(r => <Badge key={r.file_id} variant="secondary" className="max-w-full gap-2 py-1"><span className="min-w-0 break-all">{r.display_name || "已有资料"}</span><button type="button" aria-label={`移除${r.display_name || "已有资料"}`} onClick={() => setCarriedResources(current => current.filter(item => item.file_id !== r.file_id))}>×</button></Badge>)}
+          {files.map(f => <Badge key={f.file.file_id} variant="secondary" className="max-w-full gap-2 py-1"><FileText aria-hidden="true" className="h-3.5 w-3.5" /><span className="min-w-0 break-all">{f.file.original_name} · {ROLE_LABELS[f.role]}</span><button type="button" aria-label={`移除${f.file.original_name}`} className="rounded focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setFiles(current => current.filter(entry => entry.file.file_id !== f.file.file_id))}>×</button></Badge>)}
           <Button type="button" size="sm" variant="outline" disabled={busy !== null || choices.source !== "bound"} onClick={() => setFilePickerOpen(true)}><Paperclip aria-hidden="true" className="h-4 w-4" />绑定已有资料</Button>
         </div>
         {collectionsSupported && choices.source === "bound" ? <AuthoringCollectionPicker selected={collectionIds} onChange={setCollectionIds} disabled={busy !== null} /> : null}
@@ -155,7 +155,7 @@ export function CapabilityAuthoringShell({ onChooseClinical }: { onChooseClinica
         {!session.brief ? <p className="text-xs text-muted-foreground">这是旧创建会话，没有生成前需求确认记录。新需求请重新开始。</p> : null}
         <AuthoringSessionPanel briefDirty={briefDirty} session={session} onSessionChange={adoptSession} onApplied={next => { if (next.apply_result) router.push(next.apply_result.editor_url); }} onDiscarded={() => { setSession(null); writeSessionId(null); }} renderCandidate={(value, handlers) => <AuthoringCandidateView session={value} onSessionChange={adoptSession} onDirtyChange={handlers.onDirtyChange} onApplyBlockerChange={handlers.onApplyBlockerChange} />} />
       </> : null}
-      <EnhancedFilePicker open={filePickerOpen} onClose={() => setFilePickerOpen(false)} onConfirm={selections => { setFiles(current => [...current, ...selections.filter(item => !current.some(f => f.file.file_id === item.file.file_id))]); setFilePickerOpen(false); }} excludeFileIds={new Set(resources.map(r => r.file_id).filter((id): id is string => !!id))} maxFiles={8} />
+      <EnhancedFilePicker referenceDocumentsOnly open={filePickerOpen} onClose={() => setFilePickerOpen(false)} onConfirm={selections => { setFiles(current => [...current, ...selections.filter(item => !current.some(f => f.file.file_id === item.file.file_id))]); setFilePickerOpen(false); }} excludeFileIds={new Set(resources.map(r => r.file_id).filter((id): id is string => !!id))} maxFiles={8} />
     </div>
   );
 }

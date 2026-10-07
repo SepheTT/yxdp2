@@ -56,6 +56,7 @@ export default function FileBindingPicker({
       const [res, docs] = await Promise.all([
         listLibraryFiles({
           category: category === "all" ? undefined : category,
+          reference_documents_only: bindingRole === 'reference',
           q: search || undefined,
           lifecycle_status: "active",
           storage_status: "usable",
