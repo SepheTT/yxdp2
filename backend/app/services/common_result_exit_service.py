@@ -164,14 +164,17 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
     if not isinstance(trace, dict):
         trace = {'steps': trace} if isinstance(trace, list) else {}
         result['trace'] = trace
-    from app.services.structured_table_result_service import table_contract, qualify_table
+    from app.services.structured_table_result_service import table_contract, qualify_table_submission
     if table_contract(version) and 'evidence_floor' not in trace:
         served = sources
         if served is not None:
             served = [s for s in served if s.get('origin_run_id') == run_id]
-        table, floor = qualify_table(result.get('output'), registry=registry, sources=served, run_id=run_id)
+        table, floor = qualify_table_submission(result.get('output'), registry=registry, sources=served, run_id=run_id,
+            reason=trace.get('table_output_stop_reason'), reading_progress=trace.get('reading_progress', []))
         result.update(output=json.dumps(table, ensure_ascii=False), output_object=table, evidence_floor_active=True)
         trace['evidence_floor'] = floor
+        if table['completion']['notice']:
+            result.setdefault('warnings', []).append(table['completion']['notice'])
         if registry is not None:
             from app.services.evidence_floor_service import delivered_sources
             trace.setdefault('knowledge_grounding_audit', {})['served_sources'] = delivered_sources(registry)

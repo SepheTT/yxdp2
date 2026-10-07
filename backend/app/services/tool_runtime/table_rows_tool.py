@@ -1,0 +1,30 @@
+"""Result-only tool for the existing Python table loop; no domain writes."""
+from app.services.tool_runtime.registry import ToolSpec, ToolBuilder, ToolDispatchResult, Realm
+
+NAME = 'append_table_rows'
+SCHEMA = dict(type='function', function=dict(name=NAME,
+    description='保存本批整理行；每批建议1至10行，长原文减少行数。宿主累计导出Excel。依据不足的行标为需人工。',
+    parameters=dict(type='object', required=['start_row', 'columns', 'rows'], additionalProperties=False,
+        properties=dict(start_row=dict(type='integer', minimum=0, description='宿主已保存行数；按上次saved_rows继续，禁止重发'),
+            columns=dict(type='array', minItems=1, maxItems=100, items=dict(type='string')),
+            rows=dict(type='array', minItems=1, maxItems=100, items=dict(type='object', required=['cells', 'basis'],
+                properties=dict(cells=dict(type='object'), basis=dict(type='array', items=dict(type='object',
+                    required=['source_ref','quote'], properties=dict(source_ref=dict(type='string'),
+                        quote=dict(type='string'), page_no=dict(type='integer')))))))))))
+
+
+def spec():
+    return ToolSpec(NAME, Realm.HOST_CONTEXT, 'write', False, False)
+
+
+def builder():
+    def build(run_ctx, dispatch_ctx):
+        def execute(args):
+            accumulator = dispatch_ctx.table_row_accumulator
+            accumulator.registry = dispatch_ctx.knowledge_receipt_registry
+            return ToolDispatchResult(accumulator.append(args))
+        return execute
+    return ToolBuilder(schema=SCHEMA, build_executor=build,
+        redact_args=lambda args: dict(start_row=args.get('start_row'), row_count=len(args.get('rows') or [])),
+        display_projection=lambda args, payload: dict(display_title='正在保存整理行',
+            display_summary=f"已保存{(payload or {}).get('saved_rows', 0)}行"))

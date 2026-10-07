@@ -8,7 +8,10 @@ from app.services.table_finding_evidence import _quote_supported
 
 TABLE_BASIS_PROMPT = (
     "## 表格结果合同（宿主要求）\n"
-    '只输出JSON：{"columns":["药品","内容"],"rows":[{"cells":{"药品":"名称","内容":"整理内容"},'
+    "优先调用append_table_rows分批提交，每批建议1至10行（长原文减少行数）。边读边提交，"
+    "不要等读完整本再输出整张表。columns固定，start_row为宿主已保存行数（从0开始）；"
+    '最后只输出{"complete":true}，不得重发已保存的行。宿主累积并导出Excel。\n'
+    '每批参数：{"start_row":0,"columns":["药品","内容"],"rows":[{"cells":{"药品":"名称","内容":"整理内容"},'
     '"basis":[{"source_ref":"复制工具实际返回的source_ref","quote":"逐字复制该条content中的原文","page_no":1}]}]}。\n'
     "每行的basis与cells并列，不能放进单元格。basis必须是数组，每条至少含source_ref和quote；"
     "source_ref原样复制search_skill_kb/read_skill_kb_section实际返回编号，quote逐字取自同一编号已交付原文。"
@@ -16,6 +19,174 @@ TABLE_BASIS_PROMPT = (
     "全书整理必须从document_name + page_no=1开始，按continuation续读到空；检索定位不代表读完整本。"
     "reading_progress只说明已交付范围，不证明条目提取穷尽；预算不足明确标注未读范围。"
 )
+
+
+def _validate_shape(value):
+    if not isinstance(value, dict):
+        raise ValueError('structured_table_invalid')
+    columns, rows = value.get('columns'), value.get('rows')
+    if (not isinstance(columns, list) or not columns or len(columns) > 100
+            or any(not isinstance(c, str) or not c.strip() or len(c) > 120 for c in columns)
+            or len(set(columns)) != len(columns) or not isinstance(rows, list) or len(rows) > 10000):
+        raise ValueError('structured_table_invalid')
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get('cells'), dict) or set(row['cells']) != set(columns):
+            raise ValueError('structured_table_row_invalid')
+        if any(not isinstance(v, (str, int, float, type(None))) or isinstance(v, bool) for v in row['cells'].values()):
+            raise ValueError('structured_table_cell_invalid')
+    return columns, rows
+
+
+def _recover_rows(output):
+    """Decode only whole JSON row objects from a broken top-level rows array.
+
+    Never repair a string, invent a delimiter, or publish a fragment of a row.
+    """
+    decoder = json.JSONDecoder()
+    text = str(output or '').strip()
+    value, pos = {}, 1
+    if not text.startswith('{'):
+        return value
+    try:
+        while pos < len(text):
+            while text[pos:pos+1] and text[pos] in ' \t\r\n,':
+                pos += 1
+            key, pos = decoder.raw_decode(text, pos)
+            while text[pos:pos+1] and text[pos].isspace():
+                pos += 1
+            if text[pos:pos+1] != ':' or not isinstance(key, str) or key in value:
+                break
+            pos += 1
+            while text[pos:pos+1] and text[pos].isspace():
+                pos += 1
+            if key == 'rows' and text[pos:pos+1] == '[':
+                rows = value['rows'] = []
+                pos += 1
+                while len(rows) < 10000:
+                    while text[pos:pos+1] and text[pos].isspace():
+                        pos += 1
+                    row, pos = decoder.raw_decode(text, pos)
+                    rows.append(row)
+                    while text[pos:pos+1] and text[pos].isspace():
+                        pos += 1
+                    if text[pos:pos+1] != ',':
+                        return value
+                    pos += 1
+                return value
+            value[key], pos = decoder.raw_decode(text, pos)
+            while text[pos:pos+1] and text[pos].isspace():
+                pos += 1
+            if text[pos:pos+1] != ',':
+                break
+            pos += 1
+    except (ValueError, IndexError):
+        pass
+    return value
+
+
+def qualify_table_submission(output, *, registry=None, sources=None, run_id='', reason=None,
+                             reading_progress=()):
+    """Recover whole rows; output-format failures are reviewable partial results."""
+    try:
+        value = json.loads(output) if isinstance(output, str) else deepcopy(output)
+    except (TypeError, ValueError):
+        value = _recover_rows(output)
+        reason = reason or 'invalid_json'
+    try:
+        columns, _ = _validate_shape(dict(columns=value.get('columns'), rows=[]))
+    except (ValueError, AttributeError):
+        value = dict(columns=['整理内容'], rows=[])
+        columns = value['columns']
+        reason = reason or 'invalid_table'
+    rows = value.get('rows')
+    if not isinstance(rows, list):
+        rows = []
+        reason = reason or 'invalid_table'
+    valid = []
+    for row in rows[:10000]:
+        try:
+            _validate_shape(dict(columns=columns, rows=[row]))
+            valid.append(row)
+        except ValueError:
+            reason = reason or 'invalid_row'
+    if len(rows) > 10000:
+        reason = reason or 'row_limit'
+    table, floor = qualify_table(dict(columns=columns, rows=valid), registry=registry,
+        sources=sources, run_id=run_id)
+    return mark_completion(table, floor, reason=reason, reading_progress=reading_progress)
+
+
+def mark_completion(table, floor, *, reason=None, reading_progress=()):
+    if any(not p.get('complete') for p in reading_progress):
+        reason = reason or 'unread_source'
+    if not table['rows']:
+        reason = reason or 'no_rows'
+    pages = [b['page_no'] for row in table['rows'] for b in row['basis']
+             if isinstance(b.get('page_no'), int)]
+    page = max(pages, default=None)
+    labels = {'output_truncated': '输出被截断', 'invalid_json': '输出JSON不合法',
+              'invalid_table': '表格格式不合法', 'invalid_row': '部分行格式不合法',
+              'row_limit': '行数上限耗尽', 'unread_source': '资料未读完',
+              'no_rows': '未交付可解析行', 'protocol_error': '输出工具参数不合法'}
+    notice = (f"未完成：{labels.get(reason, '预算耗尽（' + str(reason) + '）')}，"
+              f"已整理到第{len(table['rows'])}行" + (f"，最后已核对依据在第{page}页" if page is not None else '')
+              + '；需人工继续整理。') if reason else ''
+    table['completion'] = dict(status=('partial' if table['rows'] else 'not_completed') if reason else 'complete',
+        reason=reason, row_count=len(table['rows']), last_basis_page_no=page, notice=notice)
+    if reading_progress:
+        table['reading_progress'] = list(reading_progress)
+    floor['needs_manual'] |= bool(reason)
+    floor['completion'] = deepcopy(table['completion'])
+    return table, floor
+
+
+class TableRowAccumulator:
+    """Run-local result storage, with row evidence checked when submitted."""
+    def __init__(self, *, registry=None, run_id=''):
+        self.registry, self.run_id = registry, run_id
+        self.table = None
+        self.pending_rejection = False
+        self.floor = dict(schema_version='evidence_floor/v1', findings=[], needs_manual=False)
+
+    def append(self, args):
+        try:
+            columns, rows = _validate_shape(args)
+            count = len(self.table['rows']) if self.table else 0
+            start = args.get('start_row')
+            if type(start) is not int or start != count:
+                raise ValueError('start_row_mismatch')
+            if not rows or len(rows) > 100 or count + len(rows) > 10000:
+                raise ValueError('batch_row_limit')
+            if self.table and columns != self.table['columns']:
+                raise ValueError('columns_mismatch')
+            table, floor = qualify_table(args, registry=self.registry, run_id=self.run_id)
+        except (ValueError, TypeError, AttributeError) as exc:
+            self.pending_rejection = True
+            return dict(ok=False, error=str(exc), saved_rows=len(self.table['rows']) if self.table else 0)
+        self.pending_rejection = False
+        if self.table is None:
+            self.table = dict(columns=columns, rows=[])
+        self.table['rows'].extend(table['rows'])
+        for finding in floor['findings']:
+            finding['conclusion'] = f"第{len(self.floor['findings'])+1}行"
+            self.floor['findings'].append(finding)
+        self.floor['needs_manual'] |= floor['needs_manual']
+        return dict(ok=True, saved_rows=len(self.table['rows']), needs_manual=floor['needs_manual'])
+
+    def finish(self, output, *, reason=None, reading_progress=()):
+        if self.pending_rejection:
+            reason = reason or 'invalid_row'
+        if self.table is None:
+            return qualify_table_submission(output, registry=self.registry, run_id=self.run_id,
+                reason=reason, reading_progress=reading_progress)
+        try:
+            ack = json.loads(output)
+        except (ValueError, TypeError):
+            ack = None
+        if not isinstance(ack, dict) or set(ack) != {'complete'} or ack['complete'] is not True:
+            reason = reason or 'invalid_json'
+        return mark_completion(deepcopy(self.table), deepcopy(self.floor), reason=reason,
+            reading_progress=reading_progress)
 
 
 def table_contract(version):
@@ -28,21 +199,11 @@ def table_contract(version):
 
 def qualify_table(output, *, registry=None, sources=None, run_id=''):
     value = json.loads(output) if isinstance(output, str) else deepcopy(output)
-    if not isinstance(value, dict):
-        raise ValueError('structured_table_invalid')
-    columns, rows = value.get('columns'), value.get('rows')
-    if (not isinstance(columns, list) or not columns or len(columns) > 100
-            or any(not isinstance(c, str) or not c.strip() or len(c) > 120 for c in columns)
-            or len(set(columns)) != len(columns) or not isinstance(rows, list) or len(rows) > 10000):
-        raise ValueError('structured_table_invalid')
+    columns, rows = _validate_shape(value)
     served = delivered_sources(registry) if sources is None else sources
     by_ref = {s['source_ref']: s for s in served}
     safe_rows, findings = [], []
     for row in rows:
-        if not isinstance(row, dict) or not isinstance(row.get('cells'), dict) or set(row['cells']) != set(columns):
-            raise ValueError('structured_table_row_invalid')
-        if any(not isinstance(v, (str, int, float, type(None))) or isinstance(v, bool) for v in row['cells'].values()):
-            raise ValueError('structured_table_cell_invalid')
         accepted, rejected = [], []
         claims = row.get('basis')
         for claim in claims if isinstance(claims, list) else []:

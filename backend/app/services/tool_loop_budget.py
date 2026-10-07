@@ -102,7 +102,7 @@ class ToolLoopBudget:
         finally:
             ACTIVE_TOOL_LOOP_BUDGET.reset(token)
 
-    def finalize(self, messages, *, call_model, kwargs, reason):
+    def finalize(self, messages, *, call_model, kwargs, reason, preserve_partial_output=False):
         """Never send oversized input or execute a tool during finalization."""
         if self.message_compactor is not None:
             self.message_compactor(messages, [], kwargs, force=True)
@@ -110,6 +110,7 @@ class ToolLoopBudget:
         final_messages.append({"role": "system", "content": _FINAL_INSTRUCTION.format(reason=reason)})
         before = estimate_tokens(self.payload(final_messages, [], kwargs))
         audit = {"reason": reason, "input_tokens_before": before, "compressed_results": 0}
+        content = ''
         try:
             # Earlier results are reduced first. Protocol pairs and host metadata
             # remain intact; referenced evidence objects are never truncated.
@@ -153,9 +154,13 @@ class ToolLoopBudget:
             # error bodies (which may contain private request content).
             code = exc.reason if isinstance(exc, ToolLoopBudgetExceeded) else type(exc).__name__
             audit["failure"] = code
-            return {"status": "failed", "error": f"tool_loop_finalize_failed:{code}",
+            result = {"status": "failed", "error": f"tool_loop_finalize_failed:{code}",
                     "output": f"本轮未能完成收尾（{code}）；已停止工具调用，需人工复核已检索资料。",
                     "audit": audit}
+            if preserve_partial_output and code == 'finalize_output_truncated':
+                # Private hand-off to the table qualifier, never published raw.
+                result['partial_output'] = content
+            return result
         finally:
             self.finalizing = False
 

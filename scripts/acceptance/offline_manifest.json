@@ -15,7 +15,8 @@
     "tests.unit.test_search_skill_kb_tool_builder"
   ],
   "工具循环与收尾输出上限": [
-    "tests.unit.test_skill_tool_loop_budget"
+    "tests.unit.test_skill_tool_loop_budget",
+    "tests.unit.test_table_output_truncation"
   ],
   "逐对象分组与失败隔离": [
     "tests.unit.test_user_table_call_skill",
