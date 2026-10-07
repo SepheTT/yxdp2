@@ -45,6 +45,7 @@
     "tests.unit.test_batch_check_summary_pg"
   ],
   "病历默认材料与同一智能体补读": [
+    "tests.unit.test_record_floor_adopt",
     "tests.unit.test_record_kb_cited_refs",
     "tests.unit.test_record_skill_kb_delivery",
     "tests.unit.test_s3_record_budget_report",
