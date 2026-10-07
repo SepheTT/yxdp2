@@ -1864,7 +1864,20 @@ def get_skill_run_detail(
         skill_meta = _load_skill_route_meta(conn, str(detail.get("skill_id") or ""))
         normalized = _normalize_general_run_detail(detail, skill_meta)
         report = normalized.get('analysis_result', {}).get('output_object')
-        if isinstance(report, dict) and report.get('encounter_ref') and 'facts' in report and 'issues' in report:
+        if isinstance(report,dict) and report.get('schema_version') == 'check_items/v1':
+            from app.services.common_result_exit_service import verify_submission
+            from app.services.check_items_contract import validate_saved
+            result=dict(output=detail.get('output'),output_object=report,trace=loads_json(detail.get('trace_json'),{}) or detail.get('trace') or {})
+            if not verify_submission(result,run_id=run_id,version_id=detail.get('skill_version_id'),original_input=detail.get('inputs'),check_input=True):
+                raise SkillRunRouteError(409,'check_items_submission_invalid')
+            validate_saved(report)
+            from copy import deepcopy
+            from app.services.patient_record_report_presentation import record_identity
+            view=deepcopy(report)
+            view['record_identity']=record_identity(conn,report['encounter_ref']['version_id'])
+            normalized['analysis_result']['patient_record_report_view']=view
+            normalized['analysis_result']['patient_record_report']={'step':'check_items_contract','status':'success'}
+        elif isinstance(report, dict) and report.get('encounter_ref') and 'facts' in report and 'issues' in report:
             from copy import deepcopy
             report = deepcopy(report)
             from app.services.patient_record_report_presentation import record_identity, issue_fields

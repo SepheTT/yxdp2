@@ -18,14 +18,22 @@ def spec():
     return ToolSpec(NAME, Realm.HOST_CONTEXT, 'write', False, False)
 
 
-def builder():
+def builder(item_contract=None):
+    from copy import deepcopy
+    schema=deepcopy(SCHEMA)
+    if item_contract is not None:
+        from app.services.check_items_contract import COLUMNS, CODES
+        properties=schema['function']['parameters']['properties']
+        properties['columns'].update(minItems=6,maxItems=6,description=str(COLUMNS))
+        properties['rows']['items']['properties']['cells']=dict(type='object',required=COLUMNS,additionalProperties=False,
+            properties={c:dict(type='string',**({'enum':list(CODES)} if c=='conclusion_code' else {})) for c in COLUMNS})
     def build(run_ctx, dispatch_ctx):
         def execute(args):
             accumulator = dispatch_ctx.table_row_accumulator
             accumulator.registry = dispatch_ctx.knowledge_receipt_registry
             return ToolDispatchResult(accumulator.append(args))
         return execute
-    return ToolBuilder(schema=SCHEMA, build_executor=build,
+    return ToolBuilder(schema=schema, build_executor=build,
         redact_args=lambda args: dict(start_row=args.get('start_row'), row_count=len(args.get('rows') or [])),
         display_projection=lambda args, payload: dict(display_title='正在保存整理行',
             display_summary=f"已保存{(payload or {}).get('saved_rows', 0)}行"))

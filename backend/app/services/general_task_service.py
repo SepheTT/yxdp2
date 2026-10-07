@@ -2986,11 +2986,13 @@ def _execute_workflow(
             )
             child_trace = child_result.get('trace') or {}
             child_trace = child_trace.get('agent_trace', child_trace) if isinstance(child_trace, dict) else {}
-            if 'evidence_floor' in child_trace:
-                from app.services.common_result_exit_service import adopt_child_result
+            new_items=isinstance(child_result.get('output_object'),dict) and child_result['output_object'].get('schema_version')=='check_items/v1'
+            if 'evidence_floor' in child_trace or new_items:
+                from app.services.common_result_exit_service import adopt_child_result, adopted_floor
+                saved_input=fetch_one(conn,'SELECT inputs_json FROM general_runs WHERE run_id=%s',(child_result.get('run_id'),)) if new_items else {}
                 adopted = adopt_child_result(child_result, run_id=str(child_result.get('run_id') or ''),
-                    version_id=str(version_info['skill_version_id']))
-                child_floors.append(adopted['trace']['evidence_floor'])
+                    version_id=str(version_info['skill_version_id']),original_input=loads_json((saved_input or {}).get('inputs_json'),None),check_input=new_items)
+                child_floors.append(adopted_floor(adopted))
             step_result = {
                 "node_id": current,
                 "skill_id": version_info["skill_id"],
@@ -5253,6 +5255,10 @@ def _execute_deep_agent(
                 version_meta["skill_config_json"] = {**config, "material_plan": frozen_plan["plan"], "template": frozen_plan.get("template"),
                     "record_reading_contract": frozen_plan.get("record_reading_contract")}
                 version_meta["input_schema_json"] = frozen_plan["input_schema"]
+            from app.services.check_items_contract import declaration as items_declaration
+            if items_declaration(version_meta) is not None:
+                original_run_input=loads_json((frozen_inputs or {}).get('inputs_json'),{})
+
 
         if encounter_context is None:
             from app.services.patient_record_skill_input import schema_fields

@@ -87,16 +87,36 @@ def trial_proof(conn, skill_id, version_id, run_id):
     agent_trace = loads_json(run.get('agent_trace_json'), {}) or {}
     report_gate = (trace.get('patient_record_report') if isinstance(trace, dict) else None) or (
         agent_trace.get('patient_record_report') if isinstance(agent_trace, dict) else None) or {}
-    if (run.get('status') != 'success' or not isinstance(report, dict)
-            or report.get('record_evidence_status') not in ('verified', 'partial', 'not_found')
-            or report.get('encounter_ref') != {k: context[k] for k in ('encounter_id', 'version_id')}
-            or any(not isinstance(report.get(k), list) for k in ('facts', 'issues', 'gaps'))
-            or report.get('clinical_review_status') != 'pending_pharmacist_review'
-            or not isinstance(report_gate, dict)
-            or report_gate.get('step') != 'patient_record_result_contract'
-            or report_gate.get('status') != 'success'
-            or report_gate.get('record_evidence_status') != report.get('record_evidence_status')):
-        raise ValueError('encounter_trial_report_gate_required')
+    from app.services.check_items_contract import declaration, validate_saved, SCHEMA
+    contract=declaration(version)
+    if contract is not None:
+        from app.services.common_result_exit_service import verify_submission
+        stored_trace=trace.get('agent_trace',trace) if trace else agent_trace
+        proof_result=dict(output=run.get('output'),output_object=report,trace=stored_trace)
+        inputs=loads_json(run.get('inputs_json'),{})
+        if (run.get('status')!='success' or not isinstance(report,dict) or report.get('schema_version')!=SCHEMA
+                or report.get('encounter_ref')!={k:context[k] for k in ('encounter_id','version_id')}
+                or not verify_submission(proof_result,run_id=run_id,version_id=version_id,original_input=inputs,check_input=True)):
+            raise ValueError('encounter_trial_report_gate_required')
+        validate_saved(report,snapshot=stored_trace.get('check_items_snapshot'))
+        coverage=report['coverage_snapshot']
+        if (coverage['checks']!=contract['checks'] or coverage['skill_version_id']!=version_id or coverage['run_id']!=run_id
+                or any(coverage['object_generation'].get(k)!=context.get(k) for k in ('generation_id','structure_id','parse_run_id','terminology_ref'))
+                or report['evidence_floor']!=stored_trace.get('evidence_floor')):
+            raise ValueError('encounter_trial_report_gate_required')
+        if report['completion']['status']=='not_completed':
+            raise ValueError('encounter_trial_analysis_not_completed')
+    else:
+        if (run.get('status') != 'success' or not isinstance(report, dict)
+                or report.get('record_evidence_status') not in ('verified', 'partial', 'not_found')
+                or report.get('encounter_ref') != {k: context[k] for k in ('encounter_id', 'version_id')}
+                or any(not isinstance(report.get(k), list) for k in ('facts', 'issues', 'gaps'))
+                or report.get('clinical_review_status') != 'pending_pharmacist_review'
+                or not isinstance(report_gate, dict)
+                or report_gate.get('step') != 'patient_record_result_contract'
+                or report_gate.get('status') != 'success'
+                or report_gate.get('record_evidence_status') != report.get('record_evidence_status')):
+            raise ValueError('encounter_trial_report_gate_required')
     return version, {'run_id': run_id, 'skill_id': skill_id, 'skill_version_id': version_id,
         'encounter_id': context['encounter_id'], 'record_version_id': context['version_id'],
         'content_hash': fingerprint,
