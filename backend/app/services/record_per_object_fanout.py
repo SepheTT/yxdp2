@@ -1,0 +1,452 @@
+"""Host-only medication iteration on the workflow_v2 ledger and dispatcher.
+
+Children use the same exact skill, domain readers and common result exit. The
+parent adopts signed decisions; it neither lends receipts nor judges medicine.
+"""
+from copy import deepcopy
+import uuid
+
+from app.core.database import execute, fetch_one, fetch_all, loads_json, dumps_json, get_conn, utc_now_iso
+from app.services.check_items_contract import (
+    PER_OBJECT_MARKER, MARKER, digest, validate_snapshot, validate_saved, render, ItemIdentityError,
+)
+from app.services.material_blocks.skill_input import config
+from app.services import workflow_v2_iteration_store as store
+from app.services.workflow_item_dispatch import ItemTask, dispatch_items, remaining_budget
+
+PROFILE = 'record_per_object/v1'
+NODE = 'check_medication_objects'
+MAX_OBJECTS = 50
+
+
+def enabled(version):
+    return config(version).get('record_reading_contract') == PER_OBJECT_MARKER
+
+
+def child_scope(conn, run_id):
+    if conn is None:
+        return None
+    row = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
+        WHERE child_run_id=%s AND profile=%s AND iteration_node_id=%s''', (run_id, PROFILE, NODE))
+    if row is None:
+        return None
+    frozen = loads_json(row['frozen_input_json'], {})
+    validate_snapshot(frozen['snapshot'])
+    child = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (row['parent_run_id'],))
+    if (not child or not parent or child['parent_run_id'] != parent['run_id']
+            or row['item_key'] != frozen['object']['entry_id']
+            or frozen['snapshot']['run_id'] != parent['run_id']
+            or frozen['snapshot']['skill_version_id'] != parent['skill_version_id']
+            or any(child[k] != parent[k] for k in ('skill_id', 'skill_version_id', 'user_id', 'run_purpose'))
+            or child['inputs_json'] != parent['inputs_json']
+            or child['skill_version_snapshot_json'] != parent['skill_version_snapshot_json']):
+        raise ItemIdentityError('record_object_scope_invalid')
+    from app.services.patient_record_run_context import start_run_context, SNAPSHOT_KEYS
+    pc, _, _ = start_run_context(conn, parent['run_id'])
+    cc, _, _ = start_run_context(conn, run_id)
+    if any(pc.get(k) != cc.get(k) for k in SNAPSHOT_KEYS if k != 'general_run_id'):
+        raise ItemIdentityError('record_object_context_invalid')
+    obj = next((o for o in frozen['snapshot']['objects'] if o['object_id'] == row['item_key']), None)
+    if (obj is None or obj['sources'] != frozen['object'].get('sources')
+            or obj['name'] != frozen['object'].get('name')
+            or obj['source_role'] != frozen['object'].get('source_role')):
+        raise ItemIdentityError('record_object_snapshot_mismatch')
+    return {**frozen, 'attempts': loads_json(row['attempts_json'], []), 'item': row}
+
+
+def load_child(conn, run_id):
+    scope = child_scope(conn, run_id)
+    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+    if row and row.get('cancel_requested_at'):
+        from app.services.general_run_lifecycle_service import GeneralRunCancelled
+        raise GeneralRunCancelled('record_object_child_cancelled')
+    if not scope or not row or row['status'] != 'queued':
+        raise ItemIdentityError('record_object_child_not_queued')
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s FOR SHARE',
+                        (row['skill_id'], row['skill_version_id']))
+    from app.services.patient_record_publish_service import version_fingerprint
+    if not version or not enabled(version) or version_fingerprint(version) != scope['content_hash']:
+        raise ItemIdentityError('record_object_skill_version_drift')
+    return row, dict(version)
+
+
+def clone_child(conn, parent, item):
+    """Clone the host freeze, including trial purpose, without rebinding live inputs."""
+    identity = str(uuid.uuid4())
+    columns = ('skill_id', 'skill_version_id', 'user_id', 'engine_profile', 'input_text',
+        'input_files_json', 'inputs_json', 'options_json', 'skill_snapshot_json',
+        'skill_version_snapshot_json', 'runtime_mode', 'execution_protocol',
+        'bound_files_snapshot_json', 'caller_is_admin', 'file_role_context_snapshot',
+        'department_id', 'visibility_scope', 'run_purpose')
+    execute(conn, f'''INSERT INTO general_runs(run_id,status,created_at,parent_run_id,{','.join(columns)})
+        SELECT %s,'queued',%s,run_id,{','.join(columns)} FROM general_runs WHERE run_id=%s''',
+        (identity, utc_now_iso(), parent['run_id']))
+    binding = fetch_one(conn, 'SELECT * FROM encounter_run_bindings WHERE run_id=%s', (parent['run_id'],))
+    context = loads_json(binding['context_json'], {})
+    context['general_run_id'] = identity
+    execute(conn, '''INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
+        VALUES(%s,%s,%s,%s,%s)''', (identity, binding['encounter_id'], binding['version_id'], dumps_json(context), utc_now_iso()))
+    item = store.update_table(conn, item, status='running', retry=True, commit=False)
+    execute(conn, '''UPDATE workflow_v2_iteration_items SET child_run_id=%s
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s AND attempt=%s''',
+        (identity, item['parent_run_id'], NODE, item['item_index'], item['attempt']))
+    # Attempt identity stays durable even after a retry replaces child_run_id.
+    history = loads_json(item['attempts_json'], [])
+    history[-1].update(child_run_id=identity, started_at=utc_now_iso())
+    execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s''',
+        (dumps_json(history), item['parent_run_id'], NODE, item['item_index']))
+    conn.commit()
+    return fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s''', (parent['run_id'], NODE, item['item_index']))
+
+
+def execute_child(run_id):
+    from app.services.general_task_service import run_skill_sync
+    with get_conn() as conn, store.executor_lock(conn, run_id) as free:
+        if not free:
+            raise ItemIdentityError('record_object_child_already_running')
+        from app.services.general_run_lifecycle_service import GeneralRunCancelled
+        try:
+            return run_skill_sync(conn, skill_id='', version={}, input_text='',
+                lifecycle_enforcement='allow_non_active', run_purpose='studio_eval',
+                frozen_record_object_run_id=run_id)
+        except GeneralRunCancelled:
+            return None  # preserve the queued/live child and its durable stop intent
+
+
+def adopt(conn, parent_snapshot, item):
+    """Validate persisted ownership, exact version/input and the one-object denominator."""
+    child = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (item['child_run_id'],))
+    scope = child_scope(conn, item['child_run_id'])
+    if scope is None or scope['snapshot'] != parent_snapshot or child['status'] != 'success':
+        raise ItemIdentityError('record_object_child_not_adoptable')
+    from app.services.common_result_exit_service import adopt_child_result
+    result = adopt_child_result(dict(output=child['output'], output_object=loads_json(child['output_object_json'], None),
+        trace=loads_json(child['agent_trace_json'], {})), run_id=child['run_id'],
+        version_id=parent_snapshot['skill_version_id'], original_input=loads_json(child['inputs_json'], {}), check_input=True)
+    report = result['output_object']
+    reauthorize_child(conn, child, result)
+    expected = deepcopy(parent_snapshot)
+    expected['object_ids'] = [item['item_key']]
+    expected['objects'] = [o for o in expected['objects'] if o['object_id'] == item['item_key']]
+    expected['run_id'] = child['run_id']
+    expected['snapshot_hash'] = digest({k:v for k,v in expected.items() if k != 'snapshot_hash'})
+    validate_saved(report, snapshot=expected)
+    if any(b.get('origin_run_id') != child['run_id'] for i in report['items'] for b in i['basis']):
+        raise ItemIdentityError('record_object_child_basis_owner_invalid')
+    return result
+
+
+def reauthorize_child(conn, child, result):
+    """Reuse source owners for current ACL/content; never re-match clinical prose."""
+    from app.services.knowledge_source_projection_service import HostReceiptRegistry, SourceReceipt, SCOPE_SKILL_KB
+    from app.services.tool_runtime.document_delivery import DocumentDelivery
+    from app.services.patient_record_run_context import start_run_context
+    from app.services.check_items_contract import authorize_source
+    trace = result['trace']
+    registry = HostReceiptRegistry(request_id=child['run_id'],scope=SCOPE_SKILL_KB,run_id=child['run_id'])
+    registry.windowed_delivery = True
+    registry.restore_delivery_windows(trace['document_delivery_snapshot'])
+    delivery = DocumentDelivery(registry,None,[])
+    context, _, _ = start_run_context(conn,child['run_id'])
+    public_keys = set(SourceReceipt(source_ref='x',registry_id='x',document_id='x',document_name='x',
+        locator_kind='chunk',usage='citation',runtime_owner='tool_runtime',chunk_id='x').to_public())
+    checked = set()
+    for row in result['output_object']['items']:
+        for basis in row['basis']:
+            ref = basis['source_ref']
+            if ref in checked:
+                continue
+            checked.add(ref)
+            window = registry.delivery_windows.get(ref)
+            if not window:
+                raise ItemIdentityError('record_object_saved_window_missing')
+            source = window['source']
+            if source.get('source_kind') not in ('record','supplement'):
+                keys = public_keys | ({'retrieval_tier','lifecycle_identity','lifecycle_hash'}
+                                      if 'retrieval_tier' in source else set())
+                if 'delivery_window' in source:
+                    keys.add('delivery_window')
+                registry.restore_public({k:source[k] for k in keys})
+            error = authorize_source(source,ref,registry=registry,run_id=child['run_id'],
+                context=context,conn=conn,delivery=delivery)
+            if error:
+                raise ItemIdentityError('record_object_saved_source_invalid',cause=error)
+
+
+def aggregate(snapshot, results, gaps, *, called_objects=0):
+    """Adopt child floors verbatim; host missing rows cannot count as model work."""
+    from app.services.evidence_floor_service import qualify_item
+    validate_snapshot(snapshot)
+    checks = {c['check_id']:c for c in snapshot['checks']}
+    rows, findings, missing = [], [], []
+    submitted = 0
+    for obj in snapshot['objects']:
+        oid = obj['object_id']
+        child = results.get(oid)
+        if child:
+            report = validate_saved(child['output_object'])
+            coverage = report['coverage_snapshot']
+            if (coverage['object_ids'] != [oid] or coverage['check_ids'] != snapshot['check_ids']
+                    or coverage['checks'] != snapshot['checks'] or coverage['skill_version_id'] != snapshot['skill_version_id']
+                    or coverage['objects'] != [obj] or coverage['encounter_ref'] != snapshot['encounter_ref']
+                    or coverage['object_generation'] != snapshot['object_generation']):
+                raise ItemIdentityError('record_object_aggregate_scope_invalid')
+            submitted += report['completion']['model_submitted_pairs']
+            rows.extend(deepcopy(report['items']))
+            findings.extend(deepcopy(report['evidence_floor']['findings']))
+            missing.extend(deepcopy(report['completion']['missing_items']))
+        else:
+            for cid in snapshot['check_ids']:
+                code = gaps.get(oid, 'object_not_started')
+                draft = dict(object_id=oid, check_id=cid, conclusion_code='not_checked', conclusion='未检查',
+                    reason='该对象未形成封存结果：'+code, recommendation='核对缺口后重试该对象')
+                row, finding = qualify_item(draft, checks[cid], [], extra_gaps=[code])
+                row.update(origin='host_missing',object_name=obj.get('name') or oid,
+                    object_source_role=obj.get('source_role'),check_label=checks[cid]['label'])
+                rows.append(row); findings.append(finding); missing.append(dict(object_id=oid,check_id=cid))
+    resolved = sum(i['conclusion_code'] in ('issue','no_concern','not_applicable','out_of_scope') and not i['gap_reasons'] for i in rows)
+    floor = dict(schema_version='evidence_floor/v1',findings=findings,needs_manual=any(i['gap_reasons'] for i in rows))
+    completion = dict(status='complete' if resolved == len(rows) else 'partial' if resolved else 'not_completed',
+        expected_pairs=len(rows),addressed_pairs=len(rows),resolved_pairs=resolved,model_submitted_pairs=submitted,
+        host_missing_pairs=len(missing),missing_items=missing,stop_reason=None,rejected_rows=[],
+        counts={code:sum(i['conclusion_code']==code for i in rows) for code in
+            ('issue','no_concern','manual_required','not_checked','not_applicable','out_of_scope')},notice='无对象' if not rows else '')
+    report = dict(schema_version='check_items/v1',record_reading_contract=MARKER,
+        execution_mode=PROFILE,encounter_ref=deepcopy(snapshot['encounter_ref']),coverage_snapshot=deepcopy(snapshot),
+        items=rows,completion=completion,clinical_review_status='pending_pharmacist_review',evidence_floor=deepcopy(floor),
+        object_execution=dict(expected_objects=len(snapshot['object_ids']),called_objects=called_objects,
+            sealed_objects=len(results),gaps=deepcopy(gaps)))
+    validate_saved(report, snapshot=snapshot)
+    return dict(output=render(report),output_object=report,trace=dict(evidence_floor=floor,
+        check_items_snapshot=deepcopy(snapshot),patient_record_report=dict(step='check_items_contract',status='success')),
+        status='success',warnings=[],patient_record_report_active=True,evidence_floor_active=True,
+        verification_status='needs_manual' if floor['needs_manual'] else 'verified')
+
+
+def started_object_count(conn, items):
+    """Admission is not execution: count a durable start in any object attempt."""
+    attempts = [[a['child_run_id'] for a in loads_json(item['attempts_json'], [])
+                 if a.get('child_run_id')] for item in items]
+    ids = list({child for children in attempts for child in children})
+    if not ids:
+        return 0
+    started = {row['run_id'] for row in fetch_all(conn,
+        'SELECT run_id FROM general_runs WHERE run_id=ANY(%s) AND started_at IS NOT NULL', (ids,))}
+    return sum(any(child in started for child in children) for children in attempts)
+
+
+def run(record_input, accumulator, version, *, original_input, progress=lambda **kw:None):
+    conn, run_id = record_input.conn, record_input.run_id
+    snapshot = accumulator.item_snapshot
+    if len(snapshot['object_ids']) > MAX_OBJECTS:
+        raise ItemIdentityError('record_object_capacity_exceeded')
+    from app.services.patient_record_publish_service import version_fingerprint
+    from app.services.patient_record_run_context import revalidate
+    from app.services.common_result_exit_service import seal_submission
+    with store.executor_lock(conn, run_id) as free:
+        if not free:
+            raise ItemIdentityError('record_object_parent_already_running')
+        parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+        content_hash = version_fingerprint(fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (parent['skill_version_id'],)))
+        launch_snapshot = loads_json(parent['skill_version_snapshot_json'], {})
+        if launch_snapshot.get('encounter_trial_content_hash') != content_hash:
+            raise ItemIdentityError('record_object_launch_version_drift')
+        rows = [r for r in store.items(conn, run_id) if r['profile'] == PROFILE]
+        if not rows:
+            for i, oid in enumerate(snapshot['object_ids']):
+                obj = deepcopy(record_input.delivery.expected[oid])
+                groups = set(obj.get('groups') or [])
+                related = [s for other in record_input.delivery.expected.values()
+                    if other['entry_id'] != oid and groups.intersection(other.get('groups') or [])
+                    for s in other.get('sources', [])]
+                frozen = dict(item_key=oid,object=obj,related_sources=deepcopy(related),
+                    snapshot=deepcopy(snapshot),content_hash=content_hash,
+                    parent_started_at=parent['started_at'] or utc_now_iso())
+                store.insert_table(conn,run_id,i,frozen,profile=PROFILE,iteration_node_id=NODE)
+            conn.commit()
+            rows = [r for r in store.items(conn, run_id) if r['profile'] == PROFILE]
+        if [r['item_key'] for r in rows] != snapshot['object_ids'] or any(
+                loads_json(r['frozen_input_json'], {})['snapshot'] != snapshot or
+                loads_json(r['frozen_input_json'], {})['content_hash'] != content_hash for r in rows):
+            raise ItemIdentityError('record_object_parent_snapshot_changed')
+        seconds = record_input.plan['limits']['max_run_seconds']
+        started = loads_json(rows[0]['frozen_input_json'], {})['parent_started_at'] if rows else utc_now_iso()
+        results, gaps, stop = {}, {}, None
+        # Retain completed children even when recovery immediately hits stop/budget.
+        for item in rows:
+            if item['child_run_id']:
+                child = fetch_one(conn,'SELECT status FROM general_runs WHERE run_id=%s',(item['child_run_id'],))
+                if child and child['status'] == 'success':
+                    results[item['item_key']] = adopt(conn,snapshot,item)
+        def check():
+            revalidate(conn,record_input.context)
+            live = fetch_one(conn, 'SELECT cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
+            if live.get('cancel_requested_at'):
+                raise InterruptedError('record_object_cancelled')
+            current = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (parent['skill_version_id'],))
+            if not current or version_fingerprint(current) != content_hash:
+                raise ItemIdentityError('record_object_skill_version_drift')
+            if remaining_budget(seconds * max(1,len(rows)), started) <= 0:
+                raise TimeoutError('record_object_parent_budget_exhausted')
+            if stop:
+                raise TimeoutError(stop)
+        def cancelled(task, timeout):
+            execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
+                WHERE run_id=%s AND status IN ('queued','running')''', (utc_now_iso(),task.data['child_run_id']))
+            conn.commit()
+            gaps[task.data['item_key']] = 'object_timeout' if timeout else 'object_cancelled'
+        def start(item, pool):
+            if item['child_run_id']:
+                child = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (item['child_run_id'],))
+                if child['status'] == 'success':
+                    results[item['item_key']] = adopt(conn,snapshot,item)
+                    return None
+                if child['status'] in ('queued','running'):
+                    future = None
+                    if child['status'] == 'queued' and not child.get('cancel_requested_at'):
+                        with get_conn() as lc, store.executor_lock(lc,child['run_id']) as free_child:
+                            if free_child:
+                                future = pool.submit(execute_child,child['run_id'])
+                    return ItemTask(item['item_key'],item,future)  # observe; never duplicate live children
+                if child.get('error_stage') == 'source_identity':
+                    raise ItemIdentityError(child.get('error_text') or 'record_object_identity_failure')
+                with get_conn() as lock_conn, store.executor_lock(lock_conn, item['child_run_id']) as stopped:
+                    if not stopped:
+                        gaps[item['item_key']] = 'object_child_still_running'
+                        return None
+            item = clone_child(conn,parent,item)
+            progress(event_type='record_object_started',status='running',label='正在逐药检查',payload=dict(object_id=item['item_key'],child_run_id=item['child_run_id']))
+            return ItemTask(item['item_key'],item,pool.submit(execute_child,item['child_run_id']))
+        def observe(task, stopping):
+            nonlocal stop
+            item = task.data
+            child = fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s',(item['child_run_id'],))
+            if child['status'] in ('queued','running'):
+                if task.future is not None and task.future.done():
+                    # Failure before claiming a child is a host control failure.
+                    task.future.result()
+                return False
+            if task.future is not None and not task.future.done():
+                return False  # terminal write may precede release of the child executor lock
+            if child.get('error_stage') == 'source_identity':
+                raise ItemIdentityError(child.get('error_text') or 'record_object_identity_failure')
+            if child['status'] == 'success':
+                result = adopt(conn,snapshot,item)
+                results[item['item_key']] = result
+                store.update_table(conn,item,status='success',result=result)
+            else:
+                error = child.get('error_text') or 'object_'+child['status']
+                gaps[item['item_key']] = error
+                store.update_table(conn,item,status='failed',error_code=error)
+                if (child.get('error_stage') == 'provider_quota_exhausted'
+                        or any(k in error.lower() for k in ('quota','rate_limit','insufficient_quota'))):
+                    stop = 'object_provider_budget_paused'
+            return True
+        status = 'success'
+        try:
+            dispatch_items(rows,concurrency=3,start=start,observe=observe,cancel=cancelled,check=check,
+                timeout_seconds=seconds,grace_seconds=1)
+        except (InterruptedError,TimeoutError) as exc:
+            status = 'cancelled' if isinstance(exc,InterruptedError) else 'success'
+            for oid in snapshot['object_ids']:
+                if oid not in results:
+                    gaps.setdefault(oid,str(exc))
+        revalidate(conn,record_input.context)
+        latest = [r for r in store.items(conn,run_id) if r['profile']==PROFILE]
+        # Recheck all source owners at the final parent boundary after siblings finish.
+        for item in latest:
+            if item['item_key'] in results:
+                results[item['item_key']] = adopt(conn,snapshot,item)
+        called = started_object_count(conn, latest)
+        result = aggregate(snapshot,results,gaps,called_objects=called)
+        final_version = fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(parent['skill_version_id'],))
+        if not final_version or version_fingerprint(final_version) != content_hash:
+            raise ItemIdentityError('record_object_skill_version_drift')
+        final_parent = fetch_one(conn,'SELECT cancel_requested_at FROM general_runs WHERE run_id=%s',(run_id,))
+        result['status'] = 'cancelled' if final_parent.get('cancel_requested_at') else status
+        result['trace']['object_iteration'] = [dict(object_id=r['item_key'],child_run_id=r['child_run_id'],
+            status=r['status'],attempt=r['attempt'],error_code=r['error_code']) for r in latest]
+        return seal_submission(result,run_id=run_id,version=version,original_input=original_input)
+
+
+def real_trial_audits(conn, parent):
+    """A model-free parent must prove real child calls, never mint a parent audit."""
+    from app.services.patient_record_models import SKILL_RUN_TASK, MODEL
+    report = loads_json(parent.get('output_object_json'), {})
+    validate_saved(report)
+    rows = [r for r in store.items(conn,parent['run_id']) if r['profile']==PROFILE]
+    if not rows or [r['item_key'] for r in rows] != report['coverage_snapshot']['object_ids']:
+        return False
+    for item in rows:
+        if not item['child_run_id'] or child_scope(conn,item['child_run_id'])['snapshot'] != report['coverage_snapshot']:
+            return False
+        audit = fetch_one(conn, '''SELECT audit_call_id FROM llm_call_audit
+            WHERE run_id=%s AND task_name=%s AND model_name=%s
+            AND source_kind='general_run' AND source_id=%s
+            AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL
+            AND request_hash IS NOT NULL LIMIT 1''',
+            (item['child_run_id'],SKILL_RUN_TASK,MODEL,item['child_run_id']))
+        if not audit:
+            return False
+    return True
+
+
+def is_parent(conn, run_id):
+    row = fetch_one(conn,'SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',(run_id,))
+    snapshot = loads_json((row or {}).get('skill_version_snapshot_json'), {})
+    return (snapshot.get('_material_plan_snapshot') or {}).get('record_reading_contract') == PER_OBJECT_MARKER
+
+
+def continue_parent(conn, run_id, *, user_id):
+    """Existing /continue surface queues the original parent without changing its freeze."""
+    from fastapi import HTTPException
+    from app.services import general_task_service as tasks
+    from app.services.patient_record_run_context import load_user, start_run_context
+    from app.services.patient_record_publish_service import version_fingerprint
+    from app.services.batch_check_service import recently_active
+    tasks._ensure_skill_runs_create_accept()
+    actor = load_user(conn,user_id)
+    row = fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s',(run_id,))
+    if not row or not is_parent(conn,run_id):
+        raise HTTPException(404,'RECORD_OBJECT_PARENT_REQUIRED')
+    if row['user_id'] != actor.user_id and actor.role != 'admin':
+        raise HTTPException(403,'RECORD_OBJECT_PARENT_ACCESS_DENIED')
+    original_actor = load_user(conn,row['user_id'])
+    if row['run_purpose'] == 'studio_eval' and original_actor.role != 'admin':
+        raise HTTPException(403,'RECORD_OBJECT_ADMIN_TRIAL_REQUIRED')
+    start_run_context(conn,run_id)
+    version = fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(row['skill_version_id'],))
+    expected_hash = loads_json(row['skill_version_snapshot_json'], {}).get('encounter_trial_content_hash')
+    if not version or not enabled(version) or not expected_hash or version_fingerprint(version) != expected_hash:
+        raise HTTPException(409,'RECORD_OBJECT_FREEZE_DRIFT')
+    conn.commit()
+    with store.executor_lock(conn,run_id) as free:
+        row = fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE',(run_id,))
+        if not free or row['status'] == 'queued' or (row['status']=='running' and recently_active(row)):
+            conn.commit()
+            return dict(run_id=run_id,status=row['status'],executor_active=True)
+        if row.get('error_stage') == 'source_identity':
+            raise HTTPException(409,'RECORD_OBJECT_IDENTITY_FAILURE_REQUIRES_NEW_RUN')
+        items = [r for r in store.items(conn,run_id) if r['profile']==PROFILE]
+        if row['status']=='success' and items and all(r['status']=='success' for r in items):
+            for item in items:
+                adopt(conn,loads_json(item['frozen_input_json'], {})['snapshot'],item)
+            conn.commit()
+            return dict(run_id=run_id,status='success',executor_active=False)
+        execute(conn,"""UPDATE general_runs SET status='queued',cancel_requested_at=NULL,
+            ended_at=NULL,error_text=NULL,error_stage=NULL WHERE run_id=%s""",(run_id,))
+        conn.commit()
+        inputs = loads_json(row['inputs_json'], {})
+        payload = dict(skill_id=row['skill_id'],input_text=inputs.get('input_text') or row['input_text'],
+            input_files=loads_json(row['input_files_json'], []),options=loads_json(row['options_json'], {}))
+    conn.commit()
+    try:
+        tasks._EXECUTOR.submit(tasks._run_task,run_id,payload,dict(version))
+    except Exception:
+        execute(conn,"UPDATE general_runs SET status='failed',error_text='executor submit failed' WHERE run_id=%s AND status='queued'",(run_id,))
+        conn.commit()
+        raise
+    return dict(run_id=run_id,status='queued',executor_active=False)

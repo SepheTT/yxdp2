@@ -4146,6 +4146,23 @@ def run_tool_runtime_agent(
                     trace_steps.append(dict(step='check_items_snapshot',snapshot=table_rows.item_snapshot))
                     record_input.prefetch_messages.append(dict(role='user',content=json.dumps(dict(
                         coverage_snapshot=table_rows.item_snapshot,notice='object_id使用冻结object_ids，导航不是原文。'),ensure_ascii=False)))
+                if getattr(record_input, 'object_scope', None) is not None:
+                    max_steps = min(max_steps, record_input.plan['limits']['max_outer_model_attempts'])
+                if getattr(record_input, 'per_object', False) and record_input.object_scope is None:
+                    from app.services.record_per_object_fanout import run as run_object_fanout
+                    result = run_object_fanout(record_input, table_rows, version_meta,
+                        original_input=original_input_records,
+                        progress=lambda **event: emit(**event))
+                    result['trace']['steps'] = [*trace_steps, *record_input.steps]
+                    candidates = table_artifact(result['output_object'])
+                    valid, rejected = _filter_invalid_output_artifacts(output_dir, candidates)
+                    if rejected or not valid:
+                        raise DeepAgentError('structured_table_artifact_invalid', partial_trace=result['trace'])
+                    result['artifacts'] = _persist_artifacts(run_id, output_dir, valid)
+                    if not result['artifacts']:
+                        raise DeepAgentError('structured_table_artifact_missing', partial_trace=result['trace'])
+                    result['trace']['persist_receipt'] = build_persist_receipt(valid, result['artifacts'], rejected=rejected)
+                    return result
                 llm_kwargs['max_tokens'] = max(int(llm_kwargs.get('max_tokens') or 0), loop_budget.final_output_tokens)
 
             from app.services.evidence_floor_service import evidence_prompt
@@ -6182,7 +6199,9 @@ def run_tool_runtime_agent(
         from app.services.general_task_service import GeneralRunCancelled
         from app.services.check_items_contract import ItemIdentityError
         from app.services.document_section_organize import SectionIdentityError
-        if items_contract is not None and isinstance(exc, GeneralRunCancelled):
+        if items_contract is not None and (isinstance(exc, GeneralRunCancelled) or (
+                getattr(record_input, 'object_scope', None) is not None and isinstance(exc, HTTPException)
+                and exc.detail == 'PATIENT_RECORD_RUN_CANCELLED')):
             return _cancelled_result()
         if (table_execution_active and not isinstance(exc,(ItemIdentityError,SectionIdentityError,HTTPException)) and dispatch_ctx is not None
                 and not isinstance(exc, GeneralRunCancelled)
@@ -6192,6 +6211,11 @@ def run_tool_runtime_agent(
             floor_result, artifacts, persist_receipt = interrupted_table(exc)
             output_text = floor_result['output']
             warnings.extend(floor_result['warnings'])
+            if getattr(record_input, 'object_scope', None) is not None:
+                terminal_status = 'failed'
+                quota = find_quota_error(exc)
+                terminal_error = str(quota or exc)[:500]
+                object_error_stage = quota.error_stage if quota else None
         else:
             if record_input is not None:
                 trace_steps.extend(s for s in record_input.steps if s not in trace_steps)
@@ -6352,6 +6376,8 @@ def run_tool_runtime_agent(
     }
     if terminal_error:
         result["error"] = terminal_error
+    if locals().get('object_error_stage'):
+        result['error_stage'] = object_error_stage
     if terminal_failure_applied:
         result["error_code"] = terminal_failure[1]
     if completion_verdict is not None:

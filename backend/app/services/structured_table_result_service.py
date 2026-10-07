@@ -567,7 +567,13 @@ class TableRowAccumulator:
                         exc.details.update(object_id=key[0],check_id=key[1],row_index=index)
                         raise
                     gaps = literal_gaps(row['cells'],basis)
-                    item,finding = qualify_item(row['cells'],checks[key[1]],basis,bad,gaps)
+                    scope_gaps = []
+                    if getattr(self.item_input, 'object_scope', None) is not None:
+                        from app.services.check_items_contract import object_basis_present
+                        if not object_basis_present(self.item_snapshot, key[0], basis, self.registry,
+                                parent_snapshot=self.item_input.object_scope['snapshot']):
+                            scope_gaps.append('object_original_not_for_object')
+                    item,finding = qualify_item(row['cells'],checks[key[1]],basis,bad,gaps,scope_gaps)
                     self.item_rows[key],self.item_findings[key],self.item_digests[key] = item,finding,row_digest
                     self.submitted_refs.update(b['source_ref'] for b in basis)
                     accepted.append(dict(object_id=key[0],check_id=key[1]))
@@ -635,6 +641,8 @@ class TableRowAccumulator:
         report=dict(schema_version=SCHEMA,record_reading_contract=MARKER,
             encounter_ref=deepcopy(self.item_snapshot['encounter_ref']),coverage_snapshot=deepcopy(self.item_snapshot),
             items=items,completion=completion,clinical_review_status='pending_pharmacist_review',evidence_floor=deepcopy(floor))
+        if getattr(self.item_input, 'object_scope', None) is not None:
+            report['execution_mode'] = 'record_per_object/v1'
         return report,floor
 
 

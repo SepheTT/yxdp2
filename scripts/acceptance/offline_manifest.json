@@ -107,5 +107,8 @@
     "tests.unit.test_scope_notes_object_quotes",
     "tests.unit.test_check_items_streamed_run",
     "tests.unit.test_items_gate_submit_finalize"
+  ],
+  "病历逐药独立调用与父级封存": [
+    "tests.unit.test_record_per_object_fanout"
   ]
 }

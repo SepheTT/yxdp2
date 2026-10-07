@@ -5,6 +5,8 @@ import json
 import re
 
 MARKER = 'bound_document_items_v1'
+PER_OBJECT_MARKER = 'bound_document_items_per_object_v1'
+ITEM_MARKERS = (MARKER, PER_OBJECT_MARKER)
 SCHEMA = 'check_items/v1'
 COLUMNS = ['object_id', 'check_id', 'conclusion_code', 'conclusion', 'reason', 'recommendation']
 ROLES = ('object_original', 'reference_original')
@@ -118,11 +120,11 @@ def declaration(version):
     raw = json.loads(raw) if isinstance(raw, str) else raw
     contract = raw.get('result_contract') or {}
     marker = config(version).get('record_reading_contract')
-    if marker not in (None, 'legacy', 'skill_loop_v1', 'bound_document_v1', MARKER):
+    if marker not in (None, 'legacy', 'skill_loop_v1', 'bound_document_v1', *ITEM_MARKERS):
         raise ValueError('unsupported_record_reading_contract')
-    if marker != MARKER and contract.get('schema_version') != SCHEMA:
+    if marker not in ITEM_MARKERS and contract.get('schema_version') != SCHEMA:
         return None
-    if marker != MARKER or contract.get('schema_version') != SCHEMA:
+    if marker not in ITEM_MARKERS or contract.get('schema_version') != SCHEMA:
         raise ValueError('mismatched_check_items_contract')
     return validate_declaration(contract)
 
@@ -387,3 +389,35 @@ def parent_item_gaps(report, parent_version):
                     basis=[],gap_reasons=['parent_basis_role_missing'],review_reasons=['父流程要求的依据角色未齐'],
                     rejected_citations=[],missing_roles=missing,derived_from='parent_explicit_requirements'))
     return dict(schema_version='evidence_floor/v1',findings=findings,needs_manual=bool(findings))
+
+
+def object_basis_present(snapshot, object_id, basis, registry, *, parent_snapshot=None):
+    """For opt-in children, context originals cannot replace this object's row."""
+    obj = next(o for o in snapshot['objects'] if o['object_id'] == object_id)
+    from app.services.table_finding_evidence import _passage_text
+    for claim in basis:
+        if claim['role'] != 'object_original':
+            continue
+        loc = (claim.get('page_no'),claim.get('unit_id'))
+        sources = [s for s in obj.get('sources') or [] if (s.get('page_no'),s.get('unit_id')) == loc]
+        if not sources:
+            continue
+        window = registry.delivery_windows.get(claim['source_ref'], {})
+        rows = window.get('source', {}).get('table_rows') or []
+        row_ids = {s['row_no'] for s in sources if s.get('row_no') is not None}
+        if rows and row_ids:
+            if any(r['row_no'] in row_ids and r['start'] <= claim['start'] < claim['end'] <= r['end'] for r in rows):
+                return True
+        else:
+            spans = [(s['char_start'],s['char_end']) for s in sources
+                if type(s.get('char_start')) is int and type(s.get('char_end')) is int]
+            if spans:
+                if any(lo <= claim['start'] < claim['end'] <= hi for lo,hi in spans):
+                    return True
+            elif _passage_text(obj.get('name') or '') and _passage_text(obj['name']) in _passage_text(claim['quote']):
+                ambiguous = any(other['object_id'] != object_id and _passage_text(other.get('name') or '') == _passage_text(obj['name'])
+                    and any((s.get('page_no'),s.get('unit_id')) == loc for s in other.get('sources') or [])
+                    for other in (parent_snapshot or snapshot)['objects'])
+                if not ambiguous:
+                    return True
+    return False

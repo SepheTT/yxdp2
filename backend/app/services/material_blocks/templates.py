@@ -152,7 +152,7 @@ def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent'
             marker = result.get('record_reading_contract')
             if marker == 'legacy':
                 marker = None  # Preserve the pre-existing save compatibility value.
-            if marker not in (None, 'skill_loop_v1', 'bound_document_v1', 'bound_document_items_v1'):
+            if marker not in (None, 'skill_loop_v1', 'bound_document_v1', 'bound_document_items_v1', 'bound_document_items_per_object_v1'):
                 raise ValueError('unsupported_record_reading_contract')
             result['record_reading_contract'] = marker or 'skill_loop_v1'
         else:
