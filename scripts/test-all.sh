@@ -10,7 +10,8 @@ PYTHON_BIN="${PYTHON_BIN:-$ROOT/backend/.venv/bin/python}"
 # Bootstrap before discovery: no local .env or real model/provider access.
 export YXDP2_TEST_MODE=1 LLM_MOCK_MODE=true
 export PYTHONPATH="$ROOT/backend:$ROOT"
-PYTHONPYCACHEPREFIX=/tmp/pycache "$PYTHON_BIN" -m unittest discover -s backend/tests -t backend -p 'test_*.py' -v
+export PYTHONPYCACHEPREFIX="${PYTHONPYCACHEPREFIX:-/tmp/pycache}"
+"$PYTHON_BIN" -m unittest discover -s backend/tests -t backend -p 'test_*.py' -v
 
 echo ""
 echo "=== 2) HMAC proxy runtime tests ==="
