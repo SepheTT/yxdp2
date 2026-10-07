@@ -12,10 +12,23 @@ def _compact(text):
     return re.sub(r'\s+', '', str(text))
 
 
+_PUNCT = str.maketrans({'，': ',', '；': ';', '：': ':', '（': '(', '）': ')', '。': '.', '、': ',',
+                        '“': '"', '”': '"', '‘': "'", '’': "'", '－': '-', '—': '-', '～': '~'})
+
+
 def _passage_text(text):
-    # Source PDFs render reference markers as ^{[75]} or [75]. They are
-    # typography, not claimed content; preserve every other word/number.
-    return re.sub(r'(?:\^\{)?[\[［]\d+(?:[-,，]\d+)*[\]］](?:\})?', '', _compact(text))
+    # Source PDFs render reference markers as ^{[75]} or [75] and sub/superscripts
+    # as H_{2}RA / m^{2}. They are typography, not claimed content; preserve
+    # every other word/number. Full/half-width punctuation is equivalent.
+    text = re.sub(r'(?:\^\{)?[\[［]\d+(?:[-,，]\d+)*[\]］](?:\})?', '', _compact(text))
+    text = re.sub(r'[_^]\{([^{}]{1,12})\}', r'\1', text)
+    return text.translate(_PUNCT)
+
+
+def _same_document(cited, delivered, canonical):
+    # A short title ("处方管理办法") names the delivered file ("部门规章-处方管理办法.pdf").
+    a, b = canonical(cited), canonical(delivered)
+    return bool(a) and (a == b or (len(a) >= 4 and a in b))
 
 
 def record_basis(obj, text):
@@ -125,8 +138,15 @@ def child_basis(text, sources, child_run_id):
         if _unavailable(text[:citation.start()], suffix):
             continue
         title, page = citation.group(1), citation.group(2)
-        document_sources = [s for s in sources if _canonical_title(s['document_name']) == _canonical_title(title)]
+        document_sources = [s for s in sources if _same_document(title, s['document_name'], _canonical_title)]
         candidates = [s for s in document_sources if page is None or s['page_no'] == int(page)]
+        first_line = suffix.split('\n')[0]
+        quoted_here = bool(re.search(r'[“「"][^”」"]{4,}[”」"]', first_line)) or bool(
+            re.search(r'^[ \t]*(?:依据原文|原文|引用原文)[ \t]*[:：]', suffix, re.M))
+        if page is None and not quoted_here:
+            # A bare title mention in reasoning claims no page or text; it is
+            # not evidence, and not a false citation either.
+            continue
         if not candidates:
             rejected.append(dict(document_name=title, page_no=int(page) if page else None,
                                  reason='child_visible_citation_rejected'))
@@ -166,7 +186,7 @@ def child_basis(text, sources, child_run_id):
         if prior:
             citation = prior[-1]
             if not _unavailable(text[:citation.start()], text[citation.end():quote_match.start()]):
-                candidates = [s for s in sources if _canonical_title(s['document_name']) == _canonical_title(citation.group(1))
+                candidates = [s for s in sources if _same_document(citation.group(1), s['document_name'], _canonical_title)
                               and (citation.group(2) is None or s['page_no'] == int(citation.group(2)))]
         bind(candidates, [quote])
 
