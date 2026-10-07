@@ -5067,7 +5067,11 @@ def _execute_deep_agent(
 
     def heartbeat_progress(event):
         from app.services.general_run_lifecycle_service import _update_heartbeat_sync
-        _update_heartbeat_sync(run_id)
+        try:
+            _update_heartbeat_sync(run_id)
+        except Exception:
+            # Liveness bookkeeping must never fail the run it reports on.
+            logger.debug("heartbeat write failed for run_id=%s", run_id, exc_info=True)
         if original_progress_callback is not None:
             original_progress_callback(event)
 
@@ -5781,7 +5785,8 @@ _SOURCE_JUDGMENT_PROMPT = (
     "【平台资料判断边界】\n"
     "- 资料问答或依据资料作判断时，判断只依据本次检索到的资料原文，并标明实际返回的出处。\n"
     "- 资料未写或与资料矛盾的个人知识不得作为结论或质疑依据；不得凭记忆中的说明书、常规剂量或常识质疑资料。\n"
-    "- 不同资料原文确有矛盾时并列列出各自出处，不自行补出第三种说法；若确有疑问写：资料未提及，需人工核实。"
+    "- 不同资料原文确有矛盾时并列列出各自出处，不自行补出第三种说法；若确有疑问写：资料未提及，需人工核实。\n"
+    "- 最后一次回复必须是完整结果（总体结论和全部检查项）；补查资料后也要重新给出完整结果，不能只写补充或修改的部分。"
 )
 
 

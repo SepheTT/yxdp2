@@ -136,10 +136,11 @@ def _update_heartbeat_sync(run_id: str, conn: Any | None = None) -> None:
         with bounded_run_connection(get_conn) as managed:
             _update_heartbeat_sync(run_id, managed)
         return
-    from app.services.material_blocks.transaction import bounded_lock_wait
-    with bounded_lock_wait(conn):
-        execute(conn, "UPDATE general_runs SET last_heartbeat_at = NOW() "
-                "WHERE run_id = %s AND status = 'running'", (run_id,))
+    # Never wait on the run row: a holder of its lock (e.g. the record result
+    # contract) is the live run itself, so a skipped beat loses nothing.
+    execute(conn, "UPDATE general_runs SET last_heartbeat_at = NOW() WHERE run_id = "
+            "(SELECT run_id FROM general_runs WHERE run_id = %s AND status = 'running' "
+            "FOR UPDATE SKIP LOCKED)", (run_id,))
 
 
 def _docker_run(args: list[str], *, timeout: int = DOCKER_CLI_TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:

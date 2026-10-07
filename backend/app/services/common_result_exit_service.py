@@ -142,7 +142,7 @@ def _patient_floor(result, version):
 
 
 def submit_result(result, *, version=None, original_input=None, registry=None, refs=None,
-                  sources=None, run_id='', rejected_claims=()):
+                  sources=None, run_id='', rejected_claims=(), source_required=None):
     """Submit normal, budget, recovered or failed output before it is published.
 
     Existing file/completion gates run before final sealing; their failures are
@@ -175,7 +175,7 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
             sources = [s for s in sources if s.get('origin_run_id') == (run_id or getattr(registry, 'run_id', ''))]
         result = apply_evidence_floor(result, version=version, original_input=original_input,
             registry=registry, refs=refs, sources=sources, run_id=run_id,
-            rejected_claims=rejected_claims)
+            rejected_claims=rejected_claims, source_required=source_required)
         obj = result.get('output_object')
         if isinstance(obj, (dict, list)) and not (isinstance(obj, dict) and obj.get('schema_version') == 'evidence_floor/v1'):
             from app.services.evidence_floor_service import delivered_sources
