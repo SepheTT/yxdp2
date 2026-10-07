@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import asdict
 import hashlib
 import json
+import re
 import time
 
 from app.core.database import fetch_all, fetch_one, execute, loads_json, dumps_json, utc_now_iso
@@ -366,8 +367,147 @@ def capture_child(ctx, conn, child_run_id, frozen):
                 evidence_floor=deepcopy(adopted['trace']['evidence_floor']))
 
 
+def _merge_text(value):
+    return re.sub(r'\s+', '', str(value or '')).replace('（', '(').replace('）', ')').replace('：', ':')
+
+
+def _entry_label(row):
+    # A source-attested recommendation heading, not similarity of model prose.
+    candidates = (row['cells'].get('具体内容'), _off_label_type(row), row['cells'].get('推荐用法'))
+    for index, value in enumerate(candidates):
+        text = _merge_text(value)
+        label = text.split(':', 1)[0] if ':' in text else text if index == 1 else ''
+        if label and any(label + ':' in _merge_text(b.get('quote')) for b in row['basis']):
+            return label
+    return None
+
+
+def _off_label_type(row):
+    value = _merge_text(row['cells'].get('超说明书类型'))
+    wrapper = re.fullmatch(r'超适应证\((.+)\)', value)
+    return wrapper.group(1) if wrapper else value
+
+
+def _span_overlap(a, b):
+    return (a.get('document_id'), a.get('chunk_id')) == (b.get('document_id'), b.get('chunk_id')) and a['start'] < b['end'] and b['start'] < a['end']
+
+
+def _row_relation(a, b):
+    """same / distinct / uncertain; never collapse by drug alone."""
+    left, right = a['row'], b['row']
+    spans, others = left.get('source_spans') or [], right.get('source_spans') or []
+    if spans and others and not any(_span_overlap(x, y) for x in spans for y in others):
+        return 'distinct'
+    drug, other_drug = (_merge_text(r['cells'].get('药名')) for r in (left, right))
+    kind, other_kind = (_off_label_type(r) for r in (left, right))
+    if (drug and other_drug and drug != other_drug) or (kind and other_kind and kind != other_kind):
+        return 'distinct'
+    refs = [{(v.get('document_id'), v.get('source_ref')) for v in r['basis'] if v.get('source_ref')} for r in (left, right)]
+    if not refs[0].intersection(refs[1]):
+        return 'uncertain' if spans and others and any(_span_overlap(x, y) for x in spans for y in others) else 'distinct'
+    if not spans or not others or a['item']['identity'] != b['item']['identity']:
+        return 'uncertain'
+    # Preserve exact deduplication for legacy arbitrary-column tables.
+    if left['cells'] == right['cells'] and spans == others:
+        return 'same'
+    if not drug or not kind or drug != other_drug or kind != other_kind:
+        return 'uncertain'
+    labels = [_entry_label(r) for r in (left, right)]
+    if all(labels) and labels[0] != labels[1]:
+        return 'distinct'
+    # Both quotations must cover the same entry beginning. Partial overlap of
+    # different recommendations is not evidence of identity.
+    if (spans[0]['document_id'], spans[0]['chunk_id'], spans[0]['start']) != (others[0]['document_id'], others[0]['chunk_id'], others[0]['start']):
+        return 'uncertain'
+    uses = [_merge_text(r['cells'].get('推荐用法')) for r in (left, right)]
+    missing = {'', '原文未说明'}
+    if all(u not in missing for u in uses) and uses[0] != uses[1]:
+        return 'uncertain'
+    quotes = [''.join(_merge_text(v.get('quote')) for v in r['basis']) for r in (left, right)]
+    item_counts = [len(re.findall(r'\([0-9]+\)', q)) for q in quotes]
+    if any(count > 1 for count in item_counts):
+        return 'uncertain'
+    if all(labels) and labels[0] == labels[1] and all(q.count(labels[0] + ':') == 1 for q in quotes):
+        return 'same'
+    return 'uncertain'
+
+
+def _row_priority(record, objects):
+    row = record['row']
+    spans = row.get('source_spans') or []
+    first = spans[0] if spans else None
+    owners = [o['item_key'] for o in objects if first and
+        o.get('identity') == record['item']['identity'] and any(
+            p['chunk_id'] == first['chunk_id'] and p['start'] <= first['start'] < p['end']
+            for p in o.get('primary', []))]
+    owner = len(owners) == 1 and record['item']['item_key'] == owners[0]
+    # Union length prevents repeated citations from inflating completeness.
+    ranges = {}
+    for span in spans:
+        ranges.setdefault((span['document_id'], span['chunk_id']), []).append((span['start'], span['end']))
+    coverage = 0
+    for windows in ranges.values():
+        cursor = -1
+        for start, end in sorted(windows):
+            coverage += max(0, end - max(start, cursor))
+            cursor = max(cursor, end)
+    quotes = {(b.get('source_ref'), b.get('quote', '')) for b in row['basis']}
+    return (not owner, -coverage, -sum(len(q) for _, q in quotes), record['index'], record['row_index'])
+
+
+def _merge_source_rows(records, objects):
+    groups = []
+    for record in records:
+        # All-pairs qualification avoids A overlaps B overlaps C merging A/C.
+        group = next((g for g in groups if all(_row_relation(record, r) == 'same' for r in g)), None)
+        if group is None:
+            groups.append([record])
+        else:
+            group.append(record)
+    selected, duplicates = [], []
+    for group in groups:
+        chosen = min(group, key=lambda r: _row_priority(r, objects))
+        row = chosen['row']
+        row['origins'] = [r['origin'] for r in group]
+        for discarded in group:
+            if discarded is chosen:
+                continue
+            duplicates.append(dict(kind='重复来源', kept_origin=deepcopy(chosen['origin']),
+                kept_row_index=chosen['row_index'], selection='entry_owner_then_basis_completeness',
+                discarded_origin=deepcopy(discarded['origin']), discarded_row_index=discarded['row_index'],
+                discarded_row=deepcopy(discarded['row']), discarded_finding=deepcopy(discarded['finding'])))
+        selected.append(chosen)
+    for i, a in enumerate(selected):
+        for b in selected[i+1:]:
+            if _row_relation(a, b) != 'uncertain':
+                continue
+            for record in (a, b):
+                row, finding = record['row'], record['finding']
+                reason = '来源范围重叠但条目身份无法确定，保留待核。'
+                row['status'] = '需人工'
+                if reason not in row['review_reasons']:
+                    row['review_reasons'].append(reason)
+                if finding is not None:
+                    finding['verdict'] = '需人工'
+                    finding.setdefault('gap_reasons', [])
+                    if 'source_entry_ambiguous' not in finding['gap_reasons']:
+                        finding['gap_reasons'].append('source_entry_ambiguous')
+                    finding['review_reasons'] = deepcopy(row['review_reasons'])
+    order = {(o.get('identity', {}).get('exact', {}).get('doc_id'), p['chunk_id']): p['order']
+             for o in objects for p in o.get('primary', [])}
+    def position(r):
+        first = (r['row'].get('source_spans') or [{}])[0]
+        section_index = next((i for i, o in enumerate(objects) if o['identity'] == r['item']['identity']
+            and any(p['chunk_id'] == first.get('chunk_id') and p['start'] <= first.get('start', -1) < p['end']
+                    for p in o.get('primary', []))), r['index'])
+        return (section_index, order.get((first.get('document_id'), first.get('chunk_id')), 10**9),
+                first.get('start', 10**9), r['index'], r['row_index'])
+    selected.sort(key=position)
+    return [r['row'] for r in selected], [r['finding'] for r in selected if r['finding'] is not None], duplicates
+
+
 def merge_results(objects, values, *, frozen_columns=None):
-    rows, sections, findings, seen = [], [], [], {}
+    records, sections, extra_findings = [], [], []
     columns=deepcopy(frozen_columns)
     by_index={v['item_index']:v for v in values}
     for i,item in enumerate(objects):
@@ -384,32 +524,21 @@ def merge_results(objects, values, *, frozen_columns=None):
             attempt=value.get('attempt'),gaps=item['gaps'],gap_units=structure_gap_units(item),
             cost=value.get('child_run',{}).get('cost'),repair_of=table.get('section',{}).get('repair_of'),
             supplemental_deliveries=table.get('section',{}).get('supplemental_deliveries',[])))
-        findings.extend(deepcopy(result.get('evidence_floor',{}).get('findings',[])))
-        for r in table.get('rows',[]):
+        child_findings = deepcopy(result.get('evidence_floor', {}).get('findings', []))
+        extra_findings.extend(child_findings[len(table.get('rows', [])):])
+        for row_index, r in enumerate(table.get('rows', [])):
             row=deepcopy(r)
             if table and columns!=table['columns']:
                 row['status']='需人工';row['review_reasons'].append('本段栏目与汇总栏目不一致。')
             origin=dict(item_key=item['item_key'],child_run_id=result['child_run_id'],identity=item['identity'])
-            row['origins']=[origin]
-            # Exact content AND canonical span, never drug-name semantics.
-            key=digest(dict(cells=row['cells'],locations=row.get('source_spans') or [dict(document_id=b.get('document_id'),page_no=b.get('page_no'),quote=b.get('quote')) for b in row['basis']]))
-            if row.get('source_spans') and key in seen:
-                previous=seen[key];previous['origins'].append(origin)
-                if row['status']=='需人工':
-                    previous['status']='需人工'
-                    previous['review_reasons']=list(dict.fromkeys(previous['review_reasons']+row['review_reasons']))
-            else: seen[key]=row;rows.append(row)
+            finding = child_findings[row_index] if row_index < len(child_findings) else None
+            records.append(dict(row=row, finding=finding, item=item, origin=origin, index=i, row_index=row_index))
+    rows, findings, duplicates = _merge_source_rows(records, objects)
+    findings.extend(extra_findings)
     complete=all(s['status'] in ('complete','no_entries_declared') and not s['gaps'] for s in sections)
-    spans={}
-    for r in rows:
-        if r.get('source_spans'): spans.setdefault(digest(r['source_spans']),[]).append(r)
-    for same in spans.values():
-        if len(same)>1:
-            for r in same:
-                r['status']='需人工';r['review_reasons'].append('来源范围相同但内容不同，保留待核。')
     needs_manual=not complete or any(r['status']=='需人工' for r in rows) or any(f.get('gap_reasons') for f in findings)
     pages=[b['page_no'] for r in rows for b in r['basis'] if isinstance(b.get('page_no'),int)]
-    return dict(kind=PROFILE,columns=columns or ['整理内容'],rows=rows,sections=sections,
+    return dict(kind=PROFILE,columns=columns or ['整理内容'],rows=rows,sections=sections,duplicate_sources=duplicates,
         completion=dict(status='complete' if complete else 'partial',reason=None if complete else 'section_gaps',
             row_count=len(rows),last_basis_page_no=max(pages,default=None),
             notice='逐段交付完成；条目穷尽性仍须原文对照。' if complete else '部分段未完成或存在结构缺口，需人工。'),
