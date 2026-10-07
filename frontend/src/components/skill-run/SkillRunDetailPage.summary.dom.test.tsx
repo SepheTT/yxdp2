@@ -56,9 +56,15 @@ let denyBatch = false;
 const reads: Array<{ kind: string; runId: string }> = [];
 const exportsCalled: Array<{ kind: string; runId: string }> = [];
 const downloads: Array<{ blob: Blob; filename: string }> = [];
+const artifactDownloads: Array<{ runId: string; path: string; name?: string }> = [];
+let artifactDownloadError = false;
 const blob = new Blob(["offline export fixture"]);
 const realApi = require("@/lib/api");
 mock("@/lib/api", { ...realApi,
+  downloadChatArtifact: async (runId: string, path: string, name?: string) => {
+    artifactDownloads.push({ runId, path, name });
+    if (artifactDownloadError) throw new Error("文件下载失败");
+  },
   getUnifiedSkillRunDetail: async (runId: string) => { assert.equal(runId, detail.run_id); return detail; },
   getUnifiedSkillRunProgress: async () => ({ events: [], event_count: 0, technical_access: false }),
   getFeatureFlagsResult: async () => ({ flags: flagsAvailable ? { execution_view_v1: executionViewEnabled } : {} }),
@@ -162,6 +168,26 @@ async function queuedBatchCase() {
   console.log("PASS queued batch: summary visible before child reports/output exist");
 }
 void (async () => {
+  for (const enabled of [false, true]) {
+    executionViewEnabled = enabled;
+    flagsAvailable = true;
+    artifactDownloads.length = 0;
+    detail = { ...batchDetail, analysis_result: { output: { rows: [{ status: "已核对依据" }],
+      completion: { status: "partial", reason: "output_truncated" } },
+      artifacts: [{ name: "整理结果.xlsx", path: "整理结果.xlsx", size_bytes: 1234 }] } };
+    const view = render(<SkillRunDetailPage runId={detail.run_id} />);
+    await waitFor(() => assert.ok(view.getByRole("button", { name: "下载文件" })));
+    fireEvent.click(view.getByRole("button", { name: "下载文件" }));
+    await waitFor(() => assert.equal(artifactDownloads.length, 1));
+    assert.deepEqual(artifactDownloads[0], { runId: detail.run_id, path: "整理结果.xlsx", name: "整理结果.xlsx" });
+    artifactDownloadError = true;
+    await waitFor(() => assert.equal(view.getByRole("button", { name: "下载文件" }).hasAttribute("disabled"), false));
+    fireEvent.click(view.getByRole("button", { name: "下载文件" }));
+    await waitFor(() => assert.equal(view.getByRole("alert").textContent, "文件下载失败"));
+    artifactDownloadError = false;
+    cleanup();
+    console.log(`PASS partial Excel download and retry error: execution_view_v1=${enabled}`);
+  }
   await tableCase(false);
   await tableCase(true);
   await batchCase(false);
@@ -176,5 +202,5 @@ void (async () => {
   assert.equal(view.queryByTestId("batch-check-summary"), null);
   cleanup();
   console.log("PASS case run: existing case detail retained");
-  console.log("SkillRunDetailPage summary DOM: 9 scenarios passed");
+  console.log("SkillRunDetailPage summary DOM: 11 scenarios passed");
 })().catch((error) => { cleanup(); console.error(error); process.exitCode = 1; });

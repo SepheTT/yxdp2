@@ -26,6 +26,7 @@ import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { ChartQc0603ResultPanel } from "@/components/skill-run/ChartQc0603ResultPanel";
 import { RunExecutionLog } from "@/components/skill-run/RunExecutionLog";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
+import { RunArtifactDownload } from "./RunArtifactDownload";
 import { RunWorkbenchShell } from "@/components/skill-run/RunWorkbenchShell";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -776,6 +777,7 @@ function GeneralSkillRunDetailView({
                             ? ` · ${(Number(artifact.size_bytes) / 1024).toFixed(1)} KB`
                             : ""}
                         </div>
+                        <RunArtifactDownload runId={detail.run_id} artifact={artifact} />
                       </div>
                     ))}
                   </div>

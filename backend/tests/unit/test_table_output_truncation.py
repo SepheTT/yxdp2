@@ -136,6 +136,12 @@ class TableOutputTruncationPG(unittest.TestCase):
                     return {'tool_calls':[fixture._tool_call('read_skill_kb_section',dict(
                         document_name=fixture.TITLE,page_no=1,max_chars=width))]}
                 last = returned[-1]
+                if mode == 'legacy' and last.get('error') == 'table_submit_required':
+                    # Legacy final-JSON compatibility can explicitly acknowledge
+                    # a window; it cannot silently read ahead past the host gate.
+                    return {'tool_calls':[fixture._tool_call('append_table_rows', dict(
+                        start_row=0, columns=COLUMNS, rows=[],
+                        no_entries_reason='合成旧格式测试：本批无新增行，最终JSON另行验证'))]}
                 if 'reading_progress' in last:
                     deliveries.extend(last['results'])
                     if mode=='batches':
@@ -219,7 +225,7 @@ class TableOutputTruncationPG(unittest.TestCase):
 
     def test_budget_legacy_truncated_json_recovers_whole_rows(self):
         result, _, _ = self.run_book(mode='legacy',final='truncated',step_limit=6)
-        self.assertEqual(len(result['output_object']['rows']),24)
+        self.assertEqual(len(result['output_object']['rows']),14)
         self.assertEqual(result['verification_status'],'needs_manual')
         self.assertTrue(any(s['tool']=='tool_loop_finalize' for s in result['trace']['steps']))
 

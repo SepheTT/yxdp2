@@ -28,7 +28,11 @@ def _passage_text(text):
 def _same_document(cited, delivered, canonical):
     # A short title ("处方管理办法") names the delivered file ("部门规章-处方管理办法.pdf").
     a, b = canonical(cited), canonical(delivered)
-    return bool(a) and (a == b or (len(a) >= 4 and a in b))
+    # Printed edition parentheses and filename middle dots are typography;
+    # keep all words and edition digits so another year/document still fails.
+    typography = lambda title: re.sub(r'[\s·•()（）]', '', title)
+    return bool(a) and (a == b or (len(a) >= 4 and a in b)
+                        or typography(a) == typography(b))
 
 
 def record_basis(obj, text):
@@ -119,6 +123,39 @@ def _quote_parts(quote):
     return [part.strip() for part in re.split(r'…+|\.{3,}', quote) if part.strip()]
 
 
+def delivered_quote_basis(quote, source, read_windows=()):
+    """Only exact ordered text may cross units in one host-returned window.
+
+    A ref anchors the first unit of the quote. Never join separate reads,
+    skip a unit, cross document/page identity, or use fuzzy matching across
+    units. Windows retain actual returned spans, including long/re-read text
+    that the display registry's bounded, idempotent excerpt cannot represent.
+    """
+    q = _passage_text(quote.translate(_SUPERSCRIPT))
+    for window in read_windows:
+        for index, item in enumerate(window):
+            if item['source_ref'] != source['source_ref']:
+                continue
+            contiguous = []
+            for next_item in window[index:]:
+                if (next_item['document_id'], next_item['page_no']) != (source['document_id'], source['page_no']):
+                    break
+                contiguous.append(next_item)
+            texts = [_passage_text(s['excerpt'].translate(_SUPERSCRIPT)) for s in contiguous]
+            start = ''.join(texts).find(q) if q else -1
+            if start < 0 or start >= len(texts[0]):
+                continue
+            end, offset, used = start+len(q), 0, []
+            for s, text in zip(contiguous, texts):
+                if offset < end and offset+len(text) > start:
+                    used.append(s)
+                offset += len(text)
+            return [(s, quote if len(used) == 1 else s['excerpt']) for s in used]
+    if _quote_supported(quote, source['excerpt']):
+        return [(source, quote)]
+    return []
+
+
 def _explicit_quote(value):
     quoted = re.match(r'[“「"]([^”」"]+)[”」"]', value.strip())
     return quoted.group(1) if quoted else value
@@ -132,7 +169,7 @@ def _inline_quotes(segment):
                       r'[“「"]([^”」"]+)[”」"]', segment)
 
 
-def child_basis(text, sources, child_run_id):
+def child_basis(text, sources, child_run_id, *, read_windows=()):
     from app.services.tool_runtime.kb_citation_audit import _canonical_title
 
     # Treat bare filenames exactly like book-title citations, including unknown
@@ -155,7 +192,7 @@ def child_basis(text, sources, child_run_id):
         for quote in quotes:
             parts = _quote_parts(quote)
             matches = [s for s in candidates if parts and all(
-                _quote_supported(part, s['excerpt']) for part in parts)]
+                delivered_quote_basis(part, s, read_windows) for part in parts)]
             if not matches:
                 rejected.append({'reason': 'child_quote_not_delivered'})
             for source in matches:

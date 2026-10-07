@@ -3834,6 +3834,9 @@ def run_tool_runtime_agent(
             raise DeepAgentError('structured_table_artifact_invalid',
                 partial_trace=_build_partial_trace(trace_steps, dispatch_ctx)) from exc
         artifacts = _persist_artifacts(run_id, output_dir, valid)
+        if not artifacts:
+            raise DeepAgentError('structured_table_artifact_missing',
+                partial_trace=_build_partial_trace(trace_steps, dispatch_ctx)) from exc
         receipt = build_persist_receipt(valid, artifacts)
         return floor_result, artifacts, receipt
 
@@ -5161,7 +5164,9 @@ def run_tool_runtime_agent(
 
                     try:
                         with loop_budget.activate():
-                            dispatch_result = (record_input.dispatch(tool_name, tool_args) if record_input is not None
+                            read_block = table_rows.before_read(tool_name, tool_args) if table_rows is not None else None
+                            dispatch_result = (ToolDispatchResult(read_block) if read_block else
+                                               record_input.dispatch(tool_name, tool_args) if record_input is not None
                                                else runtime_tool_set.dispatch(tool_name, tool_args))
                         tool_payload = dispatch_result.payload
                         if (tool_name == "read_file" and str(tool_args.get("path") or "") in original_paths
@@ -5249,6 +5254,7 @@ def run_tool_runtime_agent(
                             saved_rows=tool_payload['saved_rows']))
                     tool_result = json.dumps(model_payload, ensure_ascii=False)
                     if table_rows is not None:
+                        table_rows.registry = dispatch_ctx.knowledge_receipt_registry
                         table_rows.returned(tool_name, tool_payload)
                     if record_input is not None:
                         record_input.returned(tool_name, tool_payload, tool_args)
@@ -5950,6 +5956,9 @@ def run_tool_runtime_agent(
                 )
             valid_candidates = list(artifacts)
             artifacts = _persist_artifacts(run_id, output_dir, artifacts)
+            if table_contract(version_meta) and not artifacts:
+                raise DeepAgentError('structured_table_artifact_missing',
+                    partial_trace=_build_partial_trace(trace_steps, dispatch_ctx))
             persist_receipt = build_persist_receipt(
                 valid_candidates,
                 artifacts,

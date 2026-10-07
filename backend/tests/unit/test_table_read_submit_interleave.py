@@ -51,7 +51,7 @@ class TableHistoryTests(unittest.TestCase):
         self.acc.returned('read_skill_kb_section', dict(ok=True, results=[self.hit]))
         self.budget.input_sent(self.messages)
         self.submit()
-        self.acc.returned('append_table_rows', dict(ok=True))
+        self.acc.returned('append_table_rows', dict(ok=True, read_batch_closed=True))
         self.budget.stop_reason(self.messages, [dict(type='function')], {})
         self.assertEqual(json.loads(self.messages[0]['content'])['results'][0], self.hit)
         self.acc.returned('read_skill_kb_section', dict(ok=True, results=[dict(source_ref='s2')]))
@@ -95,7 +95,7 @@ class TableHistoryTests(unittest.TestCase):
         self.budget.stop_reason(self.messages, [dict(type='function')], {})
         self.assertEqual(len(self.messages), 2)
         self.submit()
-        self.acc.returned('append_table_rows', dict(ok=True))
+        self.acc.returned('append_table_rows', dict(ok=True, read_batch_closed=True))
         self.budget.stop_reason(self.messages, [dict(type='function')], {})
         self.assertEqual(len(self.messages), 1)
         self.setUp()
@@ -137,15 +137,16 @@ class TableInterleavePG(unittest.TestCase):
         self.assertEqual(result['output_object']['completion']['status'], 'complete')
         self.assertTrue(any('[宿主表格提交提醒]' in (m.get('content') or '') for request in seen for m in request))
 
-    def test_input_cap_keeps_rows_and_unread_progress(self):
+    def test_ignored_submit_gate_keeps_rows_and_unread_progress(self):
         result, _, book = self.run_book(max_input=40000, stop_submitting_after=2)
         table = result['output_object']
         self.assertEqual(len(table['rows']), 10)
         self.assertEqual(table['completion']['status'], 'partial')
-        self.assertEqual(table['completion']['reason'], 'input_cap')
+        self.assertEqual(table['completion']['reason'], 'execution_interrupted')
         self.assertEqual(table['completion']['last_basis_page_no'], 2)
         self.assertEqual(table['completion']['row_count'], 10)
         self.assertFalse(table['reading_progress'][0]['complete'])
         self.assertGreater(table['reading_progress'][0]['last_delivered_page_no'], 2)
+        self.assertEqual(table['reading_progress'][0]['last_delivered_page_no'], 4)
         self.assertEqual(result['verification_status'], 'needs_manual')
         self.assertEqual(book['整理状态']['B2'].value, 10)

@@ -18,7 +18,8 @@
     "tests.unit.test_skill_tool_loop_budget",
     "tests.unit.test_table_output_truncation",
     "tests.unit.test_table_read_submit_interleave",
-    "tests.unit.test_table_append_stall"
+    "tests.unit.test_table_append_stall",
+    "tests.unit.test_organize_rows_rejected"
   ],
   "逐对象分组与失败隔离": [
     "tests.unit.test_user_table_call_skill",
