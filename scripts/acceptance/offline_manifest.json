@@ -18,7 +18,8 @@
     "tests.unit.test_skill_tool_loop_budget",
     "tests.unit.test_table_output_truncation",
     "tests.unit.test_table_read_submit_interleave",
-    "tests.unit.test_table_append_stall"
+    "tests.unit.test_table_append_stall",
+    "tests.unit.test_organize_rows_rejected"
   ],
   "逐对象分组与失败隔离": [
     "tests.unit.test_user_table_call_skill",
@@ -50,6 +51,7 @@
   "病历默认材料与同一智能体补读": [
     "tests.unit.test_record_floor_adopt",
     "tests.unit.test_record_kb_cited_refs",
+    "tests.unit.test_record_report_source_marker",
     "tests.unit.test_record_skill_kb_delivery",
     "tests.unit.test_s3_record_budget_report",
     "tests.unit.test_s3_record_index_partial",

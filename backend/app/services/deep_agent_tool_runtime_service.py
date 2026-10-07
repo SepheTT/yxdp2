@@ -1679,6 +1679,14 @@ _GENERIC_KB_SOURCE_MARKER_RUNTIME_PROMPT = (
 )
 
 
+def _uses_patient_record_report(version_meta: dict) -> bool:
+    schema = _load_version_meta_object(version_meta, 'output_schema') or {}
+    if (schema.get('result_contract') or {}).get('kind') == 'patient_record_report':
+        return True
+    from app.services.patient_record_skill_input import schema_fields
+    return any(field.get('type') == 'encounter' for field in schema_fields(version_meta))
+
+
 def _append_generic_kb_marker_prompt(
     prompt: str,
     *,
@@ -1694,6 +1702,9 @@ def _append_generic_kb_marker_prompt(
     the Default Agent and bound skills; visible title/page citations remain part
     of the human-readable answer.
     """
+    # Encounter reports have one structured basis_refs contract, not prose citations.
+    if _uses_patient_record_report(version_meta):
+        return prompt
     # Structured rows carry refs in basis objects. Prose marker instructions
     # would put private markers into JSON cells and the exported workbook.
     if table_contract(version_meta):
@@ -1858,7 +1869,8 @@ def _build_tool_runtime_prompt(
             '下一行写 原文：“检索返回的原文片段”。原文不得改写，文件名与页码不得猜测。\n'
             '- 工具返回 source_ref 时，保留文字引用标记 [[source:<source_ref>]]，原样复制；'
             '标记不能替代上述文件名、页码和原文。缺少原文写“资料未提及，需人工核实”，不作无依据判断。\n'
-            if not table_contract(version_meta) and {'search_skill_kb', 'read_skill_kb_section'}.intersection(_tool_names_from_schemas(tool_schemas)) else ''
+            if not table_contract(version_meta) and not _uses_patient_record_report(version_meta)
+            and {'search_skill_kb', 'read_skill_kb_section'}.intersection(_tool_names_from_schemas(tool_schemas)) else ''
         )
         return (
             f"{base_prompt}\n\n## 执行协议\n"
@@ -3841,6 +3853,9 @@ def run_tool_runtime_agent(
             raise DeepAgentError('structured_table_artifact_invalid',
                 partial_trace=_build_partial_trace(trace_steps, dispatch_ctx)) from exc
         artifacts = _persist_artifacts(run_id, output_dir, valid)
+        if not artifacts:
+            raise DeepAgentError('structured_table_artifact_missing',
+                partial_trace=_build_partial_trace(trace_steps, dispatch_ctx)) from exc
         receipt = build_persist_receipt(valid, artifacts)
         return floor_result, artifacts, receipt
 
@@ -5174,7 +5189,9 @@ def run_tool_runtime_agent(
 
                     try:
                         with loop_budget.activate():
-                            dispatch_result = (record_input.dispatch(tool_name, tool_args) if record_input is not None
+                            read_block = table_rows.before_read(tool_name, tool_args) if table_rows is not None else None
+                            dispatch_result = (ToolDispatchResult(read_block) if read_block else
+                                               record_input.dispatch(tool_name, tool_args) if record_input is not None
                                                else runtime_tool_set.dispatch(tool_name, tool_args))
                         tool_payload = dispatch_result.payload
                         if (tool_name == "read_file" and str(tool_args.get("path") or "") in original_paths
@@ -5262,6 +5279,7 @@ def run_tool_runtime_agent(
                             saved_rows=tool_payload['saved_rows']))
                     tool_result = json.dumps(model_payload, ensure_ascii=False)
                     if table_rows is not None:
+                        table_rows.registry = dispatch_ctx.knowledge_receipt_registry
                         table_rows.returned(tool_name, tool_payload)
                     if record_input is not None:
                         record_input.returned(tool_name, tool_payload, tool_args)
@@ -5963,6 +5981,9 @@ def run_tool_runtime_agent(
                 )
             valid_candidates = list(artifacts)
             artifacts = _persist_artifacts(run_id, output_dir, artifacts)
+            if table_contract(version_meta) and not artifacts:
+                raise DeepAgentError('structured_table_artifact_missing',
+                    partial_trace=_build_partial_trace(trace_steps, dispatch_ctx))
             persist_receipt = build_persist_receipt(
                 valid_candidates,
                 artifacts,

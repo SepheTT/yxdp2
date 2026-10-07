@@ -69,6 +69,10 @@ class OrganizeStepsBasisPG(unittest.TestCase):
                     self.assertTrue(search['results'][0]['source_ref'])
                     self.assertEqual(search['results'][0]['content'],texts[0])
                     return {'tool_calls':[_tool_call(reader.NAME, dict(document_name=TITLE, page_no=1, max_chars=width))]}
+                last = json.loads([m['content'] for m in messages if m['role']=='tool'][-1])
+                if tools and last.get('error') == 'table_submit_required':
+                    return {'tool_calls':[_tool_call('append_table_rows', dict(start_row=0,
+                        columns=['药品'], rows=[], no_entries_reason='合成旧格式测试：本批无新增行，最终JSON另行验证'))]}
                 reads = [json.loads(m['content']) for m in messages if m['role']=='tool' and 'reading_progress' in m['content']]
                 p = reads[-1]
                 self.assertTrue(p['ok'], p)
@@ -107,17 +111,17 @@ class OrganizeStepsBasisPG(unittest.TestCase):
     def test_36_page_loop_reaches_last_page(self):
         result, delivered, seen, sheets, _ = self.run_book()
         self.assertEqual([r['page_no'] for r in delivered],list(range(1,37)))
-        self.assertEqual(len(seen),38)
+        self.assertEqual(len(seen),74)
         self.assertTrue(result['output_object']['reading_progress'][0]['complete'])
         self.assertNotIn('tool_loop_max_steps_reached',result['warnings'])
 
     def test_legacy_step_cap_explicitly_exports_unread_range(self):
         result, delivered, seen, sheets, values = self.run_book(step_limit=10)
-        self.assertEqual([r['page_no'] for r in delivered],list(range(1,10)))
-        self.assertIn('未读完：第9页之后',result['output'])
-        self.assertEqual(result['output_object']['reading_progress'][0]['next_page_no'],10)
+        self.assertEqual([r['page_no'] for r in delivered],list(range(1,6)))
+        self.assertIn('未读完：第5页之后',result['output'])
+        self.assertEqual(result['output_object']['reading_progress'][0]['next_page_no'],6)
         self.assertIn('阅读范围',sheets)
-        self.assertIn('未读完：第9页之后',str(values))
+        self.assertIn('未读完：第5页之后',str(values))
 
     def test_input_cap_preserves_unread_range(self):
         result, delivered, _, sheets, values = self.run_book(input_limit=5000)
