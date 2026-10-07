@@ -171,7 +171,11 @@ class PatientCommonExitTests(TestCase):
             single=self.checked(draft,version)
             generic=submit_result({'output':'剂量不合理，未使用阿司匹林'},version=version,
                 original_input={'用药':'未使用阿司匹林'},run_id='generic')
-            self.assertEqual(single['trace']['evidence_floor']['needs_manual'],generic['trace']['evidence_floor']['needs_manual'])
+            # Patient issues require their contract's guideline verification;
+            # ordinary skills retain their record/source item requirements.
+            self.assertTrue(single['trace']['evidence_floor']['needs_manual'])
+            self.assertIn('basis_not_found', single['trace']['evidence_floor']['findings'][0]['gap_reasons'])
+            self.assertEqual(generic['trace']['evidence_floor']['needs_manual'], source_required)
             report=single['output_object']; single.update(run_id='r1')
             item=dict(item_index=0,encounter_id='e',version_id='v',child_run_id='r1',status='success')
             saved=dict(run_id='r1',status='success',output=single['output'],skill_version_id='',
