@@ -1,0 +1,26 @@
+{
+  "api_base": "http://127.0.0.1:8000",
+  "token_env": "PLATFORM_LIVE_TOKEN",
+  "pg_dsn_env": "PLATFORM_LIVE_PG_DSN",
+  "user_id": "替换为 token 对应用户 ID",
+  "timeout_seconds": 1800,
+  "retrieval_env": {
+    "EMBEDDING_API_BASE": "http://127.0.0.1:替换端口/v1",
+    "EMBEDDING_MODEL_NAME": "替换为现有真实 embedding 模型",
+    "QDRANT_URL": "http://127.0.0.1:6333"
+  },
+  "document_ids": ["已绑定文档 ID"],
+  "queries": [{"query": "设备甲 维护周期", "document_id": "已绑定文档 ID", "pages": [1]}],
+  "single_run": {"skill_id": "现有通用 skill ID", "skill_version_id": "已发布版本 ID", "input_text": "请调用工具核对设备甲的维护周期，给出结论和依据原文。"},
+  "table": {
+    "skill_id": "现有通用逐对象 workflow ID",
+    "skill_version_id": "已发布 workflow 版本 ID",
+    "file_id": "已上传表格 ID",
+    "expected_groups": [[2, 3], [4]],
+    "mapping": {
+      "mapping_version": "user-table-coordinates/v1", "sheet": "对象",
+      "header_rows": [1], "data_start_row": 2,
+      "column_mapping": {"对象编号": "A", "实体": "B", "属性": "C"}, "group_key_field": "对象编号"
+    }
+  }
+}
