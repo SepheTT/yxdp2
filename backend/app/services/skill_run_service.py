@@ -1155,7 +1155,12 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
         if conn is not None:
             conn.rollback()
         quota_error = find_quota_error(exc)
-        _update_run_failed(run_id, error_text=str(quota_error or exc)[:500], error_stage=QUOTA_CODE if quota_error else "execution")
+        failure = dict(error_text=str(quota_error or exc)[:500],
+            error_stage=QUOTA_CODE if quota_error else "execution")
+        partial_trace = getattr(exc, 'partial_trace', None)
+        if isinstance(partial_trace, dict):
+            failure['partial_trace'] = partial_trace
+        _update_run_failed(run_id, **failure)
         raise
 
 
@@ -1274,9 +1279,13 @@ def _update_run_failed(
     *,
     error_text: str = "stream_error",
     error_stage: str | None = None,
+    partial_trace: dict | None = None,
 ) -> None:
     try:
-        _update_run_success(run_id, {"status": "failed", "error": error_text, "error_stage": error_stage})
+        result = {"status": "failed", "error": error_text, "error_stage": error_stage}
+        if partial_trace is not None:
+            result['trace'] = partial_trace
+        _update_run_success(run_id, result)
     except Exception:
         logger.exception("Failed to update run %s to failed", run_id)
 

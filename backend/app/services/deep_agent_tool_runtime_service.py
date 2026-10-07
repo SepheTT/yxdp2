@@ -3716,6 +3716,8 @@ def run_tool_runtime_agent(
     )
     prewarmed_scan_bundle: dict[str, Any] | None = None
     dispatch_ctx: SandboxDispatchContext | None = None
+    table_rows = None
+    table_execution_active = False
 
     llm_kwargs: dict[str, Any] = {"max_tokens": _TOOL_RUNTIME_DEFAULT_MAX_TOKENS}
     if llm_config:
@@ -3745,6 +3747,48 @@ def run_tool_runtime_agent(
             )
         except Exception:
             logger.exception("tool runtime progress callback failed for run %s", run_id)
+
+    def close_table(output, reason=None):
+        # Qualification was performed row by row at append time. Preserve those
+        # decisions: sources read later cannot upgrade previously unsupported rows.
+        from app.services.common_result_exit_service import submit_result
+        progress = list(dispatch_ctx.kb_read_progress.values())
+        table_rows.registry = dispatch_ctx.knowledge_receipt_registry
+        table, floor = table_rows.finish(output, reason=reason, reading_progress=progress)
+        trace_steps.append(dict(tool='table_result_closeout', **table['completion']))
+        return submit_result(dict(output=json.dumps(table, ensure_ascii=False), output_object=table,
+            evidence_floor_active=True, warnings=([table['completion']['notice']] if table['completion']['notice'] else []),
+            trace=dict(evidence_floor=floor, reading_progress=progress)),
+            version=version_meta, original_input=original_input_records,
+            registry=dispatch_ctx.knowledge_receipt_registry, run_id=run_id)
+
+    def table_artifact(table):
+        from app.services.table_review_export_service import workbook_bytes
+        if not isinstance(table, dict) or 'rows' not in table:
+            raise DeepAgentError('structured_table_result_missing')
+        output_dir.mkdir(parents=True, exist_ok=True)
+        body = workbook_bytes(table)
+        (output_dir / '整理结果.xlsx').write_bytes(body)
+        return [dict(name='整理结果.xlsx', path='整理结果.xlsx', size_bytes=len(body),
+            mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')]
+
+    def interrupted_table(exc):
+        partial = getattr(exc, 'partial_trace', None) or {}
+        for step in partial.get('steps', []):
+            if step not in trace_steps:
+                trace_steps.append(step)
+        reason = 'tool_call_repeated' if str(exc).startswith('工具调用陷入循环:') else 'execution_interrupted'
+        trace_steps.append(dict(tool='table_execution_interrupted', reason=reason,
+            error=str(exc)[:500], error_type=type(exc).__name__, timestamp=utc_now_iso()))
+        floor_result = close_table('', reason)
+        candidates = table_artifact(floor_result['output_object'])
+        valid, rejected = _filter_invalid_output_artifacts(output_dir, candidates)
+        if rejected or not valid:
+            raise DeepAgentError('structured_table_artifact_invalid',
+                partial_trace=_build_partial_trace(trace_steps, dispatch_ctx)) from exc
+        artifacts = _persist_artifacts(run_id, output_dir, valid)
+        receipt = build_persist_receipt(valid, artifacts)
+        return floor_result, artifacts, receipt
 
     try:
         from app.services.general_task_service import _call_llm_with_tools
@@ -4276,6 +4320,7 @@ def run_tool_runtime_agent(
                     source="requested_target",
                 )
 
+            table_execution_active = table_rows is not None
             for round_idx in range(0 if patient_report_bound and not record_skill_loop else max_steps + 6):
                 if _general_run_cancel_requested(host_conn, run_id):
                     return _cancelled_result()
@@ -5396,6 +5441,7 @@ def run_tool_runtime_agent(
                         '' if closing.get('status') == 'failed' else output_text, bounded=True,
                         failure_reason=closing['audit'].get('failure'))
 
+            table_execution_active = False
             if patient_report_bound:
                 from app.services.patient_record_result_contract import validate_report
 
@@ -5417,14 +5463,7 @@ def run_tool_runtime_agent(
             # Their rendered prose deliberately omits internal receipt markers.
             floor_result = {"output": output_text, "warnings": []}
             if table_rows is not None:
-                table_rows.registry = dispatch_ctx.knowledge_receipt_registry
-                table, floor = table_rows.finish(output_text, reason=table_output_stop_reason,
-                    reading_progress=list(dispatch_ctx.kb_read_progress.values()))
-                floor_result.update(output=json.dumps(table, ensure_ascii=False), output_object=table,
-                    evidence_floor_active=True, trace=dict(evidence_floor=floor))
-                if table['completion']['notice']:
-                    floor_result['warnings'].append(table['completion']['notice'])
-                trace_steps.append(dict(tool='table_result_closeout', **table['completion']))
+                floor_result = close_table(output_text, table_output_stop_reason)
             if not patient_report_bound:
                 floor_result = submit_result(floor_result,
                     version=version_meta, original_input=original_input_records,
@@ -5836,14 +5875,7 @@ def run_tool_runtime_agent(
                             artifacts = session.collect_output_artifacts(str(output_dir))
 
         if table_contract(version_meta):
-            from app.services.table_review_export_service import workbook_bytes
-            table = floor_result.get('output_object')
-            if not isinstance(table, dict) or 'rows' not in table:
-                raise DeepAgentError('structured_table_result_missing')
-            output_dir.mkdir(parents=True, exist_ok=True)
-            body = workbook_bytes(table)
-            (output_dir / '整理结果.xlsx').write_bytes(body)
-            artifacts = [dict(name='整理结果.xlsx', path='整理结果.xlsx', size_bytes=len(body), mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')]
+            artifacts = table_artifact(floor_result.get('output_object'))
         if artifacts:
             artifacts, rejected_artifacts = _filter_invalid_output_artifacts(output_dir, artifacts)
             for rejected in rejected_artifacts:
@@ -5891,23 +5923,31 @@ def run_tool_runtime_agent(
                     },
                 )
 
-    except DeepAgentError as exc:
-        if record_input is not None:
-            trace_steps.extend(s for s in record_input.steps if s not in trace_steps)
-        _attach_runtime_snapshots_to_error(exc, dispatch_ctx, trace_steps)
-        raise
     except Exception as exc:
-        if record_input is not None:
-            trace_steps.extend(s for s in record_input.steps if s not in trace_steps)
-        if find_quota_error(exc):
-            quota = find_quota_error(exc)
-            quota.partial_trace = _build_partial_trace(trace_steps, dispatch_ctx)
-            raise quota
-        logger.exception("Tool runtime execution failed for run %s", run_id)
-        raise DeepAgentError(
-            f"tool runtime failed: {exc}",
-            partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
-        ) from exc
+        from app.services.general_task_service import GeneralRunCancelled
+        if (table_execution_active and dispatch_ctx is not None
+                and not isinstance(exc, GeneralRunCancelled)
+                and not (isinstance(exc, ValueError) and str(exc) == 'CANCELLED')):
+            # Only execution interruptions are recoverable. Export, persistence,
+            # and completion-gate failures must still fail closed.
+            floor_result, artifacts, persist_receipt = interrupted_table(exc)
+            output_text = floor_result['output']
+            warnings.extend(floor_result['warnings'])
+        else:
+            if record_input is not None:
+                trace_steps.extend(s for s in record_input.steps if s not in trace_steps)
+            if isinstance(exc, DeepAgentError):
+                _attach_runtime_snapshots_to_error(exc, dispatch_ctx, trace_steps)
+                raise
+            if find_quota_error(exc):
+                quota = find_quota_error(exc)
+                quota.partial_trace = _build_partial_trace(trace_steps, dispatch_ctx)
+                raise quota
+            logger.exception("Tool runtime execution failed for run %s", run_id)
+            raise DeepAgentError(
+                f"tool runtime failed: {exc}",
+                partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
+            ) from exc
     finally:
         cleanup_staged_dir(run_id)
 
