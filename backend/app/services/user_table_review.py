@@ -224,7 +224,7 @@ def validate_result(obj, result, *, registry, run_id, deliveries, evidence_versi
         from app.services.table_finding_evidence import record_basis
         from app.services.evidence_floor_service import evidence_config
         source_basis = list(basis)
-        basis.extend(record_basis(obj, raw['reason']))
+        basis.extend(record_basis(obj, raw['reason'], rejected=rejected))
         config = evidence_config(evidence_version)
         source_only = any(e['require'] == 'source_text' and (e['item'] in raw['reason']
             or e['item'] == raw.get('check_label')
@@ -367,7 +367,7 @@ def extract_child_result(obj, text, child, fmt):
     findings = []
     for section, own_verdict, label in sections:
         basis, local_rejected = _child_basis(section, sources, child['run_id'])
-        basis.extend(record_basis(obj, section))
+        basis.extend(record_basis(obj, section, rejected=local_rejected))
         finding_verdict = own_verdict or verdict
         finding_gaps = list(gaps)
         if finding_verdict == '不合理' and not basis: finding_gaps.append('basis_missing')

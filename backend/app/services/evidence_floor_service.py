@@ -12,7 +12,7 @@ from typing import Any
 
 from app.services.table_finding_evidence import child_basis, record_basis
 
-DEFAULT_CONCLUSION_TERMS = ('不合理', '有问题', '不符合', '禁用', '不推荐')
+DEFAULT_CONCLUSION_TERMS = ('不合理', '有问题', '不符合', '禁用', '不推荐', '不适用', '范围外', '超出审核范围')
 REASONS = {
     'basis_missing': '这条判断没有可核对的资料原文或审核对象原文。',
     'source_text_required': '这个检查项必须有资料原文；审核对象原文不能替代。',
@@ -92,7 +92,8 @@ def original_records(value: Any) -> dict:
             parsed = None
         if isinstance(parsed, (dict, list)):
             return original_records(parsed)
-        rows = []
+        rows, passages = [], []
+        nested_input = False
         for index, line in enumerate(value.splitlines(), 1):
             if not line.strip():
                 continue
@@ -102,16 +103,26 @@ def original_records(value: Any) -> dict:
             if sep and content.strip().startswith(('{', '[')):
                 nested = original_records(content.strip())
                 rows.extend(nested['rows'])
+                passages.extend(nested.get('passages', []))
+                nested_input = True
             else:
                 rows.append({'row': index, 'fields': {label.strip() if sep else '原文': content.strip() if sep else line}})
-        return {'rows': rows}
+        # Plain text is this run's original passage, including line breaks and
+        # field labels. Embedded structured objects retain separate scopes.
+        return {'rows': rows, 'passages': passages if nested_input else [value]}
     if isinstance(value, dict) and isinstance(value.get('rows'), list):
-        return {'rows': [deepcopy(r) for r in value['rows'] if isinstance(r, dict)
-                         and isinstance(r.get('fields'), dict) and isinstance(r.get('row'), int)]}
-    rows = []
+        rows = [deepcopy(r) for r in value['rows'] if isinstance(r, dict)
+                and isinstance(r.get('fields'), dict) and isinstance(r.get('row'), int)]
+        passages = value.get('passages')
+        if not isinstance(passages, list):
+            passages = ['\n'.join('，'.join(f'{k}：{v}' for k, v in r['fields'].items()) for r in rows)]
+        return {'rows': rows, 'passages': [p for p in passages if isinstance(p, str)]}
+    rows, passages = [], []
     def walk(obj, path=''):
         if isinstance(obj, dict) and isinstance(obj.get('rows'), list):
-            rows.extend(original_records(obj)['rows'])
+            original = original_records(obj)
+            rows.extend(original['rows'])
+            passages.extend(original['passages'])
             return
         if isinstance(obj, dict):
             fields = {str(k): str(v) for k, v in obj.items() if isinstance(v, (str, int, float)) and not isinstance(v, bool)}
@@ -130,7 +141,7 @@ def original_records(value: Any) -> dict:
             for v in obj:
                 walk(v, path)
     walk(value)
-    return {'rows': rows}
+    return {'rows': rows, 'passages': passages}
 
 
 def delivered_sources(registry, refs=None) -> list[dict]:
@@ -189,10 +200,10 @@ def _sections(text, config):
         is_heading = bool(re.match(r'^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]|[-*]\s)\s*', clean))
         # Bullet fields belong to the same item; its reason and citation must
         # stay together. A numbered check still starts a separate evidence unit.
-        if re.match(r'^\s*[-*]\s*(?:理由(?:/依据)?|依据(?:原文)?|引用原文|原文|审核对象原文)\s*[:：]', clean):
+        if re.match(r'^\s*[-*]\s*(?:理由(?:/依据)?|依据(?:原文)?|引用原文|原文|审核对象原文|检查项|说明)\s*[:：]', clean):
             is_heading = False
         # Quote/source lines are not conclusions, even when quoting a term.
-        is_basis = bool(re.match(r'^\s*(?:[-*]\s*)?(?:依据原文|引用原文|原文)\s*[:：]', clean))
+        is_basis = bool(re.match(r'^\s*(?:[-*]\s*)?(?:依据(?:原文)?|引用原文|原文|审核对象原文|理由(?:/依据)?|检查项|说明)\s*[:：]', clean))
         if is_heading or (judgement(clean) and not is_basis):
             # Distinct judgement sentences on one line remain distinct checks.
             pieces = list(re.finditer(r'[^。；;\n]+[。；;]?', line))
@@ -231,7 +242,7 @@ def qualify_basis(section, *, config, record, source_basis, rejected=()):
 
 def _check(section, *, config, records, sources, run_id, rejected_claims=()):
     source_basis, rejected = child_basis(section, sources, run_id)
-    record = record_basis(records, section)
+    record = record_basis(records, section, rejected=rejected)
     rejected.extend(rejected_claims)
     requirement, gaps = qualify_basis(section, config=config, record=record, source_basis=source_basis, rejected=rejected)
     display = re.sub(r'\[\[source:[^\]]+\]\]', '', section)
