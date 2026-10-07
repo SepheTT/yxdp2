@@ -14,6 +14,13 @@ from app.services.evidence_floor_service import (
 )
 
 RULE_CHANGE = '平台底线规则变化：缺少本次已核对依据的判断改为需人工。'
+PATIENT_REASONS = {
+    **REASONS,
+    'basis_unverified': '指南依据未通过病历报告合同核对，需人工核实。',
+    'basis_not_found': '本次未找到可核对的指南依据，需人工核实。',
+    'record_evidence_partial': '病历事实部分未完整核对，需人工核实。',
+    'record_evidence_unverified': '病历事实未通过原文核对，需人工核实。',
+}
 
 
 def terminal_status(result, *, cancel_requested=False):
@@ -83,14 +90,19 @@ def _patient_floor(result, version):
         records = [r for fid in issue.get('fact_ids', []) if fid in facts
             and facts[fid].get('record_evidence_status') == 'verified' for r in facts[fid].get('record_refs', [])]
         sources = issue.get('basis_refs', []) if issue.get('basis_status') == 'source_verified' else []
-        rejected = (['source_identity_or_prose_rejected'] if
-            issue.get('record_evidence_status') != 'verified' or issue.get('basis_status') == 'unverified' else [])
-        requirement, gaps = qualify_basis(text, config=config, record=records,
-            source_basis=sources, rejected=rejected)
+        # validate_report already checked delivery, identity and literal excerpts.
+        # Adopt its two independent decisions; a partial record is not a rejected
+        # guideline citation, and report prose must not be matched a second time.
+        gaps = []
+        if issue.get('basis_status') != 'source_verified':
+            gaps.append('basis_not_found' if issue.get('basis_status') == 'not_found' else 'basis_unverified')
+        if issue.get('record_evidence_status') != 'verified':
+            gaps.append('record_evidence_partial' if issue.get('record_evidence_status') == 'partial'
+                        else 'record_evidence_unverified')
         finding = dict(conclusion=issue.get('problem', ''), reason=text,
-            verdict='需人工' if gaps else '已核对依据', require=requirement,
+            verdict='需人工' if gaps else '已核对依据', require='source_text',
             basis=[*({'kind': 'kb', **r} for r in sources), *({'kind': 'record', **r} for r in records)],
-            gap_reasons=gaps, review_reasons=[REASONS[g] for g in gaps], rejected_citations=[])
+            gap_reasons=gaps, review_reasons=[PATIENT_REASONS[g] for g in gaps], rejected_citations=[])
         findings.append(finding)
         issue['evidence_floor_verdict'] = finding['verdict']
         issue['evidence_floor_reasons'] = finding['review_reasons']
@@ -102,19 +114,16 @@ def _patient_floor(result, version):
             records = [r for fid in row.get('fact_ids', []) if fid in facts
                 and facts[fid].get('record_evidence_status') == 'verified' for r in facts[fid].get('record_refs', [])]
             sources = row.get('basis_refs', []) if row.get('basis_status') == 'source_verified' else []
-            rejected = (['source_identity_or_prose_rejected'] if
-                row.get('record_evidence_status') != 'verified' or row.get('basis_status') == 'unverified' else [])
             text = str(row.get('reason') or '')
-            requirement, gaps = qualify_basis(text, config=config, record=records,
-                source_basis=sources, rejected=rejected)
-            finding = dict(conclusion=row.get('verdict'), reason=text,
-                derived_from='patient_record_ledger', entry_id=row['entry_id'],
-                verdict='需人工' if gaps else '已核对依据', require=requirement,
-                basis=[*({'kind':'kb', **r} for r in sources), *({'kind':'record', **r} for r in records)],
-                gap_reasons=gaps, review_reasons=[REASONS[g] for g in gaps], rejected_citations=[])
-            findings.append(finding)
-            row['evidence_floor_verdict'] = finding['verdict']
-            row['evidence_floor_reasons'] = finding['review_reasons']
+            _, gaps = qualify_basis(text, config=config, record=records, source_basis=sources)
+            if row.get('record_evidence_status') != 'verified':
+                gaps.append('record_evidence_unverified')
+            if row.get('basis_status') == 'unverified':
+                gaps.append('basis_unverified')
+            # Keep the existing completion gate, but ledger states are coverage
+            # metadata, not additional clinical judgements in floor.findings.
+            row['evidence_floor_verdict'] = '需人工' if gaps else '已核对依据'
+            row['evidence_floor_reasons'] = [PATIENT_REASONS[g] for g in gaps]
             if gaps:
                 downgraded.add(row['entry_id'])
                 row.update(verdict='not_checked', reason='本次已交付依据不足，需人工核对：' + text)
