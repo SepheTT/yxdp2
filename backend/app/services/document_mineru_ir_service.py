@@ -1169,8 +1169,11 @@ def promote_captioned_td_header_rows(
         starting_cells = [
             cell for cell in active_cells if int(cell.get("row_index") or 0) == header_row
         ]
+        # An empty corner under a named first-row column is a positional
+        # placeholder, not a missing column. All non-corner headers stay named.
         if covered_columns != full_columns or any(
-            not _normalize_text(cell.get("text")) for cell in starting_cells
+            not _normalize_text(cell.get("text")) and int(cell.get("column_index") or 0) != 1
+            for cell in starting_cells
         ):
             return []
 
@@ -1975,6 +1978,71 @@ def _block_locator(page_no: int | None, order_index: Any, bbox: Any) -> str:
     return ";".join(parts)
 
 
+def _running_margin_keys(structured_content):
+    """Use repeated margin text, including parser-mislabelled titles."""
+    pages_by_text = {}
+    for page in structured_content.get('pages') or []:
+        for item in page.get('items') or []:
+            content = item.get('content') or {}
+            box = _valid_normalized_bbox(item.get('bbox'))
+            text = content.get('text') if isinstance(content, dict) else ''
+            if text and box and (box[3] <= 50 or box[1] >= 950):
+                pages_by_text.setdefault(_semantic_text_key(text), set()).add(page.get('page_idx'))
+    return {key for key, pages in pages_by_text.items() if len(pages) >= 2}
+
+
+def _is_running_caption(text, margin_keys):
+    return (_semantic_text_key(text) in margin_keys or bool(re.match(
+        r'(?is)^(?:This label may not be the latest approved by FDA\..*|'
+        r'For current labeling information,.*|Reference ID\s*:\s*\d+)$', text.strip())))
+
+
+def _table_caption(item, structured_content, margin_keys):
+    content = item.get('content') or {}
+    raw = _string_list(content.get('caption'))
+    clean = [text for text in raw if not _is_running_caption(text, margin_keys)]
+    if clean:
+        return clean, False
+    # A separate numbered caption must be physically adjacent to this table.
+    box = _valid_normalized_bbox(item.get('bbox'))
+    candidates = []
+    if box:
+        for page in structured_content.get('pages') or []:
+            if page.get('page_idx') != item.get('page_idx'):
+                continue
+            for block in page.get('items') or []:
+                c = block.get('content') or {}
+                text = c.get('text', '') if isinstance(c, dict) else ''
+                b = _valid_normalized_bbox(block.get('bbox'))
+                if (not b or not re.match(r'(?i)^(?:table\s*\d+|表\s*\d+)', text.strip())
+                        or _is_running_caption(text, margin_keys)):
+                    continue
+                gap = box[1] - b[3] if b[3] <= box[1] else b[1] - box[3] if b[1] >= box[3] else -1
+                if 0 <= gap <= 60 and b[0] < box[2] and b[2] > box[0]:
+                    candidates.append((gap, text))
+    return ([min(candidates)[1]] if candidates else []), bool(raw)
+
+
+def _restore_continuation_captions(fragments):
+    previous = None
+    for fragment in sorted(fragments, key=lambda f: (f.get('page_no') or 0, f['order_index'])):
+        box = _valid_normalized_bbox(fragment.get('bbox'))
+        old_box = _valid_normalized_bbox(previous.get('bbox')) if previous else None
+        if (previous and not fragment['caption'] and fragment.get('discarded_running_caption')
+                and previous['caption'] and fragment['page_no'] == previous['page_no'] + 1
+                and box and old_box and box[1] <= 100 and old_box[3] >= 900):
+            headers = [c for c in previous['cells'] if c.get('is_header')]
+            depth = max((c['row_index'] for c in headers), default=0)
+            current = [c for c in fragment['cells'] if c['row_index'] <= depth]
+            signature = lambda cells: sorted((c['row_index'], c['column_index'], c.get('rowspan', 1),
+                c.get('colspan', 1), _semantic_text_key(c.get('text'))) for c in cells)
+            if headers and signature(headers) == signature(current):
+                fragment['caption'] = list(previous['caption'])
+                fragment['table_type'] = 'continuation'
+                promote_captioned_td_header_rows(fragment['cells'], fragment['caption'])
+        previous = fragment
+
+
 def normalize_mineru_structured_content(
     *,
     manifest: dict[str, Any],
@@ -1987,6 +2055,7 @@ def normalize_mineru_structured_content(
         return [], []
     fragments: list[dict[str, Any]] = []
     page_anchors = page_item_order_map(structured_content)
+    margin_keys = _running_margin_keys(structured_content)
     for order_index, item in enumerate(structured_content.get("tables") or [], start=1):
         if not isinstance(item, dict):
             continue
@@ -1996,7 +2065,8 @@ def normalize_mineru_structured_content(
         parsed_cells = parse_html_table_cells(html) or parse_markdown_table_cells(markdown)
         page_idx = item.get("page_idx")
         page_no = int(page_idx) + 1 if isinstance(page_idx, int) and page_idx >= 0 else None
-        caption = _string_list(content.get("caption"))
+        item_order = item.get("order_index") if type(item.get("order_index")) is int else order_index
+        caption, discarded = _table_caption(item, structured_content, margin_keys)
         footnote = _string_list(content.get("footnote"))
         if html:
             promote_captioned_td_header_rows(parsed_cells, caption)
@@ -2013,17 +2083,18 @@ def normalize_mineru_structured_content(
                 "source_item_id": item.get("item_id"),
                 "page_no": page_no,
                 "page_idx_source": item.get("page_idx_source") or "unknown",
-                "order_index": int(item.get("order_index") or order_index),
+                "order_index": item_order,
                 # D4 rule 2: the table's in-page position is the page item's own
                 # anchor, never "the Nth table of the document".
                 "page_order_index": page_anchors.get(
                     (int(page_idx), str(item.get("item_id") or ""))
                     if isinstance(page_idx, int) and item.get("item_id")
                     else (-1, ""),
-                    int(item.get("order_index") or order_index),
+                    item_order,
                 ),
                 "bbox": item.get("bbox"),
                 "caption": caption,
+                "discarded_running_caption": discarded,
                 "footnote": footnote,
                 "image_source": str(content.get("image_source") or ""),
                 "table_type": str(content.get("table_type") or ""),
@@ -2035,6 +2106,7 @@ def normalize_mineru_structured_content(
                 "needs_human_review": not parsed_cells or page_no is None or item.get("bbox") is None,
             }
         )
+    _restore_continuation_captions(fragments)
     return _merge_table_fragments(manifest, fragments)
 
 

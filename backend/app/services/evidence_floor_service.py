@@ -17,6 +17,8 @@ REASONS = {
     'basis_missing': '这条判断没有可核对的资料原文或审核对象原文。',
     'source_text_required': '这个检查项必须有资料原文；审核对象原文不能替代。',
     'citation_rejected': '引用的资料、页码或原文未在本次运行真实返回，需人工核实。',
+    'item_manual': '逐项结果包含需人工核实或已降级判断。',
+    'summary_inconsistent': '平台按逐项结果改写总体结论，避免总体合理掩盖逐项问题。',
     'summary_unsupported': '下面没有一条已核对依据的判断。',
     'answer_source_missing': '答案没有给出可核对的资料原文。',
 }
@@ -147,9 +149,23 @@ def _terms(config):
     return tuple(dict.fromkeys((*DEFAULT_CONCLUSION_TERMS, *config.get('conclusion_terms', []), *fmt.get('values', []))))
 
 
+def business_verdict(text):
+    clean = re.sub(r'\*\*|__|`', '', str(text or ''))
+    clean = re.sub(r'《[^》]*》', '', clean)
+    clean = re.sub(r'(?:未发现|未见|不存在|并非|不是|不据此判|不判)\s*不合理', '', clean)
+    clean = re.sub(r'(?:无|不)需人工(?:核实|核对|复核)?', '', clean)
+    if '需人工' in clean:
+        return '需人工'
+    if re.search(r'(?:^|[:：]|结论为|判定为|判为|故判)\s*不合理', clean):
+        return '不合理'
+    return None
+
+
 def _judgement(text, config):
     clean = re.sub(r'\*\*|__|`', '', text)
     clean = re.sub(r'《[^》]*》', '', clean)
+    if SUMMARY_LINE.match(clean) or re.search(r'结论\s*[:：]\s*合理', clean):
+        return True
     for term in _terms(config):
         # Explicitly negated judgements do not become negative findings merely
         # because they contain a default keyword. No domain inference here.
@@ -163,18 +179,25 @@ def _sections(text, config):
     # A numbered heading always starts a new check, including a neutral one:
     # its citations may never support the previous negative check.
     lines = text.splitlines(keepends=True)
+    has_summary = any(SUMMARY_LINE.match(re.sub(r'\*\*|__|`', '', line)) for line in lines)
+    def judgement(value):
+        return _judgement(value, config) or (has_summary and business_verdict(value) == '需人工')
     starts = []
     offset = 0
     for line in lines:
         clean = re.sub(r'\*\*|__|`', '', line)
         is_heading = bool(re.match(r'^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]|[-*]\s)\s*', clean))
+        # Bullet fields belong to the same item; its reason and citation must
+        # stay together. A numbered check still starts a separate evidence unit.
+        if re.match(r'^\s*[-*]\s*(?:理由(?:/依据)?|依据(?:原文)?|引用原文|原文|审核对象原文)\s*[:：]', clean):
+            is_heading = False
         # Quote/source lines are not conclusions, even when quoting a term.
-        is_basis = bool(re.match(r'^\s*(?:依据原文|引用原文|原文)\s*[:：]', clean))
-        if is_heading or (_judgement(clean, config) and not is_basis):
+        is_basis = bool(re.match(r'^\s*(?:[-*]\s*)?(?:依据原文|引用原文|原文)\s*[:：]', clean))
+        if is_heading or (judgement(clean) and not is_basis):
             # Distinct judgement sentences on one line remain distinct checks.
             pieces = list(re.finditer(r'[^。；;\n]+[。；;]?', line))
             for p in pieces:
-                if _judgement(p.group(), config) and not is_basis:
+                if judgement(p.group()) and not is_basis:
                     starts.append(offset + p.start())
             if is_heading and not any(offset <= s < offset + len(line) for s in starts):
                 starts.append(offset)
@@ -183,7 +206,7 @@ def _sections(text, config):
     for index, start in enumerate(starts):
         end = starts[index+1] if index+1 < len(starts) else len(text)
         section = text[start:end].strip()
-        if _judgement(section.splitlines()[0], config):
+        if judgement(section.splitlines()[0]):
             yield start, end, section
 
 
@@ -193,6 +216,10 @@ def qualify_basis(section, *, config, record, source_basis, rejected=()):
                       or any(e['item'].strip() == b.get('column_name') for b in record))
                       for e in config.get('evidence_requirements', []))
     gaps = []
+    visible = '\n'.join(line for line in section.splitlines()
+                        if not re.match(r'^\s*(?:[-*]\s*)?(?:依据|引用|原文)', line))
+    if business_verdict(visible) == '需人工':
+        gaps.append('item_manual')
     if rejected:
         gaps.append('citation_rejected')
     if source_only and not source_basis:
@@ -266,14 +293,22 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
         if finding['gap_reasons']:
             patches.append((start, end, '【需人工】' + section + '\n原因：' + ' '.join(finding['review_reasons']) + '\n'))
     supported = any(not f['gap_reasons'] for f in findings)
+    manual = any(f['verdict'] == '需人工' for f in findings)
+    negative = any(business_verdict(f['conclusion']) == '不合理' and not f['gap_reasons'] for f in findings)
     for start, end, section in summaries:
         line = section.splitlines()[0]
-        gaps = [] if supported else ['summary_unsupported']
-        findings.insert(0, dict(conclusion=line, reason=line, verdict='需人工' if gaps else '已核对依据',
+        derived = '需人工' if manual or not supported else '不合理' if negative else None
+        gaps = ['summary_unsupported'] if not supported else ['item_manual'] if manual else []
+        clean_line = re.sub(r'\*\*|__|`', '', line)
+        rewritten = line
+        if derived and re.search(r'[:：]\s*合理(?:[（(].*)?\s*$', clean_line):
+            rewritten = re.sub(r'([:：])\s*.*$', r'\1' + derived + '（' + REASONS['summary_inconsistent'] + '）', clean_line)
+            patches.append((start, start + len(line), rewritten))
+        elif gaps:
+            patches.append((start, start + len(line), '【需人工】' + line + '（原因：' + REASONS[gaps[0]] + '）'))
+        findings.insert(0, dict(conclusion=rewritten, reason=rewritten, verdict='需人工' if gaps else '已核对依据',
             require='derived', basis=[], gap_reasons=gaps, review_reasons=[REASONS[g] for g in gaps],
-            rejected_citations=[], derived_from='item_judgements'))
-        if gaps:
-            patches.append((start, start + len(line), '【需人工】' + line + '（原因：' + REASONS['summary_unsupported'] + '）'))
+            rejected_citations=[], derived_from='item_judgements', business_verdict=derived))
     # Keep finding-local record/source semantics (including table sub-runs).
     # This closes the empty-findings hole for evidence-bound text answers only.
     if source_required is None:
@@ -338,8 +373,27 @@ def audit_structured_floor(value, *, version=None, records=None, sources=(), run
                 audits.extend(a['findings'])
                 return a['output']
             return obj
+        summary_keys = [k for k, v in obj.items() if isinstance(v, str) and
+                        (k in ('总体结论', '综合结论', 'overall_verdict', 'summary') or
+                         k in ('verdict', 'conclusion') and isinstance(obj.get('findings'), list))]
+        if summary_keys and isinstance(obj.get('findings'), list):
+            before = len(audits)
+            safe = {k: deepcopy(v) if k in summary_keys else walk(v) for k, v in obj.items()}
+            local = audits[before:]
+            manual = any(f['verdict'] == '需人工' for f in local)
+            negative = any(business_verdict(f['reason']) == '不合理' and not f['gap_reasons'] for f in local)
+            derived = '需人工' if manual or not local else '不合理' if negative else None
+            for key in summary_keys:
+                if derived and re.fullmatch(r'(?:总体结论\s*[:：]\s*)?合理(?:[（(].*)?', obj[key]):
+                    safe[key] = derived
+                    audits.append(dict(conclusion=key+'：'+derived, reason=REASONS['summary_inconsistent'],
+                        verdict='需人工' if derived == '需人工' else '已核对依据', require='derived', basis=[],
+                        gap_reasons=['item_manual'] if derived == '需人工' else [],
+                        review_reasons=[REASONS['summary_inconsistent']], rejected_citations=[], derived_from='item_judgements'))
+            return safe
         direct = {k: v for k, v in obj.items() if isinstance(v, str)}
-        judgement_keys = [k for k, v in direct.items() if _judgement(v, config)
+        judgement_keys = [k for k, v in direct.items() if (_judgement(v, config) or
+                          k in ('verdict', 'conclusion', '结论') and v.strip() in ('合理', '不合理', '需人工'))
                           and k not in ('quote', 'excerpt', 'source_ref', 'document_name')]
         if not judgement_keys:
             return {k: walk(v) for k, v in obj.items()}

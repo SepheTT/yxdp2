@@ -398,8 +398,11 @@ def _extract_child_floor(obj, text, child, fmt):
             or not isinstance(floor.get('findings'), list) or not floor['findings']
             or not isinstance(floor.get('needs_manual'), bool)):
         raise ValueError('child_evidence_floor_invalid')
-    original = floor.get('original_output') or str(text or '')
+    original = str(text or '')
+    if not re.search(re.escape(fmt['conclusion_label']) + r'\s*[:：]', original):
+        original = floor.get('original_output') or original
     clean = re.sub(r'\*\*|__|`', '', original)
+    clean = re.sub(r'(?m)^(\s*)【需人工】', r'\1', clean)
     values = re.findall(r'^\s*(?:#{1,6}\s*)?' + re.escape(fmt['conclusion_label'])
                        + r'\s*[:：]\s*(.*?)\s*$', clean, re.M)
     mapped = [_map_child_verdict(value, fmt) for value in values]
@@ -432,12 +435,17 @@ def _extract_child_floor(obj, text, child, fmt):
             if basis not in finding['basis']: finding['basis'].append(basis)
         findings.append(finding)
     summaries = [f for f in findings if f.get('derived_from') == 'item_judgements']
-    # A qualified child summary is itself a persisted floor decision. Partial
-    # manual checks stay manual without overriding its supported conclusion.
+    # Derive the object verdict from every child finding, including historical
+    # floors whose summary predates the host consistency rule.
+    from app.services.evidence_floor_service import business_verdict
     verdict = overall
-    if object_gaps or any(f['verdict'] == '需人工' for f in summaries):
+    if object_gaps:
         verdict = '需人工'
-    elif not summaries and floor['needs_manual']:
+    elif any(f['verdict'] == '不合理' for f in findings if f.get('derived_from') != 'item_judgements'):
+        verdict = '不合理'
+    elif (floor['needs_manual'] or business_verdict('\n'.join(line for line in original.splitlines()
+            if not re.match(r'^\s*(?:[-*]\s*)?(?:依据|引用|原文)', line))) == '需人工'
+            or any(f['verdict'] == '需人工' or business_verdict(f['reason']) == '需人工' for f in findings)):
         verdict = '需人工'
     return dict(verdict=verdict, findings=findings, item_key=obj['item_key'],
                 child_run_id=child['run_id'], child_output=str(text or ''),

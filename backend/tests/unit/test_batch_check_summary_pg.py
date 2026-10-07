@@ -106,11 +106,11 @@ class BatchSummaryPG(unittest.TestCase):
             self.assertEqual(excel['逐份汇总']['E4'].value, '未完成检查')
             self.assertEqual(excel['逐份汇总']['J4'].value, 16)
 
-    def test_missing_kb_warning_excludes_only_exact_fixed_wrapper_and_publish_requires_admin(self):
+    def test_missing_kb_warning_checks_reviewers_and_publish_requires_admin(self):
         from app.services import skill_service as skills
         from app.services.general_workflow_v2_studio_projection import build_workflow_v2_publish_readiness
         with self.connection() as conn:
-            self.assertFalse(skills._should_warn_missing_kb_bindings(self.skill, self.wrapper, conn=conn))
+            self.assertTrue(skills._should_warn_missing_kb_bindings(self.skill, self.wrapper, conn=conn))
             changed = copy.deepcopy(self.definition)
             changed['nodes'][1]['config']['max_concurrency'] = 2
             self.assertTrue(skills._should_warn_missing_kb_bindings(self.skill,
