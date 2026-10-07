@@ -1847,11 +1847,19 @@ def _build_tool_runtime_prompt(
             "- 本轮仅使用列出的工具，完成后直接给出最终回复；不得声称已完成不可用的文件交付。\n"
         )
         from app.services.general_task_service import _SOURCE_JUDGMENT_PROMPT
+        text_citation_rule = (
+            '- 每个判断必须附本次检索实际返回的出处和原文，格式：依据：《文件名》第N页；'
+            '下一行写 原文：“检索返回的原文片段”。原文不得改写，文件名与页码不得猜测。\n'
+            '- 工具返回 source_ref 时，保留文字引用标记 [[source:<source_ref>]]，原样复制；'
+            '标记不能替代上述文件名、页码和原文。缺少原文写“资料未提及，需人工核实”，不作无依据判断。\n'
+            if 'search_skill_kb' in _tool_names_from_schemas(tool_schemas) else ''
+        )
         return (
             f"{base_prompt}\n\n## 执行协议\n"
             f"- 你可用的工具：{_format_tool_names(tool_schemas) or '无'}。\n"
             "- 需要检索时使用可用的 function/tool calls；所有必要步骤完成后输出最终自然语言答复。\n"
             f"{delivery_rule}{internal_error_rule}"
+            f"{text_citation_rule}"
             f"{_build_case_context_contract_prompt(tool_schemas)}"
             f"{_build_task_tools_prompt(tool_schemas)}"
             f"{_build_orchestration_tools_prompt(tool_schemas)}"
@@ -5354,7 +5362,10 @@ def run_tool_runtime_agent(
             if not patient_report_bound:
                 floor_result = submit_result(floor_result,
                     version=version_meta, original_input=original_input_records,
-                    registry=dispatch_ctx.knowledge_receipt_registry, run_id=run_id)
+                    registry=dispatch_ctx.knowledge_receipt_registry, run_id=run_id,
+                    source_required=(False if _is_default_agent_chat_substrate(version_meta) or sandbox_available
+                        else True if bound_files or 'search_skill_kb' in _tool_names_from_schemas(tool_schemas)
+                        else None))
             output_text = floor_result["output"]
             warnings.extend(floor_result["warnings"])
             if not patient_report_bound and _is_default_agent_chat_substrate(version_meta):
