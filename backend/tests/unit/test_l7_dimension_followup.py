@@ -122,7 +122,7 @@ class DimensionFollowupTests(unittest.TestCase):
 
 
 class MedicationLookupTests(unittest.TestCase):
-    def test_real_tool_executor_allows_host_lookups_but_keeps_model_three_call_cap(self):
+    def test_real_tool_executor_allows_host_lookups_and_model_searches_within_native_budget(self):
         from types import SimpleNamespace
         from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
         from tests.unit.test_search_skill_kb_tool_builder import _gateway_bundle, _run_context
@@ -137,8 +137,8 @@ class MedicationLookupTests(unittest.TestCase):
                 self.assertTrue(all(execute(dict(query=f'drug{i}')).payload['ok'] for i in range(21)))
             finally: lookup.HOST_MEDICATION_LOOKUP.reset(token)
             results=[execute(dict(query='model')).payload for _ in range(4)]
-            self.assertEqual(search.call_count,24)
-            self.assertEqual(results[-1]['error_code'],'search_limit_reached')
+            self.assertEqual(search.call_count,25)
+            self.assertTrue(all(result['ok'] for result in results))
 
     def packets(self,count=21,chars=150):
         return [dict(tool='search_skill_kb',entry_ids=[f'm{i}'],elapsed_seconds=0,

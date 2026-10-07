@@ -37,7 +37,6 @@ SEARCH_SKILL_KB_SCHEMA: dict[str, Any] = {
     },
 }
 
-_MAX_SEARCHES_PER_RUN = 3
 _DEFAULT_AGENT_PROVIDER_RECALL_BUDGET = 90
 _DEFAULT_AGENT_CANDIDATE_POOL_LIMIT = 18
 _DEFAULT_AGENT_RERANK_LIMIT = 10
@@ -194,7 +193,7 @@ def build_search_skill_kb_runtime_tool(
             persisted_ordinal = int(persisted_ordinal) if persisted_ordinal is not None else None
         except (TypeError, ValueError):
             persisted_ordinal = None
-        max_searches = 1 if dual_layer_scope is not None else _MAX_SEARCHES_PER_RUN
+        max_searches = 1  # Default Agent only; skills use the native loop budget.
         from app.services.material_blocks.medication_lookup import HOST_MEDICATION_LOOKUP
         host_lookup = HOST_MEDICATION_LOOKUP.get() and dual_layer_scope is None
         limit_reached = (
@@ -202,7 +201,7 @@ def build_search_skill_kb_runtime_tool(
             if dual_layer_scope is not None and persisted_ordinal is not None
             else search_count >= max_searches
         )
-        if limit_reached and not host_lookup:
+        if dual_layer_scope is not None and limit_reached and not host_lookup:
             payload = {
                 "ok": False,
                 "error": (
@@ -288,7 +287,7 @@ def _record_kb_search_audit(args: dict[str, Any], payload: dict[str, Any], dispa
         audit.append({
             "query": query,
             "status": "error",
-            "error": "search_error",
+            "error": str(payload.get("error") or error_code or "检索失败，未返回错误详情"),
             **({"error_code": error_code} if error_code else {}),
             **(
                 {"retrieval_status": str(payload.get("retrieval_status"))}
@@ -647,6 +646,7 @@ def build_search_skill_kb_payload_executor(
                 "limitations": list(bundle.limitations),
             }
         except Exception as exc:  # noqa: BLE001
-            return {"error": f"检索失败: {exc}"}
+            return {"error": f"检索失败: {type(exc).__name__}: {exc}",
+                    "error_code": "retrieval_exception"}
 
     return _execute

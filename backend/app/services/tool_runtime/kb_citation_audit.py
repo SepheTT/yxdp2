@@ -14,7 +14,7 @@ KB_CITATION_UNVERIFIED_NOTICE = "⚠️ 原回答包含未核验出处，系统�
 CHAT_VISIBLE_CITATION_REMOVED_WARNING = "chat_visible_citation_removed"
 
 _CITATION_CONTEXT_RE = re.compile(r"(依据|参考|来源|根据|出自)\s*[:：]?")
-_CITATION_RE = re.compile(r"《([^》]{1,80})》(?:\s*第\s*(\d+)\s*页)?")
+_CITATION_RE = re.compile(r"《([^》]{1,160})》(?:\s*[,，]?\s*第\s*(\d+)\s*页)?")
 _WHITESPACE_RE = re.compile(r"[\s\u3000]+")
 _SAFE_RELEASE_PREFIX_RE = re.compile(
     r"^(?:【|\[)\s*\d{4}年(?:\d{1,2}月)?(?:\d{1,2}日)?\s*"
@@ -34,44 +34,88 @@ class AuditOutcome:
     verified: tuple[dict[str, Any], ...] = ()
 
 
-def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | None) -> AuditOutcome:
+def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | None,
+                       *, registry: Any = None) -> AuditOutcome:
+    """Adapt S1's delivered-passage matcher to the legacy visible audit/notice.
+
+    A title mention claims neither a page nor a quote. Only child_basis (also
+    used by the common result exit) decides whether a locator/quote is supported.
+    Never re-read the full chunk to validate text the model was not served.
+    """
+    from app.services.table_finding_evidence import child_basis, _unavailable
+    from app.services.evidence_floor_service import delivered_sources
+
     text = str(output_text or "")
     events = [event for event in (audit_events or []) if isinstance(event, dict)]
     returned = _returned_sources(events)
-    cited = _extract_citations(text)
-    trace_step = _build_trace_step(events=events, cited=cited, returned=returned, stripped=[])
-    if not cited:
-        return AuditOutcome(new_text=text, warnings=[], trace_step=trace_step)
-
-    stripped: list[dict[str, Any]] = []
-    verified: list[dict[str, Any]] = []
-    for citation in cited:
-        page_no = citation.get("page_no")
-        is_verified = _citation_is_verified(citation, returned)
-        item = {"doc_title": citation["doc_title"], "page_no": page_no}
-        if is_verified:
+    sources = [
+        dict(source_ref=f"audit-{index}", document_id=item.get("document_id") or "",
+             document_name=item["doc_title"], page_no=item["page_no"],
+             excerpt=item.get("excerpt") or "") for index, item in enumerate(returned)]
+    if registry is not None:
+        sources.extend(delivered_sources(registry))
+    # Keep the original text offsets: identical locators can have one genuine
+    # quote and one forged quote, and must not be stripped as a title/page set.
+    matches = list(_CITATION_RE.finditer(text))
+    cited, verified, stripped, mentions, patches = [], [], [], [], []
+    claim_ranges = []
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        segment = text[match.start():end]
+        # A later paragraph's quote/marker is not part of this title mention.
+        segment = re.split(r"\n[ \t]*\n", segment, maxsplit=1)[0]
+        claim_ranges.append((match.start(), match.start() + len(segment)))
+        item = {"doc_title": _normalize_title(match.group(1)),
+                "page_no": _normalize_page_no(match.group(2))}
+        claim = re.sub(r"\[\[source:[^\]]+\]\]", "", segment)
+        if _unavailable(text[:match.start()], segment[match.end() - match.start():]):
+            basis, rejected = [], []
+        else:
+            basis, rejected = child_basis(claim, sources, getattr(registry, "run_id", ""))
+        cited.append(item)
+        if rejected:
+            stripped.append(item)
+            patches.append((match.start(), match.end()))
+            # Remove claimed verbatim passages as well as their locator. Keep
+            # unrelated answer prose and valid citations on the same line.
+            for quote in re.finditer(r'[“「"]([^”」"\n]+)[”」"]', segment):
+                patches.append((match.start() + quote.start(), match.start() + quote.end()))
+            for quote in re.finditer(r'^[ \t]*(?:依据原文|原文|引用原文)[ \t]*[:：][^\n]*', segment, re.M):
+                patches.append((match.start() + quote.start(), match.start() + quote.end()))
+        elif basis:
             verified.append(item)
         else:
-            stripped.append(item)
-
+            mentions.append(item)
+    # Explicit quotes outside locator paragraphs still need delivery support.
+    for quote in re.finditer(r'^[ \t]*(?:依据原文|原文|引用原文)[ \t]*[:：][^\n]*', text, re.M):
+        if any(start <= quote.start() < end for start, end in claim_ranges):
+            continue
+        _, rejected = child_basis(quote.group(), sources, getattr(registry, "run_id", ""))
+        if rejected:
+            stripped.append({"doc_title": "", "page_no": None})
+            patches.append((quote.start(), quote.end()))
     trace_step = _build_trace_step(events=events, cited=cited, returned=returned, stripped=stripped)
-    if not stripped:
-        return AuditOutcome(
-            new_text=text,
-            warnings=[],
-            trace_step=trace_step,
-            verified=tuple(verified),
-        )
-
-    cleaned = _strip_unverified_citations(text, stripped)
+    if trace_step is not None:
+        trace_step["verified"] = verified
+        if mentions:
+            trace_step["mentions"] = mentions
+    if not patches:
+        return AuditOutcome(text, [], trace_step, tuple(verified))
+    # Union overlapping ranges before deleting them.
+    merged = []
+    for start, end in sorted(patches):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    cleaned = text
+    for start, end in reversed(merged):
+        cleaned = cleaned[:start] + cleaned[end:]
+    cleaned = "\n".join(line for line in cleaned.splitlines() if not re.fullmatch(
+        r'\s*(?:依据|参考|来源|根据|出自|原文|引用原文)\s*[:：]?\s*[、，,；;]*\s*', line)).strip()
     if KB_CITATION_UNVERIFIED_NOTICE not in cleaned:
         cleaned = f"{KB_CITATION_UNVERIFIED_NOTICE}\n\n{cleaned.lstrip()}"
-    return AuditOutcome(
-        new_text=cleaned,
-        warnings=[KB_CITATION_UNVERIFIED_WARNING],
-        trace_step=trace_step,
-        verified=tuple(verified),
-    )
+    return AuditOutcome(cleaned, [KB_CITATION_UNVERIFIED_WARNING], trace_step, tuple(verified))
 
 
 def record_kb_search_accesses(registry: Any, audit_events: list[dict[str, Any]] | None) -> bool:
@@ -204,26 +248,11 @@ def _authoritative_returned_title(
     but incorrectly project ``not_used``.
     """
 
-    exact = [
-        item
-        for item in returned
-        if item.get("doc_title_norm") == cited_title
-        and (page_no is None or item.get("page_no") == page_no)
-    ]
-    exact_titles = {str(item.get("doc_title") or "") for item in exact}
-    if len(exact_titles) == 1:
-        return next(iter(exact_titles))
+    from app.services.table_finding_evidence import _same_document
 
-    canonical = _canonical_title(cited_title)
-    if not canonical:
-        return None
-    candidates = [
-        item
-        for item in returned
-        if item.get("canonical_title") == canonical
-        and (page_no is None or item.get("page_no") == page_no)
-    ]
-    titles = {str(item.get("doc_title") or "") for item in candidates}
+    titles = {str(item.get("doc_title") or "") for item in returned
+              if _same_document(cited_title, item.get("doc_title"), _canonical_title)
+              and (page_no is None or item.get("page_no") == page_no)}
     return next(iter(titles)) if len(titles) == 1 else None
 
 
@@ -327,28 +356,6 @@ def _canonical_title(value: Any) -> str:
     return _normalize_title(title)
 
 
-def _citation_is_verified(citation: dict[str, Any], returned: list[dict[str, Any]]) -> bool:
-    title_norm = str(citation.get("doc_title_norm") or "")
-    page_no = citation.get("page_no")
-    if page_no is None and any(item.get("doc_title_norm") == title_norm for item in returned):
-        return True
-    if page_no is not None and any(
-        item.get("doc_title_norm") == title_norm and item.get("page_no") == page_no
-        for item in returned
-    ):
-        return True
-
-    canonical = _canonical_title(title_norm)
-    if not canonical:
-        return False
-    candidates = [item for item in returned if item.get("canonical_title") == canonical]
-    unique_titles = {str(item.get("doc_title_norm") or "") for item in candidates}
-    if len(unique_titles) != 1:
-        return False
-    if page_no is None:
-        return True
-    return any(item.get("page_no") == page_no for item in candidates)
-
 
 def _normalize_page_no(value: Any) -> int | None:
     if value is None:
@@ -361,7 +368,7 @@ def _normalize_page_no(value: Any) -> int | None:
 
 def _returned_sources(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     returned: list[dict[str, Any]] = []
-    seen: set[tuple[str, int | None]] = set()
+    seen: set[tuple[str, int | None, str]] = set()
     for event in events:
         if event.get("status") != "success":
             continue
@@ -374,7 +381,8 @@ def _returned_sources(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             authoritative_title = str(result.get("doc_title") or "").strip()
             title = _normalize_title(authoritative_title)
             page_no = _normalize_page_no(result.get("page_no"))
-            key = (title, page_no)
+            excerpt = str(result.get("content") or result.get("excerpt") or "")
+            key = (title, page_no, excerpt)
             if not title or key in seen:
                 continue
             seen.add(key)
@@ -382,7 +390,8 @@ def _returned_sources(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 {
                     "doc_title": authoritative_title,
                     "doc_title_norm": title,
-                    "canonical_title": _canonical_title(title),
+                    "excerpt": excerpt,
+                    "document_id": result.get("doc_id") or result.get("document_id"),
                     "page_no": page_no,
                 }
             )
@@ -449,7 +458,7 @@ def _build_trace_step(
     returned: list[dict[str, Any]],
     stripped: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
-    if not events and not cited:
+    if not events and not cited and not stripped:
         return None
     returned_public = [
         {"doc_title": item["doc_title"], "page_no": item["page_no"]}
@@ -466,7 +475,7 @@ def _build_trace_step(
     verified_public = [
         item for item in cited_public if item not in stripped_public
     ]
-    return {
+    trace = {
         "step": "kb_citation_audit",
         "returned": returned_public,
         "search_count": len(events),
@@ -477,3 +486,9 @@ def _build_trace_step(
         "stripped": stripped_public,
         "ok": not stripped_public,
     }
+
+    errors = [{key: event[key] for key in ("query", "error", "error_code", "retrieval_status")
+               if key in event} for event in events if event.get("status") == "error"]
+    if errors:
+        trace["search_errors"] = errors
+    return trace

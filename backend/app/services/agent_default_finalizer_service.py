@@ -365,7 +365,7 @@ def _finalize_generic_candidate(
 ) -> _GenericFinalizationResult:
     """Apply existing generic policies, then fail closed on receipt rejection."""
 
-    audit = audit_kb_citations(candidate, kb_events)
+    audit = audit_kb_citations(candidate, kb_events, registry=registry)
     from app.services.tool_runtime.kb_evidence_policy import (
         enforce_dosage_evidence_policy,
     )
