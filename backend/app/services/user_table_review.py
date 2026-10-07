@@ -465,7 +465,7 @@ def summary(conn,run_id,*,user_id):
         result=saved.get('result'); status=result['verdict'] if result else 'technical_failures' if r['status']=='failed' else 'pending'
         counts['total']+=1; counts[status]+=1
         items.append(dict(item_index=r['item_index'],item_key=r['item_key'],group_key=obj.get('group_key'),
-                          row_indices=obj['row_indices'],status=status,execution_status=r['status'],attempt=r['attempt'],
+                          row_indices=obj['row_indices'],rows=obj.get('rows',[]),status=status,execution_status=r['status'],attempt=r['attempt'],
                           result=result,tool_calls=saved.get('tool_calls',[]),deliveries=saved.get('deliveries',[]),
                           child_run=saved.get('child_run'),error_code=r['error_code'],safe_reason=r.get('safe_reason')))
     return dict(kind=PROFILE,run_id=run_id,status=row['status'],counts=dict(counts),items=items,
