@@ -66,9 +66,14 @@ class BoundDocumentInput(RecordSkillInput):
                 if self.per_object and self.object_scope is None:
                     from app.services.patient_record_medication_tool import complete_material_entries
                     payload['items'] = complete_material_entries(self.context, payload.get('items', []))
+                if self.object_scope is not None:
+                    obj = self.object_scope['object']
+                    payload['items'] = [{k:deepcopy(obj[k]) for k in ('entry_id','name','source_role') if k in obj}]
+                    payload['items'][0].update(sources=deepcopy(obj.get('sources', [])[:8]),
+                        source_locations_pending=max(0,len(obj.get('sources', []))-8))
                 self.returned('patient_record_medication_list', payload, dict(cursor=cursor,page_size=50))
                 self.prefetch_messages.append(dict(role='user',content=encoded(payload)))
-                for row in payload.get('items', []):
+                for row in ([self.object_scope['object']] if self.object_scope is not None else payload.get('items', [])):
                     if not row.get('entry_id'):
                         raise ValueError('record_medication_navigation_fragment_unavailable')
                     key = row['entry_id']
@@ -94,7 +99,7 @@ class BoundDocumentInput(RecordSkillInput):
             with material_connection_scope(conn, cancelled):
                 freeze(conn,run_id,context['user_id'],list(self.delivery.expected.values()))
         # The ordinary directory endpoint is also the default prefetch source.
-        for level in ('documents','sections'):
+        for level in (() if self.object_scope is not None else ('documents','sections')):
             cursor = 0
             while True:
                 args = dict(source_kind='record',operation='directory',level=level,cursor=cursor,page_size=50)
@@ -150,8 +155,8 @@ class BoundDocumentInput(RecordSkillInput):
     def _prefetch_scoped_originals(self, tokens):
         """Read lossless physical units through their owner; never synthesize originals.
 
-        Preserve group/continuation sources and all non-order clinical sections.
-        When rows lack lossless offsets, send the whole physical unit explicitly.
+        Preserve object/group/field locations in host state, with bounded raw
+        prefixes and explicit on-demand reads rather than whole-encounter input.
         """
         obj = self.object_scope['object']
         sources = [*obj.get('sources', []), *self.object_scope.get('related_sources', []),
@@ -160,45 +165,70 @@ class BoundDocumentInput(RecordSkillInput):
                                      if s.get('page_no') and s.get('unit_id')))
         if not locations:
             raise ValueError('record_object_original_location_missing')
-        def read(args, target=False):
+        # Initial originals occupy at most a quarter of the request. Leave
+        # room for the prompt/check snapshot, bound references and later reads.
+        ceiling = min(self.loop_budget.max_input * .4, tokens() + self.loop_budget.max_input * .25)
+        def read(args, target=False, tool='read_skill_kb_section'):
+            locator = deepcopy(args)
+            pending = [s for s in sources if (s.get('page_no'),s.get('unit_id')) ==
+                (args.get('page_no'),args.get('unit_id'))]
+            precise = target and pending and all(s.get('row_no') is not None or
+                type(s.get('char_end')) is int for s in pending)
             seen = set()
             while True:
-                payload = self.dispatch('read_skill_kb_section', args).payload
-                self.returned('read_skill_kb_section', payload, args)
-                # Returned is not sent: narrowing retains authenticated physical offsets.
+                payload = self.dispatch(tool, args).payload
+                self.returned(tool, payload, args)
                 if target:
                     payload = self._object_windows(payload, sources)
-                self.prefetch_messages.append(dict(role='user',content=encoded(payload)))
-                if tokens() > self.loop_budget.max_input:
-                    raise ValueError('record_object_initial_context_exceeds_budget')
+                sent = self._append_scoped_payload(payload, locator, tokens, ceiling, tool=tool)
+                if precise:
+                    pending = [s for s in pending if not any(
+                        (s.get('row_no') is not None and any(r['row_no']==s['row_no'] for r in i.get('table_rows', [])))
+                        or (type(s.get('char_end')) is int and i['source']['end'] >= s['char_end'])
+                        for i in payload.get('items', []))]
                 continuation = payload.get('continuation')
-                if not continuation:
-                    break
+                # Traverse only to this object's reliable offsets/rows. Unknown
+                # offsets keep one bounded prefix, with the remainder on demand.
+                if not precise or not pending or not continuation or tokens() >= ceiling:
+                    return sent
                 if continuation in seen:
                     raise ValueError('record_object_original_read_no_progress')
                 seen.add(continuation)
                 args = dict(source_kind='record',continuation=continuation,max_chars=12000)
+                if self.loop_budget.remaining() <= self.loop_budget.reserve_seconds:
+                    return sent
         for page, unit in locations:
+            if tokens() >= ceiling:
+                break
             table_row = any(s.get('row_no') is not None and (s.get('page_no'),s.get('unit_id')) == (page,unit) for s in sources)
             read(dict(source_kind='record',page_no=page,unit_id=unit,max_chars=12000,
                 representation='table_text' if table_row else 'full_text'), True)
         from app.services.tool_runtime.bound_record_reader import BoundRecordReader
         sections = BoundRecordReader.sections(self.context)
-        for section in sections:
-            # Conservative original chapters, not a model summary or extracted fields.
-            # Other order sheets remain readable on demand; administration chapters
-            # are conservatively included for actual first-dose timing.
-            if any(word in str(section.get('document_type') or '') for word in ('医嘱',)):
-                continue
-            read(dict(source_kind='record',record_document_id=section['document_id'],max_chars=12000))
-        if not sections:
-            pages = self.dispatch('read_skill_kb_section',dict(source_kind='record',operation='directory',level='pages',page_size=200)).payload
-            while True:
-                for page in pages['items']:
-                    read(dict(source_kind='record',page_no=page['page_no'],max_chars=12000))
-                if pages.get('next_cursor') is None:
-                    break
-                pages = self.dispatch('read_skill_kb_section',dict(source_kind='record',operation='directory',level='pages',page_size=200,cursor=pages['next_cursor'])).payload
+        # One bounded admission/discharge excerpt supplies encounter context.
+        # All other chapters remain discoverable through the ordinary directory.
+        summary = next((s for s in sections if s.get('document_type') in ('入院记录','出院记录','病案首页')), None)
+        if summary and tokens() < ceiling:
+            read(dict(source_kind='record',record_document_id=summary['document_id'],max_chars=2000))
+        # Search candidates are navigation only. Read actual match windows for
+        # this drug's administration/procedure mentions and shared weight data.
+        if tokens() < ceiling:
+            name = str(obj.get('name') or '').strip()[:100]
+            args = dict(keywords=list(dict.fromkeys(([name] if name else []) + ['体重','手术名称','手术时间'])),
+                        page_size=12)
+            matches = self.dispatch('patient_record_search', args).payload
+            seen = set(locations)
+            for match in matches.get('items', []):
+                source = match.get('source') or {}
+                loc = (source.get('page_no'),source.get('unit_id'))
+                if loc in seen or not source.get('source_ref') or tokens() >= ceiling:
+                    continue
+                seen.add(loc)
+                read(dict(source_ref=source['source_ref'],match_context=True),tool='patient_record_read_original')
+        self.prefetch_messages.append(dict(role='user',content=encoded(dict(
+            supplement_read=dict(tool='read_skill_kb_section',args=dict(source_kind='record',operation='directory',level='sections')),
+            object_original_locations=[dict(page_no=p,unit_id=u) for p,u in locations],
+            notice='仅预取本药及必要就诊片段；未读章节和截短原文不代表已检查。按目录/定位补读，continuation只续读工具已返回的窗口。'))))
         # Keep the first attempt's clock across object retries; audit attempts count too.
         from app.services.workflow_item_dispatch import remaining_budget
         attempts = self.object_scope['attempts']
@@ -216,6 +246,51 @@ class BoundDocumentInput(RecordSkillInput):
         self.steps.append(dict(step='record_object_scope',object_id=obj['entry_id'],
             parent_run_id=self.object_scope['snapshot']['run_id'],
             parent_snapshot_hash=self.object_scope['snapshot']['snapshot_hash']))
+
+    def _append_scoped_payload(self, payload, args, tokens, ceiling, *, tool='read_skill_kb_section'):
+        """Bound exact original prefixes; discarded tails never gain sent ranges."""
+        bounded = deepcopy(payload)
+        bounded['results'] = []  # Do not duplicate raw text beside items.
+        original_items = bounded.get('items', [])
+        bounded['items'] = []
+        bounded.update(complete=False, supplement_read=dict(tool=tool,args=deepcopy(args)),
+            prefetch_notice='初始片段有上限；完整原文须按定位重读，或按continuation续读。')
+        bounded['delivered_chars'] = sum(len(i.get('text') or '') for i in original_items)
+        message = dict(role='user',content=encoded(bounded))
+        self.prefetch_messages.append(message)
+        for item in original_items:
+            part = deepcopy(item)
+            text = part.get('text') or ''
+            if not text:
+                continue
+            # Binary search the exact prefix against the real serialized request.
+            lo, hi = 0, len(text)
+            def candidate(chars):
+                part['text'] = text[:chars]
+                part['source'].pop('excerpt', None)
+                part['source']['end'] = part['source']['start'] + chars
+                part['table_rows'] = [r for r in item.get('table_rows', [])
+                    if part['source']['start'] <= r['start'] < r['end'] <= part['source']['end']]
+                message['content'] = encoded({**bounded,'items':[*bounded['items'],part]})
+            while lo < hi:
+                mid = (lo+hi+1)//2
+                candidate(mid)
+                if tokens() <= ceiling:
+                    lo = mid
+                else:
+                    hi = mid-1
+            if lo:
+                candidate(lo)
+                bounded['items'].append(deepcopy(part))
+            message['content'] = encoded(bounded)
+            if lo < len(text):
+                break
+        if not bounded['items'] or tokens() > ceiling:
+            self.prefetch_messages.pop()
+            return False
+        bounded['delivered_chars'] = sum(len(i['text']) for i in bounded['items'])
+        message['content'] = encoded(bounded)
+        return True
 
     @staticmethod
     def _object_windows(payload, sources):
@@ -255,6 +330,21 @@ class BoundDocumentInput(RecordSkillInput):
         return result
 
     def dispatch(self, name, args):
+        # Each per-object registration is a short transaction on its executor's
+        # own connection. Version/FK locks must not survive into sibling waits
+        # or model calls. The ordinary bound-document path keeps its lifecycle.
+        if not self.per_object or self.conn is None:
+            return self._dispatch(name, args)
+        self.conn.commit()
+        try:
+            result = self._dispatch(name, args)
+            self.conn.commit()
+            return result
+        except BaseException:
+            self.conn.rollback()
+            raise
+
+    def _dispatch(self, name, args):
         if self.cancelled():
             raise HTTPException(409,'PATIENT_RECORD_RUN_CANCELLED')
         if name == 'patient_record_read_original' and 'read_ref' in args:
