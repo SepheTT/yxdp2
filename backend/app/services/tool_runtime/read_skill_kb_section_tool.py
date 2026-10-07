@@ -308,8 +308,13 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
             if 'section_item' in locals() and section_item and str(exc) in ('section_scope_changed','document_section_scope_mismatch','section_document_ambiguous_or_unavailable'):
                 raise SectionIdentityError(str(exc)) from exc
             if 'section_item' in locals() and section_item and str(exc).startswith(('document_section_supplement','section_anchor_')):
-                dispatch.kb_read_progress[section_item['identity']['exact']['doc_id']+':supplemental_gap']=dict(
-                    item_key=section_item['item_key'],primary=False,complete=False,reason='boundary_pending')
+                doc_id=section_item['identity']['exact']['doc_id']
+                prior=dispatch.kb_read_progress.get(doc_id,{})
+                dispatch.kb_read_progress[doc_id+':supplemental_gap']=dict(
+                    document_id=doc_id,document_name=prior.get('document_name') or args.get('document_name') or doc_id,
+                    start_page_no=None,last_delivered_page_no=None,next_page_no=None,next_offset=None,scope='document_object',
+                    item_key=section_item['item_key'],primary=False,complete=False,reason='boundary_pending',
+                    notice='边界补读未完成：'+str(exc)+'；本段须继续或人工对照。')
             return ToolDispatchResult(dict(ok=False, error=str(exc)))
 
     return ToolBuilder(schema=schema, build_executor=lambda run_ctx, dispatch: lambda args: execute(args,run_ctx,dispatch),

@@ -596,6 +596,7 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
                 live = fetch_one(conn, 'SELECT status FROM general_runs WHERE run_id=%s', (child['run_id'],)) if child.get('run_id') else None
                 unfinished = live and live['status'] in ('queued', 'running')
                 store.update_table(conn,row,status='pending' if unfinished else 'failed',retry=row['status'] != 'running',
+                                   cost=child.get('cost') if item_ctx.document_section_definition is not None else None,
                                    safe_reason=reason, error_code=getattr(exc,'code','workflow_table_item_failed'),
                                    result={'tool_calls':item_ctx.user_table_calls,'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
                                            'child_run':deepcopy(item_ctx.user_table_child),'safe_reason':reason})

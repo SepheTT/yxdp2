@@ -1578,6 +1578,8 @@ def execute_general_workflow_v2(
         result['trace']['evidence_floor']['needs_manual'] |= table['evidence_floor']['needs_manual']
         result['output_object']=table
         result['output']=json.dumps(table,ensure_ascii=False)
+        from app.services.document_section_organize import qualify_parent
+        qualify_parent(result,table)
     if table_active or user_table_active:
         result["table_review_active"] = True
         reports = result["output_object"]["reports"]

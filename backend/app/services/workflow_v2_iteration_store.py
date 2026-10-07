@@ -1,5 +1,6 @@
 """Durable ledger for the controlled encounter iteration, never report storage."""
 import hashlib
+from copy import deepcopy
 from contextlib import contextmanager
 
 from app.core.database import execute, fetch_all, fetch_one, dumps_json, loads_json, utc_now_iso
@@ -140,12 +141,23 @@ def update_table(conn, item, *, status, retry=False, quota_pause=False, result=N
             result = {**result, 'model_response': history[-1]['model_response']}
     if history and safe_reason is not None:
         history[-1]['safe_reason'] = safe_reason
+    child_run_id=item.get('child_run_id')
+    if item.get('profile')=='document_sections/v1' and result is not None:
+        candidate=(result.get('child_run') or {}).get('run_id')
+        # Before dispatch the child has an allocated id but no general_runs row
+        # yet. Keep that provisional binding in JSON, respecting the FK here.
+        if candidate and fetch_one(conn,'SELECT run_id FROM general_runs WHERE run_id=%s',(candidate,)):
+            child_run_id=candidate
+        if history:
+            history[-1]['child_run_id']=child_run_id
+            if (result.get('child_run') or {}).get('trace') is not None:
+                history[-1]['trace']=deepcopy(result['child_run']['trace'])
     row = fetch_one(conn, '''UPDATE workflow_v2_iteration_items SET status=%s,attempt=%s,
         attempts_json=%s,result_json=COALESCE(%s,result_json),cost_json=COALESCE(%s,cost_json),
-        error_code=%s,safe_reason=%s,updated_at=%s WHERE parent_run_id=%s AND iteration_node_id=%s
+        error_code=%s,safe_reason=%s,updated_at=%s,child_run_id=%s WHERE parent_run_id=%s AND iteration_node_id=%s
         AND item_index=%s AND attempt=%s AND status=%s RETURNING *''',
         (status, attempt, dumps_json(history), dumps_json(result) if result is not None else None,
-         dumps_json(cost) if cost is not None else None, error_code, safe_reason, utc_now_iso(),
+         dumps_json(cost) if cost is not None else None, error_code, safe_reason, utc_now_iso(),child_run_id,
          item['parent_run_id'], item['iteration_node_id'], item['item_index'], item['attempt'], item['status']))
     if not row:
         raise RuntimeError('workflow_table_attempt_conflict')
