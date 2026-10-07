@@ -234,7 +234,7 @@ class LabelReader:
                         or anchor['page_no'] != hit.get('page_no') or anchor['evidence_text_hash'] != chunk_text_hash(hit['text'])
                         or type(base) is not int or not base <= anchor['char_start'] < anchor['char_end'] <= base + len(hit['text'])):
                     reasons.append('label_anchor_invalid'); break
-                pending.append((hit, hit['text'][anchor['char_start']-base:anchor['char_end']-base]))
+                pending.append((hit, hit['text'][anchor['char_start']-base:anchor['char_end']-base], anchor['char_start']-base))
             else:
                 # Refresh ACL after fetch as well; no receipt survives revoked access.
                 with cards._host_read(self.run_id, self.actor):
@@ -243,12 +243,15 @@ class LabelReader:
                 if identity not in refreshed.canonical_scopes:
                     raise ValueError('label_access_denied')
                 section_citable = True
-                for hit, excerpt in pending:
+                for hit, excerpt, start in pending:
                     receipt = self.registry.mint(document_id=doc['doc_id'], document_name=scope.authoritative_doc_title(doc['doc_id']),
-                        chunk_id=hit['kb_chunk_id'], page_no=hit['page_no'], exact_evidence_scope=asdict(identity), excerpt=hit['text'],
+                        chunk_id=hit['kb_chunk_id'], page_no=hit['page_no'], exact_evidence_scope=asdict(identity),
+                        excerpt=excerpt if self.registry.windowed_delivery else hit['text'],
+                        delivery_window=(start,start+len(excerpt)) if self.registry.windowed_delivery else None,
                         runtime_owner='tool_runtime', origin_run_id=self.run_id, usage='citation', channel='search_skill_kb',
                         evidence_text_hash=hit.get('evidence_text_hash'))
-                    if ' '.join(excerpt.split()) not in (receipt.excerpt or ''):
+                    if (' '.join(excerpt.split()) not in (receipt.excerpt or '')
+                            and not (self.registry.windowed_delivery and excerpt == receipt.excerpt)):
                         reasons.append('label_fragment_uncitable')
                         section_citable = False
                         for previous_hit in results:
@@ -258,6 +261,8 @@ class LabelReader:
                     results.append(dict(source_ref=receipt.source_ref, doc_id=doc['doc_id'], doc_title=scope.authoritative_doc_title(doc['doc_id']),
                         page_no=hit['page_no'], section_name=name, section_complete=section_citable, content=excerpt,
                         card_revision=doc['card_revision'], source_version=doc['source_version']))
+                    if self.registry.windowed_delivery:
+                        results[-1].update(delivered_start=start,delivered_end=start+len(excerpt))
                 continue
             # Invalid ordering/anchors invalidate the whole section, not just its tail.
         return results, reasons

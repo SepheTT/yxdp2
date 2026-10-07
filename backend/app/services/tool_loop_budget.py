@@ -59,6 +59,19 @@ class ToolLoopBudget:
         if self.input_observer is not None:
             self.input_observer(messages)
 
+    def bind_delivery(self, delivery):
+        """Compose a shared transport observer with any existing consumer."""
+        observer, compactor = self.input_observer, self.message_compactor
+        def input_sent(messages):
+            delivery.input_sent(messages)
+            if observer is not None:
+                observer(messages)
+        def compact(messages, tools, kwargs, force=False):
+            delivery.compact_history(messages, tools, kwargs, force=force)
+            if compactor is not None:
+                compactor(messages, tools, kwargs, force=force)
+        self.input_observer, self.message_compactor = input_sent, compact
+
     def remaining(self):
         return self.max_seconds - (self.clock() - self.started)
 

@@ -229,6 +229,20 @@ def _basis_ref(registry, run_id, claim):
         return None, 'invalid_basis_ref'
     if registry is None or registry.scope != SCOPE_SKILL_KB or registry.run_id != run_id:
         return None, 'skill_kb_not_bound'
+    if registry.windowed_delivery:
+        window = registry.delivery_windows.get(claim['source_ref'])
+        if (not window or window['source'].get('source_role') != 'reference'
+                or window['source'].get('origin_run_id') != run_id
+                or window['source'].get('runtime_owner') != 'tool_runtime'
+                or window['source'].get('channel') not in ('search_skill_kb','read_skill_kb_section')):
+            return None, 'basis_not_returned_this_run'
+        if not window['sent_ranges']:
+            return None, 'basis_not_delivered_to_model'
+        pieces = [registry.resolve_window(claim['source_ref'],start=a,end=b,role='reference')[0]
+                  for a,b in window['sent_ranges']]
+        return {**window['source'],'source_kind':'kb',
+                'excerpt':'\n'.join(p['excerpt'] for p in pieces),
+                'sent_ranges':deepcopy(window['sent_ranges'])}, None
     receipt = registry.get(claim['source_ref'])
     if (receipt is None or receipt.registry_id != registry.registry_id or receipt.origin_run_id != run_id
             or receipt.runtime_owner != 'tool_runtime' or receipt.channel != 'search_skill_kb'):
@@ -725,6 +739,8 @@ def _delivered_basis(conn, run_id, registry, claim, model_delivery):
     ref, reason = (resolve_ref(conn, run_id, claim, 'reference', model_delivery) if is_supplement
                    else _basis_ref(registry, run_id, claim))
     if ref and model_delivery is not None and not is_supplement:
+        if registry.windowed_delivery:
+            return ref, None
         visible = ' '.join(str(model_delivery.kb_content.get(ref['source_ref']) or '').split())
         excerpt = ' '.join(str(ref['excerpt'] or '').split())
         fragments = getattr(model_delivery, 'kb_section_content', {}).get(ref['source_ref'], [])
