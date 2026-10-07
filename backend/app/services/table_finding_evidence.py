@@ -124,6 +124,14 @@ def _explicit_quote(value):
     return quoted.group(1) if quoted else value
 
 
+def _inline_quotes(segment):
+    # Only a passage immediately following the locator, or explicitly labelled
+    # as verbatim text, is a quote claim. Later quoted words in reasoning (e.g.
+    # "说明书未提及") must not turn a bare title mention into evidence.
+    return re.findall(r'(?:^\s*[:：,，]?\s*|(?:原文|表述)\s*[:：]\s*)'
+                      r'[“「"]([^”」"]+)[”」"]', segment)
+
+
 def child_basis(text, sources, child_run_id):
     from app.services.tool_runtime.kb_citation_audit import _canonical_title
 
@@ -168,7 +176,7 @@ def child_basis(text, sources, child_run_id):
         document_sources = [s for s in sources if _same_document(title, s['document_name'], _canonical_title)]
         candidates = [s for s in document_sources if page is None or s['page_no'] == int(page)]
         first_line = suffix.split('\n')[0]
-        quoted_here = bool(re.search(r'[“「"][^”」"]{4,}[”」"]', first_line)) or bool(
+        quoted_here = bool(_inline_quotes(first_line)) or bool(
             re.search(r'^[ \t]*(?:依据原文|原文|引用原文)[ \t]*[:：]', suffix, re.M))
         if page is None and not quoted_here:
             # A bare title mention in reasoning claims no page or text; it is
@@ -190,7 +198,7 @@ def child_basis(text, sources, child_run_id):
         explicit = [_explicit_quote(q) for q in re.findall(
             r'^[ \t]*(?:依据原文|原文|引用原文)[ \t]*[:：][ \t]*(.+)$', suffix, re.M)]
         for segment_page, segment in segments:
-            inline = re.findall(r'(?:原文|表述)?\s*[:：]\s*[“「"]([^”」"]+)[”」"]', segment)
+            inline = _inline_quotes(segment)
             matching = [s for s in document_sources if segment_page is None or s['page_no'] == int(segment_page)]
             if not matching:
                 rejected.append(dict(document_name=title, page_no=int(segment_page),

@@ -692,7 +692,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertFalse(hasattr(search_skill_kb_tool, "_table_inventory_rescue"))
 
     @patch("app.services.document_retrieval_gateway.search")
-    def test_dispatch_hard_caps_kb_searches_per_run(self, mock_search):
+    def test_skill_searches_use_native_loop_budget_instead_of_hidden_three_search_cap(self, mock_search):
         from app.core import config as config_mod
         from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
 
@@ -717,11 +717,10 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
                 bound_doc_ids=["doc-1"],
             )
             execute = builder.build_executor(_run_context(), None)
-            results = [execute({"query": "ppi"}).payload for _ in range(4)]
+            results = [execute({"query": "ppi"}).payload for _ in range(7)]
 
-        self.assertEqual(3, mock_search.call_count)
-        self.assertTrue(results[3]["search_limit_reached"])
-        self.assertFalse(results[3]["ok"])
+        self.assertEqual(7, mock_search.call_count)
+        self.assertTrue(all(result["ok"] for result in results))
 
     @patch("app.services.document_retrieval_gateway.search")
     def test_dispatch_citation_and_token_use_gateway_authoritative_renamed_title(
@@ -804,7 +803,8 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
             result = builder.build_executor(_run_context(), None)({"query": "ppi"}).payload
 
         self.assertIs(result["ok"], False)
-        self.assertIn("检索失败: boom", result["error"])
+        self.assertIn("检索失败: RuntimeError: boom", result["error"])
+        self.assertEqual(result["error_code"], "retrieval_exception")
 
 
 if __name__ == "__main__":

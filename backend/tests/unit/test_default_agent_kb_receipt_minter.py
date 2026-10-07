@@ -235,7 +235,7 @@ class DefaultAgentKbReceiptMinterTest(unittest.TestCase):
         hit = _hit(doc_title="质子泵抑制剂临床应用指导原则(2020年版).pdf")
         self.assertTrue(mint(hit))
         outcome = audit_kb_citations(
-            "根据《质子泵抑制剂临床应用指导原则（2020年版）》可知。",
+            "根据《质子泵抑制剂临床应用指导原则（2020年版）》第 3 页可知。",
             _audit_events(hit),
         )
 

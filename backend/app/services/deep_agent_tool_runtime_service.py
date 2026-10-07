@@ -5285,7 +5285,8 @@ def run_tool_runtime_agent(
                         registry,
                         output_text,
                     )
-                kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit)
+                kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit,
+                    registry=dispatch_ctx.knowledge_receipt_registry)
                 output_text = kb_audit_outcome.new_text
                 from app.services.tool_runtime.kb_evidence_policy import (
                     enforce_dosage_evidence_policy,
@@ -5341,7 +5342,8 @@ def run_tool_runtime_agent(
                     output_text,
                 )
                 output_text = display_text
-                kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit)
+                kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit,
+                    registry=dispatch_ctx.knowledge_receipt_registry)
                 output_text = kb_audit_outcome.new_text
                 for warning in kb_audit_outcome.warnings:
                     if warning not in warnings:

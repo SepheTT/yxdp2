@@ -4062,7 +4062,7 @@ def _finalize_default_result(
     from app.services.tool_runtime.kb_citation_audit import audit_kb_citations
     visible_audit = audit_kb_citations(output, [{"status": "success", "results": [
         {"doc_title": r.document_name, "page_no": r.page_no} for r in receipt_registry.receipts]}]
-        if receipt_registry is not None else [])
+        if receipt_registry is not None else [], registry=receipt_registry)
     result["output"] = visible_audit.new_text
     result["warnings"] = [*result["warnings"], *visible_audit.warnings]
     if not output.strip():
