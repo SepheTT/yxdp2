@@ -23,7 +23,7 @@ def meta(kind="text"):
 
 
 class TextSkillDeliveryTests(unittest.TestCase):
-    def run_agent(self, version, backend, responses, *, session=None):
+    def run_agent(self, version, backend, responses, *, session=None, search_builder=None, max_steps=5):
         seen = []
         def call(messages, tools, **kwargs):
             seen.append((copy.deepcopy(messages), copy.deepcopy(tools)))
@@ -43,13 +43,16 @@ class TextSkillDeliveryTests(unittest.TestCase):
             stack.enter_context(patch("app.services.sandbox_build_service.get_active_packages_for_prompt",
                                       return_value={"python": [], "npm": []}))
             stack.enter_context(patch("app.services.general_task_service._call_llm_with_tools", side_effect=call))
-            stack.enter_context(patch.object(svc, "build_search_skill_kb_runtime_tool", return_value=ToolBuilder(
+            empty_search = ToolBuilder(
                 schema={"type": "function", "function": {"name": "search_skill_kb"}},
                 build_executor=lambda *_: lambda args: ToolDispatchResult(
-                    {"ok": True, "results": [], "total": 0}))))
+                    {"ok": True, "results": [], "total": 0}))
+            stack.enter_context(patch.object(svc, "build_search_skill_kb_runtime_tool",
+                                      **({"side_effect": search_builder} if search_builder else
+                                         {"return_value": empty_search})))
             result = svc.run_tool_runtime_agent(
                 run_id="text-delivery", system_prompt="根据资料回答", user_input="question",
-                bound_files=[], agent_policy={"max_steps": 5}, version_meta=version,
+                bound_files=[], agent_policy={"max_steps": max_steps}, version_meta=version,
                 run_tool_context=RunToolContext.from_run(run_id="text-delivery", user_id="u"),
                 host_conn=_NoCancelHostConn())
             return result, seen, create.call_count

@@ -2,6 +2,9 @@
   "文字结果交付与内部错误隔离": [
     "tests.unit.test_text_skill_delivery"
   ],
+  "文字答案引用与零依据底线": [
+    "tests.unit.test_text_answer_citation_floor"
+  ],
   "解析页覆盖": [
     "tests.unit.test_platform_acceptance.SyntheticDocumentAcceptance",
     "tests.unit.test_kb_page_coverage"
