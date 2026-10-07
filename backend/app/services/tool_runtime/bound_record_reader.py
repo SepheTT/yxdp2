@@ -1,0 +1,218 @@
+"""Thin encounter-owned adapter for the ordinary document reader.
+
+No KB projection or shared evidence registry: step 1 retains the existing
+patient source receipts and report consumer. Cursors belong to one exact run.
+"""
+from copy import deepcopy
+import uuid
+
+from fastapi import HTTPException
+from app.services import patient_record_run_context as contexts
+from app.services import patient_record_access as access, patient_record_search as search
+from app.services import patient_record_processing as processing, patient_record_qa_evidence as evidence
+from app.services import patient_record_tools as originals
+
+CONTRACT = 'bound_document_v1'
+
+
+def enabled(version):
+    from app.services.material_blocks.skill_input import config
+    return config(version).get('record_reading_contract') == CONTRACT
+
+
+class BoundRecordReader:
+    def __init__(self, conn, run_ctx):
+        self.conn, self.run_id, self.user_id = conn, run_ctx.run_id, run_ctx.user_id
+        self.snapshot = deepcopy(run_ctx.encounter_context)
+        self.cursors = {}
+
+    def authorize(self):
+        context, version, run = contexts.revalidate(self.conn, self.snapshot)
+        if context['general_run_id'] != self.run_id or context['user_id'] != self.user_id:
+            raise HTTPException(404, 'PATIENT_RECORD_SCOPE_INVALID')
+        return context, version, run
+
+    @staticmethod
+    def identity(context):
+        return {k: context[k] for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id', 'document_id')}
+
+    @staticmethod
+    def sections(context):
+        directory = context.get('directory') or {}
+        # A partial/failed structure is not a reliable document boundary.
+        if directory.get('document_structure', {}).get('status') != 'complete':
+            return []
+        return directory.get('items', [])
+
+    def page(self, context, version, run, number):
+        if number not in {p['page_no'] for p in processing.page_rows(self.conn, run['parse_run_id'])}:
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        page = access.page_content(self.conn, version, run, number, view='all')
+        if page['page']['status'] not in processing.SUCCESS:
+            raise HTTPException(409, 'PATIENT_RECORD_PAGE_UNAVAILABLE')
+        return page
+
+    def section(self, context, args):
+        key = args.get('record_document_id')
+        if not key:
+            return None
+        matches = [s for s in self.sections(context) if s['document_id'] == key]
+        if len(matches) != 1:
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        return matches[0]
+
+    def directory(self, args):
+        context, version, run = self.authorize()
+        self.check_identity(context, args)
+        section = self.section(context, args)
+        level = args.get('level', 'documents')
+        sections = self.sections(context)
+        if level == 'documents':
+            items = [dict(document_id=context['document_id'], source_kind='record', source_role='object',
+                          encounter_id=context['encounter_id'], version_id=context['version_id'])]
+        elif level == 'sections':
+            items = [dict(record_document_id=s['document_id'], title=s.get('title'),
+                document_type=s.get('document_type'), start_page=s['start_page'], end_page=s['end_page'],
+                unit_count=len(s['unit_ids'])) for s in sections]
+        elif level == 'pages':
+            items = [dict(page_no=p['page_no'], status=p['status'],
+                page_url=self.page_url(context, p['page_no'])) for p in processing.page_rows(self.conn, run['parse_run_id'])
+                if not section or section['start_page'] <= p['page_no'] <= section['end_page']]
+        elif level == 'units':
+            if not args.get('page_no'):
+                raise ValueError('record_page_required')
+            page = self.page(context, version, run, args['page_no'])
+            items = [dict(unit_id=u['unit_id'], page_no=args['page_no'], unit_type=u.get('unit_type'),
+                order_index=u.get('order_index'), page_url=self.page_url(context, args['page_no']))
+                for u in page['units'] if not section or u['unit_id'] in section['unit_ids']]
+        else:
+            raise ValueError('record_directory_level_invalid')
+        # Persisted order is authoritative; cursor is an offset into this frozen
+        # hierarchy, not a retrieval top-k. No text/source_ref/evidence is minted.
+        cursor, limit = int(args.get('cursor', 0)), int(args.get('page_size', 50))
+        if cursor < 0 or not 1 <= limit <= 200 or cursor > len(items):
+            raise ValueError('record_directory_cursor_invalid')
+        selected = items[cursor:cursor+limit]
+        self.authorize()
+        next_cursor = cursor + len(selected) if cursor + len(selected) < len(items) else None
+        return dict(ok=True, source_kind='record', source_role='object', **self.identity(context),
+            level=level, items=selected, total=len(items), next_cursor=next_cursor,
+            complete=next_cursor is None, citation_eligible=False,
+            structure_status=(context.get('directory') or {}).get('document_structure', {}).get('status'),
+            reading_mode='structured' if sections else 'physical_pages', notice='目录仅供导航，不能引用。')
+
+    @staticmethod
+    def page_url(context, page):
+        return f"/api/v1/patient-records/versions/{context['version_id']}/pages/{page}.png"
+
+    @staticmethod
+    def check_identity(context, args):
+        if any(k in args for k in ('source_chunk_id', 'document_name', 'section_path')):
+            raise ValueError('record_reference_locator_invalid')
+        if args.get('operation', 'read') not in ('read', 'directory'):
+            raise ValueError('record_operation_invalid')
+        for key in ('document_id', 'encounter_id', 'version_id', 'general_run_id'):
+            if key in args and args[key] != context[key]:
+                raise HTTPException(404, 'PATIENT_RECORD_SCOPE_INVALID')
+
+    def selection(self, context, version, run, args):
+        section = self.section(context, args)
+        if not section and not args.get('page_no'):
+            raise ValueError('record_page_or_section_required')
+        pages = [p['page_no'] for p in processing.page_rows(self.conn, run['parse_run_id']) if
+                 (section and section['start_page'] <= p['page_no'] <= section['end_page'])
+                 or (not section and p['page_no'] == args.get('page_no'))]
+        selected = []
+        for number in pages:
+            content = self.page(context, version, run, number)
+            selected.extend((number, u['unit_id']) for u in content['units']
+                if (not section or u['unit_id'] in section['unit_ids'])
+                and (not args.get('unit_id') or u['unit_id'] == args['unit_id'])
+                and (not args.get('page_no') or number == args['page_no']))
+        if not selected:
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        if section and not args.get('unit_id') and not args.get('page_no'):
+            if {uid for _, uid in selected} != set(section['unit_ids']):
+                raise ValueError('record_structure_units_unavailable')
+        return selected
+
+    def read(self, args):
+        context, version, run = self.authorize()
+        self.check_identity(context, args)
+        token = args.get('continuation')
+        if token:
+            state = self.cursors.get(token)
+            if state is None or set(args) - {'source_kind', 'operation', 'continuation', 'max_chars'}:
+                raise ValueError('record_cursor_unknown_or_conflicting')
+            selected, index, offset = state['selected'], state['index'], state['offset']
+            representation = state['representation']
+        else:
+            selected = self.selection(context, version, run, args)
+            index, offset = 0, 0
+            representation = args.get('representation', 'full_text')
+        budget = int(args.get('max_chars', 12000))
+        if not 1 <= budget <= 12000 or representation not in ('full_text', 'table_text'):
+            raise ValueError('record_read_limit_or_representation_invalid')
+        pending = []
+        while index < len(selected) and budget and len(pending) < 8:
+            number, uid = selected[index]
+            page = self.page(context, version, run, number)
+            unit = next((u for u in page['units'] if u['unit_id'] == uid), None)
+            if unit is None:
+                raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+            rep = representation
+            if rep == 'table_text' and unit.get('unit_type') != 'table':
+                raise ValueError('PATIENT_RECORD_REPRESENTATION_INVALID')
+            text = search.physical_text(unit, rep)
+            if unit.get('unit_type') == 'table' and not text:
+                rep = 'table_text'
+                text = search.physical_text(unit, rep)
+            end = min(len(text), offset + budget)
+            if end > offset:
+                pending.append((number, unit, page, text, rep, offset, end))
+                budget -= end-offset
+            index, offset = (index+1, 0) if end == len(text) else (index, end)
+        # All selected reads and live authorization succeed before any receipt
+        # is registered. Use the existing domain receipt owner until step 2.
+        self.authorize()
+        qa, _, _ = contexts.new_qa_context(self.conn, self.run_id)
+        call_id = str(uuid.uuid4())
+        items, results = [], []
+        for number, unit, page, text, rep, lo, hi in pending:
+            record_document_id = next((s['document_id'] for s in self.sections(context)
+                                       if unit['unit_id'] in s['unit_ids']), None)
+            source = evidence.register(self.conn, qa, call_id, unit_id=unit['unit_id'], page_no=number,
+                representation=rep, start=lo, end=hi, text=text, citation_eligible=True,
+                record_document_id=record_document_id,
+                quality=unit.get('quality') or page['page']['quality_grade'],
+                **({'recognition':'ocr'} if originals.unit_recognition(unit, page['page'], rep, physical=True)=='ocr' else {}),
+                **({'scan_origin':True} if originals.unit_scan_origin(unit, page['page'], rep, physical=True) else {}),
+                **({'page_handwriting_signal':True} if originals.page_handwriting_signal(page['page']) else {}))
+            header = originals.table_header(unit, text, rep)
+            item = dict(text=text[lo:hi], source=source, coordinates=unit.get('coordinates'),
+                table_rows=originals.physical_table_rows(unit, text, rep, lo, hi,
+                    header if lo == 0 and hi >= len(header) else ''),
+                structure_defect=unit.get('structure_defect'), usage_restrictions=unit.get('usage_restrictions', []),
+                # raw_structure contains the whole table, including unread
+                # cells. Only locator metadata and served complete rows leave
+                # this call; continuation retains the lossless physical text.
+                table_ref={k:v for k,v in (unit.get('table_ref') or {}).items()
+                           if k in ('table_id', 'row_no', 'column_no', 'cell_index')},
+                page_url=self.page_url(context, number))
+            items.append(item)
+            results.append(dict(content=item['text'], source_ref=source['source_ref'], unit_id=unit['unit_id'],
+                page_no=number, record_document_id=record_document_id,
+                delivered_start=lo, delivered_end=hi, source_role='object',
+                source_kind='record', page_url=item['page_url'], table_rows=item['table_rows']))
+        continuation = uuid.uuid4().hex if index < len(selected) else None
+        response = dict(ok=True, source_kind='record', source_role='object', **self.identity(context),
+            qa_run_id=qa['qa_run_id'], tool_call_id=call_id, items=items, results=results,
+            total=len(selected), continuation=continuation, complete=continuation is None,
+            delivered_chars=sum(len(r['content']) for r in results))
+        contexts.revalidate(self.conn, qa, lock=True)
+        evidence.mark_returned(self.conn, qa, call_id, response)
+        if continuation:
+            self.cursors[continuation] = dict(selected=selected, index=index, offset=offset, representation=representation)
+        if token:
+            self.cursors.pop(token, None)
+        return response

@@ -67,7 +67,8 @@
   ],
   "绑定文档整理与章节续读": [
     "tests.unit.test_document_organize_route",
-    "tests.unit.test_organize_steps_basis"
+    "tests.unit.test_organize_steps_basis",
+    "tests.unit.test_bound_record_reader"
   ],
   "运行心跳不阻塞运行": [
     "tests.unit.test_heartbeat_skip_locked"

@@ -149,7 +149,8 @@ def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent'
     # not upgrade them; every newly saved encounter version uses the skill loop.
     if new_version or authoring:
         if any(f.get('type') == 'encounter' for f in input_schema.get('fields', [])):
-            result['record_reading_contract'] = 'skill_loop_v1'
+            result['record_reading_contract'] = ('bound_document_v1' if
+                result.get('record_reading_contract') == 'bound_document_v1' else 'skill_loop_v1')
         else:
             result.pop('record_reading_contract', None)
     return result

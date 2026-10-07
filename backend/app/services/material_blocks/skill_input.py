@@ -56,7 +56,8 @@ def config(version):
 
 
 def enabled(version):
-    return config(version).get('record_reading_contract') == CONTRACT
+    from app.services.tool_runtime.bound_record_reader import CONTRACT as BOUND_CONTRACT
+    return config(version).get('record_reading_contract') in (CONTRACT, BOUND_CONTRACT)
 
 
 def default_plan():
@@ -90,6 +91,7 @@ class RecordSkillInput:
         from app.services.material_blocks.contracts import validate_plan
         from app.services.material_blocks import supplements
         self.conn, self.run_id, self.context = conn, run_id, deepcopy(context)
+        self.version = version
         self.registry, self.loop_budget = registry, loop_budget
         self.cancelled, self.steps = cancelled, []
         self.delivery = DeliverySet(self.context)
@@ -282,14 +284,15 @@ class RecordSkillInput:
         finally:
             OUTPUT_LIMITS.reset(token)
         payload = result.payload
-        if name in READ_TOOLS and payload.get('ok') is True:
+        record_payload = payload.get('source_kind') == 'record'
+        if (name in READ_TOOLS or record_payload) and payload.get('ok') is True:
             if any(payload.get(k) != self.context[k] for k in
                    ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')):
                 raise HTTPException(404, 'PATIENT_RECORD_SCOPE_INVALID')
-        if name in READ_TOOLS and payload.get('ok') is False:
+        if (name in READ_TOOLS or record_payload) and payload.get('ok') is False:
             # Source/authority failures are fatal, not model-repairable gaps.
             raise HTTPException(409, str(payload.get('error_code') or payload.get('error') or 'PATIENT_RECORD_READ_REJECTED'))
-        if name in ('search_skill_kb', 'read_skill_kb_section') and self.conn is not None and self.registry is not None and payload.get('ok') is True:
+        if not record_payload and name in ('search_skill_kb', 'read_skill_kb_section') and self.conn is not None and self.registry is not None and payload.get('ok') is True:
             from app.services.material_blocks.label_sections import LabelReader
             # Semantic title/name matching cannot qualify a product label.
             hits = payload.get('results', [])
@@ -439,8 +442,13 @@ class RecordSkillInput:
                     fact_ids=sorted(self.delivery.facts), basis_refs=list(self.delivery.kb_content)))
             elif message.get('role') == 'tool' and digest in self.pending:
                 name = self.pending[digest]
-                self.delivery.receive('search_skill_kb' if name in ('read_record_reference', 'read_skill_kb_section') else name, payload)
-                if name == 'patient_record_read_original':
+                # Step 1 keeps the old actual-send observer. Object text must
+                # never enter its reference-content registry via generic names.
+                record_payload = payload.get('source_kind') == 'record'
+                delivered = {k:v for k,v in payload.items() if k != 'results'} if record_payload else payload
+                self.delivery.receive('patient_record_read_original' if record_payload else
+                    'search_skill_kb' if name in ('read_record_reference', 'read_skill_kb_section') else name, delivered)
+                if name == 'patient_record_read_original' or (record_payload and payload.get('results')):
                     self._supplement_sources.extend(deepcopy(i['source']) for i in payload.get('items', []) if i.get('source'))
                 if payload.get('status') == 'computed':
                     self.delivery.computed_texts = [*self.delivery.computed_texts, payload['text']]
@@ -551,7 +559,7 @@ class RecordSkillInput:
             report['facts'], report['issues'], report['summary_notes'] = [], [], []
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], detail=detail))
             report['report_degradation'] = dict(reason=failure_reason or 'report_format_invalid', detail=detail)
-        report['record_reading_contract'] = CONTRACT
+        report['record_reading_contract'] = config(self.version).get('record_reading_contract', CONTRACT)
         rows = {r['entry_id']:r for r in report['ledger']}
         for key, entry in self.delivery.expected.items():
             row = rows.setdefault(key, dict(entry_id=key, name=entry.get('name') or key,
