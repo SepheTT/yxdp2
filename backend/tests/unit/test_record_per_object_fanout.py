@@ -4,6 +4,7 @@ from copy import deepcopy
 import json
 import unittest
 from unittest.mock import patch
+from fastapi import HTTPException
 
 from app.services import record_per_object_fanout as fanout
 from app.services import deep_agent_tool_runtime_service as runtime
@@ -201,15 +202,35 @@ class FanoutEntriesPG(unittest.TestCase):
             self.budgets.setdefault(oid, []).append((budget.attempts,budget.max_total_input,budget.max_attempts))
             budget.reserve_attempt(budget.payload(messages,tools,kwargs))
             if oid == 'o1' and phase['failure'] == 'identity':
-                from app.services.check_items_contract import ItemIdentityError
-                raise ItemIdentityError('synthetic_object_identity_failure')
+                # A real host freeze failure, not a child's self-reported stage.
+                with self.connection() as conn:
+                    binding=conn.execute('SELECT context_json FROM encounter_run_bindings WHERE run_id=%s',
+                        (scope['snapshot']['run_id'],)).fetchone()
+                    context=json.loads(binding['context_json']);context['version_revision']=-1
+                    conn.execute('UPDATE encounter_run_bindings SET context_json=%s WHERE run_id=%s',
+                        (json.dumps(context),scope['snapshot']['run_id']));conn.commit()
+                raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
             if oid == 'o1' and phase['failure'] == 'ordinary':
                 raise RuntimeError('synthetic_object_execution_failure')
             if oid == 'o1' and phase['failure'] == 'quota':
                 from app.llm.provider_quota import ProviderQuotaExhausted
                 raise ProviderQuotaExhausted('insufficient_quota')
+            parameter_trial = phase['failure'] and phase['failure'].startswith('tool_')
+            if parameter_trial and results and not results[0].get('ok'):
+                self.assertTrue(results[0]['retryable']);self.assertIn('full_text',results[0]['notice'])
+                results=results[1:]
             if not results:
                 name,args = 'read_skill_kb_section',dict(source_kind='record',page_no=1)
+                if parameter_trial:
+                    if phase['failure'].endswith('_slim'):
+                        name='patient_record_read_original';args=dict(page_no=1)
+                    if len(self.calls[oid])==1:
+                        if 'page' in phase['failure']:
+                            args['page_no']=999
+                        elif 'cursor' in phase['failure']:
+                            args.pop('page_no');args['continuation']='unknown-continuation'
+                        else:
+                            args['representation']='table_text'
             elif len(results)==1 and reference_trial:
                 name,args='search_skill_kb',dict(query='合成检查')
             elif len(results)==1 or reference_trial and len(results)==2:
@@ -291,13 +312,18 @@ class FanoutEntriesPG(unittest.TestCase):
         with self.connection() as conn:
             row=conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(run_id,)).fetchone()
             ledger=[r for r in fanout.store.items(conn,run_id) if r['profile']==fanout.PROFILE]
-        if failure in ('identity', 'preclaim'):
+        if failure == 'identity':
             self.assertEqual(row['status'],'failed',row['error_text'])
             self.assertIsNone(row['output_object_json'])
             return run_id, None
         self.assertEqual(row['status'],'success',row['error_text'])
         report=json.loads(row['output_object_json'])
         c=report['completion']
+        if failure=='preclaim':
+            self.assertEqual(c['expected_pairs'],20)
+            self.assertEqual(c['resolved_pairs'],0)
+            self.assertTrue(report['evidence_floor']['needs_manual'])
+            return run_id,report
         if failure == 'quota':
             with self.connection() as conn:
                 child=conn.execute('SELECT * FROM general_runs WHERE run_id=%s',
@@ -361,25 +387,19 @@ class FanoutEntriesPG(unittest.TestCase):
                     user_id=self.owner, is_admin=True)
             model.assert_not_called()
 
-    def test_parent_failure_closes_queued_children_and_pending_items(self):
+    def test_arbitrary_preclaim_failures_close_objects_without_failing_parent(self):
         for entry in ('stream', 'sync', 'worker'):
             with self.subTest(entry=entry), patch.object(fanout, 'execute_child', side_effect=ValueError('synthetic_preclaim_failure')):
-                # Sync reports the persisted failure by raising; retain its run ID.
-                try:
-                    run_id, _ = self.exercise('preclaim', entry=entry)
-                except Exception as exc:
-                    if entry != 'sync' or not getattr(exc, 'run_id', None):
-                        raise
-                    run_id = exc.run_id
+                run_id, _ = self.exercise('preclaim', entry=entry)
             with self.connection() as conn:
                 parent = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
                 children = conn.execute('SELECT * FROM general_runs WHERE parent_run_id=%s', (run_id,)).fetchall()
                 ledger = fanout.store.items(conn, run_id)
-            self.assertEqual(parent['status'], 'failed')
-            self.assertEqual(len(children), 3)
+            self.assertEqual(parent['status'], 'success')
+            self.assertEqual(len(children), 5)
             self.assertEqual(len(ledger), 5)
-            self.assertTrue(all(c['status'] == 'cancelled' and c['ended_at'] and c['cancel_requested_at'] for c in children))
-            self.assertTrue(all(i['status'] == 'failed' and i['error_code'] for i in ledger))
+            self.assertTrue(all(c['status'] == 'failed' and c['ended_at'] and not c['cancel_requested_at'] for c in children))
+            self.assertTrue(all(i['status'] == 'failed' and i['error_code'] and i['safe_reason'] for i in ledger))
 
     def test_formal_published_not_ready_still_rejected(self):
         from app.services.skill_runtime_policy import resolve_runtime_policy
@@ -524,7 +544,7 @@ class FanoutEntriesPG(unittest.TestCase):
             self.assertIsNotNone(child['cancel_requested_at'])
             self.assertIn('object_timeout',result['output_object']['object_execution']['gaps']['o1'])
 
-    def test_chinese_quota_error_pauses_pending_admission_and_retains_success(self):
+    def test_child_quota_error_is_local_and_retains_success(self):
         run_id,_=self.exercise()
         with self.connection() as conn:
             adapter,acc,inputs=self.adapter(conn,run_id)
@@ -545,11 +565,11 @@ class FanoutEntriesPG(unittest.TestCase):
             with patch.object(fanout,'execute_child',side_effect=executor),patch.object(fanout,'dispatch_items',side_effect=serial):
                 result=fanout.run(adapter,acc,self.version,original_input=inputs)
             latest=fanout.store.items(conn,run_id)
-            self.assertEqual(len(called),1)
-            self.assertEqual(latest[1]['child_run_id'],original[1]['child_run_id'])
+            self.assertEqual(len(called),2)
+            self.assertNotEqual(latest[1]['child_run_id'],original[1]['child_run_id'])
             self.assertEqual(result['output_object']['completion']['expected_pairs'],12)
             self.assertEqual(result['output_object']['completion']['resolved_pairs'],4)
-            self.assertEqual(result['output_object']['object_execution']['gaps']['o1'],'object_provider_budget_paused')
+            self.assertEqual(result['output_object']['object_execution']['gaps']['o1'],'模型账号额度不足，已暂停，充值后可继续')
 
     def test_parent_cancel_keeps_sealed_results_and_denominator(self):
         run_id,_=self.exercise()

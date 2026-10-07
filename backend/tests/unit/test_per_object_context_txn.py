@@ -199,5 +199,6 @@ class ObjectSQLIsolationPG(unittest.TestCase):
             item=fanout.store.items(c,run_id)[1]
             self.assertEqual(item['status'],'failed')
             self.assertIsNone(item['child_run_id'])
-            self.assertIn('object_admission_sql_failed',item['error_code'])
+            self.assertEqual('workflow_item_failed',item['error_code'])
+            self.assertTrue(item['safe_reason'])
             self.assertEqual(report['completion']['host_missing_pairs'],4)

@@ -124,7 +124,12 @@ def read_original(conn, ctx, version, run, args, call_id):
         raise HTTPException(422, 'PATIENT_RECORD_LOCATION_REQUIRED')
     # Keep stored physical unit identities/offsets; a UI reading projection may
     # merge blocks into a table and change its text without changing its ID.
-    content = old.access.page_content(conn, version, run, page, view='all')
+    try:
+        content = old.access.page_content(conn, version, run, page, view='all')
+    except HTTPException as exc:
+        if exc.status_code == 404 and exc.detail == 'PAGE_NOT_FOUND':
+            raise HTTPException(422, 'PATIENT_RECORD_PAGE_ARGUMENT_INVALID') from exc
+        raise
     if content['page']['status'] not in old.processing.SUCCESS:
         raise HTTPException(409, 'PATIENT_RECORD_PAGE_UNAVAILABLE')
     units = content['units']

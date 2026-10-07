@@ -115,5 +115,8 @@
     "tests.unit.test_record_per_object_fanout.FanoutContracts",
     "tests.unit.test_record_per_object_fanout.FanoutEntriesPG",
     "tests.unit.test_per_object_context_txn"
+  ],
+  "父调度统一失败隔离与病历工具参数修正": [
+    "tests.unit.test_per_object_failure_isolation"
   ]
 }

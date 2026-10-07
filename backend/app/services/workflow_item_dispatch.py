@@ -20,12 +20,15 @@ class ItemTask:
 
 def dispatch_items(items, *, concurrency, start, observe, cancel, check,
                    tick=lambda: None, timeout_seconds=None, grace_seconds=10,
-                   poll_seconds=0.05):
+                   poll_seconds=0.05, on_item_error=None):
     """start(item,pool) -> ItemTask/None; observe(task) -> persisted completion.
 
     start must skip durable successes and reject live overlapping attempts.
     check runs before EVERY admission, including cached/skipped items.
     cancel must be idempotent and preserve unfinished children for recovery.
+    on_item_error(item, exception, task=None) durably closes a failed object. It runs outside
+    the isolation boundary: failure to persist, and parent check/tick/cancel
+    failures still stop admission. No child error-code classification is used.
     """
     items = list(items)
     pending = iter(items)
@@ -35,7 +38,14 @@ def dispatch_items(items, *, concurrency, start, observe, cancel, check,
 
     def drain(stopping=False):
         for key, task in list(active.items()):
-            if observe(task, stopping):
+            try:
+                completed = observe(task, stopping)
+            except Exception as exc:
+                if on_item_error is None:
+                    raise
+                on_item_error(task.data, exc, task=task)
+                completed = True
+            if completed:
                 del active[key]
 
     try:
@@ -57,7 +67,13 @@ def dispatch_items(items, *, concurrency, start, observe, cancel, check,
                 if item is None:
                     exhausted = True
                     break
-                task = start(item, pool)
+                try:
+                    task = start(item, pool)
+                except Exception as exc:
+                    if on_item_error is None:
+                        raise
+                    on_item_error(item, exc)
+                    task = None
                 if task is not None:
                     if task.key in active:
                         raise RuntimeError('workflow_item_identity_conflict')
