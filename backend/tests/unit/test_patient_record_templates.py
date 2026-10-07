@@ -75,7 +75,8 @@ class Templates(unittest.TestCase):
                 for key in ('description','when_to_use','when_not_to_use','example','order_guidance'):
                     self.assertTrue(t[key])
                 self.assertEqual(t['order_guidance'],templates.ORDER_GUIDANCE)
-                self.assertEqual(t['judgement_instructions'],list(templates.JUDGEMENT))
+                self.assertEqual(t['judgement_instructions'],list(templates.SKILL_LOOP_INSTRUCTIONS))
+                self.assertIn('同一工具循环', '\n'.join(t['judgement_instructions']))
             added_block=replace(registry.DEFINITIONS[1],id='record.fixture')
             added_template=replace(TEMPLATES[1],variant='fixture')
             with patch.object(registry,'DEFINITIONS',(*registry.DEFINITIONS,added_block)),patch.object(templates,'TEMPLATES',(*TEMPLATES,added_template)):

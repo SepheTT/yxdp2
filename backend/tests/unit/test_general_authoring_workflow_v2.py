@@ -2419,9 +2419,9 @@ class TestValueRefContractIsConsumable(unittest.TestCase):
     def test_anything_that_is_not_a_reference_spelling_is_left_alone(self) -> None:
         """No guessing: a non-reference string stays a string for the validator."""
         tools = self._tools()
-        for bad in ("{{s}}", "just text", "{{s.q | upper}}", "{{ s.q }} 和 {{s.q}}", "{{s.q.}}"):
+        for index, bad in enumerate(("{{s}}", "just text", "{{s.q | upper}}", "{{ s.q }} 和 {{s.q}}", "{{s.q.}}")):
             tools.execute("update_workflow_node", {"node_ref": "s", "label": "开始"})
-            tools.execute("add_workflow_node", {"type": "template_transform", "client_ref": f"t{abs(hash(bad))%997}",
+            tools.execute("add_workflow_node", {"type": "template_transform", "client_ref": f"t{index}",
                 "label": "组合", "config": {"template": "x", "inputs": {"a": bad}}})
             node = tools.definition["nodes"][-1]
             self.assertEqual(node["config"]["inputs"]["a"], bad, f"{bad!r} must not be guessed at")

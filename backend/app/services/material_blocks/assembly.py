@@ -163,6 +163,10 @@ class Preparation:
         # Basics labels with their outcome and original length; no values.
         self.diagnostics = []
         self.window_diagnostics = []
+        # Navigation only, including rows omitted by the material block cap.
+        # Used by the unified reader; never treated as model-delivered evidence.
+        self.enumerated_objects = {}
+        self.enumeration_complete = {}
 
     def call(self, name, params, *, prefetch=True):
         if self.available_tools is not None and name not in self.available_tools:
@@ -378,6 +382,7 @@ def assemble(preparation, block, params, max_chars):
                 if not payload.get('results'): result['gaps'].append(gap('basis_not_found'))
             if len(chosen) < len(queries): result['gaps'].append(gap('queries_pending', count=len(queries)-len(chosen)))
         elif kind == 'original_pages':
+            enumeration_complete = True
             locations = params.get('locations', []) + [{'page_no':page} for page in params.get('pages', [])]
             if params.get('document_types'):
                 for doc,_ in p.rows('patient_record_overview', {}):
@@ -388,8 +393,16 @@ def assemble(preparation, block, params, max_chars):
                 originals, continuation = p.original(location, params.get('max_packages', 2))
                 for item in originals:
                     expected += 1
+                    source = item['source']
+                    identity = 'original_' + hashlib.sha256(encoded([source['source_ref'], source['start'], source['end']]).encode()).hexdigest()[:20]
+                    p.enumerated_objects[(block.id, identity)] = dict(block_id=block.id, object_id=identity,
+                        locations=[{k:source[k] for k in ('page_no','unit_id','start','end') if k in source}],
+                        record_refs=[dict(source_ref=source['source_ref'], subrange={k:source[k] for k in ('start','end')})])
+                for item in originals:
                     if not add(item): result['gaps'].append(gap('block_budget')); break
-                if continuation: result['gaps'].append(gap('original_partial'))
+                if continuation:
+                    enumeration_complete = False
+                    result['gaps'].append(gap('original_partial'))
         else:
             if kind == 'medications':
                 tool = 'patient_record_medication_list'; args = {'detail':True}
@@ -403,9 +416,17 @@ def assemble(preparation, block, params, max_chars):
                 else: result['gaps'].append(gap('focus_mapping_missing'))
             result['required_fact_ids'] = []
             present = set()
+            def remember(row):
+                identity = ('m_' + row['entry_id']) if kind == 'medications' else kind + '_' + re.sub(r'[^\w-]', '-', str(row.get('fact_id')))
+                p.enumerated_objects.setdefault((block.id, identity), dict(
+                    block_id=block.id, object_id=identity, entry_id=row.get('entry_id'),
+                    locations=[{k:s[k] for k in ('page_no','unit_id','start','end') if k in s}
+                               for s in row.get('sources', [])], record_refs=[]))
             def selected_rows():
                 if kind == 'medications' and p.medication_rows is not None:
-                    yield from p.medication_rows
+                    for row, payload in p.medication_rows:
+                        remember(row)
+                        yield row, payload
                     return
                 # Labs are read in full: listed terms only set priority below.
                 words = names if kind=='basics' else []
@@ -414,7 +435,7 @@ def assemble(preparation, block, params, max_chars):
                     for row,payload in p.rows(tool,{**args,**({'query':word} if word else {})}):
                         key = row.get('fact_id',row.get('entry_id'))
                         if key not in seen:
-                            seen.add(key); yield row,payload
+                            seen.add(key); remember(row); yield row,payload
             rows = selected_rows()
             if kind=='medications':
                 enumerated = []
@@ -437,7 +458,7 @@ def assemble(preparation, block, params, max_chars):
                 # within each pass.
                 # Labs: listed terms are priority, not a whitelist; then results
                 # flagged abnormal, then the rest, until the block is full.
-                rows = list(rows); passes = {}; ranked = []
+                rows = list(rows); enumeration_complete = True; passes = {}; ranked = []
                 for index, pair in enumerate(rows):
                     fields = pair[0].get('fields') or {}
                     name = str(fields.get('name') or '')
@@ -497,6 +518,11 @@ def assemble(preparation, block, params, max_chars):
                     if kind == 'procedures': result['gaps'].append(gap('exact_procedure_time_unverified', item_id=identity))
                     if kind == 'key_labs' and not fields.get('reference_range'): result['gaps'].append(gap('reference_range_missing', item_id=identity))
                 expected += 1
+                p.enumerated_objects[(block.id, identity)] = dict(
+                    block_id=block.id, object_id=identity, entry_id=row.get('entry_id'),
+                    locations=[{k:s[k] for k in ('page_no', 'unit_id', 'start', 'end') if k in s}
+                               for s in row.get('sources', [])],
+                    record_refs=[])
                 # Continue enumerating meds after the visible block fills, but
                 # never read discarded entries merely to mint receipts.
                 label = str(fields.get('name') or '')[:12] if kind == 'basics' else None
@@ -511,6 +537,7 @@ def assemble(preparation, block, params, max_chars):
                     add(item)
                     continue
                 item.update(linked(row, identity, DIMENSION[kind]))
+                p.enumerated_objects[(block.id, identity)]['record_refs'] = deepcopy(item.get('record_refs', []))
                 added = add(item)
                 required = kind == 'basics' or (kind == 'key_labs' and any(t.casefold() in name.casefold() for t in terms))
                 if required:
@@ -536,6 +563,8 @@ def assemble(preparation, block, params, max_chars):
             result['gaps'].append(gap(str(exc.detail)))
         else: raise
     if kind == 'medications': expected = len(p.delivery.expected)
+    if block.id.startswith('record.'):
+        p.enumeration_complete[block.id] = enumeration_complete
     result['coverage'] = dict(expected_count=expected, delivered_count=len(result['items']), pending_count=max(0,expected-len(result['items'])))
     if kind == 'medications': result['coverage']['expected_complete'] = p.delivery.expected_complete
     if expected > len(result['items']): result['gaps'].append(gap('material_pending', count=expected-len(result['items'])))

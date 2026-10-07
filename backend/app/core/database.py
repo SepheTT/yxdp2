@@ -26,9 +26,12 @@ def dumps_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def loads_json(value: Optional[str], default: Any) -> Any:
+def loads_json(value: Any, default: Any) -> Any:
+    """Read stored JSON or an already decoded container from a runtime snapshot."""
     if value is None:
         return default
+    if isinstance(value, (dict, list)):
+        return value
     try:
         return json.loads(value)
     except json.JSONDecodeError:

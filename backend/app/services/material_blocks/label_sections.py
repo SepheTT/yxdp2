@@ -132,7 +132,7 @@ class LabelReader:
         self.scope = load_scope(self.conn, self.run_id, self.actor)
         self.documents = self.scope['documents']
 
-    def __call__(self, row):
+    def __call__(self, row, sections=None):
         from app.services.material_blocks import label_catalog as cards
         if self.documents is None:
             try:
@@ -153,13 +153,13 @@ class LabelReader:
         try:
             from app.services.material_blocks.transaction import bounded_lock_wait
             with bounded_lock_wait(self.conn):
-                results, reasons = self.card_fragments(doc)
+                results, reasons = self.card_fragments(doc, sections=sections)
         except ValueError as exc:
             return dict(results=[], matched_doc_ids=[], reason_codes=[str(exc)], selection=selection)
         present = {r['section_name'] for r in results}
-        if not present & DOSE:
+        if sections is None and not present & DOSE:
             reasons.append('label_dosage_missing')
-        if not present & PEDIATRIC:
+        if sections is None and not present & PEDIATRIC:
             reasons.append('label_pediatric_missing')
         return dict(results=results, matched_doc_ids=[doc_id], reason_codes=list(dict.fromkeys(reasons)), selection=selection)
 
@@ -170,7 +170,8 @@ class LabelReader:
         allowed = {r['doc_id'] for r in rows}
         return [h for h in hits if h.get('doc_id') in allowed]
 
-    def card_fragments(self, doc):
+    def card_fragments(self, doc, sections=None):
+        requested_sections = sections
         from app.services.material_blocks import label_catalog as cards
         from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, fetch_evidence
         from app.services.document_retrieval_projection_service import chunk_text_hash
@@ -194,7 +195,7 @@ class LabelReader:
         sections = sorted(doc['card'].get('sections', []), key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY))
         for section in sections:
             name = section['section_name']
-            if name not in PRIORITY:
+            if name not in (PRIORITY if requested_sections is None else requested_sections):
                 continue
             if section['state'] != 'ready' or not section.get('fragments'):
                 reasons.extend(section.get('reason_codes') or ['label_section_' + section['state']])

@@ -429,6 +429,7 @@ def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
         snapshot["_material_plan_snapshot"] = {
             "plan": config.get("material_plan"),
             "template": config.get("template"),
+            "record_reading_contract": config.get("record_reading_contract"),
             "input_schema": version.get("input_schema") or loads_json(version.get("input_schema_json"), {}),
         }
     return {key: value for key, value in snapshot.items() if value is not None}
@@ -4432,7 +4433,7 @@ def _call_llm_with_tools(
     with httpx.Client(timeout=httpx.Timeout(request_timeout, connect=10.0)) as client:
         for attempt in range(attempts):
             if loop_budget:
-                loop_budget.admit(payload)
+                loop_budget.reserve_attempt(payload)
             reserved = material_budget.reserve(payload, outer=True) if material_budget else None
             request_options = {}
             if loop_budget:
@@ -4453,6 +4454,8 @@ def _call_llm_with_tools(
                 )
                 status_code = getattr(resp, "status_code", None)
                 resp.raise_for_status()
+                if loop_budget:
+                    loop_budget.input_sent(payload['messages'])
                 try:
                     if payload.get("stream"):
                         parsed_response = _parse_stream_tool_response(
@@ -5229,7 +5232,8 @@ def _execute_deep_agent(
             if frozen_plan is not None:
                 raw_config = version_meta.get("skill_config_json")
                 config = raw_config if isinstance(raw_config, dict) else loads_json(raw_config, {}) or {}
-                version_meta["skill_config_json"] = {**config, "material_plan": frozen_plan["plan"], "template": frozen_plan.get("template")}
+                version_meta["skill_config_json"] = {**config, "material_plan": frozen_plan["plan"], "template": frozen_plan.get("template"),
+                    "record_reading_contract": frozen_plan.get("record_reading_contract")}
                 version_meta["input_schema_json"] = frozen_plan["input_schema"]
 
         if encounter_context is None:

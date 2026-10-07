@@ -205,7 +205,13 @@ def setting(conn, key):
 
 def declaration(run):
     snap = obj(run.get('skill_version_snapshot_json'))
-    return (snap.get('_material_plan_snapshot') or {}).get('plan') or {}
+    frozen = snap.get('_material_plan_snapshot') or {}
+    plan = frozen.get('plan') or {}
+    # New readers expose on-demand identity reads even without the old
+    # automatic lookup block. The frozen version marker owns this capability.
+    if frozen.get('record_reading_contract') == 'skill_loop_v1':
+        return {**plan, 'medication_kb_lookup': True}
+    return plan
 
 
 def catalog_complete(conn, actor):

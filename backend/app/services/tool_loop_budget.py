@@ -45,6 +45,18 @@ class ToolLoopBudget:
             getattr(settings, "skill_tool_loop_finalize_reserve_seconds", None), 120))
         self.finalizing = False
         self.final_output_tokens = int(_positive(getattr(settings, "skill_tool_loop_final_output_tokens", None), 8192))
+        self.input_observer = None
+        self.max_total_input = self.max_attempts = None
+        self.total_input = self.attempts = 0
+
+    def reserve_attempt(self, payload):
+        self.admit(payload)
+        self.attempts += 1
+        self.total_input += estimate_tokens(payload)
+
+    def input_sent(self, messages):
+        if self.input_observer is not None:
+            self.input_observer(messages)
 
     def remaining(self):
         return self.max_seconds - (self.clock() - self.started)
@@ -58,6 +70,10 @@ class ToolLoopBudget:
         return payload
 
     def stop_reason(self, messages, tools, kwargs):
+        if self.max_attempts is not None and self.attempts >= self.max_attempts - 1:
+            return 'model_attempt_cap'
+        if self.max_total_input is not None and self.total_input + estimate_tokens(self.payload(messages, tools, kwargs)) + self.max_input > self.max_total_input:
+            return 'cumulative_input_cap'
         if self.remaining() <= self.reserve_seconds:
             return "time_cap"
         if estimate_tokens(self.payload(messages, tools, kwargs)) > self.max_input:
@@ -70,6 +86,10 @@ class ToolLoopBudget:
             raise ToolLoopBudgetExceeded("time_cap")
         if estimate_tokens(payload) > self.max_input:
             raise ToolLoopBudgetExceeded("input_cap")
+        if self.max_attempts is not None and self.attempts >= self.max_attempts - (0 if self.finalizing else 1):
+            raise ToolLoopBudgetExceeded('model_attempt_cap')
+        if self.max_total_input is not None and self.total_input + estimate_tokens(payload) > self.max_total_input:
+            raise ToolLoopBudgetExceeded('cumulative_input_cap')
 
     @contextmanager
     def activate(self):
@@ -108,7 +128,11 @@ class ToolLoopBudget:
             # per-round output cap of the tool loop is too small for that.
             final_kwargs = {**kwargs, "max_tokens": max(int(kwargs.get("max_tokens") or 0), self.final_output_tokens)}
             with self.activate():
+                before_attempts = self.attempts
                 response = call_model(final_messages, [], **final_kwargs)
+                if self.max_attempts is not None and self.attempts == before_attempts:
+                    self.reserve_attempt(self.payload(final_messages, [], final_kwargs))
+                self.input_sent(final_messages)
             content = str(response.get("content") or "").strip()
             if response.get("tool_calls"):
                 raise ToolLoopBudgetExceeded("finalize_returned_tool_calls")
