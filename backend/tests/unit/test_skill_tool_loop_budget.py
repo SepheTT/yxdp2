@@ -28,7 +28,8 @@ def settings(**overrides):
 
 
 class NativeLoopTests(unittest.TestCase):
-    def run_native(self, responses, *, limit=60000, rounds=1, result=None, registry=None, clock=None):
+    def run_native(self, responses, *, limit=60000, rounds=1, result=None, registry=None, clock=None,
+                   version=None, user_input="question"):
         seen = []
         cfg = settings()
         cfg.skill_tool_loop_max_input_tokens = limit
@@ -48,9 +49,24 @@ class NativeLoopTests(unittest.TestCase):
             stack.enter_context(patch.object(svc, "_call_llm_with_tools", side_effect=call))
             if clock:
                 stack.enter_context(patch("app.services.tool_loop_budget.time.monotonic", side_effect=clock))
-            output = svc._execute_default({}, "question", tools=TOOLS,
+            output = svc._execute_default(version or {}, user_input, tools=TOOLS,
                         tool_executors={"search_skill_kb": executor}, receipt_registry=registry)
         return output, seen, executor
+
+    def test_finalized_and_normal_answers_have_same_validated_result(self):
+        from backend.tests.unit.test_evidence_floors import INPUT, REQUIRE, registry
+        for version, manual in (({}, False), (REQUIRE, True)):
+            with self.subTest(version=version):
+                answer = {'content':'总体结论：不合理\n1. 剂量：不合理，原剂量80mg。'}
+                kwargs = dict(user_input=json.dumps(INPUT), version=version, registry=registry())
+                normal, _, _ = self.run_native([answer], **kwargs)
+                final, seen, _ = self.run_native([{'tool_calls':[tool_call()]}, answer], **kwargs)
+                for key in ('output', 'output_object', 'knowledge_grounding'):
+                    self.assertEqual(final.get(key), normal.get(key), key)
+                self.assertEqual(final['trace']['evidence_floor'], normal['trace']['evidence_floor'])
+                self.assertEqual(final['trace']['evidence_floor']['needs_manual'], manual)
+                self.assertTrue(final['trace']['knowledge_grounding_audit']['served_sources'])
+                self.assertEqual(seen[-1][1], [])
 
     def test_input_cap_stops_tools_and_finalizes(self):
         output, seen, executor = self.run_native(
@@ -280,7 +296,8 @@ class TransportBudgetTests(unittest.TestCase):
 
 
 class DeepLoopTests(unittest.TestCase):
-    def run_deep(self, response, *, input_limit=60000, max_steps=1, round_response=None):
+    def run_deep(self, response, *, input_limit=60000, max_steps=1, round_response=None,
+                 version=None, user_input="question"):
         from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
         from backend.tests.unit.test_deep_agent_runtime import _FakeToolRuntimeSession
         with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
@@ -310,10 +327,24 @@ class DeepLoopTests(unittest.TestCase):
             stack.enter_context(patch.object(svc, "_call_llm_with_tools", side_effect=call))
             if round_response:
                 stack.enter_context(patch(prefix + "._MAX_PROTOCOL_ERRORS", 100))
-            output = run_tool_runtime_agent(run_id="budget-test", system_prompt="system", user_input="question",
+            output = run_tool_runtime_agent(run_id="budget-test", system_prompt="system", user_input=user_input,
                 bound_files=[], agent_policy={"max_steps": max_steps, "task_tools_enabled": True},
-                version_meta={"bundle_root_path": "/bundle"})
+                version_meta={"bundle_root_path": "/bundle", **(version or {})})
             return output, seen
+
+    def test_finalized_and_normal_answers_use_same_evidence_floor(self):
+        from backend.tests.unit.test_evidence_floors import INPUT, REQUIRE
+        for version, manual in (({}, False), (REQUIRE, True)):
+            with self.subTest(version=version):
+                answer = {'content':'总体结论：不合理\n1. 剂量：不合理，原剂量80mg。'}
+                kwargs = dict(user_input=json.dumps(INPUT), version=version)
+                normal, _ = self.run_deep(answer, round_response=answer, **kwargs)
+                final, seen = self.run_deep(answer, **kwargs)
+                self.assertEqual(final['output'], normal['output'])
+                self.assertEqual(final['output_object'], normal['output_object'])
+                self.assertEqual(final['trace']['evidence_floor'], normal['trace']['evidence_floor'])
+                self.assertEqual(final['trace']['evidence_floor']['needs_manual'], manual)
+                self.assertEqual(seen[-1][1], [])
 
     def test_tool_limit_finalizes_and_keeps_task_trace(self):
         output, seen = self.run_deep({"content": "已有结果；剩余需人工。"})

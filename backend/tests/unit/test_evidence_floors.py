@@ -167,6 +167,12 @@ class WorkflowTests(TestCase):
 
 class DeepRuntimeTests(TestCase):
     def test_actual_tool_runtime_matrix(self):
+        self.run_matrix(max_steps=4)
+
+    def test_finalized_tool_runtime_matrix(self):
+        self.run_matrix(max_steps=1)
+
+    def run_matrix(self, *, max_steps):
         from contextlib import ExitStack
         from dataclasses import replace
         from pathlib import Path
@@ -200,13 +206,16 @@ class DeepRuntimeTests(TestCase):
                     {'content':'','tool_calls':[{'id':'search','type':'function','function':{'name':'search_skill_kb','arguments':'{"query":"规则"}'}}]},
                     {'content':text,'tool_calls':[]}]))
                 result=deep.run_tool_runtime_agent(run_id='floor-run',system_prompt='检查',user_input=json.dumps(INPUT,ensure_ascii=False),
-                    bound_files=[],agent_policy={'max_steps':4},host_conn=MagicMock(),
+                    bound_files=[],agent_policy={'max_steps':max_steps},host_conn=MagicMock(),
                     version_meta={'skill_id':'floor-skill','bundle_root_path':'/bundle','skill_config':version.get('skill_config',{}),
                         'tool_runtime_tools_json':{'schema_version':'tool_runtime_tools_v1','enabled_tools':['search_skill_kb']}})
                 self.assertEqual(model.call_count,2)
                 self.assertEqual(result['trace']['evidence_floor']['needs_manual'],manual)
                 self.assertEqual(result['output_object']['schema_version'],'evidence_floor/v1')
                 self.assertTrue(result['trace']['knowledge_grounding_audit']['served_sources'])
+                if max_steps == 1:
+                    self.assertIn('tool_loop_max_steps_reached', result['warnings'])
+                    self.assertEqual(model.call_args.args[1], [])
                 sandbox.assert_not_called()
 
 class WorkflowSkillTests(TestCase):
@@ -401,6 +410,8 @@ class PersistedVersionTests(TestCase):
             trace=json.loads(row['trace_json'])
             self.assertIn('source_text_required',trace['agent_trace']['evidence_floor']['findings'][0]['gap_reasons'])
             self.assertEqual(json.loads(row['output_object_json'])['schema_version'],'evidence_floor/v1')
+            self.assertEqual(result['output_object'], json.loads(row['output_object_json']))
+            self.assertEqual(result['trace']['evidence_floor'], trace['agent_trace']['evidence_floor'])
             # get_task's production view intentionally excludes Studio runs; use its
             # real trace/detail projection on the persisted payload without claiming production ACL verification.
             from app.services.trace_view_service import parse_general_run_trace_view
