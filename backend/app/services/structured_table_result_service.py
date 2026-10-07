@@ -350,14 +350,24 @@ class TableRowAccumulator:
                 empty_paused = self.reads_since_submit >= 2
                 no_entries = args.get('no_entries_reason')
                 if self.section_item is not None:
+                    if count and args.get('complete') is True:
+                        self.pending_rejection=False
+                        return receipt(True, complete=True, read_batch_closed=False)
                     if not isinstance(no_entries,str) or not no_entries.strip():
+                        issues.append(dict(field='no_entries_reason',fix='无条目时填写1至1000字原因；已有保存行要结束则提交rows=[]、complete=true。'))
                         raise ValueError('no_entries_reason_required')
-                    if len(no_entries)>1000: raise ValueError('no_entries_reason_too_long')
+                    if len(no_entries)>1000:
+                        issues.append(dict(field='no_entries_reason',fix='原因缩短至1000字内。'))
+                        raise ValueError('no_entries_reason_too_long')
+                    checked=args.get('checked_ranges')
+                    if checked not in (self.section_item['primary'],[dict(range_index=i) for i in range(len(self.section_item['primary']))]):
+                        issues.append(dict(field='checked_ranges',fix='提交全部主范围编号：'+str([dict(range_index=i) for i in range(len(self.section_item['primary']))])))
+                        raise ValueError('checked_ranges_incomplete')
                     self.pending_rejection=False
                     self.section_no_entries=no_entries
                     self.section_checked=args.get('checked_ranges')
                     self.table=dict(columns=columns,rows=[]) if self.table is None else self.table
-                    return receipt(True,read_batch_closed=False,no_entries_reason=no_entries)
+                    return receipt(True,read_batch_closed=False,no_entries_reason=no_entries,complete=True)
                 if not (isinstance(no_entries, str) and no_entries.strip()):
                     # The read gate only exists to stop endless reading; an empty
                     # batch after a real read already says "no entries here".

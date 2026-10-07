@@ -213,6 +213,54 @@ def section_outcome(table):
         'document_section_' + reason, '本段未完成（' + reason + '）；已保存行保留，可继续整理。')
 
 
+def call_trace(response, *, round_index, attempts):
+    """No original text, model reasoning, or full row replay in diagnostics."""
+    usage=response.get('usage') or {}
+    return dict(tool='section_model_call',round=round_index,http_attempts=attempts,
+        finish_reason=response.get('finish_reason'),
+        prompt_tokens=usage.get('prompt_tokens'),completion_tokens=usage.get('completion_tokens'),
+        tools=[c.get('function',{}).get('name') for c in response.get('tool_calls') or []],results=[])
+
+
+def submission_trace(name, receipt):
+    trace=dict(tool=name,**{k:deepcopy(receipt[k]) for k in
+        ('ok','error','saved_rows','next_start_row','complete','issues','expected_columns') if k in receipt})
+    if 'issues' in trace:
+        trace['issue_count']=len(trace['issues'])
+        trace['issues']=trace['issues'][:8]
+        for issue in trace['issues']:
+            if isinstance(issue.get('fix'),str): issue['fix']=issue['fix'][:400]
+    return trace
+
+
+def capture_diagnostics(ctx, conn, child_run_id):
+    row=fetch_one(conn,'SELECT trace_json,agent_trace_json,status FROM general_runs WHERE run_id=%s',(child_run_id,)) or {}
+    trace=loads_json(row.get('trace_json'),{})
+    trace=trace.get('agent_trace',trace) or loads_json(row.get('agent_trace_json'),{})
+    steps=[deepcopy(s) for s in trace.get('steps',[]) if s.get('tool') in
+        ('section_model_call','tool_call_protocol_error','table_result_closeout','table_execution_interrupted')]
+    audit=fetch_all(conn,'''SELECT logical_call_id,retry_index,prompt_tokens,completion_tokens,status_code,error_kind,
+        generation_params_json FROM llm_call_audit WHERE source_id=%s OR run_id=%s ORDER BY created_at,audit_call_id''',
+        (child_run_id,child_run_id))
+    if audit:
+        steps.append(dict(tool='section_transport_audit',attempts=[dict(
+            **{k:r[k] for k in ('logical_call_id','retry_index','prompt_tokens','completion_tokens','status_code','error_kind')},
+            finish_reason=loads_json(r.get('generation_params_json'),{}).get('finish_reason')) for r in audit]))
+    cost=fetch_one(conn,'''SELECT COUNT(DISTINCT logical_call_id) AS logical_calls,COUNT(*) AS http_attempts,
+        SUM(prompt_tokens) AS prompt_tokens,SUM(completion_tokens) AS completion_tokens,SUM(elapsed_ms) AS model_duration_ms
+        FROM llm_call_audit WHERE source_id=%s OR run_id=%s''',(child_run_id,child_run_id))
+    cost['duration_ms']=int((time.monotonic()-ctx.user_table_started_at)*1000)
+    ctx.user_table_child.update(run_id=child_run_id,status=row.get('status'),cost=cost,trace=steps)
+
+
+def qualify_parent(result, table):
+    """An exported partial workbook is recoverable output, not task success."""
+    if table.get('completion',{}).get('status')!='complete':
+        result.update(status='failed',error_stage='document_sections_incomplete',
+            error='部分段未完成或存在结构缺口；已保存结果保留，可继续整理。')
+    return result
+
+
 def prepare(ctx):
     from app.services import workflow_v2_iteration_store as store
     from app.services.workflow_item_dispatch import remaining_budget
@@ -311,11 +359,8 @@ def capture_child(ctx, conn, child_run_id, frozen):
         raise NodeFailure('document_section_columns_mismatch','子运行栏目与包装冻结栏目不符')
     if not isinstance(table,dict) or table.get('section',{}).get('item_key')!=item['item_key']:
         raise NodeFailure('workflow_skill_source_invalid')
-    cost=fetch_one(conn,'''SELECT COUNT(DISTINCT logical_call_id) AS logical_calls,COUNT(*) AS http_attempts,
-        SUM(prompt_tokens) AS prompt_tokens,SUM(completion_tokens) AS completion_tokens,SUM(elapsed_ms) AS model_duration_ms
-        FROM llm_call_audit WHERE source_id=%s OR run_id=%s''',(child_run_id,child_run_id))
-    cost['duration_ms']=int((time.monotonic()-ctx.user_table_started_at)*1000)
-    ctx.user_table_child.update(run_id=child_run_id,status=row['status'],evidence_floor=deepcopy(adopted['trace']['evidence_floor']),cost=cost)
+    capture_diagnostics(ctx,conn,child_run_id)
+    ctx.user_table_child.update(evidence_floor=deepcopy(adopted['trace']['evidence_floor']))
     return dict(item_key=item['item_key'],table=table,child_run_id=child_run_id,
                 evidence_floor=deepcopy(adopted['trace']['evidence_floor']))
 
