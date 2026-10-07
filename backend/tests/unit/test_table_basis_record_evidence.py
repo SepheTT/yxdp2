@@ -1,3 +1,4 @@
+import unittest
 """Offline replay of synthetic prescriptions; no model or application DB."""
 from tests.support import test_env  # noqa: F401
 import gzip
@@ -119,3 +120,44 @@ class TableBasisEvidenceTests(TestCase):
         child['status'] = 'failed'
         self.assertEqual(table.extract_child_result(obj, '总体结论：不合理\n理由：样品甲有问题',
                                                    child, table.DEFAULT_RESULT_FORMAT)['verdict'], '需人工')
+
+
+class CitationNormalizationRealCases(unittest.TestCase):
+    """Real formal run 2ea11e99 (2026-10-08): genuine quotes were rejected."""
+
+    def src(self, name, page, excerpt):
+        return dict(source_ref='s1', document_id='d1', document_name=name, page_no=page, excerpt=excerpt)
+
+    def test_superscript_markup_and_subscript_match(self):
+        from app.services.table_finding_evidence import child_basis
+        excerpt = ('6. 应用 PPI 预防消化道损伤: 在随机对照临床试验中, PPI 可使双联抗血小板治疗患者消化道出血减少 87%^{[57]}。'
+                   'PPI 是预防抗血小板药物相关消化道损伤的首选药物, 优于米索前列醇等黏膜保护剂和H_{2}RA^{[50]}。')
+        text = ('依据：《抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf》第3页：“在随机对照临床试验中, PPI 可使双联抗血小板治疗患者消化道出血减少 87%[57]。'
+                'PPI 是预防抗血小板药物相关消化道损伤的首选药物, 优于米索前列醇等黏膜保护剂和H2RA[50]。”')
+        basis, rejected = child_basis(text, [self.src('抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf', 3, excerpt)], 'c1')
+        self.assertEqual(rejected, [])
+        self.assertEqual(len(basis), 1)
+
+    def test_bare_short_title_mention_is_not_a_rejected_citation(self):
+        from app.services.table_finding_evidence import child_basis
+        excerpt = '第十九条 处方一般不得超过7日用量；急诊处方一般不得超过3日用量。'
+        text = ('理由：虽然14天超过《处方管理办法》一般门诊7日用量的表述，但本院口径另有规定。\n'
+                '依据：《部门规章-处方管理办法.pdf》第8页：“第十九条 处方一般不得超过7日用量；急诊处方一般不得超过3日用量”')
+        basis, rejected = child_basis(text, [self.src('部门规章-处方管理办法.pdf', 8, excerpt)], 'c1')
+        self.assertEqual(rejected, [])
+        self.assertEqual(len(basis), 1)
+
+    def test_short_title_with_page_matches_full_file_name(self):
+        from app.services.table_finding_evidence import child_basis
+        excerpt = '第十九条 处方一般不得超过7日用量。'
+        basis, rejected = child_basis('依据：《处方管理办法》第8页：“处方一般不得超过7日用量”',
+                                      [self.src('部门规章-处方管理办法.pdf', 8, excerpt)], 'c1')
+        self.assertEqual(rejected, [])
+        self.assertEqual(len(basis), 1)
+
+    def test_fabricated_quote_still_rejected(self):
+        from app.services.table_finding_evidence import child_basis
+        basis, rejected = child_basis('依据：《部门规章-处方管理办法.pdf》第8页：“处方一律不得超过3日用量”',
+                                      [self.src('部门规章-处方管理办法.pdf', 8, '第十九条 处方一般不得超过7日用量。')], 'c1')
+        self.assertTrue(rejected)
+        self.assertEqual(basis, [])
