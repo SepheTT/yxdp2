@@ -125,7 +125,9 @@ class ChildFloorTests(TestCase):
         with patch.object(table,'_child_basis',side_effect=AssertionError('no second matcher')):
             result=replay(data)
         item4=next(r for r in result['items'] if r['item_index']==3)
-        self.assertEqual((item4['before'],item4['after']),('需人工','合理'))
+        # Source conflict is a business manual verdict, even when every quote
+        # is verified. Evidence verification cannot promote it to reasonable.
+        self.assertEqual((item4['before'],item4['after']),('需人工','需人工'))
         self.assertTrue(all(r['authority']=='child_evidence_floor' for r in result['items']))
         rejected_count=0
         for row,out in zip(data['items'],result['items']):

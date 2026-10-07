@@ -31,7 +31,7 @@
     "tests.unit.test_evidence_floors"
   ],
   "导出软截断与中文表头": [
-    "tests.unit.test_platform_live_check",
+    "tests.unit.test_platform_live_check.LiveValidators",
     "tests.unit.test_table_export_readable"
   ],
   "绑定写入读回": [
@@ -73,5 +73,15 @@
   ],
   "最后回复必须是完整结果": [
     "tests.unit.test_final_reply_complete_prompt"
+  ],
+  "总体逐项一致与委派审核者发布绑定": [
+    "tests.unit.test_small_batch2.SummaryConsistency",
+    "tests.unit.test_small_batch2.PublishedReviewerBindings"
+  ],
+  "表题页眉过滤与跨页续表": [
+    "tests.unit.test_small_batch2.TableCaption"
+  ],
+  "新增真实验收场景 mock 自测": [
+    "tests.unit.test_platform_live_check.OptionalScenarios"
   ]
 }

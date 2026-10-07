@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Optional real-platform acceptance. Explicit config + inherited secrets; never reads .env.
-Creates two runs via API; PostgreSQL connection is read-only. No asset/model writes.
+Creates configured runs via API; PostgreSQL connection is read-only. No asset/model writes.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 import re
 import sys
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, quote
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -153,6 +153,109 @@ def check_export(raw):
         book.close()
 
 
+def check_document_table(detail, document_ids):
+    require(detail.get('status') == 'success', '文档整理运行未成功')
+    analysis = detail.get('analysis_result') or {}
+    table = analysis.get('output_object') or {}
+    floor, agent = floor_from(detail)
+    require(table.get('columns') and table.get('rows'), '宿主整理表格为空')
+    completion = table.get('completion') or {}
+    require({'status', 'reason', 'row_count', 'last_basis_page_no', 'notice'} <= set(completion), 'completion 字段不齐全')
+    require(completion['row_count'] == len(table['rows']), 'completion 行数不一致')
+    require(completion['status'] in ('complete', 'partial') and
+            (completion['status'] == 'complete' or completion['reason'] and completion['notice']), '整理未完成且没有真实原因')
+    progress = table.get('reading_progress') or []
+    require(progress and set(document_ids) <= {p.get('document_id') for p in progress}, '指定文档缺少 reading_progress')
+    for entry in progress:
+        require({'document_id','document_name','start_page_no','last_delivered_page_no',
+                 'next_page_no','next_offset','complete','notice','scope'} <= set(entry), 'reading_progress 字段不齐全')
+        require(type(entry['complete']) is bool and (entry['complete'] or entry['next_page_no'] is not None), '阅读范围没有完整状态或续读位置')
+    require(completion['status'] != 'complete' or all(p['complete'] for p in progress), '尚有未读范围却声称完成整理')
+    sources = (agent.get('knowledge_grounding_audit') or {}).get('served_sources') or []
+    sources += (detail.get('knowledge_grounding') or {}).get('sources') or []
+    by_ref = {r.get('source_ref'): r for r in sources}
+    require(len(floor['findings']) == len(table['rows']), '逐行依据审计数量不一致')
+    compact = lambda v: re.sub(r'\s+', '', str(v or ''))
+    for row, finding in zip(table['rows'], floor['findings']):
+        require(row.get('status') == finding.get('verdict') and row.get('basis') == finding.get('basis')
+                and row.get('review_reasons') == finding.get('review_reasons'), '表格行与宿主依据审计不一致')
+        require(row['status'] != '需人工' or row.get('review_reasons'), '需人工行缺少真实原因')
+        require(row['status'] != '已核对依据' or row.get('basis'), '已核对行没有依据')
+        for basis in row.get('basis') or []:
+            source = by_ref.get(basis.get('source_ref')) or {}
+            require(source.get('origin_run_id') == detail.get('run_id') and
+                    source.get('document_id') in document_ids and source.get('page_no') == basis.get('page_no') and
+                    compact(basis.get('quote')) and compact(basis['quote']) in compact(source.get('excerpt')), '行依据不属于本运行已交付文档原文')
+    artifacts = [a for a in analysis.get('artifacts', []) if str(a.get('path', '')).endswith('.xlsx')]
+    require(len(artifacts) == 1, '缺少唯一宿主 Excel 导出')
+    return table, artifacts[0]
+
+
+def check_document_export(raw, table):
+    check_export(raw)
+    from openpyxl import load_workbook
+    book = load_workbook(BytesIO(raw), read_only=True)
+    try:
+        require({'整理结果','整理状态','阅读范围'} <= set(book.sheetnames), '导出缺少整理状态或阅读范围')
+        rows = list(book['整理结果'].values)
+        require(rows[0] == tuple(table['columns'] + ['依据','依据核对','需人工原因']) and
+                len(rows) == len(table['rows']) + 1, '导出表头或行数与宿主结果不一致')
+        for exported, row in zip(rows[1:], table['rows']):
+            require(exported[-2] == row['status'], '导出行依据状态不一致')
+    finally:
+        book.close()
+
+
+def check_encounter(detail, expected):
+    require(detail.get('status') == 'success', '病历检查运行未成功')
+    analysis = detail.get('analysis_result') or {}
+    report = analysis.get('output_object') or {}
+    require(report.get('encounter_ref') == expected and isinstance(report.get('facts'), list)
+            and isinstance(report.get('issues'), list) and isinstance(report.get('gaps'), list), '病历报告身份或正式报告结构不一致')
+    require(analysis.get('patient_record_report'), '病历报告缺少宿主验证审计')
+    for fact in report['facts']:
+        for ref in fact.get('record_refs') or []:
+            require(all(ref.get(k) == expected[k] for k in ('encounter_id','version_id')), '病历原文串入其他就诊或版本')
+    facts = {f.get('fact_id'): f for f in report['facts']}
+    for issue in report['issues']:
+        require(issue.get('fact_ids') and set(issue['fact_ids']) <= facts.keys(), '正式问题没有对应病历事实')
+        require(all(facts[f].get('record_refs') for f in issue['fact_ids']), '正式问题事实没有病历原文')
+        if issue.get('basis_status') == 'source_verified':
+            require(issue.get('basis_refs'), '正式问题声称 source_verified 却没有依据')
+        else:
+            reasons = issue.get('basis_rejections') or []
+            reasons += [g for g in report['gaps'] if isinstance(g, dict) and g.get('detail') and
+                        set(g.get('fact_ids') or []) & set(issue['fact_ids'])]
+            require(reasons and (issue.get('evidence_floor_verdict') == '需人工' or '需人工' in str(reasons)), '正式问题依据未核实且缺少需人工的真实原因')
+
+
+def run_optional_checks(api, cfg, check, results, run_ids, output):
+    for key, label in (('document_table', '文档整理到宿主 Excel'), ('encounter_check', '病历检查与身份依据')):
+        scenario = cfg.get(key) or {}
+        request = scenario.get('run') or {}
+        required = ('document_ids',) if key == 'document_table' else ('encounter_ref',)
+        if not request.get('skill_id') or not request.get('skill_version_id') or any(not scenario.get(k) for k in required):
+            results.append({'检查': label, '状态': '跳过', '原因': '未配置此可选场景的运行与预期材料'})
+            print(f'跳过：{label}（缺少可选配置）', flush=True)
+            continue
+        def execute():
+            if key == 'encounter_check':
+                require((request.get('general_input') or {}).get('record') == scenario['encounter_ref'], '配置运行与预期病历身份不一致')
+            created = api.request('POST', '/skill-runs', request)
+            run_ids[label] = created['run_id']
+            detail = api.wait(created['run_id'], cfg.get('timeout_seconds', 1800))
+            if key == 'document_table':
+                table, artifact = check_document_table(detail, scenario['document_ids'])
+                path = quote(artifact['path'], safe='/')
+                raw = api.request('GET', f"/chat/artifacts/{created['run_id']}/{path}?download=1", binary=True)
+                check_document_export(raw, table)
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.with_suffix('.document-table.xlsx').write_bytes(raw)
+            else:
+                check_encounter(detail, scenario['encounter_ref'])
+        check(label, execute)
+
+
 def main():
     parser = argparse.ArgumentParser(description='通用平台真实验收（会创建运行，需本机 API、真实模型与 embedding）')
     parser.add_argument('--config', type=Path, required=True)
@@ -262,8 +365,10 @@ def main():
                 args.output.parent.mkdir(parents=True, exist_ok=True)
                 args.output.with_suffix('.xlsx').write_bytes(raw)
 
+            run_optional_checks(api, cfg, check, results, run_ids, args.output)
+
             def real_models():
-                all_ids = [run_ids['单次运行']] + list(children if terminal else {})
+                all_ids = [v for k, v in run_ids.items() if k != '逐对象运行'] + list(children if terminal else {})
                 # Child runs record audits under source_id with run_id empty.
                 rows = conn.execute('SELECT COALESCE(run_id::text, source_id::text) AS run_id,model_name,api_base_raw,status_code,error_kind '
                                     'FROM llm_call_audit WHERE run_id::text=ANY(%s) OR source_id::text=ANY(%s)',

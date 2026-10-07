@@ -3310,6 +3310,41 @@ def revalidate_version(conn, skill_id: str, version_id: str) -> dict:
     return {"runtime_status": status, "runtime_error_text": error_text}
 
 
+def _publish_reference_skill_ids(conn, skill_row, version):
+    """Pure composition uses its pinned published reviewers' reference bindings.
+
+    A workflow that also reasons/retrieves keeps its own reference requirement.
+    """
+    own = [skill_row['skill_id']]
+    if skill_row.get('execution_profile') != 'general_flexible' or version.get('runtime_mode') != 'workflow':
+        return own
+    graph = loads_json(version.get('compiled_dsl_json'), {})
+    if not isinstance(graph, dict) or graph.get('format') != 'general_workflow_v2':
+        return own
+    frozen = (graph.get('frozen_dependencies') or {}).get('skills') or {}
+    refs = []
+    passive = {'start_input', 'output', 'iteration', 'template_transform', 'table_prepare', 'table_review_result'}
+    def scan(nodes):
+        for node in nodes:
+            kind, config = node.get('type'), node.get('config') or {}
+            if kind == 'skill':
+                pinned = frozen.get(node.get('id')) or {}
+                sid, vid = config.get('skill_id'), config.get('skill_version_id') or pinned.get('skill_version_id')
+                if (not sid or not vid or pinned.get('skill_id') != sid or pinned.get('skill_version_id') != vid):
+                    return False
+                child = fetch_one(conn, "SELECT sv.skill_id FROM skill_versions sv JOIN skills s ON s.skill_id=sv.skill_id "
+                    "WHERE sv.skill_id=%s AND sv.skill_version_id=%s AND sv.is_published=1 AND s.status='published' AND s.archived_at IS NULL", (sid, vid))
+                if not child:
+                    return False
+                refs.append(sid)
+            elif kind not in passive:
+                return False
+            if kind == 'iteration' and not scan((config.get('body') or {}).get('nodes') or []):
+                return False
+        return True
+    return list(dict.fromkeys(refs)) if scan(graph.get('nodes') or []) and refs else own
+
+
 def _should_warn_missing_kb_bindings(skill_row: dict | None, version: dict | None, *, conn=None) -> bool:
     """Return whether publish should warn about missing reference KB bindings."""
 
@@ -3317,13 +3352,6 @@ def _should_warn_missing_kb_bindings(skill_row: dict | None, version: dict | Non
     version = version or {}
     if (skill_row.get("execution_profile") or "") != "general_flexible":
         return True
-    if conn is not None and version.get("runtime_mode") == "workflow":
-        from app.services.batch_check_service import fixed_batch_child
-        definition = loads_json(version.get("compiled_dsl_json"), {})
-        if isinstance(definition, dict) and fixed_batch_child(conn, definition) is not None:
-            # Only the exact frozen encounter wrapper delegates all reasoning
-            # and evidence to its child. Other workflows retain the warning.
-            return False
     if (version.get("runtime_mode") or "default") != "deep_agent":
         return True
     if (version.get("execution_protocol") or "code_block_v1") != "tool_runtime_v1":
@@ -3643,16 +3671,15 @@ def publish_version(
 
     # Check KB bindings and return warnings
     warnings: list[str] = []
-    binding_count = fetch_one(
-        conn,
-        "SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id = %s AND enabled IS TRUE AND (binding_role IS NULL OR binding_role = 'reference')",
-        (skill_id,),
-    )
-    if (
-        (not binding_count or int(binding_count.get("cnt", 0)) == 0)
-        and _should_warn_missing_kb_bindings(skill_row, version, conn=conn)
-    ):
-        warnings.append("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持")
+    reference_skills = _publish_reference_skill_ids(conn, skill_row, version)
+    missing = [sid for sid in reference_skills if not int((fetch_one(conn,
+        "SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id = %s AND enabled IS TRUE "
+        "AND (binding_role IS NULL OR binding_role = 'reference')", (sid,)) or {}).get('cnt', 0))]
+    if missing and _should_warn_missing_kb_bindings(skill_row, version, conn=conn):
+        if reference_skills != [skill_id]:
+            warnings.append("被调用审核者尚未绑定知识库参考文档，推理时将缺少指南证据支持：" + "、".join(missing))
+        else:
+            warnings.append("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持")
     if preflight_error:
         authoring_meta = loads_json(version.get("authoring_meta_json"), {})
         if (
