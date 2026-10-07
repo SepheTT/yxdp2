@@ -2698,8 +2698,13 @@ def search(
     query_title_context: bool = False,
     rank_only_fusion: bool = False,
     allow_figure_text: bool = False,
+    allow_linearrag: bool = True,
 ) -> RetrievedContextBundle:
-    """Retrieve evidence children and optional parent context under one scope."""
+    """Retrieve evidence children and optional parent context under one scope.
+
+    Callers requiring general hybrid retrieval can disable graph selection
+    without changing global flags, embedding ownership, or authorization.
+    """
     if authorization_context.kind == "patient_record":
         from app.services.patient_record_sourceqa_index import search as patient_search
         return patient_search(conn, query=query, authorization_context=authorization_context,
@@ -2824,7 +2829,8 @@ def search(
                 # one-deadline semantics. Lexical-only supplemental passes also never
                 # enter semantic graph activation.
                 use_linearrag = (
-                    bool(getattr(settings, "feature_linearrag", False))
+                    allow_linearrag
+                    and bool(getattr(settings, "feature_linearrag", False))
                     and not authoritative_query_embedding
                     and bool(semantic_enabled)
                 )

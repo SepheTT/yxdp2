@@ -590,6 +590,10 @@ def build_search_skill_kb_payload_executor(
                 ),
                 candidate_budget=min(max(1, int(top_k)), 36),
                 context_token_budget=0,
+                # Skill evidence uses the platform's general hybrid retrieval.
+                # Medical graph entity scores can outrank rule rows with
+                # reference lists; global graph flags must not select this path.
+                allow_linearrag=False,
             )
             # Retrieval may use the caller's larger recall budget, but the
             # tool payload is model-facing and must stay within the frozen
