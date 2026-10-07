@@ -50,20 +50,25 @@ class CheckItemsEntriesPG(unittest.TestCase):
             context = kwargs['run_ctx'].encounter_context
             tools.executors['patient_record_medication_list'] = lambda args: ToolDispatchResult(dict(
                 ok=True, **{k: context[k] for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')},
-                items=[dict(entry_id='o0', name='合成对象', source_role='order', sources=[])],
+                items=[dict(entry_id='o0', name='合成病历', source_role='order',
+                            sources=[dict(page_no=1, unit_id='1:blocks:0')])],
                 total=1, next_cursor=None, status='complete'))
             return tools
         def model(messages, tools, **kwargs):
             self.calls.append(deepcopy(messages))
             results = [json.loads(m['content']) for m in messages if m.get('role') == 'tool']
             if not results:
-                name, args = 'read_skill_kb_section', dict(source_kind='record', page_no=1)
+                name, args = (('patient_record_read_original', dict(page_no=1)) if outcome.endswith('original')
+                              else ('read_skill_kb_section', dict(source_kind='record', page_no=1)))
             elif len(results) == 1:
                 source = results[0]['items'][0]
                 name, args = 'append_table_rows', dict(start_row=0, columns=COLUMNS, rows=[dict(
                     cells=dict(object_id='o0', check_id=f'c{i}', conclusion_code='not_applicable',
-                               conclusion='合成检查不适用', reason='合成对象在范围外', recommendation=''),
-                    basis=[dict(source_ref=source['source']['source_ref'], quote=source['text'])])
+                               conclusion='合成检查不适用',
+                               reason=f'对象原文“{source["text"]}”，本项范围外。' if outcome == 'reason_original' else '合成对象在范围外',
+                               recommendation=''),
+                    basis=[] if outcome == 'reason_original' else
+                          [dict(source_ref=source['source']['source_ref'], quote=source['text'])])
                     for i in range(1 if outcome == 'missing' else 2)])
             else:
                 if outcome == 'fatal':
@@ -170,6 +175,12 @@ class CheckItemsEntriesPG(unittest.TestCase):
     def test_queued_missing(self): self.exercise('queue', 'missing')
     def test_queued_fatal_keeps_error_and_steps(self): self.exercise('queue', 'fatal')
     def test_sync_success(self): self.exercise('sync', 'success')
+    def test_preview_stream_original_basis(self): self.exercise('stream', 'success_original')
+    def test_queued_original_basis(self): self.exercise('queue', 'success_original')
+    def test_sync_original_basis(self): self.exercise('sync', 'success_original')
+    def test_preview_stream_reason_original(self): self.exercise('stream', 'reason_original')
+    def test_queued_reason_original(self): self.exercise('queue', 'reason_original')
+    def test_sync_reason_original(self): self.exercise('sync', 'reason_original')
     def test_sync_missing(self): self.exercise('sync', 'missing')
     def test_sync_fatal_keeps_error_and_steps(self): self.exercise('sync', 'fatal')
     def test_preview_stream_rejected_seal_keeps_steps(self): self.exercise('stream', 'tamper')

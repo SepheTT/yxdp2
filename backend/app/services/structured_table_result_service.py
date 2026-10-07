@@ -426,7 +426,7 @@ class TableRowAccumulator:
         self.item_revalidate = lambda: revalidate(record_input.conn, record_input.context)
 
     def _append_items(self, args):
-        from app.services.check_items_contract import COLUMNS, CODES, digest, validate_snapshot, ItemIdentityError, resolve_item_basis, literal_gaps
+        from app.services.check_items_contract import COLUMNS, CODES, digest, validate_snapshot, ItemIdentityError, resolve_item_basis, literal_gaps, reason_object_claims
         from app.services.evidence_floor_service import qualify_item
         if self.item_snapshot is None:
             raise ItemIdentityError('check_items_snapshot_missing')
@@ -491,8 +491,18 @@ class TableRowAccumulator:
                         finding['verdict'] = '需人工'
                     error = 'duplicate_pair'
                 else:
-                    basis, bad = resolve_item_basis(row['basis'], registry=self.registry, run_id=self.run_id,
-                        context=self.item_input.context,conn=self.item_input.conn,delivery=self.item_input.delivery)
+                    try:
+                        kwargs=dict(registry=self.registry, run_id=self.run_id,
+                            context=self.item_input.context,conn=self.item_input.conn,delivery=self.item_input.delivery)
+                        basis, bad = resolve_item_basis(row['basis'], **kwargs)
+                        if not any(b['role'] == 'object_original' for b in basis):
+                            inferred = reason_object_claims(row['cells'],self.item_snapshot,self.registry)
+                            recovered, failed = resolve_item_basis(inferred, **kwargs)
+                            basis.extend(dict(b,derived_from='reason_delivered_quote') for b in recovered)
+                            bad.extend(dict(b,derived_from='reason_delivered_quote') for b in failed)
+                    except ItemIdentityError as exc:
+                        exc.details.update(object_id=key[0],check_id=key[1],row_index=index)
+                        raise
                     gaps = literal_gaps(row['cells'],basis)
                     item,finding = qualify_item(row['cells'],checks[key[1]],basis,bad,gaps)
                     self.item_rows[key],self.item_findings[key],self.item_digests[key] = item,finding,row_digest
