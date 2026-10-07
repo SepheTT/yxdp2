@@ -73,6 +73,9 @@ def trial_proof(conn, skill_id, version_id, run_id):
         AND source_kind='general_run' AND source_id=%s
         AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL
         AND request_hash IS NOT NULL ORDER BY created_at DESC LIMIT 1''', (run_id, SKILL_RUN_TASK, MODEL, run_id))
+    from app.services.record_per_object_fanout import enabled as per_object_enabled, real_trial_audits
+    if per_object_enabled(version):
+        audit = real_trial_audits(conn,run)
     if not audit:
         raise ValueError('encounter_trial_real_model_required')
     from app.services.patient_record_run_context import start_run_context

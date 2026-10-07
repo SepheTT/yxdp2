@@ -17,7 +17,7 @@ CONTRACT = 'bound_document_v1'
 
 def enabled(version):
     from app.services.material_blocks.skill_input import config
-    return config(version).get('record_reading_contract') in (CONTRACT, 'bound_document_items_v1')
+    return config(version).get('record_reading_contract') in (CONTRACT, 'bound_document_items_v1', 'bound_document_items_per_object_v1')
 
 
 class BoundRecordReader:

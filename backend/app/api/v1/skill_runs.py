@@ -344,6 +344,9 @@ def continue_batch_check_endpoint(
     run_id: str, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
+    from app.services.record_per_object_fanout import is_parent, continue_parent
+    if is_parent(conn, run_id):
+        return ok(continue_parent(conn, run_id, user_id=current_user.user_id))
     from app.services.batch_check_service import continue_batch
     from app.services.table_review_service import marker_for, continue_table
     if marker_for(conn, run_id)[1]:

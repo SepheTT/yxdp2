@@ -21,6 +21,9 @@ class BoundDocumentInput(RecordSkillInput):
         self.conn, self.run_id, self.context = conn, run_id, deepcopy(context)
         self.version, self.tool_set, self.loop_budget = version, tool_set, loop_budget
         self.cancelled, self.steps = cancelled, []
+        from app.services.record_per_object_fanout import enabled, child_scope
+        self.per_object = enabled(version)
+        self.object_scope = child_scope(conn, run_id) if self.per_object else None
         self.registry = registry or HostReceiptRegistry(request_id=run_id, scope=SCOPE_SKILL_KB, run_id=run_id)
         self.registry.windowed_delivery = True
         self.delivery = DocumentDelivery(self.registry, loop_budget, self.steps)
@@ -38,6 +41,8 @@ class BoundDocumentInput(RecordSkillInput):
         loop_budget.max_total_input = min(loop_budget.max_total_input or limits['max_total_prompt_tokens'],
                                         limits['max_total_prompt_tokens'])
         loop_budget.reserve_seconds = min(loop_budget.reserve_seconds,loop_budget.max_seconds)
+        if self.object_scope is not None:
+            loop_budget.max_attempts = limits['max_model_attempts_total']
         self._install_tools()
         loop_budget.bind_delivery(self.delivery)
         loop_budget.output_observer = self.observe_output
@@ -52,7 +57,15 @@ class BoundDocumentInput(RecordSkillInput):
                 if cursor in seen:
                     raise ValueError('record_medication_navigation_no_progress')
                 seen.add(cursor)
-                payload = self.dispatch('patient_record_medication_list', dict(cursor=cursor,page_size=50)).payload
+                if self.object_scope is not None:
+                    payload = dict(ok=True, **{k:self.context[k] for k in
+                        ('general_run_id','encounter_id','version_id','parse_run_id')},
+                        items=[deepcopy(self.object_scope['object'])],next_cursor=None,status='complete')
+                else:
+                    payload = self.dispatch('patient_record_medication_list', dict(cursor=cursor,page_size=50)).payload
+                if self.per_object and self.object_scope is None:
+                    from app.services.patient_record_medication_tool import complete_material_entries
+                    payload['items'] = complete_material_entries(self.context, payload.get('items', []))
                 self.returned('patient_record_medication_list', payload, dict(cursor=cursor,page_size=50))
                 self.prefetch_messages.append(dict(role='user',content=encoded(payload)))
                 for row in payload.get('items', []):
@@ -99,11 +112,13 @@ class BoundDocumentInput(RecordSkillInput):
         base = [dict(role='system',content=prompt),dict(role='user',content=user_input)]
         def tokens():
             return estimate_tokens(loop_budget.payload(base+self.messages(),tool_set.schemas,{}))
-        if tokens() > loop_budget.max_input:
+        if not self.per_object and tokens() > loop_budget.max_input:
             raise ValueError('record_navigation_exceeds_platform_input_budget')
         locations = dict.fromkeys((s['page_no'],s['unit_id']) for row in self.delivery.expected.values()
             for s in row.get('sources', []) if s.get('page_no') and s.get('unit_id'))
-        for page,unit in locations:
+        if self.object_scope is not None:
+            self._prefetch_scoped_originals(tokens)
+        for page,unit in ([] if self.per_object else locations):
             if tokens() > loop_budget.max_input * .5:
                 break
             args = dict(source_kind='record',page_no=page,unit_id=unit,max_chars=2000)
@@ -115,7 +130,7 @@ class BoundDocumentInput(RecordSkillInput):
                 self.prefetch_messages.pop()
                 break
         # Supplemental file permissions/roles remain with their domain owner.
-        if conn is not None:
+        if conn is not None and not (self.per_object and self.object_scope is None):
             from app.services.material_blocks import supplements
             with material_connection_scope(conn,cancelled):
                 self.materials = supplements.prepare(conn,run_id)
@@ -131,6 +146,113 @@ class BoundDocumentInput(RecordSkillInput):
         self.steps.append(dict(step='record_loop_budget', max_input=loop_budget.max_input,
             max_attempts=loop_budget.max_attempts,max_total_input=loop_budget.max_total_input,
             owner='tool_loop_budget',record_attempt_envelope=False))
+
+    def _prefetch_scoped_originals(self, tokens):
+        """Read lossless physical units through their owner; never synthesize originals.
+
+        Preserve group/continuation sources and all non-order clinical sections.
+        When rows lack lossless offsets, send the whole physical unit explicitly.
+        """
+        obj = self.object_scope['object']
+        sources = [*obj.get('sources', []), *self.object_scope.get('related_sources', []),
+                   *(s for values in obj.get('field_sources', {}).values() for s in values)]
+        locations = list(dict.fromkeys((s.get('page_no'), s.get('unit_id')) for s in sources
+                                     if s.get('page_no') and s.get('unit_id')))
+        if not locations:
+            raise ValueError('record_object_original_location_missing')
+        def read(args, target=False):
+            seen = set()
+            while True:
+                payload = self.dispatch('read_skill_kb_section', args).payload
+                self.returned('read_skill_kb_section', payload, args)
+                # Returned is not sent: narrowing retains authenticated physical offsets.
+                if target:
+                    payload = self._object_windows(payload, sources)
+                self.prefetch_messages.append(dict(role='user',content=encoded(payload)))
+                if tokens() > self.loop_budget.max_input:
+                    raise ValueError('record_object_initial_context_exceeds_budget')
+                continuation = payload.get('continuation')
+                if not continuation:
+                    break
+                if continuation in seen:
+                    raise ValueError('record_object_original_read_no_progress')
+                seen.add(continuation)
+                args = dict(source_kind='record',continuation=continuation,max_chars=12000)
+        for page, unit in locations:
+            table_row = any(s.get('row_no') is not None and (s.get('page_no'),s.get('unit_id')) == (page,unit) for s in sources)
+            read(dict(source_kind='record',page_no=page,unit_id=unit,max_chars=12000,
+                representation='table_text' if table_row else 'full_text'), True)
+        from app.services.tool_runtime.bound_record_reader import BoundRecordReader
+        sections = BoundRecordReader.sections(self.context)
+        for section in sections:
+            # Conservative original chapters, not a model summary or extracted fields.
+            # Other order sheets remain readable on demand; administration chapters
+            # are conservatively included for actual first-dose timing.
+            if any(word in str(section.get('document_type') or '') for word in ('医嘱',)):
+                continue
+            read(dict(source_kind='record',record_document_id=section['document_id'],max_chars=12000))
+        if not sections:
+            pages = self.dispatch('read_skill_kb_section',dict(source_kind='record',operation='directory',level='pages',page_size=200)).payload
+            while True:
+                for page in pages['items']:
+                    read(dict(source_kind='record',page_no=page['page_no'],max_chars=12000))
+                if pages.get('next_cursor') is None:
+                    break
+                pages = self.dispatch('read_skill_kb_section',dict(source_kind='record',operation='directory',level='pages',page_size=200,cursor=pages['next_cursor'])).payload
+        # Keep the first attempt's clock across object retries; audit attempts count too.
+        from app.services.workflow_item_dispatch import remaining_budget
+        attempts = self.object_scope['attempts']
+        if attempts:
+            remaining = remaining_budget(self.loop_budget.max_seconds, attempts[0]['started_at'])
+            self.loop_budget.started = __import__('time').monotonic() - (self.loop_budget.max_seconds - remaining)
+        if self.conn is not None and len(attempts) > 1:
+            from app.core.database import fetch_all
+            prior_ids = [a['child_run_id'] for a in attempts[:-1]]
+            prior = fetch_all(self.conn, 'SELECT prompt_tokens FROM llm_call_audit WHERE run_id=ANY(%s)', (prior_ids,))
+            self.loop_budget.attempts = len(prior)
+            # Unknown provider usage consumes the maximum, never a fresh allowance.
+            self.loop_budget.total_input = sum(r['prompt_tokens'] if r['prompt_tokens'] is not None
+                                              else self.loop_budget.max_input for r in prior)
+        self.steps.append(dict(step='record_object_scope',object_id=obj['entry_id'],
+            parent_run_id=self.object_scope['snapshot']['run_id'],
+            parent_snapshot_hash=self.object_scope['snapshot']['snapshot_hash']))
+
+    @staticmethod
+    def _object_windows(payload, sources):
+        """Select actual complete table rows and headers, retaining source offsets."""
+        result = deepcopy(payload)
+        selected = []
+        for item in result.get('items', []):
+            source = item['source']
+            loc = (source.get('page_no'),source.get('unit_id'))
+            row_ids = {s['row_no'] for s in sources if 'row_no' in s and s['row_no'] is not None
+                       and (s.get('page_no'),s.get('unit_id')) == loc}
+            rows = item.get('table_rows') or []
+            if row_ids and rows:
+                spans = [(r['start'],r['end']) for r in rows if r['row_no'] in row_ids]
+                # The actual physical header precedes the first data row.
+                first = min(r['start'] for r in rows)
+                if source['start'] == 0 and first > 0:
+                    spans.insert(0,(0,first))
+            else:
+                spans = [(max(source['start'],s['char_start']), min(source['end'],s['char_end']))
+                    for s in sources if (s.get('page_no'),s.get('unit_id')) == loc
+                    and type(s.get('char_start')) is int and type(s.get('char_end')) is int
+                    and s['char_start'] < s['char_end']]
+                if not spans:
+                    selected.append(item)  # No guessed OCR row offsets.
+                    continue
+            for lo, hi in spans:
+                if source['start'] <= lo < hi <= source['end']:
+                    part = deepcopy(item)
+                    part['text'] = item['text'][lo-source['start']:hi-source['start']]
+                    part['source'].update(start=lo,end=hi)
+                    part['table_rows'] = [r for r in rows if lo <= r['start'] and r['end'] <= hi]
+                    selected.append(part)
+        result['items'] = selected
+        result['results'] = []  # Never leak full-unit text beside the selected rows.
+        result['object_scope_notice'] = '仅本对象合同；无可靠行偏移时保守交付完整物理单元。'
+        return result
 
     def dispatch(self, name, args):
         if self.cancelled():

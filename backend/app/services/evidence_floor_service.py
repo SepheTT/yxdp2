@@ -551,6 +551,7 @@ def persisted_deliveries(child):
 
 
 ITEM_REASONS = {
+    'object_original_not_for_object': '所引病历原文未定位到本药品对象，需人工核实。',
     'object_original_basis_missing':'缺少本项病历对象原文依据',
     'reference_original_basis_missing':'缺少本项规范资料原文依据',
     'citation_rejected':'部分引用未通过本次交付原文核对',
