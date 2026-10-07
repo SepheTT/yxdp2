@@ -13,6 +13,10 @@ from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tool
 
 def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
                                    execution_protocol, tools, evidence_required, material_plan=None, template=None):
+    contract = output_schema.get('result_contract') or {}
+    if contract.get('export_formats') and (runtime_mode != 'deep_agent'
+            or execution_protocol != 'tool_runtime_v1' or evidence_required is not True):
+        raise ValueError('structured_table_export_requires_evidence_tool_runtime')
     from app.services.patient_record_skill_input import validate_declaration
     validate_declaration(input_schema, output_schema)
     inputs = input_schema.get('fields', [])
@@ -102,6 +106,7 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
     dependency_paths = [
         'runtime_capability_catalog_sources.py', 'tool_runtime/patient_record_tool_catalog.py',
         'tool_runtime/search_skill_kb_tool.py', 'tool_runtime/registry.py', 'tool_runtime/tool_authority.py',
+        'tool_runtime/read_skill_kb_section_tool.py', 'structured_table_result_service.py',
         'patient_record_output_budget.py', 'patient_record_slim_tools.py', 'patient_record_medication_tool.py',
         'patient_record_result_contract.py', 'patient_record_qa_contract.py', 'patient_record_run_context.py',
         'material_blocks/registry.py', 'material_blocks/templates.py', 'material_blocks/assembly.py',

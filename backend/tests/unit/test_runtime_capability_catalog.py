@@ -243,7 +243,7 @@ class GeneratorTests(unittest.TestCase):
     def test_exact_current_definitions_and_compatibility_slices(self):
         result = self.build(role='admin')
         self.assertEqual(result['schema_version'], 'runtime_capability_catalog_v2')
-        for view, count in (('tools',7),('input_types',7),('material_blocks',8),('templates',2),('nodes',15)):
+        for view, count in (('tools',8),('input_types',7),('material_blocks',8),('templates',2),('nodes',15)):
             self.assertEqual(len(result[view]), count)
         self.assertEqual({e['variant'] for e in result['entries'] if e['kind']=='template'}, {'medication_review','general_record_check','ppi'})
         self.assertEqual(set(result['categories']), {'input','material','knowledge','computation','judgement','output','guarantee'})
@@ -356,7 +356,7 @@ class GeneratorTests(unittest.TestCase):
              patch.object(sources.patient_tools,'execute_general_tool',side_effect=AssertionError('patient execution')):
             with patch.dict(executors.NODE_EXECUTORS, {k:lambda *a,**kw: (_ for _ in ()).throw(AssertionError('node execution')) for k in executors.NODE_EXECUTORS}):
                 result=self.build(role='admin')
-        self.assertEqual(len(result['tools']),7)
+        self.assertEqual(len(result['tools']),8)
         with patch.dict(executors.NODE_EXECUTORS, {'llm':None}):
             result=self.build(role='admin')
         node=next(e for e in result['entries'] if e['id']=='workflow.llm')

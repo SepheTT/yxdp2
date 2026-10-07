@@ -1934,6 +1934,28 @@
         "evidence_kind": "pending_user_table_route_real_data_acceptance",
         "observations": []
       }
+    },
+    {
+      "record_id": "acceptance:tool.read_skill_kb_section:deep_agent",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "tool.read_skill_kb_section",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "tool.read_skill_kb_section:deep_agent",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
+      "limitations": [
+        "新增章节续读已做合成资料离线回归；缺少精确版本、绑定和依赖对应的真实资料调用验收与审批。",
+        "真实 #13/#14 部署后由 Claude 验证；离线通过不替代真实数据验收。"
+      ],
+      "result_ref": "tasks/platform-capability/prompts/document-organize-route.report.md",
+      "result_hash": "634f6504458c4a3d4e076c7aaff76b94f9c31d74287dc1f571dc0a5cabd8b800",
+      "metrics": {
+        "evidence_kind": "offline_regression_not_real_data_acceptance",
+        "observations": []
+      }
     }
   ]
 }

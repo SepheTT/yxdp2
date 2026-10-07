@@ -24,6 +24,7 @@ from app.core.storage import require_local_path
 from app.llm.registry_runtime import next_visible_output_recovery_budget
 from app.services.document_report_service import assemble_document_report
 from app.services.document_runtime_service import build_document_scan_bundle
+from app.services.structured_table_result_service import table_contract
 from app.services.execution_budget import (
     TOOL_RUNTIME_DEFAULT_MAX_STEPS,
     build_execution_budget_shadow_snapshot,
@@ -1671,7 +1672,7 @@ def _append_default_agent_kb_absent_prompt(
 
 _GENERIC_KB_SOURCE_MARKER_RUNTIME_PROMPT = (
     "## 知识来源标注\n"
-    "- search_skill_kb 返回的每条结果可能带一个 `source_ref`。当你的结论用到了某条结果，"
+    "- search_skill_kb / read_skill_kb_section 返回的每条结果可能带一个 `source_ref`。当你的结论用到了某条结果，"
     "在对应句子末尾追加 `[[source:<source_ref>]]`，原样复制该 `source_ref`。\n"
     "- 这些标记是内部标记：宿主会在展示前全部移除，用户不会看到，因此不要用它们代替正文里的自然表述。\n"
     "- 只允许使用本轮工具真实返回过的 `source_ref`；不要自己编造、拼接或改写 ref，也不要标注没有依据的句子。\n"
@@ -1688,14 +1689,18 @@ def _append_generic_kb_marker_prompt(
     """Tell a tool runtime about private `[[source:<ref>]]` markers.
 
     Only when there is something to cite against: both a run registry and a live
-    `search_skill_kb` tool must exist, otherwise the model would be taught a
+    bound-source read tool must exist, otherwise the model would be taught a
     grammar no ref can ever satisfy. The same host-owned receipt path is used by
     the Default Agent and bound skills; visible title/page citations remain part
     of the human-readable answer.
     """
+    # Structured rows carry refs in basis objects. Prose marker instructions
+    # would put private markers into JSON cells and the exported workbook.
+    if table_contract(version_meta):
+        return prompt
     if dispatch_ctx.knowledge_receipt_registry is None:
         return prompt
-    if "search_skill_kb" not in _tool_names_from_schemas(tool_schemas):
+    if not {'search_skill_kb', 'read_skill_kb_section'}.intersection(_tool_names_from_schemas(tool_schemas)):
         return prompt
     if _GENERIC_KB_SOURCE_MARKER_RUNTIME_PROMPT in prompt:
         return prompt
@@ -1857,7 +1862,7 @@ def _build_tool_runtime_prompt(
         return (
             f"{base_prompt}\n\n## 执行协议\n"
             f"- 你可用的工具：{_format_tool_names(tool_schemas) or '无'}。\n"
-            "- 需要检索时使用可用的 function/tool calls；所有必要步骤完成后输出最终自然语言答复。\n"
+            "- 需要检索时使用可用的 function/tool calls；所有必要步骤完成后输出最终回复，遵守本 skill 声明的结果格式。\n"
             f"{delivery_rule}{internal_error_rule}"
             f"{text_citation_rule}"
             f"{_build_case_context_contract_prompt(tool_schemas)}"
@@ -2289,6 +2294,7 @@ def _build_default_agent_kb_receipt_minter(
 
 def _build_generic_kb_receipt_minter(
     registry: HostReceiptRegistry,
+    *, channel: str = 'search_skill_kb',
 ) -> Callable[[dict[str, Any]], str | None]:
     """Mint a grounding receipt per returned KB hit for a generic (non-Default) skill.
 
@@ -2348,7 +2354,7 @@ def _build_generic_kb_receipt_minter(
                     or (hit.get("source_identity") or {}).get("evidence_text_hash")
                 ),
                 origin_run_id=registry.run_id,
-                channel="search_skill_kb",
+                channel=channel,
             )
         except ValueError:
             return None
@@ -2512,6 +2518,16 @@ def _build_tool_runtime_tool_set(
                 SEARCH_SKILL_KB_SPEC
             )
             catalog["search_skill_kb"] = builder
+    if 'read_skill_kb_section' in enabled_tools and not _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
+        from app.services.tool_runtime.read_skill_kb_section_tool import SPEC, build_read_skill_kb_section_tool
+        if dispatch_ctx.host_conn is None:
+            raise DeepAgentError('section reader requires host_conn')
+        if dispatch_ctx.knowledge_receipt_registry is None:
+            dispatch_ctx.knowledge_receipt_registry = HostReceiptRegistry(request_id=run_ctx.run_id,
+                scope=SCOPE_SKILL_KB, run_id=run_ctx.run_id)
+        specs.append(SPEC)
+        catalog[SPEC.name] = build_read_skill_kb_section_tool(dispatch_ctx.host_conn,
+            receipt_minter=_build_generic_kb_receipt_minter(dispatch_ctx.knowledge_receipt_registry, channel=SPEC.name))
     if READ_CASE_CONTEXT_TOOL_NAME in enabled_tools:
         case_context_enabled = bool(
             getattr(get_settings(), "tool_runtime_case_context_enabled", False)
@@ -3952,7 +3968,7 @@ def run_tool_runtime_agent(
                 prompt += skill_report_prompt(run_tool_context.encounter_context)
                 # Only deterministic encounter inputs and bound-reference reads;
                 # no sandbox/file escape or model-based QA sub-agent for this input.
-                input_tools = READ_TOOLS | {'search_skill_kb'}
+                input_tools = READ_TOOLS | {'search_skill_kb', 'read_skill_kb_section'}
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in input_tools]
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in input_tools}
                 record_input = RecordSkillInput(conn=host_conn, run_id=run_id,
@@ -5368,6 +5384,12 @@ def run_tool_runtime_agent(
                         else None))
             output_text = floor_result["output"]
             warnings.extend(floor_result["warnings"])
+            if table_contract(version_meta) and dispatch_ctx.knowledge_receipt_registry is not None:
+                registry = dispatch_ctx.knowledge_receipt_registry
+                record_kb_search_accesses(registry, dispatch_ctx.kb_search_audit)
+                adopted = {b['source_ref'] for row in floor_result['output_object']['rows'] for b in row['basis']}
+                _, knowledge_grounding, knowledge_grounding_audit = project_marker_citations(
+                    registry, '\n'.join('[[source:' + ref + ']]' for ref in sorted(adopted)))
             if not patient_report_bound and _is_default_agent_chat_substrate(version_meta):
                 registry = dispatch_ctx.knowledge_receipt_registry
                 marker_grounding = None
@@ -5418,6 +5440,7 @@ def run_tool_runtime_agent(
                 not patient_report_bound
                 and not _is_default_agent_chat_substrate(version_meta)
                 and dispatch_ctx.knowledge_receipt_registry is not None
+                and not table_contract(version_meta)
             ):
                 # Generic (non-Default) runtime finalize. Marker pass runs first and
                 # unconditionally: it erases every `[[source:<ref>]]` from the answer —
@@ -5755,6 +5778,15 @@ def run_tool_runtime_agent(
                             rescued_artifact_paths = list(rescued)
                             artifacts = session.collect_output_artifacts(str(output_dir))
 
+        if table_contract(version_meta):
+            from app.services.table_review_export_service import workbook_bytes
+            table = floor_result.get('output_object')
+            if not isinstance(table, dict) or 'rows' not in table:
+                raise DeepAgentError('structured_table_result_missing')
+            output_dir.mkdir(parents=True, exist_ok=True)
+            body = workbook_bytes(table)
+            (output_dir / '整理结果.xlsx').write_bytes(body)
+            artifacts = [dict(name='整理结果.xlsx', path='整理结果.xlsx', size_bytes=len(body), mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')]
         if artifacts:
             artifacts, rejected_artifacts = _filter_invalid_output_artifacts(output_dir, artifacts)
             for rejected in rejected_artifacts:

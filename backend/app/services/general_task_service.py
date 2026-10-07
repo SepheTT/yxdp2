@@ -864,6 +864,9 @@ def _create_general_task_internal(
 
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
+    from app.services.structured_table_result_service import table_contract
+    if table_contract(version) and not str(payload.get('input_text') or '').strip():
+        payload = {**payload, 'input_text': '按已确认要求处理绑定资料。'}
     from app.services.patient_record_skill_input import parse_input
 
     resource_workflow = False

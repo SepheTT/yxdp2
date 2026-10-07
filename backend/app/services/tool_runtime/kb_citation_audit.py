@@ -148,7 +148,7 @@ def record_kb_search_accesses(registry: Any, audit_events: list[dict[str, Any]] 
         if status not in ACCESS_STATUSES:
             continue
         registry.record_access(
-            channel="search_skill_kb",
+            channel=str(event.get('tool') or 'search_skill_kb'),
             status=status,
             detail=str(event.get("error") or ""),
         )

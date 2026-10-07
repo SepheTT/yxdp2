@@ -1,0 +1,174 @@
+"""Bound-document section reading in the ordinary Python tool loop.
+
+Cursors are private to one run. Every call reauthorizes the frozen run scope
+and active projection, and only served characters mint receipts/tokens.
+"""
+import json
+import uuid
+from dataclasses import asdict
+
+from app.core.database import fetch_all, fetch_one
+from app.services.document_retrieval_gateway import (
+    AuthorizationContext, RequestedScope, resolve_retrieval_scope, open_canonical_children,
+)
+from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult, ToolSpec, Realm
+from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids, redact_search_skill_kb_trace_payload
+
+NAME = 'read_skill_kb_section'
+MAX_CHARS = 12000
+SPEC = ToolSpec(NAME, Realm.HOST_DB, 'read', False, True, required_context=('user_id', 'is_admin'))
+SCHEMA = {'type': 'function', 'function': {'name': NAME,
+    'description': '读取绑定资料的完整一节或后续原文。用检索返回的source_chunk_id定位，或指定document_name与page_no/section_path。按原文顺序交付，continuation非空时续读；只有本次交付内容可引用，不能声称已读完整文档。',
+    'parameters': {'type': 'object', 'properties': {
+        'source_chunk_id': {'type': 'string'}, 'document_name': {'type': 'string'},
+        'page_no': {'type': 'integer', 'minimum': 1}, 'section_path': {'type': 'array', 'items': {'type': 'string'}},
+        'continuation': {'type': 'string'}, 'max_chars': {'type': 'integer', 'minimum': 1, 'maximum': MAX_CHARS},
+    }, 'additionalProperties': False}}}
+
+
+def _list(value):
+    return json.loads(value) if isinstance(value, str) else (value or [])
+
+
+def ordered_children(conn, exact):
+    # Global IR order belongs to blocks/tables, never page/hash/chunk id.
+    # Multiple windows of a unit retain their own deterministic window order.
+    return fetch_all(conn, '''SELECT c.kb_chunk_id,c.page_no,c.section_path_json,c.source_unit_id,
+          c.source_ref_json,COALESCE(b.order_index,t.order_index) AS ir_order,c.window_index
+        FROM kb_chunks c
+        LEFT JOIN document_blocks b ON b.parse_run_id=c.parse_run_id
+          AND b.block_id=(c.source_ref_json::jsonb->>'block_id')
+        LEFT JOIN document_tables t ON t.parse_run_id=c.parse_run_id
+          AND t.table_id=(c.source_ref_json::jsonb->>'table_id')
+        WHERE c.doc_id=%s AND c.parse_run_id=%s AND c.projection_id=%s
+        ORDER BY ir_order,c.window_index,c.chunk_order''',
+        (exact.doc_id, exact.active_parse_run_id, exact.active_projection_id))
+
+
+def build_read_skill_kb_section_tool(conn, *, receipt_minter):
+    cursors = {}
+
+    def execute(args, run_ctx, dispatch):
+        try:
+            docs = _resolve_bound_doc_ids(conn, skill_id=dispatch.version_meta['skill_id'],
+                user_id=run_ctx.user_id, is_admin=run_ctx.is_admin, kb_scope=run_ctx.kb_scope)
+            scope = resolve_retrieval_scope(conn, AuthorizationContext(kind='skill_run', actor_user_id=run_ctx.user_id,
+                persisted_run_id=run_ctx.run_id), RequestedScope(requested_doc_ids=tuple(docs)))
+            token = args.get('continuation')
+            state = cursors.get(token) if token else None
+            if token and state is None:
+                raise ValueError('section_cursor_unknown')
+            if state:
+                exact = next((e for e in scope.canonical_scopes if asdict(e) == state['exact']), None)
+                if exact is None:
+                    raise ValueError('section_scope_changed')
+                ids, index, offset = state['ids'], state['index'], state['offset']
+            else:
+                anchor = None
+                if args.get('source_chunk_id'):
+                    # Source slices may have NULL doc_id. file_id is resolved to
+                    # its bound library owner; it never itself becomes a KB id.
+                    anchor = fetch_one(conn, '''SELECT r.chunk_id,r.source_unit_id,r.source_ref_json,r.page_no,
+                        COALESCE(r.doc_id,d.doc_id) AS doc_id
+                        FROM retrieval_chunks r LEFT JOIN kb_documents d ON d.source_file_id=r.file_id
+                        WHERE r.chunk_id=%s AND COALESCE(r.doc_id,d.doc_id)=ANY(%s)''', (args['source_chunk_id'], docs))
+                    if not anchor:
+                        raise ValueError('section_anchor_not_bound')
+                matches = []
+                for e in scope.canonical_scopes:
+                    metadata = fetch_one(conn, 'SELECT doc_title FROM kb_documents WHERE doc_id=%s', (e.doc_id,))
+                    if (anchor and e.doc_id == anchor['doc_id']) or (not anchor and metadata and metadata['doc_title'] == args.get('document_name')):
+                        matches.append(e)
+                if len(matches) != 1:
+                    raise ValueError('section_document_ambiguous_or_unavailable')
+                exact = matches[0]
+                units = ordered_children(conn, exact)
+                if not units:
+                    raise ValueError('section_order_unavailable')
+                # Canonical table rows may have no section_path. Section
+                # membership follows their position between annotated blocks,
+                # so filtering on the table's empty path would omit originals.
+                previous_path = []
+                paths = []
+                for unit in units:
+                    previous_path = _list(unit['section_path_json']) or previous_path
+                    paths.append(previous_path)
+                section = args.get('section_path') or []
+                start = None
+                if anchor:
+                    ref = anchor.get('source_ref_json') or {}
+                    ref = json.loads(ref) if isinstance(ref, str) else ref
+                    for i, u in enumerate(units):
+                        uref = json.loads(u['source_ref_json']) if isinstance(u['source_ref_json'], str) else u['source_ref_json']
+                        if (u['kb_chunk_id'] == anchor['chunk_id'] or (anchor.get('source_unit_id') and anchor['source_unit_id'] == u['source_unit_id'])
+                                or any(ref.get(k) and ref[k] == uref.get(k) for k in ('block_id', 'table_id'))):
+                            start = i
+                            section = section or paths[i]
+                            break
+                    if start is None:
+                        raise ValueError('section_anchor_stale')
+                else:
+                    start = next((i for i,u in enumerate(units) if
+                        (not args.get('page_no') or u['page_no'] >= args['page_no'])
+                        and (not section or paths[i][:len(section)] == section)), None)
+                if start is None:
+                    raise ValueError('section_not_found')
+                # A named section starts at its first unit, including content
+                # before the searched child. Page-only navigation reads onward.
+                if section:
+                    start = next(i for i,path in enumerate(paths) if path[:len(section)] == section)
+                selected = []
+                for i in range(start, len(units)):
+                    if section and paths[i][:len(section)] != section:
+                        break
+                    selected.append(units[i])
+                if any(u['ir_order'] is None for u in selected):
+                    raise ValueError('section_order_unavailable')
+                chosen = [u['kb_chunk_id'] for u in selected]
+                ids, index, offset = chosen, 0, 0
+            remaining = max(1, min(int(args.get('max_chars', MAX_CHARS)), MAX_CHARS))
+            metadata = fetch_one(conn, 'SELECT doc_title FROM kb_documents WHERE doc_id=%s', (exact.doc_id,))
+            results, pending_hits = [], []
+            while index < len(ids) and remaining > 0 and len(results) < 8:
+                hits = open_canonical_children(conn, resolved_scope=scope, exact_scope=exact, chunk_ids=[ids[index]])
+                if len(hits) != 1:
+                    raise ValueError('section_child_unavailable')
+                hit = hits[0]
+                text = hit['text']
+                served = text[offset:offset+remaining]
+                end = offset + len(served)
+                if served:
+                    item = dict(doc_title=metadata['doc_title'], page_no=hit['page_no'], content=served,
+                        source_chunk_id=hit['chunk_id'], section_path=_list(hit.get('section_path_json')),
+                        delivered_start=offset, delivered_end=end)
+                    results.append(item)
+                    pending_hits.append({**hit, 'doc_title': metadata['doc_title'], 'text': served, 'chunk_text': served})
+                    remaining -= len(served)
+                if end >= len(text):
+                    index, offset = index+1, 0
+                else:
+                    offset = end
+            # Failed reads above cannot register a withheld partial result.
+            for i, (item, hit) in enumerate(zip(results, pending_hits)):
+                ref = receipt_minter(hit)
+                if ref:
+                    item['source_ref'] = ref
+                ledger = dispatch.evidence_ledger
+                if ledger is not None:
+                    item['evidence_token_id'] = ledger.mint_search_result(tool_name=NAME, query='', result_index=i, result=item).token_id
+            continuation = None
+            if index < len(ids):
+                continuation = uuid.uuid4().hex
+                cursors[continuation] = dict(exact=asdict(exact), ids=ids, index=index, offset=offset)
+            if token:
+                cursors.pop(token, None)
+            dispatch.kb_search_audit.append(dict(status='success' if results else 'empty', tool=NAME,
+                results=[{'doc_title':r['doc_title'], 'page_no':r['page_no']} for r in results]))
+            return ToolDispatchResult(dict(ok=True, results=results, total=len(results), continuation=continuation,
+                complete=continuation is None, delivered_chars=sum(len(r['content']) for r in results)))
+        except (ValueError, TypeError, KeyError) as exc:
+            return ToolDispatchResult(dict(ok=False, error=str(exc)))
+
+    return ToolBuilder(schema=SCHEMA, build_executor=lambda run_ctx, dispatch: lambda args: execute(args,run_ctx,dispatch),
+        redact_result=redact_search_skill_kb_trace_payload,
+        display_projection=lambda *_: dict(display_title='读取资料章节', display_summary='按原文顺序读取绑定资料，必要时续读'))
