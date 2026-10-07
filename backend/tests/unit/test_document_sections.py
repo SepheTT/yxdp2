@@ -153,7 +153,7 @@ class SectionPG(unittest.TestCase):
             seen={}
             fail_once=[True];boundary_once=[True];failed_child=[None];call_counts={}
             def model(messages,tools,**kwargs):
-                child_id=kwargs['source_context']['run_id']
+                child_id=kwargs['source_context']['source_id']
                 call_counts[child_id]=call_counts.get(child_id,0)+1
                 self.assertLessEqual(call_counts[child_id],4)
                 tool_messages=[m for m in messages if m['role']=='tool']
@@ -196,7 +196,8 @@ class SectionPG(unittest.TestCase):
                 def execute_workflow():
                     return workflow.execute_general_workflow_v2(conn,parent_skill_id=entry['skill_id'],parent_run_id=run,skill_version_id=entry['version_id'],workflow_definition=graph,workflow_inputs={},input_text='',user_id=self.user,is_admin=True,safe_mode=True,runtime_file_ids=[],run_purpose='studio_eval',conn_factory=self.connection)
                 partial=execute_workflow()
-                self.assertEqual(partial['status'],'success')
+                self.assertEqual(partial['status'],'failed')
+                self.assertEqual(partial['error_stage'],'document_sections_incomplete')
                 self.assertEqual(partial['output_object']['completion']['status'],'partial')
                 self.assertEqual(len(partial['output_object']['rows']),34)
                 self.assertTrue(partial['trace']['evidence_floor']['needs_manual'])
@@ -211,6 +212,9 @@ class SectionPG(unittest.TestCase):
                 self.assertEqual(len(repaired['supplemental_deliveries']),2)
                 first=ledger[0]
                 current_child=json.loads(first['result_json'])['child_run']['run_id']
+                self.assertEqual(first['child_run_id'],current_child)
+                self.assertTrue(json.loads(first['result_json'])['child_run']['trace'])
+                self.assertTrue(json.loads(first['attempts_json'])[-1]['trace'])
                 call,registry=legacy.DocumentOrganizePG.context(self,conn,child,current_child)
                 outside=call({'source_chunk_id':ids[-1]}).payload
                 self.assertTrue(outside['ok']);self.assertFalse(outside['reading_progress']['primary'])

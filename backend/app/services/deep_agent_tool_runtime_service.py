@@ -4182,7 +4182,7 @@ def run_tool_runtime_agent(
                 prompt = (system_prompt + '\n宿主已一次性交付本段主范围原文，无需再读取主范围。'
                     '只整理本段；相邻补读仅用于理解边界。固定栏目及顺序：'
                     + json.dumps(table_rows.expected_columns, ensure_ascii=False)
-                    + '。不得自创栏目。使用append_table_rows分批提交（建议1至10行），然后只输出{"complete":true}；'
+                    + '。不得自创栏目。直接使用append_table_rows分批提交（建议1至10行），最后一批同时设置complete=true即可结束，无需额外确认；'
                     '也可直接输出columns/rows JSON。无条目必须提供no_entries_reason；checked_ranges为已检查全部主范围的[{range_index:编号}]数组。'
                     '每行basis的source_ref及quote须复制本次实际交付原文。最多4次调用，未完成部分保留供继续。'
                     + '\n本段编号：' + item['item_key'])
@@ -4210,6 +4210,14 @@ def run_tool_runtime_agent(
                     dict(role='tool',tool_call_id='host-section',content=json.dumps(public_payload,ensure_ascii=False))])
                 trace_steps.append(dict(tool='document_section_prefetch',units=len(payload['results']),chars=payload['delivered_chars']))
                 tool_schemas = [t for t in tool_schemas if t['function']['name'] in ('append_table_rows','read_skill_kb_section')]
+                # Model reads are boundary-only. The broad whole-document reader
+                # description previously invited redundant primary reads.
+                for schema in tool_schemas:
+                    if schema['function']['name']=='read_skill_kb_section':
+                        schema['function']['description']='仅补读本段相邻边界或明确引用，主范围原文已全部给出。通常直接提交，无需调用。'
+                        schema['function']['parameters']=dict(type='object',additionalProperties=False,
+                            required=['supplemental'],properties=dict(supplemental=dict(type='boolean',enum=[True]),
+                                source_chunk_id=dict(type='string'),continuation=dict(type='string')))
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in ('append_table_rows','read_skill_kb_section')}
                 loop_budget.max_attempts = 5  # Existing budget reserves one; section has no extra final call.
                 llm_kwargs['max_tokens'] = max(int(llm_kwargs.get('max_tokens') or 0),8192)
@@ -4239,6 +4247,14 @@ def run_tool_runtime_agent(
                 "general_run_id": run_id,
                 "run_id": run_id,
             }
+            if section_active:
+                from app.core.database import fetch_one
+                parent=fetch_one(host_conn,'SELECT parent_run_id FROM general_runs WHERE run_id=%s',(run_id,))
+                # source_id/general_run_id still identify the child; run_id makes
+                # parent audit queries useful without changing non-section calls.
+                llm_source_context.update(run_id=parent['parent_run_id'],
+                    segment_index=table_rows.section_item['item_index'],
+                    batch_id=table_rows.section_item['item_key'])
 
             def _record_child_observation(tool_payload: dict[str, Any]) -> None:
                 """Keep a minimal parent-side record of a finished child run."""
@@ -4500,6 +4516,8 @@ def run_tool_runtime_agent(
 
             table_execution_active = table_rows is not None
             for round_idx in range(0 if patient_report_bound and not record_skill_loop else 4 if section_active else max_steps + 6):
+                if section_active:
+                    output_text=''
                 if _general_run_cancel_requested(host_conn, run_id):
                     return _cancelled_result()
                 if budget_shadow_enabled:
@@ -4622,6 +4640,10 @@ def run_tool_runtime_agent(
                         if (record_skill_loop or section_active) and loop_budget.attempts == before_attempts:
                             loop_budget.reserve_attempt(loop_budget.payload(messages, round_tool_schemas, effective_llm_kwargs))
                         loop_budget.input_sent(messages)
+                    if section_active:
+                        from app.services.document_section_organize import call_trace
+                        section_call=call_trace(response,round_index=round_idx+1,attempts=loop_budget.attempts-before_attempts)
+                        trace_steps.append(section_call)
                     # Reuse the same boundary for mocked/future callers that
                     # bypass the provider wrapper's validation marker.
                     response = validate_tool_call_response(response)
@@ -4629,6 +4651,15 @@ def run_tool_runtime_agent(
                     budget_stop_reason = exc.reason
                     break
                 except ToolCallProtocolError as exc:
+                    if section_active:
+                        from app.services.document_section_organize import call_trace
+                        # Providers may reject truncated arguments before returning
+                        # a response; retain this attempt's finish reason and usage.
+                        if loop_budget.attempts==before_attempts:
+                            loop_budget.reserve_attempt(loop_budget.payload(messages,round_tool_schemas,effective_llm_kwargs))
+                        if not trace_steps or trace_steps[-1].get('tool')!='section_model_call' or trace_steps[-1].get('round')!=round_idx+1:
+                            trace_steps.append(call_trace(dict(finish_reason=exc.finish_reason,usage=exc.usage),
+                                round_index=round_idx+1,attempts=loop_budget.attempts-before_attempts))
                     counters.protocol_errors += 1
                     incident_id = _begin_protocol_incident()
                     error_metadata = {
@@ -4721,6 +4752,8 @@ def run_tool_runtime_agent(
                     except (ValueError,TypeError): direct = None
                     if isinstance(direct,dict) and 'rows' in direct:
                         receipt = table_rows.append({**direct,'start_row':direct.get('start_row',0)})
+                        from app.services.document_section_organize import submission_trace
+                        section_call['results'].append(submission_trace('direct_submission',receipt))
                         if receipt.get('ok'):
                             content = json.dumps(dict(complete=True,no_entries_reason=direct.get('no_entries_reason'),checked_ranges=direct.get('checked_ranges')))
                         else:
@@ -5266,6 +5299,10 @@ def run_tool_runtime_agent(
                     # Saving already-generated rows makes no model request. Allow
                     # input overflow to drain into host storage, then shrink
                     # arguments/history before the next model admission.
+                    if (batch_stop in ('input_cap','model_attempt_cap') and section_active):
+                        # This is an already paid-for response, not admission for
+                        # a fifth model call. Execute its bounded tools normally.
+                        batch_stop = None
                     if (batch_stop == 'input_cap' and table_rows is not None
                             and tool_call.get('function', {}).get('name') == 'append_table_rows'):
                         batch_stop = None
@@ -5389,6 +5426,11 @@ def run_tool_runtime_agent(
                     if discovery_refinable:
                         trace_step["capability_discovery_refinement_pending"] = True
                     trace_steps.append(trace_step)
+                    if section_active:
+                        from app.services.document_section_organize import submission_trace
+                        section_call['results'].append(submission_trace(tool_name,tool_payload))
+                        if tool_name=='append_table_rows' and tool_payload.get('ok') and (tool_args.get('complete') is True or tool_payload.get('complete') is True):
+                            output_text='{"complete":true}'
                     if budget_shadow_enabled:
                         counters.shadow_model_tool_steps_traced += 1
                         counters.record_shadow_tool_result(
@@ -5620,9 +5662,11 @@ def run_tool_runtime_agent(
                                 "tool runtime constrained html stalled before artifact was ready",
                                 partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                             )
+                if section_active and output_text=='{"complete":true}' and not table_rows.pending_rejection:
+                    break
             else:
                 if not patient_report_bound or record_skill_loop:
-                    budget_stop_reason = "section_call_cap" if section_active else "max_rounds"
+                    budget_stop_reason = "model_attempt_cap" if section_active else "max_rounds"
 
             if section_active and budget_stop_reason:
                 table_output_stop_reason = budget_stop_reason

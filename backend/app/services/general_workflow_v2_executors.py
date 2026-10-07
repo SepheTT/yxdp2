@@ -2070,6 +2070,9 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         except NodeFailure:
             raise
         except Exception as exc:  # noqa: BLE001 - child failure detail stays internal
+            if ctx.document_section_definition is not None:
+                from app.services.document_section_organize import capture_diagnostics
+                capture_diagnostics(ctx,conn,child_run_id)
             if find_quota_error(exc): raise find_quota_error(exc)
             logger.warning("workflow_v2 child skill run failed on %s: %s", node_id, exc)
             _assert_child_writes_confirmed(ctx, conn, node_id=node_id, child_run_id=child_run_id)
@@ -2090,6 +2093,9 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         if child.get("error_stage") == QUOTA_CODE:
             raise ProviderQuotaExhausted()
         if str(child.get("status") or "success") != "success":
+            if ctx.document_section_definition is not None:
+                from app.services.document_section_organize import capture_diagnostics
+                capture_diagnostics(ctx,conn,child_run_id)
             if ctx.document_section_definition is not None and child.get('error_stage')=='source_identity':
                 raise NodeFailure('document_section_identity_drift')
             if ctx.user_table_item is not None and ctx.document_section_definition is None:
