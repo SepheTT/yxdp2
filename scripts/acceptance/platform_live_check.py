@@ -150,6 +150,8 @@ def main():
     parser = argparse.ArgumentParser(description='通用平台真实验收（会创建运行，需本机 API、真实模型与 embedding）')
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--output', type=Path, default=Path('/tmp/platform-live-result.json'))
+    parser.add_argument('--skip-direct-retrieval', action='store_true',
+                        help='环境中没有可直接使用的 embedding 密钥时跳过直接检索检查（单次与表格运行仍走平台正式检索）')
     args = parser.parse_args()
     results, run_ids = [], {}
 
@@ -186,9 +188,10 @@ def main():
         from app.llm.embedding import embed_texts_with_status
         from app.core.config import get_settings
         settings = get_settings()
-        require(settings.embedding_api_base and settings.embedding_api_key and settings.qdrant_url, '未配置真实 embedding、密钥与 Qdrant')
-        assert_model_allowed(settings.embedding_model_name, where='platform live embedding')
-        assert_api_base_allowed(settings.embedding_api_base, where='platform live embedding')
+        if not args.skip_direct_retrieval:
+            require(settings.embedding_api_base and settings.embedding_api_key and settings.qdrant_url, '未配置真实 embedding、密钥与 Qdrant')
+            assert_model_allowed(settings.embedding_model_name, where='platform live embedding')
+            assert_api_base_allowed(settings.embedding_api_base, where='platform live embedding')
         api = API(cfg.get('api_base', 'http://127.0.0.1:8000'), os.environ[cfg.get('token_env', 'PLATFORM_LIVE_TOKEN')])
         from psycopg.conninfo import conninfo_to_dict
         require(conninfo_to_dict(dsn).get('host') in ('127.0.0.1', 'localhost', '::1'), '真实验收数据库必须在本机')
@@ -229,7 +232,11 @@ def main():
                 results.append({'检查': '检索命中率', '状态': '通过' if hits_count == len(cfg['queries']) else '失败',
                                 '原因': f"{hits_count}/{len(cfg['queries'])}", '命中率': hits_count / len(cfg['queries'])})
                 require(hits_count == len(cfg['queries']), '存在 top10 文档页未命中')
-            check('绑定文档实体属性检索', retrieval)
+            if args.skip_direct_retrieval:
+                results.append({'检查': '绑定文档实体属性检索', '状态': '跳过', '原因': '环境无直接 embedding 密钥；单次与表格运行仍经平台正式检索'})
+                print('跳过：绑定文档实体属性检索（环境无直接 embedding 密钥）', flush=True)
+            else:
+                check('绑定文档实体属性检索', retrieval)
 
             table = cfg['table']
             body = {k: table[k] for k in ('skill_id', 'skill_version_id', 'file_id', 'mapping')}
@@ -262,7 +269,7 @@ def main():
         reason = error_reason(exc)
         results.append({'检查': '执行前提或接口', '状态': '失败', '原因': reason})
         print(f'失败：执行前提或接口；{reason}', flush=True)
-    passed = bool(results) and all(r['状态'] == '通过' for r in results)
+    passed = bool(results) and all(r['状态'] in ('通过', '跳过') for r in results) and any(r['状态'] == '通过' for r in results)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({'总结果': '通过' if passed else '失败', '运行': run_ids, '检查': results}, ensure_ascii=False, indent=2))
     print(f"平台真实验收：{'通过' if passed else '失败'}；汇总：{args.output}", flush=True)
