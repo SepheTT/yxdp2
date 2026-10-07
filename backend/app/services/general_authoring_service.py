@@ -583,12 +583,19 @@ def _environment_requirements_for_meta(draft: dict[str, Any]) -> list[dict[str, 
 def _authoring_meta(draft: dict[str, Any]) -> dict[str, Any]:
     from app.services.skill_brief import document_table_choices
     model = draft.get("authoring_model") if isinstance(draft.get("authoring_model"), dict) else {}
+    document_intent = {'draft_id':draft['draft_id']+'_sections'}
+    if document_table_choices((draft.get('brief') or {}).get('choices',{})):
+        from app.services.document_section_organize import declared_columns
+        try:
+            document_intent['columns']=declared_columns({'authoring_meta_json':dumps_json({'brief':draft.get('brief')})})
+        except ValueError:
+            pass  # An unspecified list is a launch-time gap, never guessed columns.
     return {
         **({"brief": draft["brief"], "coverage": draft.get("coverage")} if draft.get("brief") else {}),
         **({"table_batch_intent": {"draft_id": draft['draft_id'] + '_table'}}
            if (draft.get('brief') or {}).get('choices', {}).get('object') == 'table'
            and draft.get('object_type') == 'skill' else {}),
-        **({'document_batch_intent': {'draft_id':draft['draft_id']+'_sections'}}
+        **({'document_batch_intent': document_intent}
            if draft.get('object_type')=='skill' and document_table_choices((draft.get('brief') or {}).get('choices',{})) else {}),
         "schema_version": GENERAL_AUTHORING_SCHEMA,
         "general_authoring_draft_id": draft["draft_id"],

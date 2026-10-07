@@ -239,9 +239,12 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                     units=[by_id[c] for c in ids]
                     start_page=units[0]['page_no']
             remaining = max(1, min(int(args.get('max_chars', MAX_CHARS)), MAX_CHARS))
+            prefetch = bool(section_item and getattr(dispatch, 'document_section_prefetch', False))
+            if prefetch and ranges == (section_item.get('repair_ranges') or section_item['primary']) and not state:
+                remaining = sum(p['end']-p['start'] for p in ranges)
             metadata = fetch_one(conn, 'SELECT doc_title FROM kb_documents WHERE doc_id=%s', (exact.doc_id,))
             results, pending_hits = [], []
-            while index < len(ids) and remaining > 0 and len(results) < 8:
+            while index < len(ids) and remaining > 0 and len(results) < (len(ids) if prefetch else 8):
                 hits = open_canonical_children(conn, resolved_scope=scope, exact_scope=exact, chunk_ids=[ids[index]])
                 if len(hits) != 1:
                     raise ValueError('section_child_unavailable')
