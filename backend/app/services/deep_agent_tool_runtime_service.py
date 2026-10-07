@@ -1711,7 +1711,7 @@ def _append_generic_kb_marker_prompt(
     if table_contract(version_meta):
         from app.services.document_section_organize import section_version
         if section_version(version_meta):
-            return str(prompt or '')+'\n当前调用只整理宿主冻结的一个段；read_skill_kb_section无参数读取主范围，continuation只能续读本次冻结范围。跨段条目可用supplemental=true补读相邻范围；显式引用可用source_chunk_id补读，最多3个单元、每个2000字，不扩大主提取范围。主范围读完后输出columns/rows JSON，或append_table_rows分批保存后输出{"complete":true}。空段须no_entries_reason及checked_ranges逐字复制宿主主范围。空批不改变续读权限。每行basis含实际source_ref及逐字quote。边界条目归属于起始原文所在主范围，缺口标boundary_pending。'
+            return str(prompt or '')+'\n当前调用只整理宿主冻结的一个段，主范围由宿主一次性交付，不再读取。跨段条目可用supplemental=true补读相邻范围；source_chunk_id仅复制工具返回的同名字段，不能填source_ref。continuation仅复制工具实际返回的非空编号，没有编号不得续读。最多3个补读单元、每个2000字，不扩大主提取范围。append_table_rows最后一批同时设置complete=true；已有行可rows=[]、complete=true结束。空段须no_entries_reason及checked_ranges主范围编号。每行basis含实际source_ref及逐字quote。边界条目归属于起始原文所在主范围，无法确定时需人工。结构缺口不阻止整理可读原文，不能据此声明整段无条目。'
         from app.services.structured_table_result_service import TABLE_BASIS_PROMPT
         return prompt if TABLE_BASIS_PROMPT in prompt else f"{str(prompt or '').rstrip()}\n\n{TABLE_BASIS_PROMPT}"
     if dispatch_ctx.knowledge_receipt_registry is None:
@@ -4185,6 +4185,9 @@ def run_tool_runtime_agent(
                     + '。不得自创栏目。直接使用append_table_rows分批提交（建议1至10行），最后一批同时设置complete=true即可结束，无需额外确认；'
                     '也可直接输出columns/rows JSON。无条目必须提供no_entries_reason；checked_ranges为已检查全部主范围的[{range_index:编号}]数组。'
                     '每行basis的source_ref及quote须复制本次实际交付原文。最多4次调用，未完成部分保留供继续。'
+                    'source_chunk_id与source_ref是不同字段；补读锚点只复制source_chunk_id，绝不可填source_ref。'
+                    'continuation仅在工具实际返回非空编号时使用，不得自造。结构缺口只限制完整性声明；'
+                    '照常整理可读条目，缺口部分由宿主列出需人工，不得因为有缺口就提交无条目声明。'
                     + '\n本段编号：' + item['item_key'])
                 messages = [dict(role='system',content=prompt),dict(role='user',content=user_input)]
                 table_rows.registry = dispatch_ctx.knowledge_receipt_registry
@@ -4198,10 +4201,11 @@ def run_tool_runtime_agent(
                 table_rows.returned('read_skill_kb_section',payload)
                 delivered = []
                 for hit in payload['results']:
-                    public = {k:v for k,v in hit.items() if k in ('doc_title','page_no','content','source_ref','delivered_start','delivered_end')}
+                    public = {k:v for k,v in hit.items() if k in ('doc_title','page_no','content','source_ref','source_chunk_id','delivered_start','delivered_end')}
                     for index, window in enumerate(item['primary']):
                         if window['chunk_id']==hit['source_chunk_id'] and window['start']==hit['delivered_start']:
                             public['range_index']=index
+                            public['gaps']=window.get('gaps',[])
                             break
                     delivered.append(public)
                 public_payload={**payload,'results':delivered}
@@ -4217,7 +4221,8 @@ def run_tool_runtime_agent(
                         schema['function']['description']='仅补读本段相邻边界或明确引用，主范围原文已全部给出。通常直接提交，无需调用。'
                         schema['function']['parameters']=dict(type='object',additionalProperties=False,
                             required=['supplemental'],properties=dict(supplemental=dict(type='boolean',enum=[True]),
-                                source_chunk_id=dict(type='string'),continuation=dict(type='string')))
+                                source_chunk_id=dict(type='string',description='复制工具实际返回的source_chunk_id，不能使用source_ref编号。'),
+                                continuation=dict(type='string',description='仅复制上次补读实际返回的非空continuation；没有编号时省略，不得自造。')))
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in ('append_table_rows','read_skill_kb_section')}
                 loop_budget.max_attempts = 5  # Existing budget reserves one; section has no extra final call.
                 llm_kwargs['max_tokens'] = max(int(llm_kwargs.get('max_tokens') or 0),8192)

@@ -209,7 +209,7 @@ def section_outcome(table):
     if state in ('complete', 'no_entries_declared'):
         return 'success', None, None
     reason = completion.get('reason') or 'incomplete_submission'
-    return ('pending' if table.get('rows') else 'failed',
+    return ('pending' if state=='partial' or table.get('rows') else 'failed',
         'document_section_' + reason, '本段未完成（' + reason + '）；已保存行保留，可继续整理。')
 
 
@@ -224,7 +224,8 @@ def call_trace(response, *, round_index, attempts):
 
 def submission_trace(name, receipt):
     trace=dict(tool=name,**{k:deepcopy(receipt[k]) for k in
-        ('ok','error','saved_rows','next_start_row','complete','issues','expected_columns') if k in receipt})
+        ('ok','error','saved_rows','next_start_row','complete','issues','expected_columns','notice') if k in receipt})
+    if isinstance(trace.get('notice'),str): trace['notice']=trace['notice'][:400]
     if 'issues' in trace:
         trace['issue_count']=len(trace['issues'])
         trace['issues']=trace['issues'][:8]
@@ -380,7 +381,8 @@ def merge_results(objects, values, *, frozen_columns=None):
         if table and columns!=table['columns']: state='partial';reason='column_mismatch'
         sections.append(dict(item_key=item['item_key'],pages=item['pages'],section_path=item['section_path'],
             status=state,reason=reason,row_count=len(table.get('rows',[])),child_run_id=result.get('child_run_id'),
-            attempt=value.get('attempt'),gaps=item['gaps'],cost=value.get('child_run',{}).get('cost'),repair_of=table.get('section',{}).get('repair_of'),
+            attempt=value.get('attempt'),gaps=item['gaps'],gap_units=structure_gap_units(item),
+            cost=value.get('child_run',{}).get('cost'),repair_of=table.get('section',{}).get('repair_of'),
             supplemental_deliveries=table.get('section',{}).get('supplemental_deliveries',[])))
         findings.extend(deepcopy(result.get('evidence_floor',{}).get('findings',[])))
         for r in table.get('rows',[]):
@@ -437,6 +439,17 @@ def merge(ctx):
     return NodeResult(outputs={'object':RuntimeValue(table)},artifacts=artifacts,trace={'item_count':len(ledger)})
 
 
+def structure_gap_units(item):
+    """Describe known structural uncertainty without inventing source text."""
+    gaps=[dict(unit_id=p.get('unit_id'),chunk_id=p['chunk_id'],page_no=p['page_no'],
+        start=p['start'],end=p['end'],reasons=deepcopy(p['gaps']))
+        for p in item.get('primary',[]) if p.get('gaps')]
+    gaps.extend(dict(unit_id=unit,chunk_id=None,page_no=None,start=None,end=None,
+        reasons=['unmapped_original_units']) for unit in item.get('identity',{}).get('unmapped_units',[])
+        if 'unmapped_original_units' in item['gaps'])
+    return gaps
+
+
 def finish_section(table, floor, *, item, sources, reading_progress, reason=None, no_entries_reason=None, checked_ranges=None):
     """Delivery completeness and the model's no-entry declaration are separate."""
     primary_progress=[p for p in reading_progress if p.get('primary') and p.get('item_key')==item['item_key']]
@@ -453,42 +466,56 @@ def finish_section(table, floor, *, item, sources, reading_progress, reason=None
     checked = checked_ranges == item['primary'] or checked_ranges == [dict(range_index=i) for i in range(len(item['primary']))]
     if no_entries and (not isinstance(no_entries_reason,str) or not no_entries_reason.strip()
         or not checked): reason=reason or 'no_entries_declaration_missing'
-    by_ref={s['source_ref']:s for s in sources}
+    from app.services.table_finding_evidence import delivered_quote_offsets
     for row,finding in zip(table['rows'],floor['findings']):
         spans=[]
+        unlocated=False
         for b in row['basis']:
-            source=next((s for s in sources if s['source_ref']==b['source_ref'] and b['quote'] in s.get('excerpt','')),by_ref.get(b['source_ref'],{}))
-            quote=b['quote']
-            chunk=source.get('chunk_id')
-            excerpt=source.get('excerpt','')
-            pos=excerpt.find(quote)
-            windows=source.get('delivered_windows') or []
-            offset=(source.get('delivery_window') or [0])[0]
-            if windows and isinstance(windows[0],dict): offset=windows[0].get('start',offset)
-            if pos>=0 and excerpt.count(quote)==1 and chunk:
-                spans.append(dict(document_id=b['document_id'],chunk_id=chunk,start=offset+pos,end=offset+pos+len(quote)))
+            locations=[]
+            for source in sources:
+                if source['source_ref']!=b['source_ref'] or not source.get('chunk_id'): continue
+                offsets=delivered_quote_offsets(b['quote'],source.get('excerpt',''))
+                offset=(source.get('delivery_window') or [0])[0]
+                located=[dict(document_id=b['document_id'],chunk_id=source['chunk_id'],
+                    start=offset+start,end=offset+end) for start,end in offsets]
+                if located and located not in locations: locations.append(located)
+            # A receipt can represent several deliveries of the same chunk.
+            # Distinct matches remain ambiguous; never take the last delivery.
+            if len(locations)==1: spans.extend(locations[0])
+            else: unlocated=True
         order={p['chunk_id']:p['order'] for p in item['primary']+item['supplemental']}
         spans.sort(key=lambda s:(order.get(s['chunk_id'],10**9),s['start']))
         row['source_spans']=spans
-        belongs=bool(spans and any(s['chunk_id']==p['chunk_id'] and p['start']<=s['start']<p['end'] for p in item['primary'] for s in spans[:1]))
+        belongs=bool(not unlocated and spans and any(s['chunk_id']==p['chunk_id'] and p['start']<=s['start']<p['end'] for p in item['primary'] for s in spans[:1]))
         if not belongs:
             row['status']=finding['verdict']='需人工'
             row['review_reasons'].append('条目起始原文不在主范围或定位缺失，边界待补。')
             finding['gap_reasons'].append('boundary_pending')
             reason=reason or 'boundary_pending'
+        if any(p.get('gaps') and s['chunk_id']==p['chunk_id'] and s['start']<p['end'] and s['end']>p['start']
+               for s in spans for p in item['primary']+item['supplemental']):
+            row['status']=finding['verdict']='需人工'
+            row['review_reasons'].append('本行依据涉及结构未确认单元，须对照原文核实。')
+            finding['gap_reasons'].append('structure_gap')
     # Stable ordering is source ordering, never provider completion order.
     order={p['chunk_id']:p['order'] for p in item['primary']+item['supplemental']}
-    table['rows'].sort(key=lambda r:(order.get((r.get('source_spans') or [{}])[0].get('chunk_id'),10**9),(r.get('source_spans') or [{}])[0].get('start',10**9)))
+    pairs=sorted(zip(table['rows'],floor['findings']),key=lambda pair:(
+        order.get((pair[0].get('source_spans') or [{}])[0].get('chunk_id'),10**9),
+        (pair[0].get('source_spans') or [{}])[0].get('start',10**9)))
+    table['rows']=[row for row,_ in pairs]
+    floor['findings']=[finding for _,finding in pairs]
     table['section']=dict(item_key=item['item_key'],identity=item['identity'],primary=item['primary'],
         supplemental=item['supplemental'],no_entries_reason=no_entries_reason,checked_ranges=checked_ranges,
+        gap_units=structure_gap_units(item),
         repair_of=item.get('repair_of'),repair_key=item.get('repair_key'),
         supplemental_deliveries=[dict(source_ref=s['source_ref'],chunk_id=s.get('chunk_id'),
             delivery_window=s.get('delivery_window')) for s in sources if not any(
                 s.get('chunk_id')==p['chunk_id'] and p['start'] <= (s.get('delivery_window') or [0])[0] < p['end'] for p in item['primary'])])
     pages=[b['page_no'] for r in table['rows'] for b in r['basis'] if isinstance(b.get('page_no'),int)]
-    table['completion']=dict(status=('partial' if table['rows'] else 'failed') if reason else 'no_entries_declared' if no_entries else 'complete',
+    table['completion']=dict(status=('partial' if table['rows'] or reason=='structure_gap' and checked and no_entries_reason else 'failed') if reason else 'no_entries_declared' if no_entries else 'complete',
         reason=reason,row_count=len(table['rows']),last_basis_page_no=max(pages,default=None),
-        notice='未完成：'+str(reason) if reason else '无条目（模型声明）；须原文对照。' if no_entries else '')
+        notice='结构缺口部分需人工核对；可读范围的已提交行已保留。' if reason=='structure_gap' else
+            '未完成：'+str(reason) if reason else '无条目（模型声明）；须原文对照。' if no_entries else '')
     floor['needs_manual'] = bool(reason) or any(r['status']=='需人工' for r in table['rows'])
     floor['completion']=deepcopy(table['completion'])
     return table,floor

@@ -152,7 +152,7 @@ class SectionAttemptPG(unittest.TestCase):
             self.assertEqual(len(steps),2)
             self.assertEqual((steps[0]['finish_reason'],steps[0]['completion_tokens']),('length',8192))
 
-    def test_unbound_boundary_anchor_retains_rows_without_notice_crash(self):
+    def test_unbound_boundary_anchor_is_parameter_error_and_retains_rows(self):
         with self.connection() as conn:
             version,parent,child,item,_=self.launch(conn)
             calls=[]
@@ -165,8 +165,10 @@ class SectionAttemptPG(unittest.TestCase):
             result=self.execute(conn,version,child,model)
             self.assertEqual(len(calls),2)
             self.assertEqual(len(result['output_object']['rows']),1)
-            self.assertEqual(result['output_object']['completion']['reason'],'boundary_pending')
-            self.assertTrue(any('边界补读未完成' in w for w in result['warnings']))
+            self.assertEqual(result['output_object']['completion']['status'],'complete')
+            self.assertIsNone(result['output_object']['completion']['reason'])
+            trace=next(s for s in result['trace']['steps'] if s.get('tool')=='section_model_call')
+            self.assertEqual(trace['results'][0]['error'],'section_anchor_not_bound')
 
 
 class SectionParentContracts(unittest.TestCase):
