@@ -209,7 +209,7 @@ def declaration(run):
     plan = frozen.get('plan') or {}
     # New readers expose on-demand identity reads even without the old
     # automatic lookup block. The frozen version marker owns this capability.
-    if frozen.get('record_reading_contract') in ('skill_loop_v1', 'bound_document_v1'):
+    if frozen.get('record_reading_contract') in ('skill_loop_v1', 'bound_document_v1', 'bound_document_items_v1'):
         return {**plan, 'medication_kb_lookup': True}
     return plan
 

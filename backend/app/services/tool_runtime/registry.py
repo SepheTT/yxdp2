@@ -333,7 +333,8 @@ def build_runtime_tool_set(
               and spec.name == 'append_table_rows' and not spec.side_effect and not spec.mints_evidence
               and getattr(dispatch_ctx, 'table_row_accumulator', None) is not None):
             from app.services.structured_table_result_service import table_contract
-            if not table_contract(dispatch_ctx.version_meta):
+            from app.services.check_items_contract import declaration as items_declaration
+            if not table_contract(dispatch_ctx.version_meta) and items_declaration(dispatch_ctx.version_meta) is None:
                 raise ValueError('table_result_contract_required')
         elif spec.name in PATIENT_RECORD_TOOL_NAMES and authorized_spec(spec,run_ctx,dispatch_ctx):
             pass

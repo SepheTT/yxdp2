@@ -92,5 +92,8 @@
   ],
   "新增真实验收场景 mock 自测": [
     "tests.unit.test_platform_live_check.OptionalScenarios"
+  ],
+  "病历逐项合同与唯一依据出口": [
+    "tests.unit.test_check_items_contract"
   ]
 }

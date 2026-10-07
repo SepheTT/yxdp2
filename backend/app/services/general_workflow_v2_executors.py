@@ -2101,11 +2101,14 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                       'source_ref_count': len(audit['source_refs'])})
 
         if encounter_child:
-            from app.services.common_result_exit_service import adopt_child_result
+            from app.services.common_result_exit_service import adopt_child_result, adopted_floor
             try:
-                if returned_trace.get('result_submission'):
+                new_items=isinstance(child.get('output_object'),dict) and child['output_object'].get('schema_version')=='check_items/v1'
+                if returned_trace.get('result_submission') or new_items:
+                    saved_input=fetch_one(conn,'SELECT inputs_json FROM general_runs WHERE run_id=%s',(child_run_id,)) if new_items else {}
                     child = adopt_child_result(child, run_id=child_run_id,
-                        version_id=str(frozen['skill_version_id']), parent_version=ctx.evidence_version)
+                        version_id=str(frozen['skill_version_id']), parent_version=ctx.evidence_version,
+                        original_input=loads_json((saved_input or {}).get('inputs_json'),None),check_input=new_items)
             except ValueError as exc:
                 raise NodeFailure('workflow_skill_source_invalid', '子运行提交结果无法验证') from exc
             # Medical sources stay in the bound child's canonical report. The
@@ -2115,7 +2118,7 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                 'object': RuntimeValue(value={'child_run_id': child_run_id, 'status': 'success'}),
                 'artifacts': RuntimeValue(value=[]), 'source_refs': RuntimeValue(value=[]),
             }, trace={'child_run_id': child_run_id, 'terminal_status': 'success', 'source_ref_count': 0,
-                      **({'evidence_floor': child['trace']['evidence_floor']} if returned_trace.get('result_submission') else {})})
+                      **({'evidence_floor': adopted_floor(child)} if returned_trace.get('result_submission') or new_items else {})})
 
         from app.services.general_workflow_runtime import _remint_child_grounding
 

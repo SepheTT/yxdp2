@@ -1,5 +1,6 @@
 """Host control for the fixed encounter composition (no model calls)."""
 from app.llm.provider_quota import ProviderQuotaExhausted, CODE as QUOTA_CODE
+from copy import deepcopy
 import concurrent.futures
 import logging
 import math
@@ -496,6 +497,8 @@ def project_item(item, child, report, *, record_label=None):
             or child.get('run_id') != item['child_run_id']):
         result.update(status='failed', error_code='workflow_batch_report_identity_invalid', safe_reason='报告身份不一致')
         return result
+    if report.get('schema_version') == 'check_items/v1':
+        return project_check_items(result,item,child,report)
     saved_trace = loads_json(child.get('trace_json'), {}) or {}
     result['tool_calls'] = (saved_trace.get('agent_trace') or {}).get('tool_calls') or []
     result['unfinished_scope'] = [e.get('reason') or e.get('entry_id') for e in report.get('ledger', []) if e.get('verdict') == 'not_checked']
@@ -574,7 +577,7 @@ def summary(conn, run_id, *, user_id):
     if len(items) != len(marker['inputs']['encounters']):
         raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
     for item in items:
-        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id FROM general_runs WHERE run_id=%s',
+        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,inputs_json FROM general_runs WHERE run_id=%s',
                           (item['child_run_id'],)) if item['child_run_id'] else None
         if child and child['parent_run_id'] != run_id:
             raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')
@@ -726,3 +729,44 @@ def active_long_batch(row, now=None):
                 and now < start + timedelta(seconds=budget))
     except (ValueError, TypeError, KeyError):
         return False
+
+
+def project_check_items(result, item, child, report):
+    from app.services.common_result_exit_service import verify_submission
+    from app.services.check_items_contract import validate_saved
+    trace=loads_json(child.get('trace_json'),{}) or {}
+    if not verify_submission(dict(output=child.get('output'),output_object=report,trace=trace),
+            run_id=item['child_run_id'],version_id=child.get('skill_version_id'),original_input=loads_json(child.get('inputs_json'),None),check_input=True):
+        result.update(status='failed',error_code='workflow_batch_result_submission_invalid',safe_reason='子运行提交结果无法验证')
+        return result
+    try:
+        validate_saved(report)
+    except ValueError:
+        result.update(status='failed',error_code='workflow_batch_report_invalid',safe_reason='逐项合同无法验证')
+        return result
+    rows=report['items']; c=report['completion']
+    scope=bool(rows) and all(r['conclusion_code'] in ('not_applicable','out_of_scope') for r in rows)
+    result.update(status='not_applicable' if scope else {'complete':'success','partial':'partial','not_completed':'not_completed'}[c['status']],
+        report_url='/skill-runs/'+child['run_id'],analysis_completion='completed' if c['status']=='complete' else c['status'],
+        ledger_status='complete' if c['status']=='complete' else 'partial',expected_complete=True,
+        clinical_review_status=report['clinical_review_status'],check_items=deepcopy(rows),completion=deepcopy(c),
+        evidence_floor=deepcopy(report['evidence_floor']),schema_version=report['schema_version'],
+        coverage_snapshot=deepcopy(report['coverage_snapshot']),error_code=None,safe_reason=None)
+    result['issues']=[dict(issue_id=f"{r['object_id']}:{r['check_id']}",problem=r.get('proposed_conclusion') or r['conclusion'],
+        trigger=r['object_name']+' · '+r['check_label'],reasoning=r['reason'],recommendation=r['recommendation'],
+        original_sources=[dict(b,excerpt=b['quote'],source_kind='basis' if b['role']=='reference_original' else 'record' if b.get('source_kind')=='record' else 'unlocated') for b in r['basis']],evidence_floor_verdict=r['evidence_floor_verdict'],
+        clinical_review_status='pending_pharmacist_review',record_evidence_status=r['basis_status']['object_original'],
+        basis_status=r['basis_status']['reference_original']) for r in rows
+        if r['conclusion_code']=='issue' or r.get('proposed_conclusion_code')=='issue']
+    result.update(issue_count=len(result['issues']),blocked_issue_count=0,manual_required_pairs=c['counts']['manual_required'],
+        out_of_scope_pairs=c['counts']['out_of_scope'],not_applicable_pairs=c['counts']['not_applicable'],
+        record_evidence_status='partial' if any(r['basis_status']['object_original']!='verified' for r in rows) else 'verified',
+        basis_status='partial' if any(r['basis_status']['reference_original'] not in ('verified','not_required') for r in rows) else 'verified')
+    groups={o:[r for r in rows if r['object_id']==o] for o in report['coverage_snapshot']['object_ids']}
+    result['not_checked_count']=sum(any(r['conclusion_code']=='not_checked' for r in rs) for rs in groups.values())
+    result['not_applicable_count']=sum(all(r['conclusion_code'] in ('not_applicable','out_of_scope') for r in rs) for rs in groups.values())
+    result['checked_ok_count']=sum(all(r['conclusion_code']=='no_concern' for r in rs) for rs in groups.values())
+    result['class_confirmation_count']=0
+    result['unfinished_scope']=[r['object_name']+' · '+r['check_label']+'：'+r['reason'] for r in rows if r['conclusion_code'] in ('manual_required','not_checked')]
+    result['summary_notes']=[f"逐项：{c['resolved_pairs']}/{c['expected_pairs']} 已核对；需人工 {c['counts']['manual_required']}；宿主补缺 {c['host_missing_pairs']}；待药师审核"]
+    return result

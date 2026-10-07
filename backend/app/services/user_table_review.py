@@ -250,26 +250,31 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
     """
     from app.services.chat_artifact_service import validate_knowledge_grounding
     from app.services.knowledge_source_projection_service import verify_persisted_source_receipt_seal
-    row = fetch_one(conn, '''SELECT status,parent_run_id,skill_id,skill_version_id,skill_version_snapshot_json,trace_json,output_object_json,output AS output_text
+    row = fetch_one(conn, '''SELECT status,parent_run_id,skill_id,skill_version_id,skill_version_snapshot_json,trace_json,output_object_json,inputs_json,output AS output_text
         FROM general_runs WHERE run_id=%s''', (child_run_id,))
     if (not row or row['parent_run_id'] != ctx.parent_run_id or row['skill_id'] != frozen['skill_id']
             or row['skill_version_id'] != frozen['skill_version_id']):
         raise NodeFailure('workflow_skill_source_invalid', '子运行身份无法验证')
     trace = loads_json(row.get('trace_json'), {}) or {}
     agent = trace.get('agent_trace') or {}
+    output_object = loads_json(row.get('output_object_json'), None)
+    new_items = isinstance(output_object, dict) and output_object.get('schema_version') == 'check_items/v1'
     # The host-persisted child floor is the finding-level authority. Receipts
     # have already been checked against actual deliveries in that runtime.
-    if isinstance(agent, dict) and 'evidence_floor' in agent:
+    if isinstance(agent, dict) and ('evidence_floor' in agent or new_items):
         if (agent.get('result_submission') and ctx.user_table_child.get('run_id')
                 and ctx.user_table_child['run_id'] != child_run_id):
             raise NodeFailure('workflow_skill_source_invalid', '子运行对象身份无法验证')
         from app.services.common_result_exit_service import adopt_child_result
         try:
             adopted = adopt_child_result({'output': row.get('output_text') or '',
-                'output_object': loads_json(row.get('output_object_json'), None), 'trace': agent},
+                'output_object': output_object, 'trace': agent},
                 run_id=child_run_id, version_id=str(frozen['skill_version_id']),
-                parent_version=getattr(ctx, 'evidence_version', None))
-            agent = adopted['trace']
+                parent_version=getattr(ctx, 'evidence_version', None),original_input=loads_json(row.get('inputs_json'),None),
+                check_input=new_items)
+            agent = deepcopy(adopted['trace'])
+            from app.services.common_result_exit_service import adopted_floor
+            agent['evidence_floor']=adopted_floor(adopted)
         except ValueError as exc:
             raise NodeFailure('workflow_skill_source_invalid', '子运行提交结果无法验证') from exc
         # Keep the host's delivery inventory for inspection/export. It never

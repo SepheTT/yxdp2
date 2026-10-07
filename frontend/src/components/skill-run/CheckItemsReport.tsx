@@ -1,0 +1,70 @@
+"use client";
+
+import { ReportSources } from './ReportSources';
+import type { OriginalSource } from './ReportSources';
+import { ReportNotes } from './ReportNotes';
+import { downloadSupplementSource, getSupplementSource } from '@/lib/api';
+import { useState } from 'react';
+
+export type CheckItem = {
+  object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
+  conclusion_code: 'issue' | 'no_concern' | 'manual_required' | 'not_checked' | 'not_applicable' | 'out_of_scope';
+  conclusion: string; proposed_conclusion?: string; proposed_conclusion_code?: string; reason: string; recommendation: string;
+  basis: (OriginalSource & { quote: string; role: 'object_original' | 'reference_original'; general_run_id?: string; channel?: string })[];
+  basis_status: { object_original: string; reference_original: string }; evidence_floor_verdict: string;
+  gap_reasons: string[]; review_reasons?: string[]; rejected_citations?: { code: string }[]; clinical_review_status: string;
+};
+export type CheckItemsReportValue = {
+  schema_version: 'check_items/v1'; record_reading_contract: 'bound_document_items_v1';
+  encounter_ref: { encounter_id: string; version_id: string }; items: CheckItem[];
+  record_identity?: { label: string };
+  completion: { status: string; expected_pairs: number; addressed_pairs: number; resolved_pairs: number;
+    model_submitted_pairs: number; host_missing_pairs: number; stop_reason: string | null; counts: Record<string, number> };
+  clinical_review_status: string;
+};
+const labels = { issue: '问题提示', no_concern: '未见可疑', manual_required: '需人工', not_checked: '未检查', not_applicable: '不适用', out_of_scope: '范围外' };
+const basisLabel = (v: string) => ({ verified: '已核实', partial: '部分核实', unverified: '未核实', not_found: '未找到', not_required: '本项不要求' }[v] || v);
+function Supplement({ source }: { source: CheckItem['basis'][number] }) {
+  const [error,setError]=useState('');
+  const [text,setText]=useState('');
+  async function open(download=false) {
+    if (!source.general_run_id) return;
+    try {
+      if(download) await downloadSupplementSource(source.general_run_id,source.source_ref);
+      else setText((await getSupplementSource(source.general_run_id,source.source_ref)).excerpt);
+      setError('');
+    } catch(e) { setText('');setError(e instanceof Error ? e.message : '无法读取补充原文'); }
+  }
+  return <div><button type="button" className="mr-3 text-primary underline" onClick={()=>void open()}>查看补充原文</button>
+    <button type="button" className="text-primary underline" onClick={()=>void open(true)}>下载原文件</button>
+    {text && <blockquote className="whitespace-pre-wrap">{text}</blockquote>}{error && <p role="alert">{error}</p>}</div>;
+}
+export function CheckItemsReport({ report }: { report: CheckItemsReportValue }) {
+  const c=report.completion;
+  return <div className="space-y-4" data-testid="patient-record-report">
+    <p className="font-medium">{report.record_identity?.label || '病案号未确认'}</p>
+    <p>临床：待药师审核</p>
+    <p>检查{({ complete:'已完成',partial:'部分完成',not_completed:'未完成' }[c.status] || c.status)} · 已交代 {c.addressed_pairs}/{c.expected_pairs} 组合 · 已核对 {c.resolved_pairs} 组合 · 模型提交 {c.model_submitted_pairs} · 宿主补缺 {c.host_missing_pairs}</p>
+    <p>{Object.entries(labels).map(([code,label])=>`${label} ${c.counts[code] || 0} 项`).join(' · ')}</p>
+    <ReportNotes notes={c.stop_reason ? [`停止原因：${c.stop_reason}`] : []} />
+    <section className="space-y-3" aria-label="逐项检查结果">
+      {!report.items.length && <p>无对象</p>}
+      {report.items.map(item=><article key={`${item.object_id}:${item.check_id}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
+        <h3 className="font-medium">{item.object_name} · {item.check_label} · {labels[item.conclusion_code]}</h3>
+        <p>依据核对：{item.evidence_floor_verdict} · 待药师审核</p>
+        <p className="whitespace-pre-wrap">结论：{item.conclusion}</p>
+        {item.proposed_conclusion && <p className="whitespace-pre-wrap">待核原判断：{item.proposed_conclusion}</p>}
+        <p className="whitespace-pre-wrap">原因：{item.reason}</p><p className="whitespace-pre-wrap">建议动作：{item.recommendation}</p>
+        <p>病历对象依据：{basisLabel(item.basis_status.object_original)} · 规范资料依据：{basisLabel(item.basis_status.reference_original)}</p>
+        {item.gap_reasons.length>0 && <p>缺口：{(item.review_reasons || item.gap_reasons).join('；')}</p>}
+        {item.rejected_citations?.map((r,i)=><p key={i}>引用未接受：{r.code}</p>)}
+        {item.basis.map((b,i)=><div key={`${b.source_ref}:${i}`}>
+          <p>{b.role==='object_original'?'病历对象原文':'规范资料原文'} · {b.document_name} · 第{b.page_no}页</p>
+          <blockquote className="whitespace-pre-wrap">{b.quote}</blockquote>
+          {b.channel?.startsWith('supplement') ? <Supplement source={b} /> : b.role==='object_original' ?
+            <ReportSources sources={[{...b,excerpt:b.quote}]} encounterRef={report.encounter_ref} /> : null}
+        </div>)}
+      </article>)}
+    </section>
+  </div>;
+}
