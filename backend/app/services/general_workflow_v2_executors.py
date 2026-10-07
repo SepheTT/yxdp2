@@ -199,6 +199,8 @@ class ExecutionContext:
     # Every external write in the run is serialised behind this lock, so a
     # fan-out or an iteration body can never interleave two outbound writes.
     write_lock: threading.Lock = field(default_factory=threading.Lock)
+    document_section_definition: dict | None = None
+    document_section_floor: dict | None = None
     user_table_definition: dict | None = None
     user_table_item: dict | None = None
     user_table_passages: tuple = ()
@@ -1979,6 +1981,7 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
             frozen=frozen,
             user_id=ctx.user_id,
             is_admin=ctx.is_admin,
+            draft_parent_id=ctx.parent_skill_id if ctx.document_section_definition is not None and ctx.run_purpose == 'studio_eval' else None,
         )
         if not child_version:
             raise NodeFailure("workflow_skill_unavailable", "该能力当前不可用或无权调用")
@@ -2015,7 +2018,12 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
             # Bind the exact child before dispatch; continuation can see an
             # in-flight child even if the parent stops waiting for this node.
             from app.services import workflow_v2_iteration_store as store
+            document_object = None
+            if ctx.document_section_definition is not None:
+                from app.services.document_section_organize import repair_object
+                document_object = repair_object(ctx.user_table_item)
             store.update_table(conn, ctx.user_table_item, status='running', result={
+                **({'repair_object': document_object} if document_object is not None else {}),
                 'child_run': dict(ctx.user_table_child), 'tool_calls': list(ctx.user_table_calls)})
             ctx.check_budget()
             if ctx.cancel_probe and ctx.cancel_probe():
@@ -2047,6 +2055,7 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                     **({'execution_check': ctx.check_budget} if ctx.user_table_item is not None else {}),
                     options_override={
                         "_source": "workflow_v2",
+                        **({'_document_section': document_object} if ctx.document_section_definition is not None else {}),
                         **({'_table_capture_tool_receipts': True} if ctx.user_table_item is not None else {}),
                         "workflow_parent_run_id": ctx.parent_run_id,
                         "workflow_node_id": node_id,
@@ -2081,10 +2090,18 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         if child.get("error_stage") == QUOTA_CODE:
             raise ProviderQuotaExhausted()
         if str(child.get("status") or "success") != "success":
-            if ctx.user_table_item is not None:
+            if ctx.document_section_definition is not None and child.get('error_stage')=='source_identity':
+                raise NodeFailure('document_section_identity_drift')
+            if ctx.user_table_item is not None and ctx.document_section_definition is None:
                 from app.services.user_table_review import capture_child
                 capture_child(ctx, conn, child_run_id=child_run_id, frozen=frozen)
             raise NodeFailure("workflow_skill_run_failed", "该能力没有成功完成")
+
+        if ctx.document_section_definition is not None:
+            from app.services.document_section_organize import capture_child
+            value=capture_child(ctx,conn,child_run_id,frozen)
+            return NodeResult(outputs={'object':RuntimeValue(value),'text':RuntimeValue(child.get('output') or ''),
+                'artifacts':RuntimeValue([]),'source_refs':RuntimeValue([])},trace={'child_run_id':child_run_id})
 
         if ctx.user_table_item is not None:
             from app.services.user_table_review import capture_child
@@ -2505,6 +2522,16 @@ def exec_output(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueReso
     )
 
 
+def exec_document_prepare(ctx, node, resolver):
+    from app.services.document_section_organize import prepare
+    return prepare(ctx)
+
+
+def exec_document_merge(ctx, node, resolver):
+    from app.services.document_section_organize import merge
+    return merge(ctx)
+
+
 def exec_table_prepare(ctx, node, resolver):
     if node['config'].get('mode') == 'user_table_review/v1':
         from app.services.user_table_review import prepare
@@ -2563,6 +2590,8 @@ def exec_table_review_result(ctx, node, resolver):
 
 
 NODE_EXECUTORS: dict[str, Callable[..., NodeResult]] = {
+    'document_prepare': exec_document_prepare,
+    'document_merge': exec_document_merge,
     "table_prepare": exec_table_prepare, "table_review_result": exec_table_review_result,
     "start_input": exec_start_input,
     "document_extract": exec_document_extract,

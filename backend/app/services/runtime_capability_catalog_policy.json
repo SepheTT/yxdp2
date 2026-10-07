@@ -8114,6 +8114,19 @@
       "verdict": "canonical"
     },
     {
+      "binding_scope": "implementation",
+      "canonical_ref": "workflow.document_merge",
+      "decision_ref": "tasks/ppi-review/ppi-review-workflow-plan.v1.md#8; user-authorized-S3S4",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "document_merge",
+        "source_id": "workflow_v2"
+      },
+      "verdict": "canonical"
+    },
+    {
       "binding_scope": "support",
       "canonical_ref": "source.rag_dependencies/document_parse_runs.annotation",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
@@ -8227,6 +8240,19 @@
         "environment": "code",
         "item_id": "document_parse_runs.structure_repairs",
         "source_id": "rag_dependencies"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "implementation",
+      "canonical_ref": "workflow.document_prepare",
+      "decision_ref": "tasks/ppi-review/ppi-review-workflow-plan.v1.md#8; user-authorized-S3S4",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "document_prepare",
+        "source_id": "workflow_v2"
       },
       "verdict": "canonical"
     },
@@ -14308,6 +14334,12 @@
       "scope": "implementation"
     },
     "workflow.document_extract": {
+      "scope": "implementation"
+    },
+    "workflow.document_merge": {
+      "scope": "implementation"
+    },
+    "workflow.document_prepare": {
       "scope": "implementation"
     },
     "workflow.external_action": {

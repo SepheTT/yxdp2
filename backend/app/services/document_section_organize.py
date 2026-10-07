@@ -1,0 +1,492 @@
+"""Bound document objects composed by V2; no model or scheduler lives here."""
+from copy import deepcopy
+from dataclasses import asdict
+import hashlib
+import json
+import time
+
+from app.core.database import fetch_all, fetch_one, execute, loads_json, dumps_json, utc_now_iso
+
+PROFILE = 'document_sections/v1'
+ITERATION_ID = 'organize_sections'
+
+
+class SectionIdentityError(ValueError):
+    pass
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def section_version(version):
+    meta = loads_json((version or {}).get('authoring_meta_json'), {})
+    return bool(meta.get('document_batch_intent'))
+
+
+def definition(skill_id, version_id):
+    def ref(n, k): return dict(scope='node', node_id=n, output_key=k, path=[])
+    def node(i, t, c): return dict(id=i, type=t, node_version=1, config=c, error_policy=dict(mode='stop', max_attempts=1))
+    return dict(format='general_workflow_v2', schema_version=1, nodes=[
+        node('start', 'start_input', dict(fields=[dict(key='notes', label='补充说明（可选）', type='text', required=False)])),
+        node('prepare', 'document_prepare', dict()),
+        node(ITERATION_ID, 'iteration', dict(items_ref=ref('prepare', 'items'), max_concurrency=3,
+            body=dict(nodes=[node('organize', 'skill', dict(skill_id=skill_id, skill_version_id=version_id,
+                input_mapping={'notes': dict(scope='iteration', output_key='item', path=['notes'])}))],
+                edges=[], output_ref=ref('organize', 'object')))),
+        node('collect', 'document_merge', dict(items_ref=ref(ITERATION_ID, 'items'))),
+        node('output', 'output', dict(fields=[dict(key='table', label='整理结果与逐段完成清单',
+            value_ref=ref('collect', 'object'), primary=True, nullable=False)]))],
+        edges=[dict(id=a+'_'+b, source=a, target=b, source_port='default', target_port='control')
+               for a,b in zip(['start','prepare',ITERATION_ID,'collect'], ['prepare',ITERATION_ID,'collect','output'])])
+
+
+def qualified_definition(graph):
+    from app.services.general_workflow_v2_service import compute_execution_definition_hash
+    try:
+        child = graph['nodes'][2]['config']['body']['nodes'][0]['config']
+        return compute_execution_definition_hash(graph) == compute_execution_definition_hash(definition(child['skill_id'], child['skill_version_id']))
+    except (KeyError, TypeError, IndexError):
+        return False
+
+
+def identity(conn, exact):
+    row = fetch_one(conn, '''SELECT r.document_ir_hash,p.projection_identity_hash,p.projection_hash,
+        p.structure_annotation_id,a.annotation_identity_hash,a.annotation_hash
+        FROM document_parse_runs r JOIN document_retrieval_projections p ON p.parse_run_id=r.parse_run_id
+        LEFT JOIN document_structure_annotations a ON a.annotation_id=p.structure_annotation_id
+        WHERE r.parse_run_id=%s AND p.projection_id=%s''', (exact.active_parse_run_id, exact.active_projection_id))
+    if not row:
+        raise ValueError('document_section_identity_missing')
+    return dict(exact=asdict(exact), **row)
+
+
+def split_units(units, snapshot, *, target=3500, maximum=6000):
+    """Disjoint primary windows, bounded neighboring context, stable identity.
+
+    Paths come from the activated structural projection, never heading regexes.
+    Page fallback does not split an intact paragraph/window. Tables without
+    alignment remain separate objects with a visible structural gap.
+    """
+    pieces = []
+    for index,u in enumerate(units):
+        text = u['text']
+        for start in range(0, max(1,len(text)), maximum):
+            pieces.append(dict(chunk_id=u['kb_chunk_id'], unit_id=u.get('source_unit_id'),
+                start=start, end=min(len(text),start+maximum), page_no=u['page_no'], order=index,
+                section_path=loads_json(u.get('section_path_json'), []),
+                gaps=list(u.get('gaps') or []),group_id=u.get('group_id')))
+    groups, current, size = [], [], 0
+    for piece_index,p in enumerate(pieces):
+        prior = current[-1] if current else None
+        same_group=bool(prior and p.get('group_id') and p['group_id']==prior.get('group_id'))
+        different = prior and not same_group and p['section_path'] and prior['section_path'] != p['section_path']
+        fallback = prior and not same_group and not p['section_path'] and p['page_no'] > current[0]['page_no']+1
+        if current and (different or fallback or size+p['end']-p['start']>maximum or p['gaps'] or prior['gaps']):
+            groups.append(current);current=[];size=0
+        current.append(p);size+=p['end']-p['start']
+        next_piece=pieces[piece_index+1] if piece_index+1<len(pieces) else None
+        keep_group=next_piece and p.get('group_id') and next_piece.get('group_id')==p['group_id']
+        if size>=target and not keep_group:
+            groups.append(current);current=[];size=0
+    if current: groups.append(current)
+    # Merge adjacent tiny groups if the normal budget permits it. Preserve gaps.
+    while len(groups)>50:
+        merge = next((i for i in range(len(groups)-1) if not any(p['gaps'] for p in groups[i]+groups[i+1])
+            and sum(p['end']-p['start'] for p in groups[i]+groups[i+1]) <= maximum), None)
+        if merge is None: raise ValueError('document_section_object_limit')
+        groups[merge:merge+2] = [groups[merge]+groups[merge+1]]
+    objects=[]
+    for i,g in enumerate(groups):
+        supplements=[]
+        # Split oversized windows need the same boundary group's adjacent text.
+        for neighbor in (groups[i-1][-1] if i else None, groups[i+1][0] if i+1<len(groups) else None):
+            if neighbor:
+                supplements.append(deepcopy(neighbor))
+        payload=dict(identity=deepcopy(snapshot), primary=deepcopy(g), supplemental=supplements,
+            supplement_policy=dict(max_chunks=3,max_chars_per_chunk=2000))
+        objects.append(dict(**payload, item_key=digest(payload), item_index=i,
+            section_path=g[0]['section_path'], pages=sorted({p['page_no'] for p in g}),
+            split_reason='section' if g[0]['section_path'] else 'page_range',
+            gaps=sorted({gap for p in g for gap in p['gaps']})))
+    return objects
+
+
+def freeze_document(conn, *, run_id, user_id, skill_id, is_admin=False):
+    from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
+    from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, open_canonical_children
+    from app.services.tool_runtime.read_skill_kb_section_tool import ordered_children
+    docs=_resolve_bound_doc_ids(conn,skill_id=skill_id,user_id=user_id,is_admin=is_admin,kb_scope=None)
+    scope=resolve_retrieval_scope(conn,AuthorizationContext(kind='skill_run',actor_user_id=user_id,persisted_run_id=run_id),RequestedScope(requested_doc_ids=tuple(docs)))
+    if not scope.canonical_scopes or len(scope.canonical_scopes)!=len(docs):
+        raise ValueError('document_section_canonical_scope_required')
+    objects=[]
+    for exact in scope.canonical_scopes:
+        ordered=ordered_children(conn,exact)
+        hits=[]
+        for start in range(0,len(ordered),8):
+            hits.extend(open_canonical_children(conn,resolved_scope=scope,exact_scope=exact,chunk_ids=[u['kb_chunk_id'] for u in ordered[start:start+8]]))
+        by_id={h['chunk_id']:h for h in hits}
+        units=[]
+        annotation_row=fetch_one(conn,'SELECT a.* FROM document_structure_annotations a JOIN document_retrieval_projections p ON p.structure_annotation_id=a.annotation_id WHERE p.projection_id=%s',(exact.active_projection_id,))
+        annotation={}
+        if annotation_row and annotation_row.get('artifact_path'):
+            from app.services.document_structure_annotation_repository_service import load_structure_annotation
+            annotation=load_structure_annotation(annotation_row)
+        annotations={u['source_unit_id']:u for u in annotation.get('unit_annotations',[])}
+        for u in ordered:
+            h=by_id.get(u['kb_chunk_id'])
+            if not h: raise ValueError('document_section_child_unavailable')
+            ref=loads_json(u.get('source_ref_json'), {})
+            note=annotations.get(u.get('source_unit_id')) or next((a for a in annotations.values() if a.get('unit_id') in (ref.get('block_id'),ref.get('table_id'))),{})
+            # Missing/unresolved annotation is page fallback, never a guessed
+            # heading. Verified artifact validation checks span conflicts.
+            path=note.get('section_path_json',[]) if note.get('resolution_status')=='resolved' else []
+            u={**u,'section_path_json':path,'group_id':note.get('list_group_node_id') or note.get('semantic_group_node_id')}
+            gaps=[]
+            if u['ir_order'] is None: gaps.append('unit_order_missing')
+            if ref.get('table_id'):
+                table=fetch_one(conn,'SELECT structure_status,matrix_status,source_block_ids_json FROM document_tables WHERE parse_run_id=%s AND table_id=%s',(exact.active_parse_run_id,ref['table_id']))
+                if not table or table['matrix_status']!='trusted': gaps.append('table_matrix_untrusted')
+                if u.get('page_order_index') is None: gaps.append('table_alignment_unknown')
+            units.append(dict(**u,text=h['text'],gaps=gaps))
+        # Every original block/table must either map to a projection window or
+        # appear as a structural gap. Never silently claim projection=whole IR.
+        raw=fetch_all(conn,'''SELECT block_id AS unit_id FROM document_blocks WHERE parse_run_id=%s
+            UNION ALL SELECT table_id AS unit_id FROM document_tables WHERE parse_run_id=%s''',(exact.active_parse_run_id,exact.active_parse_run_id))
+        mapped={loads_json(u.get('source_ref_json'),{}).get(k) for u in units for k in ('block_id','table_id')}
+        missing=[r['unit_id'] for r in raw if r['unit_id'] not in mapped]
+        snapshot=identity(conn,exact)
+        snapshot['unmapped_units']=missing
+        segments=split_units(units,snapshot)
+        if not segments: raise ValueError('document_section_no_readable_units')
+        if missing: segments[0]['gaps'].append('unmapped_original_units')
+        objects.extend(segments)
+    if len(objects)>50: raise ValueError('document_section_object_limit')
+    for i,o in enumerate(objects): o['item_index']=i
+    return objects
+
+
+def prepare(ctx):
+    from app.services import workflow_v2_iteration_store as store
+    from app.services.workflow_item_dispatch import remaining_budget
+    from app.services.general_workflow_v2_executors import NodeFailure, NodeResult, RuntimeValue
+    with ctx.conn_factory() as conn:
+        objects=freeze_document(conn,run_id=ctx.parent_run_id,user_id=ctx.user_id,
+                                skill_id=ctx.parent_skill_id,is_admin=ctx.is_admin)
+        original=fetch_one(conn,'SELECT inputs_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
+        inputs=loads_json(original['inputs_json'],{})
+        marker=dict(kind=PROFILE,inputs=ctx.workflow_inputs,material_hash=digest(objects),
+                    skills=ctx.manifest['skills'],started_at=utc_now_iso(),budget_seconds=len(objects)*480+600)
+        prior=store.items(conn,ctx.parent_run_id)
+        if prior:
+            old=inputs.get('_document_sections') or {}
+            if old.get('material_hash')!=marker['material_hash'] or old.get('skills')!=marker['skills']:
+                raise NodeFailure('document_section_identity_drift')
+            marker=old
+            for row in prior:
+                child=loads_json(row.get('result_json'),{}).get('child_run') or {}
+                live=fetch_one(conn,'SELECT status FROM general_runs WHERE run_id=%s',(child['run_id'],)) if child.get('run_id') else None
+                if live and live['status'] in ('running','queued'):
+                    raise NodeFailure('document_section_child_still_running')
+        else:
+            for i,o in enumerate(objects): store.insert_table(conn,ctx.parent_run_id,i,o,profile=PROFILE,iteration_node_id=ITERATION_ID)
+        execute(conn,'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',(dumps_json({**inputs,'_document_sections':marker}),ctx.parent_run_id))
+        conn.commit()
+    ctx.deadline=time.monotonic()+remaining_budget(marker['budget_seconds'],marker['started_at'])
+    return NodeResult(outputs={'items':RuntimeValue([dict(object=o,notes=str(ctx.workflow_inputs.get('notes') or '')+'\n当前段：'+dumps_json(dict(item_key=o['item_key'],pages=o['pages'],section_path=o['section_path']))) for o in objects])},trace={'item_count':len(objects)})
+
+
+
+def repair_object(row):
+    """Derive a bounded repair from the last persisted incomplete artifact."""
+    frozen=loads_json(row['frozen_input_json'],{})
+    previous=loads_json(row.get('result_json'),{})
+    if previous.get('repair_object'):
+        return previous['repair_object']
+    table=previous.get('result',{}).get('table',{})
+    if table.get('completion',{}).get('reason')!='boundary_pending': return frozen
+    repair=deepcopy(frozen)
+    repair['repair_of']=dict(item_key=frozen['item_key'],child_run_id=previous.get('result',{}).get('child_run_id'))
+    repair['repair_ranges']=sorted(deepcopy(frozen['primary']+frozen['supplemental']),key=lambda p:(p['order'],p['start']))
+    repair['repair_key']=digest(dict(item_key=frozen['item_key'],ranges=repair['repair_ranges']))
+    return repair
+
+
+def bound_item(conn, run_id):
+    """Only a persisted parent ledger can grant a child its document windows."""
+    row=fetch_one(conn,'SELECT parent_run_id,options_json FROM general_runs WHERE run_id=%s',(run_id,))
+    options=loads_json((row or {}).get('options_json'),{})
+    item=options.get('_document_section')
+    if item is None: return None
+    ledger=fetch_one(conn,'''SELECT frozen_input_json,result_json FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND profile=%s AND item_key=%s''',(row['parent_run_id'],PROFILE,item.get('item_key')))
+    if (not ledger or repair_object(ledger)!=item
+        or loads_json(ledger['result_json'],{}).get('child_run',{}).get('run_id')!=run_id):
+        raise SectionIdentityError('document_section_input_not_frozen')
+    return item
+
+
+def check_identity(conn, item, exact):
+    expected={k:v for k,v in item['identity'].items() if k!='unmapped_units'}
+    active=fetch_one(conn,'SELECT active_parse_run_id,active_retrieval_projection_id FROM kb_documents WHERE doc_id=%s',(exact.doc_id,))
+    try: current=identity(conn,exact)
+    except ValueError as exc: raise SectionIdentityError('document_section_identity_drift') from exc
+    if not active or (active['active_parse_run_id'],active['active_retrieval_projection_id'])!=(exact.active_parse_run_id,exact.active_projection_id) or current!=expected: raise SectionIdentityError('document_section_identity_drift')
+
+
+def capture_child(ctx, conn, child_run_id, frozen):
+    from app.services.common_result_exit_service import verify_submission, adopt_child_result
+    from app.services.general_workflow_v2_executors import NodeFailure
+    row=fetch_one(conn,'''SELECT parent_run_id,skill_id,skill_version_id,status,trace_json,inputs_json,
+        output_object_json,output AS output_text FROM general_runs WHERE run_id=%s''',(child_run_id,))
+    item=repair_object(ctx.user_table_item)
+    from app.services.document_version_scope_service import CanonicalDocumentScope
+    try: check_identity(conn,item,CanonicalDocumentScope(**item['identity']['exact']))
+    except SectionIdentityError as exc: raise NodeFailure('document_section_identity_drift') from exc
+    if not row or row['status']!='success' or (row['parent_run_id'],row['skill_id'],row['skill_version_id'])!=(ctx.parent_run_id,frozen['skill_id'],frozen['skill_version_id']):
+        raise NodeFailure('workflow_skill_source_invalid')
+    trace=loads_json(row['trace_json'],{})
+    agent=trace.get('agent_trace',trace)
+    result=dict(output=row['output_text'],output_object=loads_json(row['output_object_json'],None),trace=agent)
+    inputs=loads_json(row['inputs_json'],{})
+    if bound_item(conn,child_run_id)!=item or not verify_submission(result,run_id=child_run_id,version_id=frozen['skill_version_id'],original_input=inputs,check_input=True):
+        raise NodeFailure('workflow_skill_source_invalid')
+    adopted=adopt_child_result(result,run_id=child_run_id,version_id=frozen['skill_version_id'])
+    table=adopted['output_object']
+    if not isinstance(table,dict) or table.get('section',{}).get('item_key')!=item['item_key']:
+        raise NodeFailure('workflow_skill_source_invalid')
+    cost=fetch_one(conn,'''SELECT COUNT(DISTINCT logical_call_id) AS logical_calls,COUNT(*) AS http_attempts,
+        SUM(prompt_tokens) AS prompt_tokens,SUM(completion_tokens) AS completion_tokens,SUM(elapsed_ms) AS model_duration_ms
+        FROM llm_call_audit WHERE source_id=%s OR run_id=%s''',(child_run_id,child_run_id))
+    cost['duration_ms']=int((time.monotonic()-ctx.user_table_started_at)*1000)
+    ctx.user_table_child.update(run_id=child_run_id,status=row['status'],evidence_floor=deepcopy(adopted['trace']['evidence_floor']),cost=cost)
+    return dict(item_key=item['item_key'],table=table,child_run_id=child_run_id,
+                evidence_floor=deepcopy(adopted['trace']['evidence_floor']))
+
+
+def merge_results(objects, values):
+    rows, sections, findings, seen = [], [], [], {}
+    columns=None
+    by_index={v['item_index']:v for v in values}
+    for i,item in enumerate(objects):
+        value=by_index.get(i,{})
+        result=value.get('result') or {}
+        table=result.get('table') or {}
+        completion=table.get('completion') or {}
+        state=completion.get('status') if table else value.get('status','pending')
+        reason=completion.get('reason') or value.get('safe_reason') or value.get('error_code')
+        if columns is None and table: columns=table['columns']
+        if table and columns!=table['columns']: state='partial';reason='column_mismatch'
+        sections.append(dict(item_key=item['item_key'],pages=item['pages'],section_path=item['section_path'],
+            status=state,reason=reason,row_count=len(table.get('rows',[])),child_run_id=result.get('child_run_id'),
+            attempt=value.get('attempt'),gaps=item['gaps'],cost=value.get('child_run',{}).get('cost'),repair_of=table.get('section',{}).get('repair_of'),
+            supplemental_deliveries=table.get('section',{}).get('supplemental_deliveries',[])))
+        findings.extend(deepcopy(result.get('evidence_floor',{}).get('findings',[])))
+        for r in table.get('rows',[]):
+            row=deepcopy(r)
+            if table and columns!=table['columns']:
+                row['status']='需人工';row['review_reasons'].append('本段栏目与汇总栏目不一致。')
+            origin=dict(item_key=item['item_key'],child_run_id=result['child_run_id'],identity=item['identity'])
+            row['origins']=[origin]
+            # Exact content AND canonical span, never drug-name semantics.
+            key=digest(dict(cells=row['cells'],locations=row.get('source_spans') or [dict(document_id=b.get('document_id'),page_no=b.get('page_no'),quote=b.get('quote')) for b in row['basis']]))
+            if row.get('source_spans') and key in seen:
+                previous=seen[key];previous['origins'].append(origin)
+                if row['status']=='需人工':
+                    previous['status']='需人工'
+                    previous['review_reasons']=list(dict.fromkeys(previous['review_reasons']+row['review_reasons']))
+            else: seen[key]=row;rows.append(row)
+    complete=all(s['status'] in ('complete','no_entries_declared') and not s['gaps'] for s in sections)
+    spans={}
+    for r in rows:
+        if r.get('source_spans'): spans.setdefault(digest(r['source_spans']),[]).append(r)
+    for same in spans.values():
+        if len(same)>1:
+            for r in same:
+                r['status']='需人工';r['review_reasons'].append('来源范围相同但内容不同，保留待核。')
+    needs_manual=not complete or any(r['status']=='需人工' for r in rows) or any(f.get('gap_reasons') for f in findings)
+    pages=[b['page_no'] for r in rows for b in r['basis'] if isinstance(b.get('page_no'),int)]
+    return dict(kind=PROFILE,columns=columns or ['整理内容'],rows=rows,sections=sections,
+        completion=dict(status='complete' if complete else 'partial',reason=None if complete else 'section_gaps',
+            row_count=len(rows),last_basis_page_no=max(pages,default=None),
+            notice='逐段交付完成；条目穷尽性仍须原文对照。' if complete else '部分段未完成或存在结构缺口，需人工。'),
+        evidence_floor=dict(schema_version='evidence_floor/v1',findings=findings,needs_manual=needs_manual))
+
+
+def merge(ctx):
+    from app.services import workflow_v2_iteration_store as store
+    from app.services.general_workflow_v2_executors import NodeResult, RuntimeValue
+    with ctx.conn_factory() as conn: ledger=store.items(conn,ctx.parent_run_id)
+    values=[{**loads_json(r['result_json'],{}),'item_index':r['item_index'],'status':r['status'],'attempt':r['attempt'],'safe_reason':r['safe_reason']} for r in ledger]
+    table=merge_results([loads_json(r['frozen_input_json'],{}) for r in ledger],values)
+    ctx.document_section_floor=table['evidence_floor']
+    from tempfile import TemporaryDirectory
+    from pathlib import Path
+    from app.services.table_review_export_service import structured_workbook_bytes
+    from app.services.general_agent_runtime_service import _persist_artifacts
+    with TemporaryDirectory(prefix='document-section-export-') as tmp:
+        path=Path(tmp)/'整理结果.xlsx'
+        path.write_bytes(structured_workbook_bytes(table))
+        artifacts=_persist_artifacts(ctx.parent_run_id,Path(tmp),[dict(name=path.name,path=path.name,
+            size_bytes=path.stat().st_size,mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')])
+    if not artifacts: raise ValueError('document_section_export_failed')
+    return NodeResult(outputs={'object':RuntimeValue(table)},artifacts=artifacts,trace={'item_count':len(ledger)})
+
+
+def finish_section(table, floor, *, item, sources, reading_progress, reason=None, no_entries_reason=None, checked_ranges=None):
+    """Delivery completeness and the model's no-entry declaration are separate."""
+    primary_progress=[p for p in reading_progress if p.get('primary') and p.get('item_key')==item['item_key']]
+    if not primary_progress or not all(p['complete'] for p in primary_progress): reason=reason or 'unread_source'
+    for p in item['primary']:
+        windows=sorted((s.get('delivery_window') or [0,len(s.get('excerpt',''))]) for s in sources if s.get('chunk_id')==p['chunk_id'])
+        cursor=p['start']
+        for start,end in windows:
+            if start<=cursor: cursor=max(cursor,end)
+        if cursor<p['end']: reason=reason or 'unread_source'
+    if item['gaps']: reason=reason or 'structure_gap'
+    if any(p.get('reason')=='boundary_pending' for p in reading_progress): reason=reason or 'boundary_pending'
+    no_entries=not table['rows']
+    if no_entries and (not isinstance(no_entries_reason,str) or not no_entries_reason.strip()
+        or checked_ranges!=item['primary']): reason=reason or 'no_entries_declaration_missing'
+    by_ref={s['source_ref']:s for s in sources}
+    for row,finding in zip(table['rows'],floor['findings']):
+        spans=[]
+        for b in row['basis']:
+            source=next((s for s in sources if s['source_ref']==b['source_ref'] and b['quote'] in s.get('excerpt','')),by_ref.get(b['source_ref'],{}))
+            quote=b['quote']
+            chunk=source.get('chunk_id')
+            excerpt=source.get('excerpt','')
+            pos=excerpt.find(quote)
+            windows=source.get('delivered_windows') or []
+            offset=(source.get('delivery_window') or [0])[0]
+            if windows and isinstance(windows[0],dict): offset=windows[0].get('start',offset)
+            if pos>=0 and excerpt.count(quote)==1 and chunk:
+                spans.append(dict(document_id=b['document_id'],chunk_id=chunk,start=offset+pos,end=offset+pos+len(quote)))
+        order={p['chunk_id']:p['order'] for p in item['primary']+item['supplemental']}
+        spans.sort(key=lambda s:(order.get(s['chunk_id'],10**9),s['start']))
+        row['source_spans']=spans
+        belongs=bool(spans and any(s['chunk_id']==p['chunk_id'] and p['start']<=s['start']<p['end'] for p in item['primary'] for s in spans[:1]))
+        if not belongs:
+            row['status']=finding['verdict']='需人工'
+            row['review_reasons'].append('条目起始原文不在主范围或定位缺失，边界待补。')
+            finding['gap_reasons'].append('boundary_pending')
+            reason=reason or 'boundary_pending'
+    # Stable ordering is source ordering, never provider completion order.
+    order={p['chunk_id']:p['order'] for p in item['primary']+item['supplemental']}
+    table['rows'].sort(key=lambda r:(order.get((r.get('source_spans') or [{}])[0].get('chunk_id'),10**9),(r.get('source_spans') or [{}])[0].get('start',10**9)))
+    table['section']=dict(item_key=item['item_key'],identity=item['identity'],primary=item['primary'],
+        supplemental=item['supplemental'],no_entries_reason=no_entries_reason,checked_ranges=checked_ranges,
+        repair_of=item.get('repair_of'),repair_key=item.get('repair_key'),
+        supplemental_deliveries=[dict(source_ref=s['source_ref'],chunk_id=s.get('chunk_id'),
+            delivery_window=s.get('delivery_window')) for s in sources if not any(
+                s.get('chunk_id')==p['chunk_id'] and p['start'] <= (s.get('delivery_window') or [0])[0] < p['end'] for p in item['primary'])])
+    pages=[b['page_no'] for r in table['rows'] for b in r['basis'] if isinstance(b.get('page_no'),int)]
+    table['completion']=dict(status='partial' if reason else 'no_entries_declared' if no_entries else 'complete',
+        reason=reason,row_count=len(table['rows']),last_basis_page_no=max(pages,default=None),
+        notice='未完成：'+str(reason) if reason else '无条目（模型声明）；须原文对照。' if no_entries else '')
+    floor['needs_manual'] = bool(reason) or any(r['status']=='需人工' for r in table['rows'])
+    floor['completion']=deepcopy(table['completion'])
+    return table,floor
+
+
+def linked_child(conn, *, parent_skill_id, skill_id, version_id, user_id, is_admin=False):
+    row=fetch_one(conn,'''SELECT s.owner_user_id,s.visibility_scope,s.execution_profile,s.status,s.skill_id,
+        v.* FROM skills s JOIN skill_versions v USING(skill_id)
+        WHERE s.skill_id=%s AND v.skill_version_id=%s''',(skill_id,version_id))
+    if not row or row['execution_profile']!='general_flexible' or row['runtime_mode']!='deep_agent' or row['execution_protocol']!='tool_runtime_v1': return None
+    meta=loads_json(row.get('authoring_meta_json'),{})
+    if meta.get('document_batch_intent',{}).get('parent_skill_id')!=parent_skill_id: return None
+    if not is_admin and row.get('owner_user_id')!=user_id: return None
+    if row.get('runtime_status')!='ready': return None
+    return row
+
+
+def materialize_wrapper(conn, *, child, draft, user_id, is_admin):
+    from app.services.general_authoring_service import _create_skill_record, _freeze_v2_definition, _v2_version_payload, _editor_contract
+    from app.services.skill_service import create_skill_version
+    row=fetch_one(conn,'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(child['version_id'],))
+    meta=loads_json((row or {}).get('authoring_meta_json'),{})
+    intent=meta.get('document_batch_intent')
+    if not intent: return child
+    if intent.get('entry'): return intent['entry']
+    wrapper=dict(draft_id=draft['draft_id']+'_sections', request_id=draft['request_id'],object_type='workflow',
+        display_name='绑定资料分段整理',description='按章节或页段独立调用同一整理版本，汇总依据与逐段完成清单，导出Excel。',
+        workflow_spec=dict(format='general_workflow_v2',workflow_definition=definition(child['skill_id'],child['version_id'])),
+        resources=deepcopy(draft.get('resources') or []),environment_requirements=[],authoring_model={})
+    parent_id=_create_skill_record(conn,draft=wrapper,user_id=user_id,skill_kind='workflow')
+    # The persisted relation precedes compilation. A request-supplied flag does
+    # not open arbitrary draft dependencies or publish either side.
+    intent['parent_skill_id']=parent_id
+    execute(conn,'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',(dumps_json(meta),child['version_id']))
+    frozen=_freeze_v2_definition(conn,parent_skill={'skill_id':parent_id},definition=wrapper['workflow_spec']['workflow_definition'],user_id=user_id,is_admin=is_admin)
+    version_id=create_skill_version(conn,parent_id,_v2_version_payload(wrapper,label='authoring-draft-v1',frozen=frozen),caller_is_admin=is_admin,caller_user_id=user_id)
+    execute(conn,"UPDATE skill_versions SET compiled_dsl_json=%s,validation_result='pass',validation_messages_json='[]',is_published=0 WHERE skill_version_id=%s",(dumps_json(frozen),version_id))
+    # Reference bindings are inherited through the exact child by the existing
+    # publish owner; draft trial needs the same authorized binding set now.
+    from app.services.general_authoring_service import _bind_resources
+    _bind_resources(conn,skill_id=parent_id,draft=wrapper,user_id=user_id,is_admin=is_admin)
+    entry=dict(skill_id=parent_id,version_id=version_id,**_editor_contract('workflow',parent_id,version_id,'general_workflow_v2',is_admin=is_admin))
+    intent['entry']=entry
+    execute(conn,'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',(dumps_json(meta),child['version_id']))
+    return entry
+
+
+def assert_published_child(conn, graph):
+    if not qualified_definition(graph): return
+    config=graph['nodes'][2]['config']['body']['nodes'][0]['config']
+    row=fetch_one(conn,'SELECT is_published FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',(config['skill_id'],config['skill_version_id']))
+    if not row or not row['is_published']: raise ValueError('document_section_child_publish_required')
+
+
+def read_access(conn, run_id, user_id):
+    if conn is None: return False,None
+    from app.services.patient_record_run_context import load_user
+    row=fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s',(run_id,))
+    marker=loads_json((row or {}).get('inputs_json'),{}).get('_document_sections')
+    if not marker: return False,None
+    actor=load_user(conn,user_id)
+    if row['user_id']!=user_id and actor.role!='admin': return True,'DOCUMENT_SECTION_ACCESS_DENIED'
+    try:
+        objects=freeze_document(conn,run_id=run_id,user_id=user_id,skill_id=row['skill_id'],is_admin=actor.role=='admin')
+        if digest(objects)!=marker['material_hash']: raise SectionIdentityError('document_section_identity_drift')
+    except ValueError:
+        return True,'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE'
+    return True,None
+
+
+def continue_sections(conn, run_id, *, user_id):
+    """Requeue the same frozen V2 run; the existing item dispatcher owns retries."""
+    from fastapi import HTTPException
+    from app.services import workflow_v2_iteration_store as store, general_task_service as tasks
+    tasks._ensure_skill_runs_create_accept()
+    active,error=read_access(conn,run_id,user_id)
+    if not active or error: raise HTTPException(403,error or 'DOCUMENT_SECTIONS_REQUIRED')
+    conn.commit()
+    with store.executor_lock(conn,run_id) as acquired:
+        row=fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s',(run_id,))
+        if not acquired or row['status'] in ('running','queued'):
+            return dict(run_id=run_id,status=row['status'],executor_active=True)
+        items=store.items(conn,run_id)
+        if not any(r['status']!='success' and r['attempt']<3 for r in items):
+            raise HTTPException(409,'DOCUMENT_SECTION_NO_RETRYABLE_ITEMS')
+        for item in items:
+            child=loads_json(item['result_json'],{}).get('child_run') or {}
+            live=fetch_one(conn,'SELECT status FROM general_runs WHERE run_id=%s',(child['run_id'],)) if child.get('run_id') else None
+            if live and live['status'] in ('running','queued'): raise HTTPException(409,'DOCUMENT_SECTION_CHILD_STILL_RUNNING')
+        inputs=loads_json(row['inputs_json'],{})
+        marker=inputs['_document_sections']
+        if marker.get('quota_paused_at'):
+            from datetime import datetime,timezone,timedelta
+            paused=max(0,(datetime.now(timezone.utc)-datetime.fromisoformat(marker.pop('quota_paused_at'))).total_seconds())
+            marker['started_at']=(datetime.fromisoformat(marker['started_at'])+timedelta(seconds=paused)).isoformat()
+            execute(conn,'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',(dumps_json(inputs),run_id))
+        payload=dict(skill_id=row['skill_id'],input_text=row['input_text'],input_files=[],
+            options={**loads_json(row['options_json'],{}),'_workflow_inputs':inputs['_document_sections']['inputs']})
+        version=fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(row['skill_version_id'],))
+        execute(conn,"UPDATE general_runs SET status='queued',cancel_requested_at=NULL,ended_at=NULL,error_text=NULL,error_stage=NULL WHERE run_id=%s",(run_id,))
+        conn.commit()
+    try: tasks._EXECUTOR.submit(tasks._run_task,run_id,payload,dict(version))
+    except Exception:
+        execute(conn,"UPDATE general_runs SET status='failed',error_text='executor submit failed' WHERE run_id=%s AND status='queued'",(run_id,));conn.commit();raise
+    return dict(run_id=run_id,status='queued',executor_active=False)

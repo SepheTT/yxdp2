@@ -802,6 +802,18 @@ _NODE_SPECS += tuple(NodeSpec(
      (OutputField("object", TYPE_OBJECT),), SIDE_EFFECT_NONE),
 ))
 
+_NODE_SPECS += tuple(NodeSpec(
+    type=kind, node_version=1, category='material', user_label=label,
+    user_description=label, config_schema=_config(**fields),
+    input_ports=(CONTROL_PORT,), output_ports=(DEFAULT_OUTPUT_PORT,), output_schema=outputs,
+    output_resolution='static', validator=kind, executor=kind, side_effect=SIDE_EFFECT_READ,
+    supports_sample_test=True, retryable_error_codes=(), error_codes=('document_section_identity_drift',),
+    trace_projection=('item_count',),
+) for kind,label,fields,outputs in (
+    ('document_prepare','准备文档章节对象',{},(OutputField('items','list<object>'),)),
+    ('document_merge','汇总章节整理表格',{'items_ref':{'kind':'value_ref','required':True}},(OutputField('object',TYPE_OBJECT),)),
+))
+
 # Forms can display both table host gates. Legacy fixed compositions remain
 # view-only; the editor entry owner checks their mode before granting editing.
 FORM_EDITABLE_NODE_TYPES = frozenset(spec.type for spec in _NODE_SPECS)
@@ -810,7 +822,7 @@ NODE_SPECS: dict[str, NodeSpec] = {spec.type: spec for spec in _NODE_SPECS}
 NODE_TYPES: frozenset[str] = frozenset(NODE_SPECS)
 # Types that may never appear inside an iteration body (node contract §2.10).
 ITERATION_FORBIDDEN_TYPES: frozenset[str] = frozenset(
-    {"start_input", "output", "iteration", "grounded_structure_extract", "table_prepare"}
+    {"start_input", "output", "iteration", "grounded_structure_extract", "table_prepare", "document_prepare", "document_merge"}
 )
 
 
@@ -850,7 +862,7 @@ def resolve_side_effect(node: dict[str, Any]) -> str:
 AUTHORABLE_NODE_TYPES = frozenset({
     'start_input', 'document_extract', 'skill', 'table_prepare', 'iteration',
     'condition', 'list_operator', 'template_transform', 'merge',
-    'table_review_result', 'output',
+    'table_review_result', 'document_prepare', 'document_merge', 'output',
 })
 
 

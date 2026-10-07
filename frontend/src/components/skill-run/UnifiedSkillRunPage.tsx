@@ -76,6 +76,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { AlertTriangle, ChevronDown, ChevronRight, FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { PilotStatusBanner, isTableBatchPilotReport, isTableBatchPilotSchema } from "@/components/PilotStatusBanner";
+import { DocumentSectionResult } from "./DocumentSectionResult";
 import { RunReportTableBatch } from "@/components/RunReportTableBatch";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
@@ -1546,6 +1547,8 @@ export function UnifiedSkillRunPage({
   const chartQc0603Result = asRecord(analysisResult.chart_qc_0603_result);
   const hasChartQc0603Result = Object.keys(chartQc0603Result).length > 0;
   const generalOutput = analysisResult.output;
+  const documentSectionTable = asRecord(analysisResult.output_object);
+  const isDocumentSections = documentSectionTable.kind === "document_sections/v1";
   const hasGeneralOutput = generalOutput !== undefined && generalOutput !== null
     && (typeof generalOutput !== "string" || generalOutput.trim().length > 0);
   const generalArtifacts = Array.isArray(analysisResult.artifacts)
@@ -2590,7 +2593,7 @@ export function UnifiedSkillRunPage({
                 {runDetail?.runner_scope === "general" && hasGeneralOutput ? (
                   <div className="space-y-2">
                     <Label>输出结果</Label>
-                    {typeof generalOutput === "string" ? (
+                    {isDocumentSections ? <DocumentSectionResult value={documentSectionTable} /> : typeof generalOutput === "string" ? (
                       <pre className="max-h-[360px] overflow-auto rounded-md border border-faint bg-surface-subtle p-4 text-sm leading-6">
                         {generalOutput}
                       </pre>

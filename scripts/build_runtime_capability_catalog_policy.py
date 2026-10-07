@@ -22,6 +22,8 @@ DYNAMIC = {'external_operations', 'live_rules', 'db_packages', 'llm_models'}
 PENDING_KEEP = {('runtime_declarations', 'adapter:default_chat_agent'), ('guardrail_contracts', 'ecl')}
 # Explicit code additions after the frozen inventory; never infer a keep verdict.
 NEW_CODE_KEYS = {
+    ('workflow_v2', 'document_prepare'): 'workflow.document_prepare',
+    ('workflow_v2', 'document_merge'): 'workflow.document_merge',
     ('tool_runtime', 'read_skill_kb_section'): 'tool.read_skill_kb_section',
     ('rag_dependencies', 'kb_documents.identity_events'): 'source.rag_dependencies/kb_documents.identity_events',
     ('rag_dependencies', 'kb_documents.replacement_pointer'): 'source.rag_dependencies/kb_documents.replacement_pointer',
@@ -152,7 +154,8 @@ def compile_policy(snapshot: bytes):
                 canonical_ref=ref if verdict != 'retire' else None,
                 excluded_reason=('confirmed_retirement; discovery_only; implementation_retained' if (source, item) in PENDING_RETIRE
                                  else row['reason']) if verdict == 'retire' else None,
-                binding_scope=scope, decision_ref=('tasks/platform-capability/prompts/user-table-review-route.report.md; user-authorized-2026-10-07' if (source,item)==('input_value_types','input:file') else DECISION_REF)))
+                binding_scope=scope, decision_ref=('tasks/platform-capability/organize-per-section-plan.md; user-authorized-A-C-2026-10-08' if source=='workflow_v2' and item in {'document_prepare','document_merge'} else
+                          'tasks/platform-capability/prompts/user-table-review-route.report.md; user-authorized-2026-10-07' if (source,item)==('input_value_types','input:file') else DECISION_REF)))
     # Current additions to the frozen 828-row denominator (plan sections 2/8).
     for source, items in (
         ('material_blocks', ['record.medications', 'record.basics', 'record.diagnoses', 'record.procedures',

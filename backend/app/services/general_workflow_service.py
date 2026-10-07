@@ -101,6 +101,7 @@ def _accessible_frozen_child(
     frozen: dict[str, Any],
     user_id: str,
     is_admin: bool,
+    draft_parent_id: str | None = None,
 ) -> dict[str, Any] | None:
     row = fetch_one(
         conn,
@@ -116,6 +117,12 @@ def _accessible_frozen_child(
         """,
         (frozen.get("skill_id"), frozen.get("skill_version_id")),
     )
+    if not row and draft_parent_id:
+        from app.services.document_section_organize import linked_child
+        row=linked_child(conn,parent_skill_id=draft_parent_id,skill_id=frozen['skill_id'],version_id=frozen['skill_version_id'],user_id=user_id,is_admin=is_admin)
+    if row and frozen.get('document_section_child'):
+        from app.services.patient_record_publish_service import version_fingerprint
+        if version_fingerprint(row)!=frozen.get('content_hash'): return None
     if not row or str(row.get("runtime_mode") or "default") == "workflow":
         return None
     owner = str(row.get("owner_user_id") or row.get("updated_by") or "")

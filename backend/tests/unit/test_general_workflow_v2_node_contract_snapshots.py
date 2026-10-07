@@ -269,6 +269,16 @@ CONTRACT_SNAPSHOT: dict[str, dict] = {
 
 
 CONTRACT_SNAPSHOT.update({
+    'document_prepare': {'user_label': '准备文档章节对象', 'category': 'material',
+        'config_keys': [], 'required_config_keys': [], 'input_ports': ['control'], 'output_ports': ['default'],
+        'output_schema': [{'key': 'items', 'type': 'list<object>', 'nullable': False, 'user_label': '条目列表'}],
+        'output_resolution': 'static', 'side_effect': 'read', 'supports_sample_test': True,
+        'retryable_error_codes': [], 'error_codes': ['document_section_identity_drift']},
+    'document_merge': {'user_label': '汇总章节整理表格', 'category': 'material',
+        'config_keys': ['items_ref'], 'required_config_keys': ['items_ref'], 'input_ports': ['control'], 'output_ports': ['default'],
+        'output_schema': [{'key': 'object', 'type': 'object', 'nullable': False, 'user_label': '结构化结果'}],
+        'output_resolution': 'static', 'side_effect': 'read', 'supports_sample_test': True,
+        'retryable_error_codes': [], 'error_codes': ['document_section_identity_drift']},
     'table_prepare': {'user_label': '表格输入与分组', 'category': 'material',
         'config_keys': ['file_ref', 'mapping_ref', 'mode'], 'required_config_keys': ['file_ref', 'mapping_ref'],
         'input_ports': ['control'], 'output_ports': ['default'],

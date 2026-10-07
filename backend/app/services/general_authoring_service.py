@@ -581,12 +581,15 @@ def _environment_requirements_for_meta(draft: dict[str, Any]) -> list[dict[str, 
 
 
 def _authoring_meta(draft: dict[str, Any]) -> dict[str, Any]:
+    from app.services.skill_brief import document_table_choices
     model = draft.get("authoring_model") if isinstance(draft.get("authoring_model"), dict) else {}
     return {
         **({"brief": draft["brief"], "coverage": draft.get("coverage")} if draft.get("brief") else {}),
         **({"table_batch_intent": {"draft_id": draft['draft_id'] + '_table'}}
            if (draft.get('brief') or {}).get('choices', {}).get('object') == 'table'
            and draft.get('object_type') == 'skill' else {}),
+        **({'document_batch_intent': {'draft_id':draft['draft_id']+'_sections'}}
+           if draft.get('object_type')=='skill' and document_table_choices((draft.get('brief') or {}).get('choices',{})) else {}),
         "schema_version": GENERAL_AUTHORING_SCHEMA,
         "general_authoring_draft_id": draft["draft_id"],
         "general_authoring_session_id": draft.get("general_authoring_session_id"),
@@ -1385,6 +1388,9 @@ def apply_session_candidate(
         else:
             existing = _find_existing_apply(conn, draft_id=draft["draft_id"], user_id=user_id)
         if existing:
+            from app.services.document_section_organize import materialize_wrapper
+            wrapped=materialize_wrapper(conn,child=existing,draft=draft,user_id=user_id,is_admin=is_admin)
+            if wrapped is not existing: return wrapped
             # Idempotent replay must resolve to the same exact Version, not just
             # the same Skill.
             return {
@@ -1406,6 +1412,9 @@ def apply_session_candidate(
                 )
             elif str((draft.get("skill_spec") or {}).get("runtime_mode")) == "deep_agent":
                 result = _apply_deep_agent_skill(conn, draft=draft, user_id=user_id, is_admin=is_admin)
+                from app.services.document_section_organize import materialize_wrapper
+                wrapped=materialize_wrapper(conn,child=result,draft=draft,user_id=user_id,is_admin=is_admin)
+                if wrapped is not result: return wrapped
             else:
                 result = _apply_default_skill(conn, draft=draft, user_id=user_id, is_admin=is_admin)
         else:
