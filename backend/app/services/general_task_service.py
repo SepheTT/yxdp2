@@ -5155,6 +5155,7 @@ def _execute_deep_agent(
         "report_template_json": version.get("report_template_json"),
         "authoring_meta_json": version.get("authoring_meta_json"),
         "tool_runtime_tools_json": version.get("tool_runtime_tools_json"),
+        "output_schema_json": version.get("output_schema_json") or dumps_json(version.get("output_schema") or {}),
         "input_schema_json": version.get("input_schema_json") or dumps_json(version.get("input_schema") or {}),
         # Exact-version bindings and materials; neither grants host authority.
         "skill_config_json": version.get("skill_config_json") or (
@@ -5763,6 +5764,14 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
 # ─── System prompt construction ──────────────────────────────────────
 
 
+_SOURCE_JUDGMENT_PROMPT = (
+    "【平台资料判断边界】\n"
+    "- 资料问答或依据资料作判断时，判断只依据本次检索到的资料原文，并标明实际返回的出处。\n"
+    "- 资料未写或与资料矛盾的个人知识不得作为结论或质疑依据；不得凭记忆中的说明书、常规剂量或常识质疑资料。\n"
+    "- 不同资料原文确有矛盾时并列列出各自出处，不自行补出第三种说法；若确有疑问写：资料未提及，需人工核实。"
+)
+
+
 def _build_system_prompt(
     version: dict,
     *,
@@ -5807,7 +5816,7 @@ def _build_system_prompt(
         if instruction:
             base += "\n\n" + instruction
 
-    return base
+    return base + "\n\n" + _SOURCE_JUDGMENT_PROMPT
 
 
 def _read_skill_md_file_safe(conn: Any, file_id: str) -> Optional[str]:

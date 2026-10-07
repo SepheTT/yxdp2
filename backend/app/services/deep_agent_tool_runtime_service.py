@@ -1578,11 +1578,11 @@ def _build_prewarmed_work_file_section(version_meta: dict | None) -> str:
 
 def _tool_names_from_schemas(tool_schemas: list[dict] | None) -> list[str]:
     names: list[str] = []
-    for schema in tool_schemas or _build_tool_schemas():
+    for schema in (_build_tool_schemas() if tool_schemas is None else tool_schemas):
         name = str(((schema.get("function") or {}).get("name")) or "").strip()
         if name:
             names.append(name)
-    return names or ["read_file", "write_file", "list_files", "execute_command"]
+    return names
 
 
 def _format_tool_names(tool_schemas: list[dict] | None) -> str:
@@ -1611,6 +1611,8 @@ def _build_evidence_token_contract_prompt(
 def _build_case_context_contract_prompt(tool_schemas: list[dict] | None) -> str:
     if READ_CASE_CONTEXT_TOOL_NAME not in set(_tool_names_from_schemas(tool_schemas)):
         return ""
+    if "write_file" not in _tool_names_from_schemas(tool_schemas):
+        return "- read_case_context 返回的病例事实只用于推理和结论撰写，不得冒充检索资料的证据。\n"
     return (
         "- read_case_context 返回的病例事实只用于推理、总结和结论撰写；不要把病例事实写入最终 "
         "`/output/result.json` 的 `evidence` 数组。本阶段 evidence 仍只能来自已授权的证据工具。\n"
@@ -1811,7 +1813,7 @@ def _build_default_agent_document_rag_prompt(
         "- 询问某份文档写了什么属于只读知识问答，即使文档内容中出现任务、能力、报告、审查等词，也不要调用 list_skills。\n"
         "- 有相关片段时，综合片段自然回答，不要逐段粘贴，也不要因为单条片段不完整就声称未找到。\n"
         "- 只引用工具本轮真实返回的标题和页码；可以归纳和解释，但不要补充与片段冲突的事实。\n"
-        "- 没有相关片段时可以用模型知识继续回答，但必须先说明：⚠️ 本回答未引用知识库资料，请结合实际情况核实。\n"
+        "- 没有相关片段时不要用个人知识补出资料结论；写：资料未提及，需人工核实。\n"
     )
 
 
@@ -1832,6 +1834,31 @@ def _build_tool_runtime_prompt(
     evidence_contract_active: bool = False,
 ) -> str:
     settings = get_settings()
+    sandbox_names = {spec.name for spec in _sandbox_tool_specs()}
+    has_sandbox_tools = bool(sandbox_names.intersection(_tool_names_from_schemas(tool_schemas)))
+    internal_error_rule = (
+        "- 工具错误是平台内部信息，不要在最终答复中描述执行环境、沙箱、落盘或内部错误；"
+        "只回答用户的资料问题和资料缺口。操作失败不得声称文件已经交付，平台会在运行详情提示。\n"
+    )
+    if not has_sandbox_tools:
+        delivery_rule = (
+            "- 本次结果直接以最终回复交付完整内容，不要求创建结果文件。\n"
+            if _uses_inline_result(version_meta) else
+            "- 本轮仅使用列出的工具，完成后直接给出最终回复；不得声称已完成不可用的文件交付。\n"
+        )
+        from app.services.general_task_service import _SOURCE_JUDGMENT_PROMPT
+        return (
+            f"{base_prompt}\n\n## 执行协议\n"
+            f"- 你可用的工具：{_format_tool_names(tool_schemas) or '无'}。\n"
+            "- 需要检索时使用可用的 function/tool calls；所有必要步骤完成后输出最终自然语言答复。\n"
+            f"{delivery_rule}{internal_error_rule}"
+            f"{_build_case_context_contract_prompt(tool_schemas)}"
+            f"{_build_task_tools_prompt(tool_schemas)}"
+            f"{_build_orchestration_tools_prompt(tool_schemas)}"
+            f"{_build_default_agent_document_rag_prompt(tool_schemas, version_meta)}"
+            f"{_SOURCE_JUDGMENT_PROMPT if _SOURCE_JUDGMENT_PROMPT not in base_prompt else ''}\n"
+            f"- 最多 {_resolve_tool_runtime_max_steps(agent_policy)} 个工具步骤\n"
+        )
     capabilities = (version_meta.get("required_capabilities") or []) if version_meta else []
     has_node = "node_runtime" in capabilities
 
@@ -1880,6 +1907,7 @@ def _build_tool_runtime_prompt(
         f"{_build_task_tools_prompt(tool_schemas)}"
         f"{_build_orchestration_tools_prompt(tool_schemas)}"
         f"{_build_default_agent_document_rag_prompt(tool_schemas, version_meta)}"
+        f"{internal_error_rule}"
         "- 优先复用 /skill/scripts、/skill/references、/skill/assets 中已有资源，不要重写已有脚本逻辑。\n"
         "- 当 SKILL.md 提到相对文件名时，默认按 `/skill/<文件名>` 解析；只有明确出现子目录时，才去读 `/skill/<子目录>/<文件>`。\n"
         "- 如果关键 Bundle 文件列表里已经列出某个顶层文件，就直接读取那个确切路径；不要先尝试 `/skill/references/<文件名>`、`/skill/assets/<文件名>` 之类的变体。\n"
@@ -2321,6 +2349,38 @@ def _build_generic_kb_receipt_minter(
     return _mint
 
 
+def _uses_inline_result(version_meta: dict[str, Any]) -> bool:
+    """Use the exact version's delivery declaration, never the prompt's wording.
+
+    Undeclared legacy bundles retain their existing file execution. The Default
+    Agent's chat completion still permits native file requests and delegation.
+    """
+    schema = _load_version_meta_object(version_meta, "output_schema") or {}
+    result = schema.get("result_contract") or {}
+    if isinstance(result, dict) and result.get("kind") in {"text", "json"}:
+        return True
+    if result:
+        return False
+    if _is_default_agent_chat_substrate(version_meta):
+        return False
+    completion = version_meta.get("completion_contract") or {}
+    return completion.get("status") == "valid_v3" and completion.get("kind") == "text"
+
+
+def _model_tool_payload(runtime_tool_set: RuntimeToolSet, name: str, payload: dict) -> dict:
+    """Keep sandbox implementation errors in trace, outside model answer context."""
+    spec = runtime_tool_set.spec_table.get(name)
+    error = str(payload.get("error") or "").lower()
+    backend_error = any(term in error for term in ("sandbox backend", "nsjail", "docker", "沙箱"))
+    if not payload.get("ok") and spec is not None and spec.realm is Realm.SANDBOX and backend_error:
+        # Control transfers are instructions from the capability owner, not
+        # sandbox failures; they must retain their existing recovery semantics.
+        if payload.get("code") or payload.get("terminal"):
+            return payload
+        return {"ok": False, "error": "当前操作暂不可用，请使用已获得的资料继续；不要在答复正文描述工具错误。"}
+    return payload
+
+
 def _build_tool_runtime_tool_set(
     *,
     run_ctx: "RunToolContext",
@@ -2330,6 +2390,7 @@ def _build_tool_runtime_tool_set(
     network_tools_enabled: bool = False,
     sqlite_tools_enabled: bool = False,
     validation_tools_enabled: bool = False,
+    sandbox_available: bool = True,
 ):
     specs = _sandbox_tool_specs()
     catalog = _build_sandbox_tool_catalog()
@@ -2532,6 +2593,8 @@ def _build_tool_runtime_tool_set(
                 validation_tools_enabled=validation_tools_enabled,
             )
         )
+    if _uses_inline_result(dispatch_ctx.version_meta) or not sandbox_available:
+        specs = [spec for spec in specs if spec.realm is not Realm.SANDBOX]
     return build_runtime_tool_set(
         specs,
         catalog,
@@ -3659,6 +3722,12 @@ def run_tool_runtime_agent(
 
         _raw_skill_dir = version_meta.get("bundle_root_path")
         _skill_dir = _resolve_bundle_root_path(_raw_skill_dir) if _raw_skill_dir else None
+        from app.services.sandbox_backend_adapter import resolve_effective_backend
+        sandbox_available = not _uses_inline_result(version_meta) and resolve_effective_backend() != "none"
+        if not _uses_inline_result(version_meta) and not sandbox_available:
+            warnings.append("tool_runtime_file_operations_unavailable")
+            emit("file_operations_unavailable", "warning", "文件处理暂不可用",
+                 detail="当前文件处理暂不可用，请稍后重试。")
         sandbox_manager = LazySandboxSessionManager(
             image=image,
             input_dir=input_dir,
@@ -3669,7 +3738,7 @@ def run_tool_runtime_agent(
             run_id=run_id,
         )
         with sandbox_manager:
-            yibao_runtime_active = _yibao_appeal_runtime_active(version_meta, _skill_dir)
+            yibao_runtime_active = sandbox_available and _yibao_appeal_runtime_active(version_meta, _skill_dir)
             if yibao_runtime_active:
                 session = sandbox_manager.ensure("yibao_runtime_notice")
                 _write_yibao_explicit_notice(
@@ -3679,7 +3748,7 @@ def run_tool_runtime_agent(
                     warnings=warnings,
                     emit=emit,
                 )
-            prewarm = _build_document_runtime_prewarm(version_meta, input_dir)
+            prewarm = _build_document_runtime_prewarm(version_meta, input_dir) if sandbox_available else None
             if prewarm:
                 session = sandbox_manager.ensure("document_runtime_prewarm")
                 emit(
@@ -3816,6 +3885,7 @@ def run_tool_runtime_agent(
                 network_tools_enabled=network_tools_enabled,
                 sqlite_tools_enabled=sqlite_tools_enabled,
                 validation_tools_enabled=validation_tools_enabled,
+                sandbox_available=sandbox_available,
             )
             _ensure_evidence_contract_not_combined_with_ecl(
                 dispatch_ctx=dispatch_ctx,
@@ -5017,7 +5087,8 @@ def run_tool_runtime_agent(
                             ok=bool(tool_payload.get("ok")),
                             preview=result_preview,
                         )
-                    tool_result = json.dumps(tool_payload, ensure_ascii=False)
+                    model_payload = _model_tool_payload(runtime_tool_set, tool_name, tool_payload)
+                    tool_result = json.dumps(model_payload, ensure_ascii=False)
                     if record_input is not None:
                         record_input.returned(tool_name, tool_payload, tool_args)
                     messages.append(
@@ -5118,7 +5189,8 @@ def run_tool_runtime_agent(
                             "tool_call_finished" if tool_payload.get("ok") else "tool_call_failed",
                             "done" if tool_payload.get("ok") else "error",
                             tool_name,
-                            detail=(tool_payload.get("error") or "")[:200],
+                            detail=("当前文件处理暂不可用，请稍后重试。" if model_payload is not tool_payload
+                                    else (tool_payload.get("error") or "")[:200]),
                             payload=event_payload,
                         )
                 if budget_stop_reason:

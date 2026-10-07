@@ -1767,6 +1767,13 @@ def _synthetic_case_context_snapshot() -> dict:
 
 
 class TestToolRuntimeRunner(unittest.TestCase):
+    def setUp(self):
+        # This suite supplies fake sessions: backend discovery must be equally
+        # synthetic, independent of the developer's Docker/Colima state.
+        backend = patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker")
+        backend.start()
+        self.addCleanup(backend.stop)
+
     def test_structured_capability_target_prompt_distinguishes_requested_and_default(self):
         from app.services.deep_agent_tool_runtime_service import _append_capability_target_prompt
 

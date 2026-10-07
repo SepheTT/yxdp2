@@ -234,7 +234,7 @@ class TestBuildSystemPrompt(unittest.TestCase):
             "skill_md_path": "/tmp/legacy.md",
         }
         result = _build_system_prompt(version, conn=MagicMock())
-        self.assertEqual(result, "# Prompt from file")
+        self.assertEqual(result.split("\n\n【平台资料判断边界】", 1)[0], "# Prompt from file")
         mock_read.assert_called_once()
 
     def test_build_system_prompt_from_clinical_intent(self):
@@ -243,7 +243,7 @@ class TestBuildSystemPrompt(unittest.TestCase):
 
         version = {"clinical_intent": "You are a pharmacy assistant.", "skill_md_path": None}
         result = _build_system_prompt(version)
-        self.assertEqual(result, "You are a pharmacy assistant.")
+        self.assertEqual(result.split("\n\n【平台资料判断边界】", 1)[0], "You are a pharmacy assistant.")
 
     def test_build_system_prompt_fallback(self):
         """T-G10: no clinical_intent, no skill_md_path -> fallback."""
@@ -251,7 +251,7 @@ class TestBuildSystemPrompt(unittest.TestCase):
 
         version = {"clinical_intent": None, "skill_md_path": None}
         result = _build_system_prompt(version)
-        self.assertEqual(result, "You are a helpful assistant.")
+        self.assertEqual(result.split("\n\n【平台资料判断边界】", 1)[0], "You are a helpful assistant.")
 
 
 class TestCallLlmRaw(unittest.TestCase):
