@@ -157,6 +157,9 @@ class BatchSummaryContracts(unittest.TestCase):
         for text in ['=1', '+1', '-1', '@SUM(A1)', '\t=1', '\r=1', '\n=1', '  =1']:
             self.assertTrue(text_cell(text).startswith("'"))
         self.assertEqual(text_cell('ordinary'), 'ordinary')
+        long_value = text_cell('甲' * 40000)
+        self.assertEqual(len(long_value), 32767)
+        self.assertTrue(long_value.endswith('完整内容见运行详情）'))
         self.assertEqual(text_cell(50), 50)
 
     def test_api_resource_limit_strict_shapes_and_dedup(self):
