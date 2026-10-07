@@ -253,6 +253,22 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
         raise NodeFailure('workflow_skill_source_invalid', '子运行身份无法验证')
     trace = loads_json(row.get('trace_json'), {}) or {}
     agent = trace.get('agent_trace') or {}
+    # The host-persisted child floor is the finding-level authority. Receipts
+    # have already been checked against actual deliveries in that runtime.
+    if isinstance(agent, dict) and 'evidence_floor' in agent:
+        # Keep the host's delivery inventory for inspection/export. It never
+        # participates in the table's finding qualification on this path.
+        inventory = [*(trace.get('knowledge_grounding') or {}).get('sources', []),
+                     *(agent.get('knowledge_grounding_audit') or {}).get('served_sources', [])]
+        sources = {s['source_ref']: deepcopy(s) for s in inventory if isinstance(s, dict)
+                   and s.get('source_ref') and s.get('origin_run_id') == child_run_id and s.get('excerpt')}
+        ctx.user_table_child.update(status=row['status'], evidence_floor=deepcopy(agent['evidence_floor']),
+            source_refs=list(sources.values()), rejected_citations=[], tool_calls=agent.get('tool_calls') or [],
+            child_notes=[w for w in trace.get('warnings') or []
+                         if w in ('tool_runtime_kb_citation_unverified', 'chat_visible_citation_removed')],
+            output_text=row.get('output_text') or '')
+        ctx.user_table_calls.extend(ctx.user_table_child['tool_calls'])
+        return ctx.user_table_child
     grounding = validate_knowledge_grounding(trace.get('knowledge_grounding'))
     sources = []
     rejected = []
@@ -262,6 +278,13 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
     # cannot prove additional deliveries.
     served = audit.get('served_sources', [])
     for source in [*(grounding or {}).get('sources', []), *served]:
+        # A sealed whole-file handle proves file identity, not a delivered
+        # passage. Its contract deliberately has no excerpt or origin run.
+        if (source.get('locator_kind') == 'reference_file'
+                and source.get('excerpt') is None and source.get('page_no') is None
+                and source.get('chunk_id') is None
+                and verify_persisted_source_receipt_seal(source)):
+            continue
         if (not verify_persisted_source_receipt_seal(source)
                 or source.get('origin_run_id') != child_run_id or not source.get('excerpt')):
             rejected.append({'source_ref': source.get('source_ref'), 'reason': 'child_receipt_invalid'})
@@ -303,6 +326,8 @@ def _child_basis(text, sources, child_run_id):
 def extract_child_result(obj, text, child, fmt):
     from app.services.table_finding_evidence import record_basis
     validate_result_format(fmt)
+    if 'evidence_floor' in child:
+        return _extract_child_floor(obj, text, child, fmt)
     sources = child.get('source_refs') or []
     rejected = child.get('rejected_citations') or []
     raw_text = str(text or '')
@@ -347,6 +372,61 @@ def extract_child_result(obj, text, child, fmt):
     return dict(verdict=verdict, findings=findings, item_key=obj['item_key'],
                 child_run_id=child['run_id'], child_output=raw_text,
                 extracted_conclusion=values, pharmacist_review_status='pending')
+
+
+def _extract_child_floor(obj, text, child, fmt):
+    """Project host findings; never re-match a floor's accepted/rejected quotes."""
+    from app.services.table_finding_evidence import record_basis
+    floor = child['evidence_floor']
+    if (not isinstance(floor, dict) or floor.get('schema_version') != 'evidence_floor/v1'
+            or not isinstance(floor.get('findings'), list) or not floor['findings']
+            or not isinstance(floor.get('needs_manual'), bool)):
+        raise ValueError('child_evidence_floor_invalid')
+    original = floor.get('original_output') or str(text or '')
+    clean = re.sub(r'\*\*|__|`', '', original)
+    values = re.findall(r'^\s*(?:#{1,6}\s*)?' + re.escape(fmt['conclusion_label'])
+                       + r'\s*[:：]\s*(.*?)\s*$', clean, re.M)
+    mapped = [_map_child_verdict(value, fmt) for value in values]
+    overall = mapped[0] if mapped and all(v == mapped[0] for v in mapped) else None
+    object_gaps = []
+    if overall is None: object_gaps.append('conclusion_missing_or_ambiguous')
+    if obj.get('gaps'): object_gaps.append('input_gap')
+    if child.get('status') != 'success': object_gaps.append('child_run_failed')
+    findings = []
+    for raw in floor['findings']:
+        if (not isinstance(raw, dict) or raw.get('verdict') not in ('已核对依据', '需人工')
+                or not isinstance(raw.get('reason'), str) or not isinstance(raw.get('conclusion'), str)
+                or any(not isinstance(raw.get(k), list) for k in
+                       ('basis', 'gap_reasons', 'review_reasons', 'rejected_citations'))):
+            raise ValueError('child_evidence_floor_invalid')
+        finding = deepcopy(raw)
+        conclusion = re.sub(r'\*\*|__|`', '', raw['conclusion'])
+        # Map declared business words, while retaining the floor's separate
+        # verification verdict and exact reasons. A quote is never rechecked.
+        candidates = [conclusion.strip()]
+        candidates.extend(re.split(r'[:：]|\s*[—–]{1,2}\s*', conclusion)[1:])
+        candidates.extend(re.findall(r'(?:故判|判定为|判为|结论为|判)([^。；;\n]+)', conclusion))
+        own = next((v for c in candidates if (v := _map_child_verdict(c.strip(), fmt))), overall)
+        gaps = list(dict.fromkeys([*raw['gap_reasons'], *object_gaps]))
+        finding.update(floor_verdict=raw['verdict'], verdict='需人工' if raw['verdict'] == '需人工' or gaps else own,
+                       gap_reasons=gaps)
+        # Add original spreadsheet coordinates for display only. This cannot
+        # promote a rejected floor finding or change its source requirement.
+        for basis in record_basis(obj, raw['reason']):
+            if basis not in finding['basis']: finding['basis'].append(basis)
+        findings.append(finding)
+    summaries = [f for f in findings if f.get('derived_from') == 'item_judgements']
+    # A qualified child summary is itself a persisted floor decision. Partial
+    # manual checks stay manual without overriding its supported conclusion.
+    verdict = overall
+    if object_gaps or any(f['verdict'] == '需人工' for f in summaries):
+        verdict = '需人工'
+    elif not summaries and floor['needs_manual']:
+        verdict = '需人工'
+    return dict(verdict=verdict, findings=findings, item_key=obj['item_key'],
+                child_run_id=child['run_id'], child_output=str(text or ''),
+                extracted_conclusion=values, evidence_authority='child_evidence_floor',
+                pharmacist_review_status='pending')
 
 
 def result_node(ctx,node,resolver):
