@@ -2264,6 +2264,13 @@ def run_skill_sync(
             "warnings": warnings,
             "run_id": run_id,
         }
+        # Workflow Skill callers consume this result directly. Keep the same
+        # validated object and receipt/floor audit that were persisted above,
+        # including answers produced by the tool-budget finalization path.
+        if "output_object" in result:
+            return_dict["output_object"] = result["output_object"]
+        if isinstance(result.get("trace"), dict):
+            return_dict["trace"] = result["trace"]
         if isinstance(result.get("grounded_fact_sets"), list):
             return_dict["grounded_fact_sets"] = list(result["grounded_fact_sets"])
         grounding = validate_knowledge_grounding(result.get("knowledge_grounding"))

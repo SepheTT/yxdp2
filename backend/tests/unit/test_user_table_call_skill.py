@@ -140,6 +140,74 @@ class CallSkillPG(TestCase):
     connection = fixture.GenericTablePG.connection
     setUp = fixture.GenericTablePG.setUp
 
+    def test_actual_finalized_child_contract_reaches_table_node(self):
+        from app.services import general_task_service as tasks
+        from dataclasses import replace
+        actual_sync = tasks.run_skill_sync
+        returned = []
+        node_objects = {}
+        actual_node = exec_skill
+
+        def child(conn, **kw):
+            result = actual_sync(conn, **kw)
+            returned.append(result)
+            return result
+
+        def skill_node(*args, **kwargs):
+            result = actual_node(*args, **kwargs)
+            node_objects[result.trace['child_run_id']] = result.outputs['object'].value
+            return result
+
+        def builder(conn, skill_id, *, receipt_registry, **kw):
+            def search(args, **kwargs):
+                receipt = receipt_registry.mint(document_id='doc', document_name='合成标准',
+                    usage='citation', runtime_owner='general_prompt', chunk_id='chunk', page_no=1,
+                    parse_run_id='parse', projection_id='projection', excerpt='价格应为三元。',
+                    origin_run_id=receipt_registry.run_id, channel='search_skill_kb')
+                receipt_registry.record_access(channel='search_skill_kb', status='success')
+                return json.dumps({'results':[{'content':receipt.excerpt + '资料' * 30000,
+                                              'source_ref':receipt.source_ref}]})
+            schema = {'type':'function','function':{'name':'search_skill_kb',
+                'parameters':{'type':'object','properties':{'query':{'type':'string'}}}}}
+            return [schema], {'search_skill_kb':search}, []
+
+        def model(messages, tools, **kw):
+            if tools:
+                return {'tool_calls':[{'id':'search','type':'function','function':{
+                    'name':'search_skill_kb','arguments':'{"query":"价格"}'}}]}
+            self.assertIn('只输出最终答复', messages[-1]['content'])
+            return {'content':'总体结论：不合理\n1. 价格：不合理\n来源：《合成标准》第1页\n原文：价格应为三元。'}
+
+        self.fake_child = child
+        from app.services.general_workflow_v2_executors import NODE_EXECUTORS
+        settings = replace(tasks.get_settings(), skill_tool_loop_max_input_tokens=9000)
+        with patch.object(tasks, '_build_skill_runtime_tools', side_effect=builder), \
+             patch.object(tasks, 'get_settings', return_value=settings), \
+             patch.object(tasks, '_DEFAULT_MAX_TOOL_ROUNDS', 3), \
+             patch.object(tasks, '_call_llm_with_tools', side_effect=model), \
+             patch.dict(NODE_EXECUTORS, {'skill':skill_node}), \
+             patch('app.services.general_run_event_service.append_general_run_event'):
+            result, calls = self.coordinator(self.graph())
+        self.assertIsNone(result['error'], result)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(node_objects), 2)
+        for child in returned:
+            obj = node_objects[child['run_id']]
+            self.assertIn('tool_loop_input_cap_reached', child['warnings'])
+            self.assertEqual(obj, child['output_object'])
+            self.assertFalse(child['trace']['evidence_floor']['needs_manual'])
+            self.assertTrue(child['trace']['knowledge_grounding_audit']['served_sources'])
+            with self.connection() as conn:
+                row = conn.execute('SELECT output,output_object_json FROM general_runs WHERE run_id=%s',
+                                   (child['run_id'],)).fetchone()
+            self.assertEqual(row['output'], child['output'])
+            self.assertEqual(json.loads(row['output_object_json']), obj)
+        for item in result['output_object']['reports']:
+            self.assertEqual(item['result']['extracted_conclusion'], ['不合理'])
+            self.assertEqual(item['result']['verdict'], '不合理')
+            self.assertEqual(item['result']['findings'][0]['gap_reasons'], [])
+            self.assertTrue(item['child_run']['source_refs'])
+
     def graph(self, concurrency=3):
         return table.definition('用户说明', reviewer={'skill_id':self.sid,'skill_version_id':self.sid},max_concurrency=concurrency)
 
