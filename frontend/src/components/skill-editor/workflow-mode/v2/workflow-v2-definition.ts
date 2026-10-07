@@ -1014,6 +1014,11 @@ export function defaultConfigFor(type: WorkflowV2NodeType): Record<string, unkno
         output: { mode: "text", json_schema: null },
         generation: { temperature: 0.2, max_tokens: 2048 },
       };
+    case "table_prepare":
+      return {mode: 'user_table_review/v1', file_ref: null, mapping_ref: null};
+    case "table_review_result":
+      return {mode: 'user_table_review/v1', review_mode: 'call_skill', prescription_ref: null, result_ref: null,
+        result_format: {conclusion_label: '总体结论', verdict_map: {合理: '合理', 不合理: '不合理', 需人工: '需人工'}}};
     case "template_transform":
       return { template: "", inputs: {} };
     case "list_operator":

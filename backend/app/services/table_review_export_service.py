@@ -4,7 +4,8 @@ import json
 import re
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
-from app.services.batch_check_export_service import text_cell
+from app.services.batch_export_presentation import (text_cell, finish_workbook, append_audit_scope, append_row,
+    readable_value as _readable_value, source_location as _source_location, tool_returns as _tool_returns, USER_TOOL_LABELS)
 from app.services.table_review_projection import COUNT_LABELS
 from app.services.table_review_service import summary
 from app.services.evidence_floor_service import REASONS
@@ -20,7 +21,7 @@ def workbook_bytes(projection):
     records = book.active
     records.title = '逐处方'
     def append(sheet, values):
-        sheet.append([text_cell(v) for v in values])
+        append_row(sheet, values)
     append(records, ['序号', '处方号', '科室', '医生工号', '诊断', '状态', '药师审核', '药品行数',
         'PPI行数', '原因与缺口', '技术错误', '尝试次数', '逻辑判断次数', 'HTTP尝试', '输入token', '输出token', '耗时ms'])
     details = book.create_sheet('检查明细')
@@ -57,22 +58,8 @@ def workbook_bytes(projection):
                 ('total', 'ppi_prescriptions', 'skipped', '合理', '不合理', '需人工', 'technical_failures', 'pending')]])
     for group in projection['by_issue_type']:
         append(totals, ['问题类型（受影响处方数，含需人工）', group['label'], group['prescriptions']])
+    append_audit_scope(book, projection)
     return finish_workbook(book)
-
-
-def finish_workbook(book):
-    for sheet in book:
-        sheet.freeze_panes = 'A2'
-        sheet.auto_filter.ref = sheet.dimensions
-        for cell in sheet[1]: cell.font = Font(bold=True)
-        for row in sheet:
-            for cell in row:
-                if isinstance(cell.value, str): cell.data_type = 's'
-                cell.alignment = Alignment(wrap_text=True, vertical='top')
-        for column in sheet.columns: sheet.column_dimensions[column[0].column_letter].width = 24
-    stream = BytesIO()
-    book.save(stream)
-    return stream.getvalue()
 
 
 def export_table(conn, run_id, *, user_id):
@@ -96,20 +83,8 @@ USER_REASONS = {
     'child_grounding_invalid': '资料引用记录无法核实。',
     'child_citation_rejected': REASONS['citation_rejected'],
 }
-USER_TOOL_LABELS = {'search_skill_kb': '知识库检索', 'compute_supply_days': '供药天数计算',
-                    'read_uploaded_file': '读取上传文件', 'read_document': '读取资料'}
 FINDING_FIELDS = {'check_label', 'verdict', 'reason', 'basis', 'basis_status', 'gap_reasons',
                   'review_reasons', 'rejected_citations'}
-
-
-def _readable_value(value):
-    if value is None:
-        return ''
-    if isinstance(value, dict):
-        return '\n'.join(f'{key}：{_readable_value(v)}' for key, v in value.items())
-    if isinstance(value, (list, tuple)):
-        return '\n'.join(_readable_value(v) for v in value)
-    return str(value)
 
 
 def _manual_reasons(finding):
@@ -118,12 +93,6 @@ def _manual_reasons(finding):
     if not reasons and finding.get('verdict') == '需人工':
         reasons.append('审核结果要求人工确认。')
     return '\n'.join(dict.fromkeys(reasons))
-
-
-def _source_location(source):
-    title = source.get('document_name') or source.get('doc_title') or '资料名称未记录'
-    page = source.get('page_no')
-    return f'《{title}》' + (f'第{page}页' if page is not None else '（页码未记录）')
 
 
 def _basis_text(basis):
@@ -150,38 +119,12 @@ def _rejected_text(rejected):
     return '\n'.join(lines)
 
 
-def _tool_returns(call):
-    """Never assign all child receipts to each search or count partial previews."""
-    if isinstance(call.get('returned_hits'), list):
-        hits = call['returned_hits']
-        return len(hits), '\n'.join(dict.fromkeys(_source_location(h) for h in hits))
-    preview = call.get('result_preview')
-    payload = call.get('result')
-    if isinstance(preview, str):
-        try:
-            payload = json.loads(preview)
-        except ValueError:
-            # The runtime stores only 800 characters of preview. Recover only
-            # complete title/page tokens; they do not prove the total count.
-            locations = []
-            for match in re.finditer(r'"(?:doc_title|document_name)"\s*:\s*("(?:\\.|[^"\\])*")\s*,\s*"page_no"\s*:\s*(\d+|null)(?=\s*[,}])', preview):
-                locations.append(_source_location({'document_name': json.loads(match[1]),
-                                                   'page_no': json.loads(match[2])}))
-            note = '（仅显示已记录的资料，完整结果见运行详情）'
-            return '未完整记录', '\n'.join([*dict.fromkeys(locations), note])
-    if isinstance(payload, dict):
-        hits = payload.get('results')
-        if isinstance(hits, list):
-            return payload.get('total', len(hits)), '\n'.join(dict.fromkeys(_source_location(h) for h in hits))
-    return '未记录', '未记录（完整结果见运行详情）'
-
-
 def user_workbook_bytes(projection):
     book = Workbook()
     records = book.active
     records.title = '逐对象'
     def append(sheet, values):
-        sheet.append([text_cell(_readable_value(v) if isinstance(v, (dict, list, tuple)) else v) for v in values])
+        append_row(sheet, values)
     append(records, ['序号', '分组键', '原行', '对象内容', '状态', '总体结论', '需人工原因',
                      '结论条数', '技术错误', '子运行', '审核能力版本'])
     details = book.create_sheet('结论明细')
@@ -218,4 +161,5 @@ def user_workbook_bytes(projection):
     append(totals, ['状态', '数量'])
     for key, count in projection['counts'].items():
         append(totals, [USER_STATUS_LABELS.get(key, key), count])
+    append_audit_scope(book, projection)
     return finish_workbook(book)

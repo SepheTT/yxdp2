@@ -1397,6 +1397,7 @@ def validate_general_workflow_v2_definition(
     ensure_bindings: bool | None = None,
     dependency_resolver: "WorkflowV2DependencyResolver | None" = None,
     collect_output_fields: dict[str, dict[str, "OutputField"]] | None = None,
+    for_authoring: bool = False,
 ) -> tuple[str, list[ValidationIssue], dict[str, Any]]:
     """Normalize + fully validate a V2 definition.
 
@@ -1425,6 +1426,11 @@ def validate_general_workflow_v2_definition(
             ensure_bindings=freeze_dependencies if ensure_bindings is None else bool(ensure_bindings),
         )
     validator = _Validator(parent_skill=parent_skill, user_id=user_id, is_admin=is_admin, resolver=resolver)
+
+    if for_authoring:
+        from app.services.general_workflow_v2_registry import authoring_node_issues
+        for node_id, reason in authoring_node_issues(workflow):
+            validator.fail('workflow_legacy_node_read_only', reason, node_id=node_id)
 
     unexpected = sorted(str(key) for key in set(workflow) - _TOP_LEVEL_KEYS)
     if unexpected:
@@ -2495,7 +2501,10 @@ def autosave_workflow_v2_draft(
         workflow_definition=workflow_definition,
         user_id=user_id,
         is_admin=is_admin,
+        for_authoring=True,
     )
+    if any(i.code == 'workflow_legacy_node_read_only' for i in issues):
+        raise WorkflowV2Error('workflow_legacy_node_read_only', '旧节点仅供存量流程运行；请组合普通 skill。')
     execute(
         conn,
         """
@@ -2545,6 +2554,7 @@ def compile_workflow_v2_for_version(
         is_admin=is_admin,
         freeze_dependencies=freeze_dependencies,
         ensure_bindings=ensure_bindings,
+        for_authoring=True,
     )
     return status, issues_as_dicts(issues), normalized
 

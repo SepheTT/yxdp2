@@ -42,6 +42,31 @@ class BatchSummaryPG(unittest.TestCase):
                 store.update(conn, row, status='success')
         return rows
 
+    def test_export_uses_registered_validated_file_and_existing_download_gate(self):
+        from app.services.batch_export_presentation import register_export
+        from app.services.run_artifact_service import resolve_accessible_artifact_path
+        self.save_reports()
+        with self.connection() as conn:
+            before = conn.execute('SELECT output_object_json,status FROM general_runs WHERE run_id=%s', (self.parent,)).fetchone()
+            data = export_batch(conn, self.parent, user_id=self.owner)
+            path = register_export(conn, self.parent, data, user_id=self.owner, role='member')
+            self.assertEqual(path.read_bytes(), data)
+            indexed = conn.execute('SELECT output_artifacts_json,output_object_json,status FROM general_runs WHERE run_id=%s', (self.parent,)).fetchone()
+            artifacts = json.loads(indexed['output_artifacts_json'])
+            self.assertEqual(len(artifacts), 1)
+            self.assertEqual(resolve_accessible_artifact_path(conn, run_id=self.parent, artifact_path=artifacts[0]['path'],
+                user_id=self.owner, role='member'), path)
+            self.assertEqual(indexed['output_object_json'], before['output_object_json'])
+            self.assertEqual(indexed['status'], before['status'])
+            with patch('app.services.batch_check_service.batch_read_access', return_value=(True, 'BATCH_RECORD_ACCESS_DENIED')):
+                with self.assertRaisesRegex(ValueError, 'ARTIFACT_ACCESS_DENIED'):
+                    resolve_accessible_artifact_path(conn, run_id=self.parent, artifact_path=artifacts[0]['path'], user_id=self.owner, role='member')
+            register_export(conn, self.parent, data, user_id=self.owner, role='member')
+            self.assertEqual(len(json.loads(conn.execute('SELECT output_artifacts_json FROM general_runs WHERE run_id=%s',
+                (self.parent,)).fetchone()['output_artifacts_json'])), 1)
+            with self.assertRaisesRegex(ValueError, 'INVALID_ARTIFACT_PATH'):
+                resolve_accessible_artifact_path(conn, run_id=self.parent, artifact_path='../private', user_id=self.owner, role='member')
+
     def test_fresh_connection_reconstructs_and_xlsx_matches_canonical(self):
         self.save_reports()
         with self.connection() as conn:

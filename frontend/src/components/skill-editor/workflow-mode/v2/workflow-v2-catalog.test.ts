@@ -72,13 +72,13 @@ assert.deepEqual(catalogRendererCoverage(withMissing).extra, ["merge"]);
 // --- palette covers everything, with labels from the catalog ----------------
 const groups = paletteGroups(catalog);
 const paletteTypes = groups.flatMap((group) => group.types).sort();
-assert.deepEqual(paletteTypes, catalog.raw.nodes.map((node) => node.type).sort(), "palette shows every catalog type");
+assert.deepEqual(paletteTypes, catalog.raw.nodes.filter(node => node.selectable !== false).map((node) => node.type).sort(), "palette shows authorable generic nodes; history schemas remain renderable");
 assert.deepEqual(groups.map((group) => group.title), ["基础节点", "更多节点"]);
 assert.ok(groups[0].types.includes("start_input"));
-assert.ok(groups[1].types.includes("iteration"));
+assert.ok(groups[0].types.includes("iteration"));
 assert.equal(
   searchPalette(catalog, groups, "知识").flatMap((group) => group.types).includes("knowledge_retrieval"),
-  true,
+  false,
 );
 assert.deepEqual(searchPalette(catalog, groups, "不存在的节点"), []);
 

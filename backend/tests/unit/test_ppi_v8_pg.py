@@ -33,15 +33,8 @@ class ConcurrentTableV8PG(v7.ConcurrentTablePG):
             with patch.dict(os.environ,{'FEATURE_GENERAL_ENGINE':'true','FEATURE_GENERAL_WORKFLOW_V2':'true'}):
                 get_settings.cache_clear()
                 try:
-                    result=module.import_draft(conn,user_id=self.owner,doc_ids=[doc_id],skill_code='v8-'+self.sid,content_version='v8')
+                    with self.assertRaisesRegex(ValueError, 'workflow_legacy_node_read_only'):
+                        result=module.import_draft(conn,user_id=self.owner,doc_ids=[doc_id],skill_code='v8-'+self.sid,content_version='v8')
                 finally:
                     get_settings.cache_clear()
-            skill=conn.execute('SELECT * FROM skills WHERE skill_id=%s',(result['skill_id'],)).fetchone()
-            version=conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(result['skill_version_id'],)).fetchone()
-            self.assertEqual((skill['status'],skill['visibility_scope'],version['is_published']),('draft','user',0))
-            definition=json.loads(version['compiled_dsl_json'])
-            self.assertEqual(definition_content_version(definition),'v8')
-            self.assertEqual(definition['nodes'][2]['config']['max_concurrency'],6)
-            self.assertEqual(version['version_label'],'ppi-v8-20261006')
-            self.assertEqual(version['validation_result'],'pass')
-            self.assertFalse(result['published'])
+            self.assertIsNone(conn.execute('SELECT skill_id FROM skills WHERE skill_code=%s', ('v8-'+self.sid,)).fetchone())

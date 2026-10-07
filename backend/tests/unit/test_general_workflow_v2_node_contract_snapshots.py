@@ -269,14 +269,14 @@ CONTRACT_SNAPSHOT: dict[str, dict] = {
 
 
 CONTRACT_SNAPSHOT.update({
-    'table_prepare': {'user_label': '准备审核表', 'category': 'material',
+    'table_prepare': {'user_label': '表格输入与分组', 'category': 'material',
         'config_keys': ['file_ref', 'mapping_ref', 'mode'], 'required_config_keys': ['file_ref', 'mapping_ref'],
         'input_ports': ['control'], 'output_ports': ['default'],
         'output_schema': [{'key': 'items', 'type': 'list<object>', 'nullable': False, 'user_label': '条目列表'},
                           {'key': 'preview', 'type': 'object', 'nullable': False, 'user_label': '结果'}],
         'output_resolution': 'static', 'side_effect': 'read', 'supports_sample_test': True,
         'retryable_error_codes': [], 'error_codes': ['workflow_table_input_invalid', 'workflow_table_freeze_drift']},
-    'table_review_result': {'user_label': '核验表格结论', 'category': 'transform',
+    'table_review_result': {'user_label': '展示子结果', 'category': 'transform',
         'config_keys': ['mode', 'prescription_ref', 'result_format', 'result_ref', 'review_mode'], 'required_config_keys': ['prescription_ref', 'result_ref'],
         'input_ports': ['control'], 'output_ports': ['default'],
         'output_schema': [{'key': 'object', 'type': 'object', 'nullable': False, 'user_label': '结构化结果'}],

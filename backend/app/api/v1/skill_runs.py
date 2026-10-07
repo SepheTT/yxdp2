@@ -186,7 +186,10 @@ def read_batch_check(run_id: str, conn=Depends(get_db), current_user: CurrentUse
 @router.get("/{run_id}/batch-check/export")
 def export_batch_check(run_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('viewer'))):
     from app.services.batch_check_export_service import export_batch
-    return Response(export_batch(conn, run_id, user_id=current_user.user_id),
+    from app.services.batch_export_presentation import register_export
+    path = register_export(conn, run_id, export_batch(conn, run_id, user_id=current_user.user_id),
+                           user_id=current_user.user_id, role=current_user.role)
+    return FileResponse(path,
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Cache-Control': 'private, no-store',
                  'Content-Disposition': _build_download_disposition('batch-check.xlsx')})
@@ -1000,6 +1003,9 @@ def reuse_table_review_mapping_endpoint(run_id: str, conn=Depends(get_db),
 def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role('viewer'))):
     from app.services.table_review_export_service import export_table
-    return Response(export_table(conn, run_id, user_id=current_user.user_id),
+    from app.services.batch_export_presentation import register_export
+    path = register_export(conn, run_id, export_table(conn, run_id, user_id=current_user.user_id),
+                           user_id=current_user.user_id, role=current_user.role)
+    return FileResponse(path,
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('ppi-review.xlsx')})

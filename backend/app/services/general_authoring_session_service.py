@@ -1939,6 +1939,11 @@ _WORKFLOW_V2_SYSTEM_PROMPT = """你是 yxdp2 平台受控的流程编辑助手�
 
 """
 
+_WORKFLOW_V2_SYSTEM_PROMPT += """
+新流程只使用输入、调用 skill、分组/逐项、确定性汇总、输出。不要创建 llm、knowledge_retrieval、grounded_structure_extract、external_action 或固定 PPI 链。
+专业判断与检索必须调用已发布的普通 skill。批量自动组合逐项调用同一精确版本 skill、汇总、输出；汇总产生新判断时再调用一个 skill。
+表格仅使用通用输入/分组和 call_skill 子结果展示，不在包装内再次判断或匹配引用。
+"""
 _WORKFLOW_V2_SYSTEM_PROMPT += AUTHORING_REPLY_RULES
 
 
@@ -2230,7 +2235,15 @@ def _brief_catalog(conn, *, user_id, is_admin):
     from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
     from app.services.skill_brief import add_batch_inventory
     catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
-    return add_batch_inventory(conn, catalog, user_id=user_id)
+    catalog = add_batch_inventory(conn, catalog, user_id=user_id)
+    for c in catalog.get('resources', {}).get('capabilities', []):
+        fields = c.get('input_fields') or []
+        required = [f for f in fields if f['required']]
+        field = required[0] if len(required) == 1 else fields[0] if not required and fields else None
+        if c.get('callable') and (not fields or field and field.get('type') in (None, 'text')):
+            catalog['table_children'].append(dict(skill_id=c['skill_id'], skill_version_id=c['version_id'],
+                display_name=c['display_name'], input_key=field['key'] if field else 'input'))
+    return catalog
 
 
 def brief_options(conn, *, user_id, is_admin):
@@ -2336,10 +2349,14 @@ def run_turn(
         if table_brief:
             from app.services.user_table_review import definition
             from app.services.skill_brief import retained_block
-            refs=[{'kind':'document','id':d} for d in sorted(_planned_doc_ids(session))]
-            refs += [{'kind':'collection','id':d} for d in sorted(_planned_collection_ids(session))]
+            selected = session['brief']['choices'].get('batch_child') or {}
+            catalog = _brief_catalog(conn, user_id=user_id, is_admin=is_admin)
+            reviewer = next((c for c in catalog.get('table_children', []) if all(c.get(k) == selected.get(k)
+                             for k in ('skill_id', 'skill_version_id'))), None)
+            if reviewer is None:
+                raise AuthoringError('candidate_invalid', '请先选择已发布的单对象 skill。')
             candidate=dict(object_type='workflow',display_name='表格逐对象审核',description='按用户说明审核运行时上传的表格。',
-                workflow_spec=dict(format=GENERAL_WORKFLOW_V2_FORMAT,workflow_definition=definition(retained_block(session['brief']),refs)),
+                workflow_spec=dict(format=GENERAL_WORKFLOW_V2_FORMAT,workflow_definition=definition(retained_block(session['brief']), reviewer=reviewer)),
                 resources=deepcopy(session.get('resources') or []),environment_requirements=[],open_questions=[])
             summary,trace='已保留你的原文并生成通用表格审核草稿；核对后试跑、发布。',[]
         elif batch_brief:

@@ -136,6 +136,7 @@ void (async () => {
   const { SkillBriefEditor } = require("./SkillBriefEditor");
   let batchChoices: any = { object: null, source: "runtime", result: "text", multiple_steps: false };
   const batchOptions = { ...options, objects: options.objects.map(o => o.id === "batch" ? { ...o, available: true } : o),
+    table_children: [{ skill_id: "table-child", skill_version_id: "table-exact-v1", display_name: "已发布表格单对象", input_key: "input" }],
     batch_children: [{ skill_id: "child", skill_version_id: "exact-child-v1", display_name: "已核对单份", professional_requirements: "原单份专业要求，不得估算",
       wrapper: { skill_id: "wrapper", skill_version_id: "exact-wrapper-v1" } },
       { skill_id: "child2", skill_version_id: "exact-child-v2", display_name: "另一已发布单份", professional_requirements: "另一版本的专业要求" }] };
@@ -160,6 +161,13 @@ void (async () => {
   await fill("#brief-child", "exact-child-v2");
   assert.equal((container.querySelector("#brief-inherited") as HTMLTextAreaElement).value, "另一版本的专业要求");
   assert.equal((container.querySelector("#brief-text") as HTMLTextAreaElement).value, "用户原文", "child switches preserve summary writing");
+  await click("独立表格");
+  assert.equal(batchChoices.batch_child, null, "changing input requires an explicit reviewer selection");
+  assert.equal(container.querySelectorAll("#brief-child option").length, 2, "table uses its own ordinary text reviewer inventory");
+  await fill("#brief-child", "table-exact-v1");
+  assert.deepEqual(batchChoices.batch_child, { skill_id: "table-child", skill_version_id: "table-exact-v1" });
+  assert.equal((container.querySelector("#brief-text") as HTMLTextAreaElement).value, "用户原文");
+  batchChoices = { ...batchChoices, object: "batch" };
   await act(async () => { batchRoot.unmount(); });
 
   const { SkillBriefReview } = require("./SkillBriefReview");

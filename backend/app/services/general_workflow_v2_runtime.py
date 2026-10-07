@@ -1133,27 +1133,33 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
                 'item_statuses': RuntimeValue([{'index': i, 'status': v['status']} for i, v in enumerate(values)]),
                 'count': RuntimeValue(len(values))}, trace={'item_count': len(values), 'max_concurrency': concurrency, 'evidence_miss_summary': miss_summary})
 
+        from app.services.workflow_item_dispatch import ItemTask, dispatch_items
         results: list[tuple[int, Any, frozenset[str], dict[str, Any]]] = []
-        if concurrency == 1 or len(items) <= 1:
-            for index in range(len(items)):
-                results.append(run_item(index))
-                if results[-1][3]:
-                    break
-        else:
-            pool = concurrent.futures.ThreadPoolExecutor(max_workers=concurrency)
-            try:
-                futures = [pool.submit(run_item, index) for index in range(len(items))]
-                deadline = time.monotonic() + _node_timeout(state, "iteration")
-                for future in futures:
-                    remaining = max(0.0, deadline - time.monotonic())
-                    try:
-                        results.append(future.result(timeout=remaining))
-                    except concurrent.futures.TimeoutError as exc:
-                        raise NodeFailure(
-                            CODE_NODE_TIMEOUT, "逐项处理超过了允许的执行时间",
-                        ) from exc
-            finally:
-                pool.shutdown(wait=False, cancel_futures=True)
+        def check():
+            state.ctx.check_budget()
+            if state.ctx.cancel_probe and state.ctx.cancel_probe():
+                raise RunCancelled()
+        def start(index, pool):
+            stop = threading.Event()
+            item_ctx = copy(state.ctx)
+            parent_probe = state.ctx.cancel_probe
+            item_ctx.cancel_probe = lambda: stop.is_set() or bool(parent_probe and parent_probe())
+            def item_budget():
+                state.ctx.check_budget()
+                if stop.is_set():
+                    raise RunCancelled()
+            item_ctx.check_budget = item_budget
+            return ItemTask(index, stop, pool.submit(run_item, index, item_ctx))
+        def observe(task, stopping=False):
+            if not task.future.done():
+                return False
+            results.append(task.future.result())
+            return True
+        def cancel(task, timed_out):
+            task.data.set()  # child watchdogs receive the same stop signal
+
+        dispatch_items(range(len(items)), concurrency=concurrency, start=start,
+                       observe=observe, cancel=cancel, check=check)
         results.sort(key=lambda item: item[0])
 
         statuses: list[dict[str, Any]] = []
@@ -1169,16 +1175,12 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
                 })
                 if failed_index is None:
                     failed_index = index
+                values.append(None)
+                element_refs.append(frozenset())
                 continue
             statuses.append({"index": index, "status": STATUS_SUCCESS})
             values.append(value)
             element_refs.append(refs)
-        if failed_index is not None:
-            # Completed items keep their trace, but there is no partial success.
-            raise NodeFailure(
-                "workflow_iteration_item_failed",
-                f"第 {failed_index + 1} 项处理失败",
-            )
         return NodeResult(
             outputs={
                 "items": RuntimeValue(
@@ -1189,6 +1191,7 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
                 "item_statuses": RuntimeValue(value=statuses),
                 "count": RuntimeValue(value=len(values)),
             },
+            warnings=["部分对象未完成，请按逐项状态查看失败范围"] if failed_index is not None else [],
             trace={
                 "item_count": len(items),
                 "failed_index": failed_index,

@@ -61,6 +61,24 @@ def resolve_accessible_artifact_path(
     ):
         raise ValueError("INVALID_ARTIFACT_PATH")
 
+    if artifact_path.startswith('exports/batch-'):
+        # Generated batch snapshots inherit the live material ACL used by the
+        # summary/export routes. Parent ownership alone cannot bypass revoked
+        # encounter/table/child-source access on a later artifact download.
+        from app.core.database import loads_json
+        row = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+        marker = loads_json((row or {}).get('inputs_json'), {}) or {}
+        if marker.get('_batch_check'):
+            from app.services.batch_check_service import batch_read_access
+            _, error = batch_read_access(conn, run_id, user_id)
+        elif marker.get('_table_review'):
+            from app.services.table_review_service import read_access
+            _, error = read_access(conn, run_id, user_id)
+        else:
+            error = 'batch_export_source_missing'
+        if error:
+            raise ValueError('ARTIFACT_ACCESS_DENIED')
+
     settings = get_settings()
     artifacts_dir = Path(settings.storage_root) / "artifacts" / run_id
     file_path = (artifacts_dir / requested_rel).resolve()

@@ -86,9 +86,13 @@ class ConfirmedDraftPG(unittest.TestCase):
             conn.execute("INSERT INTO users(user_id,username,password_hash,role,created_at,updated_at) VALUES(%s,%s,'test','admin','test','test')", (self.user, self.user))
 
     def create_confirm_apply(self, conn, obj, *, source="runtime", resources=()):
+        reviewer = None
+        if obj == 'table':
+            from tests.support.s4_reviewer import seed_reviewer
+            reviewer = seed_reviewer(conn, self.user)
         session = authoring.create_session(conn, payload=dict(request_id=uuid.uuid4().hex,
             object_type="workflow" if obj == "table" else "skill", operation="create", description=REQUIREMENTS,
-            brief_choices=dict(object=obj, source=source, result="json" if obj == "table" else "text", multiple_steps=False),
+            brief_choices=dict(object=obj, source=source, result="json" if obj == "table" else "text", multiple_steps=False, batch_child=reviewer),
             resources=list(resources), collections=[]), user_id=self.user, is_admin=True, store=self.store)
         self.assertEqual(session["brief"]["platform_gaps"], [])
         generated = authoring.confirm_brief(conn, session_id=session["session_id"], payload=dict(expected_revision=0,
@@ -119,7 +123,7 @@ class ConfirmedDraftPG(unittest.TestCase):
             generated, applied, row = self.create_confirm_apply(conn, "table")
             graph = json.loads(row["compiled_dsl_json"])
             self.assertTrue(table.qualified_definition(graph))
-            prompt = graph["nodes"][2]["config"]["body"]["nodes"][0]["config"]["prompt_template"]
+            prompt = graph["nodes"][2]["config"]["body"]["nodes"][0]["config"]["template"]
             self.assertIn(REQUIREMENTS, prompt)
             run_id = uuid.uuid4().hex
             conn.execute("INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,created_at,inputs_json) VALUES(%s,%s,%s,%s,'','running','test','{}')",
@@ -130,10 +134,12 @@ class ConfirmedDraftPG(unittest.TestCase):
             path.write_text("处方,药品\na,PPI\nb,PPI\n", encoding="utf-8")
             mapping = dict(mapping_version="user-table-coordinates/v1", sheet="CSV", header_rows=[1],
                 data_start_row=2, column_mapping={"处方": "A", "药品": "B"}, group_key_field="处方")
-            response = json.dumps({"result_json": json.dumps({"findings": [{"verdict": "需人工", "reason": "缺少判断依据", "basis": []}]})})
+            response = "总体结论：不合理\n1. 核对：不合理\n缺少判断依据"
             with workflow_v2_harness(model_snapshot={"mode": "mock"}) as h, \
                 patch("app.services.table_review_entry_service.file_path", return_value=path), \
                 patch("app.services.general_workflow_v2_service.prepare_workflow_v2_run", return_value=(graph, graph["frozen_dependencies"], workflow_v2_hashes(graph))), \
+                patch("app.services.general_task_service.get_conn", side_effect=self.connection), \
+                patch("app.services.general_task_service._build_skill_runtime_tools", return_value=([],{},[])), \
                 patch("app.services.general_task_service._call_llm_raw", return_value=response) as model:
                 result = run(h, graph, parent_skill_id=row["skill_id"], skill_version_id=row["skill_version_id"],
                     version_is_published=False,
@@ -143,6 +149,8 @@ class ConfirmedDraftPG(unittest.TestCase):
             self.assertIsNone(result["error"], result)
             self.assertEqual(model.call_count, 2)
             self.assertEqual(len(result["output_object"]["reports"]), 2)
+            self.assertEqual({r["status"] for r in result["output_object"]["reports"]}, {"success"})
+            self.assertTrue(all(r["result"]["evidence_authority"] == "child_evidence_floor" for r in result["output_object"]["reports"]))
 
     def test_question_runtime_text_to_applied_skill_and_mock_trial(self):
         from app.services import general_task_service as runtime

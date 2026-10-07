@@ -195,6 +195,7 @@ def read_definitions(*, settings, role, access_profile, conn=None):
         name = legacy['type']
         spec = NODE_SPECS[name]
         identity = 'workflow.' + name
+        from app.services.general_workflow_v2_registry import AUTHORABLE_NODE_TYPES
         node_reason = workflow_reason or ('runtime_handler_unavailable' if not callable(NODE_EXECUTORS.get(name)) else None)
         boundary = ('返回宿主检索交付的来源；命中、结构和展示不证明临床正确。' if name in ('knowledge_retrieval', 'grounded_structure_extract') else
                     '保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。')
@@ -204,7 +205,7 @@ def read_definitions(*, settings, role, access_profile, conn=None):
             (spec.user_description, *NODE_TEXT[name]), boundary,
             _binding(identity + ':v' + str(spec.node_version), reason=node_reason, prerequisites=required,
                      runtime_mode='general_workflow_v2', protocol='general_workflow_v2', node_type=name,
-                     effect=spec.side_effect, required_context=required, selectable_as=['workflow_v2.nodes'],
+                     effect=spec.side_effect, required_context=required, selectable_as=['workflow_v2.nodes'] if name in AUTHORABLE_NODE_TYPES else [],
                      inputs={'ports': legacy['input_ports']}, parameters=legacy['config_schema'], outputs=legacy['output_schema'],
                      budgets=legacy['limits'], gate_refs=['guarantee.knowledge_receipt'] if name in ('llm', 'knowledge_retrieval') else [], evidence_boundary=boundary),
             'nodes', legacy, version=spec.node_version))
@@ -215,7 +216,7 @@ def read_definitions(*, settings, role, access_profile, conn=None):
         ('上传表格、确认列对应后逐张处方初评。', '管理员或开发人员试用60张以内处方表时。',
          '未完成真实验收；不能跳过结构核对或当药师终审。', '按药名和诊断备指南，每处方一次无工具判断并保存。'), boundary,
         _binding(identity + ':v1:ppi', reason=workflow_reason, runtime_mode='general_workflow_v2',
-                 protocol='general_workflow_v2', profile=PROFILE, selectable_as=['template'],
+                 protocol='general_workflow_v2', profile=PROFILE, selectable_as=[],
                  prerequisites=['confirmed_table_mapping', 'readable_knowledge_scope', 'qualified_27b_route'],
                  inputs={'file': 'file', 'mapping': 'text'}, outputs={'reports': 'list<object>'},
                  budgets={'max_items': MAX_ITEMS, 'max_concurrency': 1, 'max_node_executions': 500},

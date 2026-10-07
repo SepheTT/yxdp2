@@ -141,7 +141,7 @@ class BatchSummaryContracts(unittest.TestCase):
         rows = [project_item(item(), {'run_id': 'c', 'status': 'success'}, report(), record_label=' =1+1'),
                 project_item({**item('pending'), 'item_index': 1}, None, None)]
         book = load_workbook(BytesIO(workbook_bytes({'items': rows, 'counts': {'total': 2, 'not_run': 1}, 'status': 'running', 'unfinished': True})))
-        self.assertEqual(book.sheetnames, ['逐份汇总', '总体计数'])
+        self.assertEqual(book.sheetnames, ['逐份汇总', '总体计数', '未完成范围', '工具与引用'])
         sheet = book['逐份汇总']
         self.assertEqual(sheet.max_row, 3)
         self.assertEqual(sheet['B2'].value, "' =1+1")

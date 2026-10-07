@@ -40,7 +40,7 @@ void(async()=>{
   await waitFor(()=>assert.match(summary.container.textContent || '',/依据未核实/));
   assert.match(summary.container.textContent || '',/差额/);
   assert.match(summary.container.textContent || '',/原表第 2 行 · 价格/);
-  assert.match(summary.container.textContent || '',/通用标准 第4页 · source-one/);
+  assert.match(summary.container.textContent || '',/资料原文 · 通用标准 第4页/);
   assert.equal(summary.container.querySelector('blockquote p:nth-child(2)')?.textContent,'1');
   assert.ok(summary.getByText('展开依据（2）'));
   assert.match(summary.container.textContent || '',/资料原文/);
