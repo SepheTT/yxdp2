@@ -129,7 +129,8 @@ def mark_completion(table, floor, *, reason=None, reading_progress=()):
     labels = {'output_truncated': '输出被截断', 'invalid_json': '输出JSON不合法',
               'invalid_table': '表格格式不合法', 'invalid_row': '部分行格式不合法',
               'row_limit': '行数上限耗尽', 'unread_source': '资料未读完',
-              'no_rows': '未交付可解析行', 'protocol_error': '输出工具参数不合法'}
+              'no_rows': '未交付可解析行', 'protocol_error': '输出工具参数不合法',
+              'tool_call_repeated': '工具调用重复', 'execution_interrupted': '执行中断'}
     notice = (f"未完成：{labels.get(reason, '预算耗尽（' + str(reason) + '）')}，"
               f"已整理到第{len(table['rows'])}行" + (f"，最后已核对依据在第{page}页" if page is not None else '')
               + '；需人工继续整理。') if reason else ''
@@ -148,6 +149,7 @@ class TableRowAccumulator:
         self.registry, self.run_id = registry, run_id
         self.table = None
         self.pending_rejection = False
+        self.saved_batches = {}
         self.submitted_refs = set()
         self.sent_hashes = set()
         self.active_read_refs = set()
@@ -245,30 +247,86 @@ class TableRowAccumulator:
             self.reminder = None
 
     def append(self, args):
+        count = len(self.table['rows']) if self.table else 0
+        expected = self.table['columns'] if self.table else None
+
+        def receipt(ok, *, issues=(), **extra):
+            saved = len(self.table['rows']) if self.table else 0
+            return dict(ok=ok, saved_rows=saved, next_start_row=saved,
+                expected_columns=expected, issues=list(issues),
+                notice=f'已保存 {saved} 行，下一批 start_row 应为 {saved}。' +
+                    ('已保存，无需重复；请继续读取或提交下一批。' if extra.get('already_saved') else '') +
+                    ('本批未保存，请按 issues 修正后重试。' if not ok else ''), **extra)
+
+        issues = []
         try:
-            columns, rows = _validate_shape(args)
-            count = len(self.table['rows']) if self.table else 0
-            start = args.get('start_row')
-            if type(start) is not int or start != count:
-                raise ValueError('start_row_mismatch')
-            if not rows or len(rows) > 100 or count + len(rows) > 10000:
-                raise ValueError('batch_row_limit')
-            if self.table and columns != self.table['columns']:
+            if not isinstance(args, dict):
+                raise ValueError('structured_table_invalid')
+            columns, rows = args.get('columns'), args.get('rows')
+            _validate_shape(dict(columns=columns, rows=[]))
+            if expected is not None and columns != expected:
+                issues.append(dict(field='columns', fix=f'保持已保存栏目及顺序：{expected}。'))
                 raise ValueError('columns_mismatch')
+            if not isinstance(rows, list) or not rows or len(rows) > 100:
+                issues.append(dict(field='rows', fix='每批提交1至100行；建议1至10行。'))
+                raise ValueError('batch_row_limit')
+            for i, row in enumerate(rows):
+                location = dict(row_index=(args['start_row'] + i if type(args.get('start_row')) is int else i),
+                    batch_row_index=i)
+                if not isinstance(row, dict) or not isinstance(row.get('cells'), dict):
+                    issues.append(dict(**location, field='cells', fix='每行提供cells对象，键必须与columns一致。'))
+                    continue
+                missing, extra = sorted(set(columns)-set(row['cells'])), sorted(set(row['cells'])-set(columns))
+                if missing or extra:
+                    issues.append(dict(**location, field='cells', missing_fields=missing, extra_fields=extra,
+                        fix=f'补齐缺少栏目{missing}，删除额外栏目{extra}；cells键必须与columns一致。'))
+                for field, value in row['cells'].items():
+                    if not isinstance(value, (str, int, float, type(None))) or isinstance(value, bool):
+                        issues.append(dict(**location, field='cells.'+str(field),
+                            fix='单元格改为文字、数字或null；依据数组放在每行basis中。'))
+            if issues:
+                raise ValueError('structured_table_row_invalid')
+            start = args.get('start_row')
+            digest = hashlib.sha256(json.dumps(dict(columns=columns, rows=rows),
+                ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+            if type(start) is int and (start, digest) in self.saved_batches:
+                self.pending_rejection = False
+                original = self.saved_batches[start, digest]
+                return receipt(True, already_saved=True, **original)
+            if type(start) is not int or start != count:
+                issues.append(dict(field='start_row', received=start,
+                    fix=f'start_row改为{count}，只提交尚未保存的行；已保存的原批次按原start_row重试可幂等确认。'))
+                raise ValueError('start_row_mismatch')
+            if count + len(rows) > 10000:
+                issues.append(dict(field='rows', fix=f'最多保存10000行，目前还可保存{10000-count}行。'))
+                raise ValueError('batch_row_limit')
             table, floor = qualify_table(args, registry=self.registry, run_id=self.run_id)
         except (ValueError, TypeError, AttributeError) as exc:
             self.pending_rejection = True
-            return dict(ok=False, error=str(exc), saved_rows=len(self.table['rows']) if self.table else 0)
+            if not issues:
+                issues.append(dict(field='columns', fix='columns提供1至100个不重复的非空文字栏目，每个不超过120字。'))
+            return receipt(False, error=str(exc), issues=issues)
         self.pending_rejection = False
         if self.table is None:
             self.table = dict(columns=columns, rows=[])
+            expected = columns
         self.table['rows'].extend(table['rows'])
         self.submitted_refs.update(b['source_ref'] for row in table['rows'] for b in row['basis'])
-        for finding in floor['findings']:
+        for i, finding in enumerate(floor['findings']):
             finding['conclusion'] = f"第{len(self.floor['findings'])+1}行"
             self.floor['findings'].append(finding)
+            if finding['gap_reasons']:
+                issues.append(dict(row_index=count+i, batch_row_index=i, field='basis',
+                    reasons=finding['gap_reasons'],
+                    fix='本行已保存为需人工，不要重发；后续行的basis须为数组，source_ref复制本次工具实际返回编号，'
+                        'quote逐字复制同一编号已交付原文，page_no/document_id/document_name须与该来源一致。'
+                        '已有行需人工核实，不会因后续读取而自动升级。'))
+                issues.extend(dict(row_index=count+i, batch_row_index=i, field=claim['field'],
+                    fix='本行已保存为需人工；'+claim['fix']) for claim in finding['rejected_citations'] if 'field' in claim)
         self.floor['needs_manual'] |= floor['needs_manual']
-        return dict(ok=True, saved_rows=len(self.table['rows']), needs_manual=floor['needs_manual'])
+        original = dict(needs_manual=floor['needs_manual'], issues=issues)
+        self.saved_batches[start, digest] = original
+        return receipt(True, already_saved=False, **original)
 
     def finish(self, output, *, reason=None, reading_progress=()):
         if self.pending_rejection:
@@ -303,14 +361,23 @@ def qualify_table(output, *, registry=None, sources=None, run_id=''):
     for row in rows:
         accepted, rejected = [], []
         claims = row.get('basis')
-        for claim in claims if isinstance(claims, list) else []:
+        for claim_index, claim in enumerate(claims if isinstance(claims, list) else []):
             source = by_ref.get(str(claim.get('source_ref') or '')) if isinstance(claim, dict) else None
             quote = claim.get('quote') if isinstance(claim, dict) else None
-            if (not source or not isinstance(quote, str) or not quote.strip()
-                    or not _quote_supported(quote, source['excerpt'])
-                    or ('page_no' in claim and claim['page_no'] != source['page_no'])
-                    or any(claim[k] != source.get(k) for k in ('document_id', 'document_name') if k in claim)):
-                rejected.append({'reason': 'citation_rejected'})
+            invalid_field = None
+            if not source:
+                invalid_field, fix = 'source_ref', '复制本次工具实际交付的source_ref，不能自造编号；需要原文先重新读取。'
+            elif not isinstance(quote, str) or not quote.strip() or not _quote_supported(quote, source['excerpt']):
+                invalid_field, fix = 'quote', '逐字复制同一source_ref实际交付的原文；不能改写或引用未交付后文。'
+            elif 'page_no' in claim and claim['page_no'] != source['page_no']:
+                invalid_field, fix = 'page_no', f"页码须为该来源实际页码{source['page_no']}。"
+            else:
+                for key in ('document_id', 'document_name'):
+                    if key in claim and claim[key] != source.get(key):
+                        invalid_field, fix = key, f'复制该来源实际返回的{key}，不要改成其他文档。'
+                        break
+            if invalid_field:
+                rejected.append(dict(reason='citation_rejected', field=f'basis[{claim_index}].{invalid_field}', fix=fix))
             else:
                 accepted.append(dict(kind='kb', source_ref=source['source_ref'], document_id=source['document_id'],
                     document_name=source['document_name'], page_no=source['page_no'], quote=quote))

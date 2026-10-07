@@ -5,7 +5,7 @@ NAME = 'append_table_rows'
 SCHEMA = dict(type='function', function=dict(name=NAME,
     description='每读一节立即保存该节整理行，再读下一节；已提交行由平台保存。每批建议1至10行，长原文减少行数。宿主累计导出Excel。依据不足的行标为需人工。',
     parameters=dict(type='object', required=['start_row', 'columns', 'rows'], additionalProperties=False,
-        properties=dict(start_row=dict(type='integer', minimum=0, description='宿主已保存行数；按上次saved_rows继续，禁止重发'),
+        properties=dict(start_row=dict(type='integer', minimum=0, description='宿主已保存行数；按上次next_start_row（saved_rows）继续；原批次重试返回already_saved，无需重复'),
             columns=dict(type='array', minItems=1, maxItems=100, items=dict(type='string')),
             rows=dict(type='array', minItems=1, maxItems=100, items=dict(type='object', required=['cells', 'basis'],
                 properties=dict(cells=dict(type='object'), basis=dict(type='array', items=dict(type='object',
