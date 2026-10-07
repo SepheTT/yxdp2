@@ -4,7 +4,7 @@ import json
 from copy import deepcopy
 
 from app.services.evidence_floor_service import delivered_sources, REASONS
-from app.services.table_finding_evidence import _quote_supported
+from app.services.table_finding_evidence import delivered_quote_basis
 
 
 TABLE_BASIS_PROMPT = (
@@ -12,11 +12,13 @@ TABLE_BASIS_PROMPT = (
     "执行顺序：读一节→立即用append_table_rows提交这一节整理出的行→再读下一节。"
     "每批建议1至10行（长原文减少行数），一节超过一批时先分批提交完再续读。已提交的行会被平台保存；"
     "不要等读完整本再输出整张表。提交后的原文历史会压缩为定位回执，不能据回执猜测原文；需复用原文时重新读取。columns固定，start_row为宿主已保存行数（从0开始）；"
+    "连续读取两次后宿主暂停续读，必须先提交新行；若已读范围没有相关条目，提交rows=[]及no_entries_reason说明原因，不得编造行。"
     '最后只输出{"complete":true}，不得重发已保存的行。宿主累积并导出Excel。\n'
     '每批参数：{"start_row":0,"columns":["药品","内容"],"rows":[{"cells":{"药品":"名称","内容":"整理内容"},'
     '"basis":[{"source_ref":"复制工具实际返回的source_ref","quote":"逐字复制该条content中的原文","page_no":1}]}]}。\n'
     "每行的basis与cells并列，不能放进单元格。basis必须是数组，每条至少含source_ref和quote；"
     "source_ref原样复制search_skill_kb/read_skill_kb_section实际返回编号，quote逐字取自同一编号已交付原文。"
+    "同次读取、同页连续单元的逐字原文可合并，source_ref使用原文起始单元编号，不能跳过中间原文。"
     "只写《文件》第N页不能替代basis；无原文依据的行仍需人工。禁止编造引用、页码、剂量或未交付的后文。\n"
     "全书整理必须从document_name + page_no=1开始，按continuation续读到空；检索定位不代表读完整本。"
     "reading_progress只说明已交付范围，不证明条目提取穷尽；预算不足明确标注未读范围。"
@@ -87,7 +89,7 @@ def _recover_rows(output):
 
 
 def qualify_table_submission(output, *, registry=None, sources=None, run_id='', reason=None,
-                             reading_progress=()):
+                             reading_progress=(), read_windows=()):
     """Recover whole rows; output-format failures are reviewable partial results."""
     try:
         value = json.loads(output) if isinstance(output, str) else deepcopy(output)
@@ -114,7 +116,7 @@ def qualify_table_submission(output, *, registry=None, sources=None, run_id='', 
     if len(rows) > 10000:
         reason = reason or 'row_limit'
     table, floor = qualify_table(dict(columns=columns, rows=valid), registry=registry,
-        sources=sources, run_id=run_id)
+        sources=sources, run_id=run_id, read_windows=read_windows)
     return mark_completion(table, floor, reason=reason, reading_progress=reading_progress)
 
 
@@ -154,6 +156,7 @@ class TableRowAccumulator:
         self.sent_hashes = set()
         self.active_read_refs = set()
         self.reads_since_submit = 0
+        self.read_windows = []
         self.reminder = None
         self.floor = dict(schema_version='evidence_floor/v1', findings=[], needs_manual=False)
 
@@ -178,8 +181,32 @@ class TableRowAccumulator:
         if name in ('read_skill_kb_section', 'search_skill_kb') and payload.get('results'):
             self.reads_since_submit += 1
             self.active_read_refs = {r.get('source_ref') for r in payload['results'] if isinstance(r, dict)}
-        elif name == 'append_table_rows':
+            if name == 'read_skill_kb_section':
+                # Copy the actual receipt before prompt compaction. An unknown
+                # unit is an adjacency barrier, not permission to skip it.
+                by_ref = {s['source_ref']: s for s in delivered_sources(self.registry)}
+                window = []
+                for hit in payload['results']:
+                    source = by_ref.get(hit.get('source_ref')) if isinstance(hit, dict) else None
+                    if (source and hit.get('page_no') == source['page_no']
+                            and hit.get('doc_title') == source['document_name']
+                            and isinstance(hit.get('content'), str) and hit['content']):
+                        window.append({**source, 'excerpt': hit['content']})
+                    else:
+                        if window:
+                            self.read_windows.append(window)
+                        window = []
+                if window:
+                    self.read_windows.append(window)
+        elif name == 'append_table_rows' and payload.get('read_batch_closed'):
             self.reads_since_submit = 0
+
+    def before_read(self, name, args):
+        if name in ('read_skill_kb_section', 'search_skill_kb') and self.reads_since_submit >= 2:
+            return dict(ok=False, error='table_submit_required', reads_since_submit=self.reads_since_submit,
+                saved_rows=len(self.table['rows']) if self.table else 0,
+                notice='续读已暂停，原continuation仍有效。先用append_table_rows保存新行；'
+                    '若已读范围没有相关条目，提交rows=[]与no_entries_reason说明原因，禁止编造行。')
 
     def compact_history(self, messages, tools, kwargs, force=False):
         from app.services.material_blocks.run_budget import estimate_tokens
@@ -241,7 +268,7 @@ class TableRowAccumulator:
                 + ('输入预算已达到65%，' if pressure else '')
                 + '请先用append_table_rows提交已读资料中整理出的行，再读下一节；'
                 '已提交的行会被平台保存。每行仍须实际交付的source_ref与逐字原文，'
-                '没有相关条目可继续读取，禁止为了提交而编造行。')
+                '连续两次读取后续读暂停；没有相关条目须提交rows=[]与no_entries_reason，禁止为了提交而编造行。')
         elif self.reminder is not None:
             messages[:] = [m for m in messages if m is not self.reminder]
             self.reminder = None
@@ -267,6 +294,14 @@ class TableRowAccumulator:
             if expected is not None and columns != expected:
                 issues.append(dict(field='columns', fix=f'保持已保存栏目及顺序：{expected}。'))
                 raise ValueError('columns_mismatch')
+            if rows == [] and type(args.get('start_row')) is int and args['start_row'] == count:
+                no_entries = args.get('no_entries_reason')
+                if (self.reads_since_submit and isinstance(no_entries, str)
+                        and no_entries.strip() and len(no_entries) <= 1000):
+                    if hasattr(self, 'steps'):
+                        self.steps.append(dict(tool='table_read_no_entries', reads=self.reads_since_submit,
+                            source_refs=sorted(self.active_read_refs - {None}), reason=no_entries))
+                    return receipt(True, read_batch_closed=True, no_entries_reason=no_entries)
             if not isinstance(rows, list) or not rows or len(rows) > 100:
                 issues.append(dict(field='rows', fix='每批提交1至100行；建议1至10行。'))
                 raise ValueError('batch_row_limit')
@@ -300,7 +335,8 @@ class TableRowAccumulator:
             if count + len(rows) > 10000:
                 issues.append(dict(field='rows', fix=f'最多保存10000行，目前还可保存{10000-count}行。'))
                 raise ValueError('batch_row_limit')
-            table, floor = qualify_table(args, registry=self.registry, run_id=self.run_id)
+            table, floor = qualify_table(args, registry=self.registry, run_id=self.run_id,
+                                        read_windows=self.read_windows)
         except (ValueError, TypeError, AttributeError) as exc:
             self.pending_rejection = True
             if not issues:
@@ -326,14 +362,14 @@ class TableRowAccumulator:
         self.floor['needs_manual'] |= floor['needs_manual']
         original = dict(needs_manual=floor['needs_manual'], issues=issues)
         self.saved_batches[start, digest] = original
-        return receipt(True, already_saved=False, **original)
+        return receipt(True, already_saved=False, read_batch_closed=True, **original)
 
     def finish(self, output, *, reason=None, reading_progress=()):
         if self.pending_rejection:
             reason = reason or 'invalid_row'
         if self.table is None:
             return qualify_table_submission(output, registry=self.registry, run_id=self.run_id,
-                reason=reason, reading_progress=reading_progress)
+                reason=reason, reading_progress=reading_progress, read_windows=self.read_windows)
         try:
             ack = json.loads(output)
         except (ValueError, TypeError):
@@ -352,7 +388,7 @@ def table_contract(version):
     return contract.get('kind') == 'json' and contract.get('export_formats') == ['xlsx']
 
 
-def qualify_table(output, *, registry=None, sources=None, run_id=''):
+def qualify_table(output, *, registry=None, sources=None, run_id='', read_windows=()):
     value = json.loads(output) if isinstance(output, str) else deepcopy(output)
     columns, rows = _validate_shape(value)
     served = delivered_sources(registry) if sources is None else sources
@@ -365,9 +401,11 @@ def qualify_table(output, *, registry=None, sources=None, run_id=''):
             source = by_ref.get(str(claim.get('source_ref') or '')) if isinstance(claim, dict) else None
             quote = claim.get('quote') if isinstance(claim, dict) else None
             invalid_field = None
+            matched = []
             if not source:
                 invalid_field, fix = 'source_ref', '复制本次工具实际交付的source_ref，不能自造编号；需要原文先重新读取。'
-            elif not isinstance(quote, str) or not quote.strip() or not _quote_supported(quote, source['excerpt']):
+            elif not isinstance(quote, str) or not quote.strip() or not (
+                    matched := delivered_quote_basis(quote, source, read_windows)):
                 invalid_field, fix = 'quote', '逐字复制同一source_ref实际交付的原文；不能改写或引用未交付后文。'
             elif 'page_no' in claim and claim['page_no'] != source['page_no']:
                 invalid_field, fix = 'page_no', f"页码须为该来源实际页码{source['page_no']}。"
@@ -379,12 +417,13 @@ def qualify_table(output, *, registry=None, sources=None, run_id=''):
             if invalid_field:
                 rejected.append(dict(reason='citation_rejected', field=f'basis[{claim_index}].{invalid_field}', fix=fix))
             else:
-                accepted.append(dict(kind='kb', source_ref=source['source_ref'], document_id=source['document_id'],
-                    document_name=source['document_name'], page_no=source['page_no'], quote=quote))
+                accepted.extend(dict(kind='kb', source_ref=s['source_ref'], document_id=s['document_id'],
+                    document_name=s['document_name'], page_no=s['page_no'], quote=q) for s, q in matched)
         # Locators in individual cells are also claims; a valid row ref cannot
         # excuse a fabricated page embedded in one of its requested columns.
         from app.services.table_finding_evidence import child_basis
-        _, cell_rejected = child_basis('\n'.join(str(v or '') for v in row['cells'].values()), served, run_id)
+        _, cell_rejected = child_basis('\n'.join(str(v or '') for v in row['cells'].values()), served, run_id,
+                                      read_windows=read_windows)
         rejected.extend(cell_rejected)
         gaps = (['citation_rejected'] if rejected else []) + ([] if accepted else ['basis_missing'])
         finding = dict(conclusion=f'第{len(safe_rows)+1}行', reason='资料整理行', verdict='需人工' if gaps else '已核对依据',

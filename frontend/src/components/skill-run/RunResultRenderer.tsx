@@ -21,6 +21,7 @@ import { PatientRecordReport, type PatientRecordReportValue } from "./PatientRec
 import { UserTableReviewSummary } from './UserTableReviewSummary';
 import { TableReviewSummary } from './TableReviewSummary';
 import { BatchCheckSummary } from './BatchCheckSummary';
+import { RunArtifactDownload } from './RunArtifactDownload';
 
 function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
@@ -127,6 +128,7 @@ export function RunResultRenderer({ detail }: { detail: SkillRunDetail }) {
                   <div className="truncate text-sm font-medium">{displayName(artifact, index)}</div>
                   <div className="text-xs text-muted-foreground">运行产物</div>
                 </div>
+                <RunArtifactDownload runId={detail.run_id} artifact={artifact} />
               </div>
             ))}
           </div>
