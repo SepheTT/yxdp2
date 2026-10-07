@@ -167,6 +167,52 @@ def freeze_document(conn, *, run_id, user_id, skill_id, is_admin=False):
     return objects
 
 
+def declared_columns(version):
+    """Copy an explicit column list; legacy versions retain the confirmed brief."""
+    import re
+    meta = loads_json((version or {}).get('authoring_meta_json'), {})
+    columns = meta.get('document_batch_intent', {}).get('columns')
+    if columns is None:
+        text = (meta.get('brief') or {}).get('raw_text', '')
+        matches = re.findall(r'[：:]([^。；;\n]+)', text)
+        lists = [[v.strip() for v in value.split('、')] for value in matches if '、' in value]
+        columns = lists[0] if len(lists) == 1 else None
+    if (not isinstance(columns, list) or not 1 <= len(columns) <= 100
+            or any(not isinstance(c, str) or not c.strip() or len(c) > 120 for c in columns)
+            or len(set(columns)) != len(columns)):
+        raise ValueError('document_section_columns_required：请在需求中明确列出固定栏目（栏目：甲、乙）。')
+    return deepcopy(columns)
+
+
+def frozen_columns(conn, run_id):
+    row = fetch_one(conn, 'SELECT p.inputs_json FROM general_runs c JOIN general_runs p ON p.run_id=c.parent_run_id WHERE c.run_id=%s', (run_id,))
+    marker = loads_json((row or {}).get('inputs_json'), {}).get('_document_sections') or {}
+    columns = marker.get('columns')
+    if not columns:
+        raise SectionIdentityError('document_section_columns_not_frozen')
+    return deepcopy(columns)
+
+
+def estimate_work(objects):
+    chars = sum(p['end']-p['start'] for o in objects for p in o['primary'])
+    units = sum(len(o['primary']) for o in objects)
+    # Character-volume planning includes per-unit receipt metadata, not provider billing.
+    return dict(section_count=len(objects), calls_min=2*len(objects), calls_max=4*len(objects),
+        primary_chars=chars, estimated_input_tokens_min=2*(chars+180*units+1200*len(objects)),
+        estimated_input_tokens_max=4*(chars+240*units+2400*len(objects)),
+        monetary_cost=None, notice='预计每段2至4次调用；token为字符量粗估，未配置单价，金额未知。可随时取消。')
+
+
+def section_outcome(table):
+    completion = table.get('completion') or {}
+    state = completion.get('status')
+    if state in ('complete', 'no_entries_declared'):
+        return 'success', None, None
+    reason = completion.get('reason') or 'incomplete_submission'
+    return ('pending' if table.get('rows') else 'failed',
+        'document_section_' + reason, '本段未完成（' + reason + '）；已保存行保留，可继续整理。')
+
+
 def prepare(ctx):
     from app.services import workflow_v2_iteration_store as store
     from app.services.workflow_item_dispatch import remaining_budget
@@ -174,16 +220,23 @@ def prepare(ctx):
     with ctx.conn_factory() as conn:
         objects=freeze_document(conn,run_id=ctx.parent_run_id,user_id=ctx.user_id,
                                 skill_id=ctx.parent_skill_id,is_admin=ctx.is_admin)
+        child_ref=ctx.manifest['skills']['organize']
+        child=fetch_one(conn,'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(child_ref['skill_version_id'],))
+        try:
+            columns=declared_columns(child)
+        except ValueError as exc:
+            raise NodeFailure('document_section_columns_required','请在已确认需求中明确固定栏目：栏目：甲、乙；不得由模型自创栏目。') from exc
+        estimate=estimate_work(objects)
         original=fetch_one(conn,'SELECT inputs_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
         inputs=loads_json(original['inputs_json'],{})
         marker=dict(kind=PROFILE,inputs=ctx.workflow_inputs,material_hash=digest(objects),
-                    skills=ctx.manifest['skills'],started_at=utc_now_iso(),budget_seconds=len(objects)*480+600)
+                    skills=ctx.manifest['skills'],columns=columns,estimate=estimate,started_at=utc_now_iso(),budget_seconds=len(objects)*480+600)
         prior=store.items(conn,ctx.parent_run_id)
         if prior:
             old=inputs.get('_document_sections') or {}
-            if old.get('material_hash')!=marker['material_hash'] or old.get('skills')!=marker['skills']:
+            if old.get('material_hash')!=marker['material_hash'] or old.get('skills')!=marker['skills'] or old.get('columns',columns)!=columns:
                 raise NodeFailure('document_section_identity_drift')
-            marker=old
+            marker={**old,'columns':columns,'estimate':estimate}
             for row in prior:
                 child=loads_json(row.get('result_json'),{}).get('child_run') or {}
                 live=fetch_one(conn,'SELECT status FROM general_runs WHERE run_id=%s',(child['run_id'],)) if child.get('run_id') else None
@@ -194,7 +247,7 @@ def prepare(ctx):
         execute(conn,'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',(dumps_json({**inputs,'_document_sections':marker}),ctx.parent_run_id))
         conn.commit()
     ctx.deadline=time.monotonic()+remaining_budget(marker['budget_seconds'],marker['started_at'])
-    return NodeResult(outputs={'items':RuntimeValue([dict(object=o,notes=str(ctx.workflow_inputs.get('notes') or '')+'\n当前段：'+dumps_json(dict(item_key=o['item_key'],pages=o['pages'],section_path=o['section_path']))) for o in objects])},trace={'item_count':len(objects)})
+    return NodeResult(outputs={'items':RuntimeValue([dict(object=o,notes=str(ctx.workflow_inputs.get('notes') or '')+'\n当前段：'+dumps_json(dict(item_key=o['item_key'],pages=o['pages'],section_path=o['section_path']))) for o in objects])},trace={'item_count':len(objects),'work_estimate':estimate})
 
 
 
@@ -254,6 +307,8 @@ def capture_child(ctx, conn, child_run_id, frozen):
         raise NodeFailure('workflow_skill_source_invalid')
     adopted=adopt_child_result(result,run_id=child_run_id,version_id=frozen['skill_version_id'])
     table=adopted['output_object']
+    if isinstance(table,dict) and table.get('columns')!=frozen_columns(conn,child_run_id):
+        raise NodeFailure('document_section_columns_mismatch','子运行栏目与包装冻结栏目不符')
     if not isinstance(table,dict) or table.get('section',{}).get('item_key')!=item['item_key']:
         raise NodeFailure('workflow_skill_source_invalid')
     cost=fetch_one(conn,'''SELECT COUNT(DISTINCT logical_call_id) AS logical_calls,COUNT(*) AS http_attempts,
@@ -265,9 +320,9 @@ def capture_child(ctx, conn, child_run_id, frozen):
                 evidence_floor=deepcopy(adopted['trace']['evidence_floor']))
 
 
-def merge_results(objects, values):
+def merge_results(objects, values, *, frozen_columns=None):
     rows, sections, findings, seen = [], [], [], {}
-    columns=None
+    columns=deepcopy(frozen_columns)
     by_index={v['item_index']:v for v in values}
     for i,item in enumerate(objects):
         value=by_index.get(i,{})
@@ -317,9 +372,12 @@ def merge_results(objects, values):
 def merge(ctx):
     from app.services import workflow_v2_iteration_store as store
     from app.services.general_workflow_v2_executors import NodeResult, RuntimeValue
-    with ctx.conn_factory() as conn: ledger=store.items(conn,ctx.parent_run_id)
+    with ctx.conn_factory() as conn:
+        ledger=store.items(conn,ctx.parent_run_id)
+        parent=fetch_one(conn,'SELECT inputs_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
+        columns=loads_json(parent['inputs_json'],{}).get('_document_sections',{}).get('columns')
     values=[{**loads_json(r['result_json'],{}),'item_index':r['item_index'],'status':r['status'],'attempt':r['attempt'],'safe_reason':r['safe_reason']} for r in ledger]
-    table=merge_results([loads_json(r['frozen_input_json'],{}) for r in ledger],values)
+    table=merge_results([loads_json(r['frozen_input_json'],{}) for r in ledger],values,frozen_columns=columns)
     ctx.document_section_floor=table['evidence_floor']
     from tempfile import TemporaryDirectory
     from pathlib import Path
@@ -347,8 +405,9 @@ def finish_section(table, floor, *, item, sources, reading_progress, reason=None
     if item['gaps']: reason=reason or 'structure_gap'
     if any(p.get('reason')=='boundary_pending' for p in reading_progress): reason=reason or 'boundary_pending'
     no_entries=not table['rows']
+    checked = checked_ranges == item['primary'] or checked_ranges == [dict(range_index=i) for i in range(len(item['primary']))]
     if no_entries and (not isinstance(no_entries_reason,str) or not no_entries_reason.strip()
-        or checked_ranges!=item['primary']): reason=reason or 'no_entries_declaration_missing'
+        or not checked): reason=reason or 'no_entries_declaration_missing'
     by_ref={s['source_ref']:s for s in sources}
     for row,finding in zip(table['rows'],floor['findings']):
         spans=[]
@@ -382,7 +441,7 @@ def finish_section(table, floor, *, item, sources, reading_progress, reason=None
             delivery_window=s.get('delivery_window')) for s in sources if not any(
                 s.get('chunk_id')==p['chunk_id'] and p['start'] <= (s.get('delivery_window') or [0])[0] < p['end'] for p in item['primary'])])
     pages=[b['page_no'] for r in table['rows'] for b in r['basis'] if isinstance(b.get('page_no'),int)]
-    table['completion']=dict(status='partial' if reason else 'no_entries_declared' if no_entries else 'complete',
+    table['completion']=dict(status=('partial' if table['rows'] else 'failed') if reason else 'no_entries_declared' if no_entries else 'complete',
         reason=reason,row_count=len(table['rows']),last_basis_page_no=max(pages,default=None),
         notice='未完成：'+str(reason) if reason else '无条目（模型声明）；须原文对照。' if no_entries else '')
     floor['needs_manual'] = bool(reason) or any(r['status']=='需人工' for r in table['rows'])

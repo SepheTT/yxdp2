@@ -219,6 +219,9 @@ def _cancel_saved_version_preview_run(
     )
     conn.commit()
     if requested:
+        from app.services.general_run_lifecycle_service import request_cancel_cascade
+        request_cancel_cascade(conn, run_id, reason='user_stop', force_close=False)
+        conn.commit()
         append_general_run_event(
             conn,
             run_id,

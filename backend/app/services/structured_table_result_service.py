@@ -150,6 +150,7 @@ class TableRowAccumulator:
     """Run-local result storage, with row evidence checked when submitted."""
     def __init__(self, *, registry=None, run_id='', item_contract=None):
         self.registry, self.run_id = registry, run_id
+        self.expected_columns = None
         self.section_item = None
         self.section_no_entries = None
         self.section_checked = None
@@ -233,6 +234,8 @@ class TableRowAccumulator:
         if self.section_item is not None:
             # A frozen section object is already bounded; the read gate only
             # protects open-ended whole-document and per-item loops (#760).
+            if self.section_sent_refs and name == 'read_skill_kb_section' and not args.get('source_chunk_id') and not args.get('supplemental') and not args.get('continuation'):
+                return dict(ok=False,error='section_already_delivered',notice='主范围已完整交付，请提交整理行；边界补读须supplemental=true或source_chunk_id。')
             return None
         if self.is_read(name) and self.reads_since_submit >= 2:
             return dict(ok=False, error='table_submit_required', reads_since_submit=self.reads_since_submit,
@@ -316,7 +319,7 @@ class TableRowAccumulator:
         if self.item_contract is not None:
             return self._append_items(args)
         count = len(self.table['rows']) if self.table else 0
-        expected = self.table['columns'] if self.table else None
+        expected = self.expected_columns or (self.table['columns'] if self.table else None)
         empty_paused = False
 
         def receipt(ok, *, issues=(), **extra):
@@ -437,6 +440,8 @@ class TableRowAccumulator:
             from app.services.document_section_organize import finish_section
             try: value=json.loads(output) if isinstance(output,str) else output
             except (ValueError,TypeError): value={};reason=reason or 'invalid_json'
+            if self.table is None and self.expected_columns:
+                self.table=dict(columns=deepcopy(self.expected_columns),rows=[])
             if self.table is None:
                 table,floor=qualify_table_submission(value,registry=self.registry,run_id=self.run_id,reason=reason,read_windows=self.read_windows)
             else:

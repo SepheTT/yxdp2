@@ -4005,14 +4005,13 @@ def run_tool_runtime_agent(
                 from app.services.structured_table_result_service import TableRowAccumulator
                 table_rows = TableRowAccumulator(run_id=run_id,item_contract=items_contract)
                 if section_version(version_meta):
-                    from app.services.document_section_organize import bound_item
+                    from app.services.document_section_organize import bound_item, frozen_columns
+                    table_rows.expected_columns=frozen_columns(host_conn,run_id)
                     table_rows.section_item=bound_item(host_conn,run_id)
                     if table_rows.section_item is None: raise ValueError('document_section_wrapper_required')
                 if items_contract is None:
                     table_rows.bind_budget(loop_budget, trace_steps)
                 dispatch_ctx.table_row_accumulator = table_rows
-                if table_rows.section_item is not None:
-                    system_prompt += '\n宿主冻结主范围（定位，不是依据）：'+json.dumps(table_rows.section_item,ensure_ascii=False)
             dispatch_ctx.external_write_test_mode = (
                 external_write_test_mode if external_write_test_mode in {"real", "sample"} else "real"
             )
@@ -4159,6 +4158,44 @@ def run_tool_runtime_agent(
                     messages.extend(record_input.messages())
                 else:
                     messages.append(record_input.message())
+            section_active = bool(table_rows is not None and table_rows.section_item is not None)
+            if section_active:
+                # A bounded section needs no generic sandbox/task/examples prompt.
+                item = table_rows.section_item
+                prompt = (system_prompt + '\n宿主已一次性交付本段主范围原文，无需再读取主范围。'
+                    '只整理本段；相邻补读仅用于理解边界。固定栏目及顺序：'
+                    + json.dumps(table_rows.expected_columns, ensure_ascii=False)
+                    + '。不得自创栏目。使用append_table_rows分批提交（建议1至10行），然后只输出{"complete":true}；'
+                    '也可直接输出columns/rows JSON。无条目必须提供no_entries_reason；checked_ranges为已检查全部主范围的[{range_index:编号}]数组。'
+                    '每行basis的source_ref及quote须复制本次实际交付原文。最多4次调用，未完成部分保留供继续。'
+                    + '\n本段编号：' + item['item_key'])
+                messages = [dict(role='system',content=prompt),dict(role='user',content=user_input)]
+                table_rows.registry = dispatch_ctx.knowledge_receipt_registry
+                dispatch_ctx.document_section_prefetch = True
+                try:
+                    payload = runtime_tool_set.dispatch('read_skill_kb_section', {}).payload
+                finally:
+                    dispatch_ctx.document_section_prefetch = False
+                if not payload.get('ok') or not payload.get('complete'):
+                    raise SectionIdentityError('document_section_prefetch_incomplete')
+                table_rows.returned('read_skill_kb_section',payload)
+                delivered = []
+                for hit in payload['results']:
+                    public = {k:v for k,v in hit.items() if k in ('doc_title','page_no','content','source_ref','delivered_start','delivered_end')}
+                    for index, window in enumerate(item['primary']):
+                        if window['chunk_id']==hit['source_chunk_id'] and window['start']==hit['delivered_start']:
+                            public['range_index']=index
+                            break
+                    delivered.append(public)
+                public_payload={**payload,'results':delivered}
+                messages.extend([dict(role='assistant',content=None,tool_calls=[dict(id='host-section',type='function',
+                    function=dict(name='read_skill_kb_section',arguments='{}'))]),
+                    dict(role='tool',tool_call_id='host-section',content=json.dumps(public_payload,ensure_ascii=False))])
+                trace_steps.append(dict(tool='document_section_prefetch',units=len(payload['results']),chars=payload['delivered_chars']))
+                tool_schemas = [t for t in tool_schemas if t['function']['name'] in ('append_table_rows','read_skill_kb_section')]
+                runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in ('append_table_rows','read_skill_kb_section')}
+                loop_budget.max_attempts = 5  # Existing budget reserves one; section has no extra final call.
+                llm_kwargs['max_tokens'] = max(int(llm_kwargs.get('max_tokens') or 0),8192)
             output_text = patient_report["output"] if patient_report else ""
             patient_medication_deliveries: list[dict[str, Any]] = []
             terminal_status = patient_report["status"] if patient_report else "success"
@@ -4445,7 +4482,7 @@ def run_tool_runtime_agent(
                 )
 
             table_execution_active = table_rows is not None
-            for round_idx in range(0 if patient_report_bound and not record_skill_loop else max_steps + 6):
+            for round_idx in range(0 if patient_report_bound and not record_skill_loop else 4 if section_active else max_steps + 6):
                 if _general_run_cancel_requested(host_conn, run_id):
                     return _cancelled_result()
                 if budget_shadow_enabled:
@@ -4565,7 +4602,7 @@ def run_tool_runtime_agent(
                             source_context=llm_source_context,
                             **effective_llm_kwargs,
                         )
-                        if record_skill_loop and loop_budget.attempts == before_attempts:
+                        if (record_skill_loop or section_active) and loop_budget.attempts == before_attempts:
                             loop_budget.reserve_attempt(loop_budget.payload(messages, round_tool_schemas, effective_llm_kwargs))
                         loop_budget.input_sent(messages)
                     # Reuse the same boundary for mocked/future callers that
@@ -4662,6 +4699,20 @@ def run_tool_runtime_agent(
                     return _cancelled_result()
                 tool_calls = response.get("tool_calls") or []
                 content = str(response.get("content") or "").strip()
+                if section_active and not tool_calls and str(response.get('finish_reason') or '').lower() != 'length':
+                    try: direct = json.loads(content)
+                    except (ValueError,TypeError): direct = None
+                    if isinstance(direct,dict) and 'rows' in direct:
+                        receipt = table_rows.append({**direct,'start_row':direct.get('start_row',0)})
+                        if receipt.get('ok'):
+                            content = json.dumps(dict(complete=True,no_entries_reason=direct.get('no_entries_reason'),checked_ranges=direct.get('checked_ranges')))
+                        else:
+                            messages.extend([dict(role='assistant',content=content),dict(role='user',content=json.dumps(receipt,ensure_ascii=False))])
+                            trace_steps.append(dict(tool='section_submission_repair',issues=receipt.get('issues'),error=receipt.get('error')))
+                            continue
+                    elif not (isinstance(direct,dict) and direct.get('complete') is True and table_rows.table is not None):
+                        messages.extend([dict(role='assistant',content=content),dict(role='user',content='请提交固定columns/rows，或保存行后输出{"complete":true}。无条目须rows=[]、no_entries_reason、checked_ranges。')])
+                        continue
                 if table_rows is not None and not tool_calls:
                     # Table output is qualified by the host, including whole
                     # rows before a length stop. Never route it to file recovery.
@@ -5554,9 +5605,11 @@ def run_tool_runtime_agent(
                             )
             else:
                 if not patient_report_bound or record_skill_loop:
-                    budget_stop_reason = "max_rounds"
+                    budget_stop_reason = "section_call_cap" if section_active else "max_rounds"
 
-            if budget_stop_reason and (not patient_report_bound or record_skill_loop):
+            if section_active and budget_stop_reason:
+                table_output_stop_reason = budget_stop_reason
+            if not section_active and budget_stop_reason and (not patient_report_bound or record_skill_loop):
                 def submit_closing_rows(args):
                     if _general_run_cancel_requested(host_conn, run_id):
                         raise HTTPException(409, 'PATIENT_RECORD_RUN_CANCELLED')
