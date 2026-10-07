@@ -67,7 +67,7 @@ class TestBuildSystemPrompt(unittest.TestCase):
             "clinical_intent": "Some clinical intent",
         }
         result = self._fn(version)
-        self.assertEqual(result, "Logic notes prompt")
+        self.assertEqual(result.split("\n\n【平台资料判断边界】", 1)[0], "Logic notes prompt")
 
     def test_empty_logic_notes_falls_through(self):
         version = {
@@ -75,7 +75,7 @@ class TestBuildSystemPrompt(unittest.TestCase):
             "clinical_intent": "Clinical intent used",
         }
         result = self._fn(version)
-        self.assertEqual(result, "Clinical intent used")
+        self.assertEqual(result.split("\n\n【平台资料判断边界】", 1)[0], "Clinical intent used")
 
     def test_none_logic_notes_falls_through(self):
         version = {
@@ -83,18 +83,18 @@ class TestBuildSystemPrompt(unittest.TestCase):
             "clinical_intent": "Intent here",
         }
         result = self._fn(version)
-        self.assertEqual(result, "Intent here")
+        self.assertEqual(result.split("\n\n【平台资料判断边界】", 1)[0], "Intent here")
 
     def test_fallback_to_default(self):
         result = self._fn({})
-        self.assertEqual(result, "You are a helpful assistant.")
+        self.assertEqual(result.split("\n\n【平台资料判断边界】", 1)[0], "You are a helpful assistant.")
 
     @patch("app.services.general_task_service._read_skill_md_safe")
     def test_skill_md_path_used_when_no_logic_notes(self, mock_read):
         mock_read.return_value = "Markdown content"
         version = {"skill_md_path": "/path/to/skill.md"}
         result = self._fn(version)
-        self.assertEqual(result, "Markdown content")
+        self.assertEqual(result.split("\n\n【平台资料判断边界】", 1)[0], "Markdown content")
         mock_read.assert_called_once_with("/path/to/skill.md")
 
 
@@ -889,7 +889,7 @@ class TestApiTestPromptDeepAgent(unittest.TestCase):
         self.assertIn("result.csv", resp.text)
 
         kwargs = mock_run.call_args.kwargs
-        self.assertEqual(kwargs["system_prompt"], "读取 /input/contacts.csv 并搜索 张三")
+        self.assertEqual(kwargs["system_prompt"].split("\n\n【平台资料判断边界】", 1)[0], "读取 /input/contacts.csv 并搜索 张三")
         self.assertEqual(kwargs["bound_files"][0]["original_name"], "contacts.csv")
         self.assertEqual(kwargs["llm_config"]["model"], "model-b")
         self.assertEqual(kwargs["version_meta"]["rule_citation_registry"]["规则0038"][0]["doc_title"], "chart_qc_rules.xlsx")

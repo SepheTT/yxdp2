@@ -314,6 +314,8 @@ class DeepLoopTests(unittest.TestCase):
             stack.enter_context(patch(prefix + "._persist_artifacts", side_effect=lambda _, __, artifacts: artifacts))
             stack.enter_context(patch("app.services.sandbox_backend_adapter.create_sandbox_session",
                                       return_value=_FakeToolRuntimeSession()))
+            stack.enter_context(patch("app.services.sandbox_backend_adapter.resolve_effective_backend",
+                                      return_value="docker"))
             seen = []
 
             def call(messages, tools, **kwargs):

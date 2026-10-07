@@ -174,7 +174,9 @@ class PatientReportSavingPG(unittest.TestCase):
                     self.assertIn('【未核实】999摄氏度',stream_text)
                     self.assertEqual(expected['output_object']['issues'][0]['record_evidence_status'],'partial')
                 else:
-                    self.assertNotIn('999',output)
+                    # Random page-link UUIDs may contain 999; they are source
+                    # identity, not the fabricated clinical value under test.
+                    self.assertNotIn('999',output.replace(self.vid, 'record-version'))
                 self.assertNotIn('"facts"',output)
                 self.assertIn('error' if invalid and invalid != 'partial' else 'stop',output)
             self.reopen(run_id,expected)
@@ -201,7 +203,7 @@ class PatientReportSavingPG(unittest.TestCase):
                 self.assertEqual(expected['output_object']['record_evidence_status'],'partial')
                 self.assertEqual(row['status'],'success')
             else:
-                self.assertNotIn('999',row['output'])
+                self.assertNotIn('999',row['output'].replace(self.vid, 'record-version'))
 
     def test_real_receipt_scope_candidates_delivery_hash_and_permission(self):
         with self.connection() as conn:

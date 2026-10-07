@@ -1,4 +1,7 @@
 {
+  "文字结果交付与内部错误隔离": [
+    "tests.unit.test_text_skill_delivery"
+  ],
   "解析页覆盖": [
     "tests.unit.test_platform_acceptance.SyntheticDocumentAcceptance",
     "tests.unit.test_kb_page_coverage"
