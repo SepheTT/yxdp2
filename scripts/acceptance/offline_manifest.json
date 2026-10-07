@@ -86,6 +86,9 @@
   "表题页眉过滤与跨页续表": [
     "tests.unit.test_small_batch2.TableCaption"
   ],
+  "空批恢复与审计字段导出回归": [
+    "tests.unit.test_small_batch3"
+  ],
   "新增真实验收场景 mock 自测": [
     "tests.unit.test_platform_live_check.OptionalScenarios"
   ],

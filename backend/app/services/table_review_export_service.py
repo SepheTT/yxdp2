@@ -115,7 +115,7 @@ FINDING_FIELDS = {'check_label', 'verdict', 'reason', 'basis', 'basis_status', '
                   'review_reasons', 'rejected_citations',
                   # Platform evidence-floor bookkeeping, never user result columns.
                   'conclusion', 'derived_from', 'floor_verdict', 'require', 'child_run_id',
-                  'reason_classification', 'source', 'requirement'}
+                  'reason_classification', 'source', 'requirement', 'business_verdict'}
 
 
 def _manual_reasons(finding):
