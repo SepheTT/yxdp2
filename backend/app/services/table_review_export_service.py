@@ -77,6 +77,12 @@ def structured_workbook_bytes(table):
     for row in table['rows']:
         append_row(sheet, [*[row['cells'].get(c) for c in table['columns']],
             _basis_text(row['basis']), row['status'], '\n'.join(row['review_reasons'])])
+    if table.get('reading_progress'):
+        coverage = book.create_sheet('阅读范围')
+        append_row(coverage, ['资料', '起始页', '最后交付页', '下一页', '阅读状态'])
+        for progress in table['reading_progress']:
+            append_row(coverage, [progress['document_name'], progress['start_page_no'],
+                progress['last_delivered_page_no'], progress['next_page_no'], progress['notice']])
     return finish_workbook(book)
 
 

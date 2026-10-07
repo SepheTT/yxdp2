@@ -46,14 +46,19 @@ _FORBIDDEN_PACKAGE_PARTS = {
     "skill.pkg.json",
     "checksums.json",
 }
-_FIXED_DEEP_AGENT_POLICY = {
-    "sandbox_image": "skill-runtime:latest",
-    "allow_code_execution": True,
-    "allowed_paths": ["/input", "/work", "/output"],
-    "max_steps": 10,
-    "timeout_seconds": 120,
-    "network_enabled": False,
-}
+
+
+def _new_deep_agent_policy(spec: dict[str, Any]) -> dict[str, Any]:
+    """New versions inherit host budgets; never rewrite published policies."""
+    contract = (spec.get("output_schema") or {}).get("result_contract") or {}
+    policy = {
+        "sandbox_image": "skill-runtime:latest",
+        "allow_code_execution": spec.get("execution_protocol") != "tool_runtime_v1" or contract.get("kind") not in {"text", "json"},
+        "allowed_paths": ["/input", "/work", "/output"],
+        "network_enabled": False,
+    }
+    return policy
+
 
 
 def route_is_qualified(conn, resolved: Any) -> bool:
@@ -801,7 +806,7 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
                 "clinical_intent": draft.get("description"),
                 "runtime_mode": "deep_agent",
                 "execution_protocol": spec.get("execution_protocol") or "code_block_v1",
-                "agent_policy": dict(_FIXED_DEEP_AGENT_POLICY),
+                "agent_policy": _new_deep_agent_policy(spec),
                 "input_schema": _input_schema(spec.get("input_schema") or {}),
                 "output_schema": _output_schema(spec),
                 "authoring_meta": _authoring_meta(draft),
@@ -830,7 +835,7 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
                 dumps_json(_authoring_meta(draft)),
                 dumps_json(_normalized_draft_tools(spec)),
                 draft.get("description"),
-                dumps_json(_FIXED_DEEP_AGENT_POLICY),
+                dumps_json(_new_deep_agent_policy(spec)),
                 skill_id,
                 version_id,
             ),
@@ -1279,7 +1284,7 @@ def _revise_deep_agent_skill(
                 "runtime_mode": "deep_agent",
                 "runtime_adapter": "deep_agent",
                 "execution_protocol": spec.get("execution_protocol") or "code_block_v1",
-                "agent_policy": dict(_FIXED_DEEP_AGENT_POLICY),
+                "agent_policy": _new_deep_agent_policy(spec),
                 # Version-owned bundle: never write into the baseline directory.
                 "package_id": package_id,
                 "bundle_root_path": bundle_root,

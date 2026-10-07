@@ -381,7 +381,7 @@ def _validate_deep_agent_policy(
     image = str(resolved_policy.get("sandbox_image") or default_image).strip()
     resolved_policy["sandbox_image"] = image
 
-    required_fields = {"max_steps", "sandbox_image"}
+    required_fields = {"sandbox_image"}
     if execution_protocol != "tool_runtime_v1":
         required_fields.add("allow_code_execution")
     missing = required_fields - set(resolved_policy.keys())
@@ -389,7 +389,7 @@ def _validate_deep_agent_policy(
         errors.append(f"agent_policy missing fields: {', '.join(sorted(missing))}")
 
     max_steps = resolved_policy.get("max_steps")
-    if not isinstance(max_steps, int) or max_steps <= 0:
+    if "max_steps" in resolved_policy and (isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps <= 0):
         errors.append("agent_policy.max_steps must be a positive integer")
 
     try:

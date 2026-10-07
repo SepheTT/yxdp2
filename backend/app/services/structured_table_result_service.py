@@ -6,6 +6,18 @@ from app.services.evidence_floor_service import delivered_sources, REASONS
 from app.services.table_finding_evidence import _quote_supported
 
 
+TABLE_BASIS_PROMPT = (
+    "## 表格结果合同（宿主要求）\n"
+    '只输出JSON：{"columns":["药品","内容"],"rows":[{"cells":{"药品":"名称","内容":"整理内容"},'
+    '"basis":[{"source_ref":"复制工具实际返回的source_ref","quote":"逐字复制该条content中的原文","page_no":1}]}]}。\n'
+    "每行的basis与cells并列，不能放进单元格。basis必须是数组，每条至少含source_ref和quote；"
+    "source_ref原样复制search_skill_kb/read_skill_kb_section实际返回编号，quote逐字取自同一编号已交付原文。"
+    "只写《文件》第N页不能替代basis；无原文依据的行仍需人工。禁止编造引用、页码、剂量或未交付的后文。\n"
+    "全书整理必须从document_name + page_no=1开始，按continuation续读到空；检索定位不代表读完整本。"
+    "reading_progress只说明已交付范围，不证明条目提取穷尽；预算不足明确标注未读范围。"
+)
+
+
 def table_contract(version):
     raw = (version or {}).get('output_schema_json') or (version or {}).get('output_schema') or {}
     if isinstance(raw, str):
