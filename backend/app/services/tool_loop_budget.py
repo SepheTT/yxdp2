@@ -42,6 +42,7 @@ class ToolLoopBudget:
         self.reserve_seconds = min(self.max_seconds, _positive(
             getattr(settings, "skill_tool_loop_finalize_reserve_seconds", None), 120))
         self.finalizing = False
+        self.final_output_tokens = int(_positive(getattr(settings, "skill_tool_loop_final_output_tokens", None), 8192))
 
     def remaining(self):
         return self.max_seconds - (self.clock() - self.started)
@@ -101,8 +102,11 @@ class ToolLoopBudget:
             audit["input_tokens_after"] = estimate_tokens(self.payload(final_messages, [], kwargs))
             self.finalizing = True
             self.admit(self.payload(final_messages, [], kwargs))
+            # The final answer must cover every requested item at once; the
+            # per-round output cap of the tool loop is too small for that.
+            final_kwargs = {**kwargs, "max_tokens": max(int(kwargs.get("max_tokens") or 0), self.final_output_tokens)}
             with self.activate():
-                response = call_model(final_messages, [], **kwargs)
+                response = call_model(final_messages, [], **final_kwargs)
             content = str(response.get("content") or "").strip()
             if response.get("tool_calls"):
                 raise ToolLoopBudgetExceeded("finalize_returned_tool_calls")
