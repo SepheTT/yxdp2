@@ -12,7 +12,8 @@ TABLE_BASIS_PROMPT = (
     "执行顺序：读一节→立即用append_table_rows提交这一节整理出的行→再读下一节。"
     "每批建议1至10行（长原文减少行数），一节超过一批时先分批提交完再续读。已提交的行会被平台保存；"
     "不要等读完整本再输出整张表。提交后的原文历史会压缩为定位回执，不能据回执猜测原文；需复用原文时重新读取。columns固定，start_row为宿主已保存行数（从0开始）；"
-    "连续读取两次后宿主暂停续读，必须先提交新行；若已读范围没有相关条目，提交rows=[]及no_entries_reason说明原因，不得编造行。"
+    "连续读取两次后宿主暂停续读，必须先提交新行；若本节确无条目，保持columns和start_row=已保存行数，"
+    "提交rows=[]及no_entries_reason（一句话说明本节为何无条目，1至1000字），确认后可续读，不得编造行。"
     '最后只输出{"complete":true}，不得重发已保存的行。宿主累积并导出Excel。\n'
     '每批参数：{"start_row":0,"columns":["药品","内容"],"rows":[{"cells":{"药品":"名称","内容":"整理内容"},'
     '"basis":[{"source_ref":"复制工具实际返回的source_ref","quote":"逐字复制该条content中的原文","page_no":1}]}]}。\n'
@@ -276,6 +277,7 @@ class TableRowAccumulator:
     def append(self, args):
         count = len(self.table['rows']) if self.table else 0
         expected = self.table['columns'] if self.table else None
+        empty_paused = False
 
         def receipt(ok, *, issues=(), **extra):
             saved = len(self.table['rows']) if self.table else 0
@@ -283,7 +285,9 @@ class TableRowAccumulator:
                 expected_columns=expected, issues=list(issues),
                 notice=f'已保存 {saved} 行，下一批 start_row 应为 {saved}。' +
                     ('已保存，无需重复；请继续读取或提交下一批。' if extra.get('already_saved') else '') +
-                    ('本批未保存，请按 issues 修正后重试。' if not ok else ''), **extra)
+                    ('本批未保存，请按 issues 修正后重试。' if not ok else '') +
+                    (f'续读已暂停：若本节确无条目，保持columns、start_row={saved}、rows=[]，'
+                     '填写no_entries_reason后重试；确认后可续读，禁止编造行。' if not ok and empty_paused else ''), **extra)
 
         issues = []
         try:
@@ -295,15 +299,20 @@ class TableRowAccumulator:
                 issues.append(dict(field='columns', fix=f'保持已保存栏目及顺序：{expected}。'))
                 raise ValueError('columns_mismatch')
             if rows == [] and type(args.get('start_row')) is int and args['start_row'] == count:
+                empty_paused = self.reads_since_submit >= 2
                 no_entries = args.get('no_entries_reason')
                 if (self.reads_since_submit and isinstance(no_entries, str)
                         and no_entries.strip() and len(no_entries) <= 1000):
                     if hasattr(self, 'steps'):
                         self.steps.append(dict(tool='table_read_no_entries', reads=self.reads_since_submit,
                             source_refs=sorted(self.active_read_refs - {None}), reason=no_entries))
+                    self.pending_rejection = False
                     return receipt(True, read_batch_closed=True, no_entries_reason=no_entries)
             if not isinstance(rows, list) or not rows or len(rows) > 100:
-                issues.append(dict(field='rows', fix='每批提交1至100行；建议1至10行。'))
+                issues.append(dict(field='rows', fix='每批提交1至100行；建议1至10行。'
+                    + ('若本节确无条目，请填写 no_entries_reason（一句话说明本节为何无条目），'
+                       '原因须为1至1000字的非空文字；保持columns及start_row=已保存行数，提交rows=[]。'
+                       '须先实际读取，确认后可续读，禁止编造行。' if rows == [] else '')))
                 raise ValueError('batch_row_limit')
             for i, row in enumerate(rows):
                 location = dict(row_index=(args['start_row'] + i if type(args.get('start_row')) is int else i),

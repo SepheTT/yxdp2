@@ -3,11 +3,11 @@ from app.services.tool_runtime.registry import ToolSpec, ToolBuilder, ToolDispat
 
 NAME = 'append_table_rows'
 SCHEMA = dict(type='function', function=dict(name=NAME,
-    description='每读一节立即保存该节整理行，再读下一节；已提交行由平台保存。每批建议1至10行，长原文减少行数。宿主累计导出Excel。依据不足的行标为需人工。',
+    description='每读一节立即保存该节整理行，再读下一节；已提交行由平台保存。每批建议1至10行，长原文减少行数。若本节确无条目，保持columns与start_row=已保存行数，提交rows=[]及no_entries_reason（一句话说明本节为何无条目），确认后可续读，禁止编造行。宿主累计导出Excel。依据不足的行标为需人工。',
     parameters=dict(type='object', required=['start_row', 'columns', 'rows'], additionalProperties=False,
         properties=dict(start_row=dict(type='integer', minimum=0, description='宿主已保存行数；按上次next_start_row（saved_rows）继续；原批次重试返回already_saved，无需重复'),
             columns=dict(type='array', minItems=1, maxItems=100, items=dict(type='string')),
-            no_entries_reason=dict(type='string', maxLength=1000, description='已读范围没有相关条目时，rows=[]并说明原因，确认后可续读；禁止编造行'),
+            no_entries_reason=dict(type='string', minLength=1, maxLength=1000, description='已实际读取且本节确无条目时必填：一句话说明本节为何无条目，1至1000字的非空文字；同时提交rows=[]，保持columns与start_row=已保存行数，确认后可续读；禁止编造行'),
             rows=dict(type='array', minItems=0, maxItems=100, items=dict(type='object', required=['cells', 'basis'],
                 properties=dict(cells=dict(type='object'), basis=dict(type='array', items=dict(type='object',
                     required=['source_ref','quote'], properties=dict(source_ref=dict(type='string'),
