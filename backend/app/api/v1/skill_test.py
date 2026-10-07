@@ -145,6 +145,9 @@ def _cancel_saved_version_preview_run(
         or (not is_admin and str(row.get("user_id") or "") != user_id)
     ):
         raise HTTPException(status_code=404, detail="Preview run not found")
+    from app.services.general_run_lifecycle_service import request_cancel_cascade
+    request_cancel_cascade(conn, run_id, reason='user_stop', force_close=False)
+    conn.commit()
     status = str(row.get("status") or "")
     now = utc_now_iso()
 
@@ -219,9 +222,6 @@ def _cancel_saved_version_preview_run(
     )
     conn.commit()
     if requested:
-        from app.services.general_run_lifecycle_service import request_cancel_cascade
-        request_cancel_cascade(conn, run_id, reason='user_stop', force_close=False)
-        conn.commit()
         append_general_run_event(
             conn,
             run_id,
