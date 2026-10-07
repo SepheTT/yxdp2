@@ -93,7 +93,7 @@ class TableOutputTruncationPG(unittest.TestCase):
     draft = fixture.DocumentOrganizePG.draft
     assets = fixture.DocumentOrganizePG.assets
 
-    def run_book(self, *, mode='batches', final='complete', step_limit=None, bad_basis=False):
+    def run_book(self, *, mode='batches', final='complete', step_limit=None, bad_basis=False, max_input=None, wait_for_reminder=False, stop_submitting_after=None):
         texts = [f'第{page:02d}页合成药物说明。' + '超说明书原文与推荐用法，供合成回归核对。'*60
                  for page in range(1,37)]
         width = max(map(len,texts))
@@ -102,6 +102,7 @@ class TableOutputTruncationPG(unittest.TestCase):
             fid, did, version = self.draft(conn)
             run, _ = self.assets(conn,fid,did,version,texts=texts,page_start=1)
             seen, deliveries, submitted = [], [], []
+            pending_rows = []
             def rows_for(results):
                 return [dict(cells={'药品':f'合成药{r["page_no"]}-{i}', '整理内容':r['content']},
                     basis=[dict(source_ref=('forged' if bad_basis and i==0 else r['source_ref']),
@@ -135,7 +136,12 @@ class TableOutputTruncationPG(unittest.TestCase):
                 if 'reading_progress' in last:
                     deliveries.extend(last['results'])
                     if mode=='batches':
-                        rows = rows_for(last['results'])
+                        pending_rows.extend(rows_for(last['results']))
+                    nudge = any('[宿主表格提交提醒]' in (m.get('content') or '') for m in messages)
+                    if (mode=='batches' and (not wait_for_reminder or nudge or not last['continuation'])
+                            and (stop_submitting_after is None or len(submitted)//5 < stop_submitting_after)):
+                        rows = pending_rows[:]
+                        pending_rows.clear()
                         submitted.extend(rows)
                         return {'tool_calls':[fixture._tool_call('append_table_rows', dict(
                             start_row=len(submitted)-len(rows),columns=COLUMNS,rows=rows))]}
@@ -147,6 +153,8 @@ class TableOutputTruncationPG(unittest.TestCase):
                         continuation=reads[-1]['continuation'],max_chars=width))]}
                 return final_response()
             cfg = replace(self.settings, storage_root=Path(tmp), sandbox_staged_dir=Path(tmp))
+            if max_input is not None:
+                cfg = replace(cfg, skill_tool_loop_max_input_tokens=max_input)
             policy = json.loads(version['agent_policy_json'])
             if step_limit is not None:
                 policy['max_steps'] = step_limit
