@@ -334,15 +334,38 @@ class BoundDocumentInput(RecordSkillInput):
         # own connection. Version/FK locks must not survive into sibling waits
         # or model calls. The ordinary bound-document path keeps its lifecycle.
         if not self.per_object or self.conn is None:
-            return self._dispatch(name, args)
+            return self._dispatch_correctable(name, args)
         self.conn.commit()
         try:
-            result = self._dispatch(name, args)
+            result = self._dispatch_correctable(name, args)
             self.conn.commit()
             return result
         except BaseException:
             self.conn.rollback()
             raise
+
+    def _dispatch_correctable(self, name, args):
+        # The single record tool boundary covers both the slim and generic
+        # reader. Recheck authority before returning any correctable error.
+        try:
+            return self._dispatch(name, args)
+        except Exception as exc:
+            from app.services.check_items_contract import ItemIdentityError
+            from app.services.patient_record_run_context import revalidate
+            from app.services.tool_runtime.registry import ToolDispatchResult
+            record_tool = name.startswith('patient_record_') or (
+                name in ('read_skill_kb_section', 'search_skill_kb') and args.get('source_kind') == 'record')
+            correctable = (isinstance(exc, (ValueError, TypeError)) and not isinstance(exc, ItemIdentityError)
+                or isinstance(exc, HTTPException) and (exc.status_code == 422
+                    or exc.detail == 'PATIENT_RECORD_SOURCE_INVALID'))
+            if not record_tool or not correctable:
+                raise
+            revalidate(self.conn, self.context)
+            return ToolDispatchResult(dict(ok=False, error='record_tool_arguments_invalid',
+                error_code='record_tool_arguments_invalid', retryable=True, citation_eligible=False,
+                notice='请修正参数后重试：先查目录确认物理页码和单元ID；非表格单元使用 representation=full_text；'
+                    'continuation 只能使用本运行最近返回的有效值，未知或失效时去掉 continuation 并按页码重新读取；'
+                    '分页范围和数值须符合工具参数约束。'))
 
     def _dispatch(self, name, args):
         if self.cancelled():

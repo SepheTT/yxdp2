@@ -6,8 +6,6 @@ parent adopts signed decisions; it neither lends receipts nor judges medicine.
 from copy import deepcopy
 import uuid
 
-import psycopg
-
 from app.core.database import execute, fetch_one, fetch_all, loads_json, dumps_json, get_conn, utc_now_iso
 from app.services.check_items_contract import (
     PER_OBJECT_MARKER, MARKER, digest, validate_snapshot, validate_saved, render, ItemIdentityError,
@@ -378,35 +376,74 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
             raise ItemIdentityError('record_object_parent_snapshot_changed')
         seconds = record_input.plan['limits']['max_run_seconds']
         started = loads_json(rows[0]['frozen_input_json'], {})['parent_started_at'] if rows else utc_now_iso()
-        results, gaps, stop = {}, {}, None
-        # Retain completed children even when recovery immediately hits stop/budget.
+        results, gaps = {}, {}
+        def authority():
+            revalidate(conn,record_input.context)
+            from app.services.patient_record_run_context import load_user
+            if parent['run_purpose'] == 'studio_eval' and load_user(conn,parent['user_id']).role != 'admin':
+                raise ItemIdentityError('record_object_admin_trial_required')
+            current = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (parent['skill_version_id'],))
+            if not current or version_fingerprint(current) != content_hash:
+                raise ItemIdentityError('record_object_skill_version_drift')
+        def check():
+            authority()
+            live = fetch_one(conn, 'SELECT cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
+            if live.get('cancel_requested_at'):
+                raise InterruptedError('record_object_cancelled')
+            if remaining_budget(seconds * max(1,len(rows)), started) <= 0:
+                raise TimeoutError('record_object_parent_budget_exhausted')
+        def failed(item, exc, *, task=None):
+            if task is not None and task.future is not None and not task.future.done():
+                # Observation/control failed while an executor is still live.
+                # It retains its terminal writer; fail the controller instead.
+                raise exc
+            # The parent owns its own authority checks. A child's stage/code is
+            # never proof that the parent's frozen identity has been invalidated.
+            conn.rollback()
+            authority()
+            live = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
+                WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s''',
+                (run_id, NODE, item['item_index']))
+            # This callback is reached only after the executor has exited or an
+            # admission/adoption failed, never for a live timed-out executor.
+            code = getattr(exc, 'error_code', None) or getattr(exc, 'code', None) or 'workflow_item_failed'
+            reason = '该对象检查失败，可核对后重试；其他对象继续检查。'
+            if live['child_run_id']:
+                if task is not None and task.future is None:
+                    child = fetch_one(conn, 'SELECT status FROM general_runs WHERE run_id=%s', (live['child_run_id'],))
+                    if child and child['status'] in ('queued','running'):
+                        raise exc  # recovered live executor still owns termination
+                execute(conn, '''UPDATE general_runs SET status='failed',ended_at=%s,
+                    error_text=%s,error_stage='execution'
+                    WHERE run_id=%s AND status IN ('queued','running')''',
+                    (utc_now_iso(), str(exc)[:500], live['child_run_id']))
+            store.update_table(conn, live, status='failed', error_code=code, safe_reason=reason)
+            results.pop(live['item_key'], None)
+            gaps[live['item_key']] = code
+        # Recovery adopts successes even after budget expiry; corrupt children
+        # remain local gaps and never lend their receipts to the parent.
         for item in rows:
             if item['child_run_id']:
                 child = fetch_one(conn,'SELECT status FROM general_runs WHERE run_id=%s',(item['child_run_id'],))
                 if child and child['status'] == 'success':
-                    results[item['item_key']] = adopt(conn,snapshot,item)
-        def check():
-            revalidate(conn,record_input.context)
-            live = fetch_one(conn, 'SELECT cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
-            if live.get('cancel_requested_at'):
-                raise InterruptedError('record_object_cancelled')
-            current = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (parent['skill_version_id'],))
-            if not current or version_fingerprint(current) != content_hash:
-                raise ItemIdentityError('record_object_skill_version_drift')
-            if remaining_budget(seconds * max(1,len(rows)), started) <= 0:
-                raise TimeoutError('record_object_parent_budget_exhausted')
-            if stop:
-                raise TimeoutError(stop)
+                    try:
+                        results[item['item_key']] = adopt(conn,snapshot,item)
+                    except Exception as exc:
+                        failed(item, exc)
         def cancelled(task, timeout):
             execute(conn, '''UPDATE general_runs SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
                 WHERE run_id=%s AND status IN ('queued','running')''', (utc_now_iso(),task.data['child_run_id']))
             conn.commit()
             gaps[task.data['item_key']] = 'object_timeout' if timeout else 'object_cancelled'
         def start(item, pool):
+            item = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
+                WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s''',
+                (run_id, NODE, item['item_index']))
             if item['child_run_id']:
                 child = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (item['child_run_id'],))
-                if child['status'] == 'success':
-                    results[item['item_key']] = adopt(conn,snapshot,item)
+                if child['status'] == 'success' and item['item_key'] in results:
+                    if item['status'] != 'success':
+                        store.update_table(conn,item,status='success',result=results[item['item_key']])
                     return None
                 if child['status'] in ('queued','running'):
                     future = None
@@ -415,22 +452,14 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
                             if free_child:
                                 future = pool.submit(execute_child,child['run_id'])
                     return ItemTask(item['item_key'],item,future)  # observe; never duplicate live children
-                if child.get('error_stage') == 'source_identity':
-                    raise ItemIdentityError(child.get('error_text') or 'record_object_identity_failure')
                 with get_conn() as lock_conn, store.executor_lock(lock_conn, item['child_run_id']) as stopped:
                     if not stopped:
                         gaps[item['item_key']] = 'object_child_still_running'
                         return None
-            try:
-                item = clone_child(conn,parent,item)
-            except psycopg.Error as exc:
-                gaps[item['item_key']] = 'object_admission_sql_failed: '+str(exc)[:400]
-                store.update_table(conn,item,status='failed',error_code=gaps[item['item_key']])
-                return None
+            item = clone_child(conn,parent,item)
             progress(event_type='record_object_started',status='running',label='正在逐药检查',payload=dict(object_id=item['item_key'],child_run_id=item['child_run_id']))
             return ItemTask(item['item_key'],item,pool.submit(execute_child,item['child_run_id']))
         def observe(task, stopping):
-            nonlocal stop
             item = task.data
             current = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
                 WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s''',
@@ -440,13 +469,12 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
             child = fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s',(item['child_run_id'],))
             if child['status'] in ('queued','running'):
                 if task.future is not None and task.future.done():
-                    # Failure before claiming a child is a host control failure.
+                    # The shared dispatcher persists even an unknown preclaim
+                    # executor failure as this object's failure.
                     task.future.result()
                 return False
             if task.future is not None and not task.future.done():
                 return False  # terminal write may precede release of the child executor lock
-            if child.get('error_stage') == 'source_identity':
-                raise ItemIdentityError(child.get('error_text') or 'record_object_identity_failure')
             if child['status'] == 'success':
                 result = adopt(conn,snapshot,item)
                 results[item['item_key']] = result
@@ -454,26 +482,28 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
             else:
                 error = child.get('error_text') or 'object_'+child['status']
                 gaps[item['item_key']] = error
-                store.update_table(conn,item,status='failed',error_code=error)
-                if (child.get('error_stage') == 'provider_quota_exhausted'
-                        or any(k in error.lower() for k in ('quota','rate_limit','insufficient_quota'))):
-                    stop = 'object_provider_budget_paused'
+                store.update_table(conn,item,status='failed',error_code=error,
+                    safe_reason='该对象检查失败，可核对后重试；其他对象继续检查。')
             return True
         status = 'success'
         try:
             dispatch_items(rows,concurrency=3,start=start,observe=observe,cancel=cancelled,check=check,
-                timeout_seconds=seconds,grace_seconds=1)
+                timeout_seconds=seconds,grace_seconds=1,on_item_error=failed)
         except (InterruptedError,TimeoutError) as exc:
             status = 'cancelled' if isinstance(exc,InterruptedError) else 'success'
             for oid in snapshot['object_ids']:
                 if oid not in results:
                     gaps.setdefault(oid,str(exc))
-        revalidate(conn,record_input.context)
+        authority()
         latest = [r for r in store.items(conn,run_id) if r['profile']==PROFILE]
         # Recheck all source owners at the final parent boundary after siblings finish.
         for item in latest:
             if item['item_key'] in results:
-                results[item['item_key']] = adopt(conn,snapshot,item)
+                try:
+                    results[item['item_key']] = adopt(conn,snapshot,item)
+                except Exception as exc:
+                    failed(item, exc)
+        latest = [r for r in store.items(conn,run_id) if r['profile']==PROFILE]
         called = started_object_count(conn, latest)
         result = aggregate(snapshot,results,gaps,called_objects=called)
         final_version = fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(parent['skill_version_id'],))
@@ -482,7 +512,7 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
         final_parent = fetch_one(conn,'SELECT cancel_requested_at FROM general_runs WHERE run_id=%s',(run_id,))
         result['status'] = 'cancelled' if final_parent.get('cancel_requested_at') else status
         result['trace']['object_iteration'] = [dict(object_id=r['item_key'],child_run_id=r['child_run_id'],
-            status=r['status'],attempt=r['attempt'],error_code=r['error_code']) for r in latest]
+            status=r['status'],attempt=r['attempt'],error_code=r['error_code'],safe_reason=r['safe_reason']) for r in latest]
         result['trace']['reference_revalidation'] = [dict(object_id=oid,
             rejected_citations=[r for i in child['reauthorized_report']['items'] for r in i['rejected_citations']])
             for oid,child in results.items() if 'reauthorized_report' in child]
@@ -545,8 +575,8 @@ def continue_parent(conn, run_id, *, user_id):
         if not free or row['status'] == 'queued' or (row['status']=='running' and recently_active(row)):
             conn.commit()
             return dict(run_id=run_id,status=row['status'],executor_active=True)
-        if row.get('error_stage') == 'source_identity':
-            raise HTTPException(409,'RECORD_OBJECT_IDENTITY_FAILURE_REQUIRES_NEW_RUN')
+        # Authority/freeze were revalidated above. Historical error_stage can
+        # have been inherited from a child; it must not prohibit object retry.
         items = [r for r in store.items(conn,run_id) if r['profile']==PROFILE]
         if row['status']=='success' and items and all(r['status']=='success' for r in items):
             for item in items:
