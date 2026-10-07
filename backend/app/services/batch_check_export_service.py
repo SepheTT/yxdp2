@@ -12,14 +12,19 @@ STATUS_LABELS = {'success': '成功', 'partial': '部分完成', 'not_completed'
                  'not_applicable': '无相关用药/不适用（检查已完成）', 'failed': '失败', 'not_run': '未运行'}
 
 
+EXCEL_CELL_LIMIT = 32767
+TRUNCATED_NOTE = '……（内容过长已截断，完整内容见运行详情）'
+
+
 def text_cell(value):
     if not isinstance(value, str):
         return value
     # Include leading whitespace/control characters; force text as well as escaping.
     if value.lstrip().startswith(('=', '+', '-', '@')) or value.startswith(('\t', '\r', '\n')):
         value = "'" + value
-    if len(value) > 32767:
-        raise HTTPException(409, 'BATCH_EXPORT_CELL_TOO_LONG')
+    if len(value) > EXCEL_CELL_LIMIT:
+        # Soft limit: one oversized cell must not block the whole export.
+        value = value[:EXCEL_CELL_LIMIT - len(TRUNCATED_NOTE)] + TRUNCATED_NOTE
     return value
 
 
