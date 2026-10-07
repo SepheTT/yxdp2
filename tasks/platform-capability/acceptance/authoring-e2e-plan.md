@@ -157,7 +157,7 @@ workflow父版本的发布门目前是 `general_workflow_v2_service.py:3401–35
 > 能提供一份同类的真实输入，并说说什么样的结果你会觉得“能作为我的工作初稿”最好。请不要在需求文字里写患者姓名、证件或病历原文；真实资料走指定的受控渠道，保存在仓库外。
 > 助手给出草稿和试跑结果后，请说哪里不对、需要怎么改，以及最终能不能用；做不到的需求我们也保留，说明到底缺什么。
 
-界面依据：`CapabilityAuthoringShell.tsx:124–148` 的“写需求→核对要求→查看草稿”；`SkillBriefEditor.tsx` 的平台选择与自由文本；`SkillBriefReview.tsx:23–38` 原文核对和缺口提示。参考例来自 `tasks/platform-capability/skill-brief/skill-brief-examples.v1.json`（PPI、抗菌药、抗栓、儿科、对账）；其每个例子已注明“仅示范详细程度，未经专业审核”。不要用例子提示把全部用户变成PPI审核需求，或让用户填信息化参数。
+界面依据：`CapabilityAuthoringShell.tsx:124–148` 的“写需求→核对要求→查看草稿”；`SkillBriefEditor.tsx` 的平台选择与自由文本；`SkillBriefReview.tsx:23–38` 原文核对和缺口提示。参考例来自 `frontend/src/components/skill-studio/authoring/skill-brief-examples.v1.json`（PPI、抗菌药、抗栓、儿科、对账）；其每个例子已注明“仅示范详细程度，未经专业审核”。不要用例子提示把全部用户变成PPI审核需求，或让用户填信息化参数。
 
 ### 从收集到验收批次
 

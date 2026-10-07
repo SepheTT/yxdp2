@@ -1,4 +1,4 @@
-import draft from "../../../../../tasks/platform-capability/skill-brief/skill-brief-examples.v1.json";
+import draft from "./skill-brief-examples.v1.json";
 import { getLibraryFileTextPreview, listLibraryFiles, listLibraryFolders } from "@/lib/api";
 
 export type BriefExample = { id: string; topic: string; title: string; rough: string; detailed: string; notes: string };

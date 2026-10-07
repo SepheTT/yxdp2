@@ -3,7 +3,7 @@
   "provenance": "本次交付后冻结的离线输入/原文预期；不是实施前预注册，也不是医学金标准。",
   "source_files": [
     "tasks/platform-capability/skill-brief/skill-brief-plan.v1.md",
-    "tasks/platform-capability/skill-brief/skill-brief-examples.v1.json"
+    "frontend/src/components/skill-studio/authoring/skill-brief-examples.v1.json"
   ],
   "limits": "仅离线整理/门禁验收；2个真实试填槽位缺资源，生成与专业语义未验收。",
   "cases": [
