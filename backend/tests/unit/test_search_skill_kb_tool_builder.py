@@ -476,6 +476,60 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         )
 
     @patch("app.services.document_retrieval_gateway.search")
+    def test_hybrid_delivery_mints_host_receipts_and_floor_uses_only_served_span(self, mock_search):
+        from app.services.deep_agent_tool_runtime_service import _build_generic_kb_receipt_minter
+        from app.services.evidence_floor_service import apply_evidence_floor, delivered_sources
+        from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
+        from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
+        from app.services.tool_runtime.kb_delivery import MAX_KB_CHUNK_CHARS, delivered_text
+        from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
+
+        raw = "兰索拉唑口服规则原文。" + "甲" * MAX_KB_CHUNK_CHARS + "未交付尾部"
+        mock_search.return_value = _gateway_bundle([
+            dict(doc_id="doc-1", doc_title="审方规则", chunk_id="chunk-1",
+                 parse_run_id="parse-1", projection_id="projection-1", page_no=6,
+                 evidence_text_hash="a" * 64, text=raw),
+            dict(doc_id="doc-1", doc_title="审方规则", chunk_id="discarded",
+                 parse_run_id="parse-1", projection_id="projection-1", page_no=6,
+                 evidence_text_hash="b" * 64, text="未返回的候选"),
+        ])
+        registry = HostReceiptRegistry(request_id="run-1", scope=SCOPE_SKILL_KB, run_id="run-1")
+        ledger = EvidenceTokenLedger(run_id="run-1")
+        builder = build_search_skill_kb_runtime_tool(
+            object(), skill_id="sk-1", user_id="u1", is_admin=False,
+            kb_scope=None, linearrag_trace=[], bound_doc_ids=["doc-1"],
+            receipt_minter=_build_generic_kb_receipt_minter(registry),
+        )
+        payload = builder.build_executor(_run_context(), SimpleNamespace(evidence_ledger=ledger))(
+            {"query": "兰索拉唑 口服", "top_k": 1, "_runtime_general_run_id": "forged-run"}
+        ).payload
+        self.assertFalse(mock_search.call_args.kwargs["allow_linearrag"])
+        self.assertEqual(mock_search.call_args.kwargs["authorization_context"].persisted_run_id, "run-1")
+        self.assertEqual(payload["retrieval_mode"], "hybrid")
+        self.assertEqual(len(registry.receipts), 1)
+        receipt = registry.receipts[0]
+        item = payload["results"][0]
+        self.assertEqual(item["source_ref"], receipt.source_ref)
+        self.assertEqual(receipt.excerpt, raw[:MAX_KB_CHUNK_CHARS])
+        self.assertEqual(receipt.excerpt, delivered_text(item))
+        self.assertEqual(receipt.evidence_text_hash, "a" * 64)
+        self.assertEqual(receipt.parse_run_id, "parse-1")
+        self.assertEqual(receipt.projection_id, "projection-1")
+        self.assertEqual(len(delivered_sources(registry)), 1)
+        self.assertEqual(ledger.resolve(item["evidence_token_id"]).quote_text, receipt.excerpt)
+        version = {"evidence_requirements": [{"item": "剂量", "require": "source_text"}]}
+        supported = apply_evidence_floor(
+            {"output": f"1. 剂量不合理。[[source:{receipt.source_ref}]]\n依据原文：兰索拉唑口服规则原文。"},
+            version=version, registry=registry, run_id="run-1",
+        )
+        self.assertFalse(supported["trace"]["evidence_floor"]["needs_manual"])
+        rejected = apply_evidence_floor(
+            {"output": f"1. 剂量不合理。[[source:{receipt.source_ref}]]\n依据原文：未交付尾部"},
+            version=version, registry=registry, run_id="run-1",
+        )
+        self.assertTrue(rejected["trace"]["evidence_floor"]["needs_manual"])
+
+    @patch("app.services.document_retrieval_gateway.search")
     def test_dispatch_caps_top_k_and_formats_hits(self, mock_search):
         # The helper imports get_settings inside the executor; patching the
         # module-level alias would be fragile, so patch the canonical config call.
@@ -513,6 +567,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertEqual(call.kwargs["query"], "ppi")
         self.assertEqual(call.kwargs["candidate_budget"], 20)
         self.assertEqual(call.kwargs["context_token_budget"], 0)
+        self.assertFalse(call.kwargs["allow_linearrag"])
         self.assertEqual(call.kwargs["requested_scope"].requested_doc_ids, ("doc-1",))
         self.assertEqual(call.kwargs["authorization_context"].kind, "skill_run")
         self.assertEqual(call.kwargs["authorization_context"].persisted_run_id, "run-1")

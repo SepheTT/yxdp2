@@ -2281,6 +2281,38 @@ class GatewayScopeTests(unittest.TestCase):
         self.assertEqual(bundle.candidates[0]["doc_title"], "当前审核知识标题")
         self.assertNotIn("noncanonical_semantic_reader_unavailable", bundle.limitations)
 
+    def test_explicit_hybrid_keeps_exact_scope_when_linearrag_is_enabled(self):
+        scope = self._canonical_version_scope()
+        with patch(
+            "app.services.document_retrieval_gateway.resolve_document_version_scope",
+            return_value=scope,
+        ), patch(
+            "app.services.document_retrieval_gateway.resolve_readable_doc_ids",
+            return_value=["readable"],
+        ), patch(
+            "app.services.document_retrieval_gateway.fetch_one",
+            return_value={"user_id": "user-1", "role": "member", "is_active": True},
+        ), patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(feature_linearrag=True),
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[],
+        ) as hybrid, patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_linearrag_with_meta",
+        ) as graph:
+            bundle = search(
+                object(), query="兰索拉唑 口服制剂 审方规则",
+                authorization_context=AuthorizationContext(kind="user_chat", actor_user_id="user-1"),
+                requested_scope=RequestedScope(requested_doc_ids=("readable", "denied")),
+                candidate_budget=10, context_token_budget=0, allow_linearrag=False,
+            )
+        graph.assert_not_called()
+        self.assertEqual(hybrid.call_args.kwargs["doc_ids"], ["readable"])
+        self.assertEqual(hybrid.call_args.kwargs["doc_projection_triples"], list(scope.canonical_triples))
+        self.assertFalse(hybrid.call_args.kwargs["query_vector_is_authoritative"])
+        self.assertTrue(hybrid.call_args.kwargs["semantic_enabled"])
+        self.assertEqual(bundle.trace["provider"]["provider"], "hybrid")
+
     @patch(
         "app.services.document_retrieval_gateway.resolve_document_version_scope"
     )
