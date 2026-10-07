@@ -373,14 +373,14 @@ class TestPublishedBindingProtection(unittest.TestCase):
 
         from app.services.kb_service import bind_existing_doc
 
-        def execute(conn, sql, params=None):
-            raise ValueError("duplicate key value violates unique constraint uq_bindings_skill_doc")
-
-        with patch("app.services.kb_service.fetch_one", return_value={"skill_id": "sk-1", "doc_id": "d"}), \
-             patch("app.services.kb_service.execute", side_effect=execute):
+        existing = {"binding_id": "existing", "skill_id": "sk-1", "doc_id": "doc-1", "binding_role": "reference"}
+        with patch("app.services.kb_service.fetch_one", return_value=existing), \
+             patch("app.services.kb_service.execute") as writer:
             with self.assertRaises(ValueError) as error:
                 bind_existing_doc(MagicMock(), "sk-1", "doc-1", binding_role="sample")
         self.assertIn("already_bound", str(error.exception))
+        self.assertIn("ON CONFLICT (skill_id, doc_id) DO NOTHING", writer.call_args.args[1])
+        self.assertEqual(existing["binding_role"], "reference")
 
 
 class TestPublishedVersionRuntimeVerification(unittest.TestCase):

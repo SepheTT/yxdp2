@@ -1,0 +1,34 @@
+{
+  "解析页覆盖": [
+    "tests.unit.test_platform_acceptance.SyntheticDocumentAcceptance",
+    "tests.unit.test_kb_page_coverage"
+  ],
+  "实体属性检索": [
+    "tests.unit.test_platform_acceptance.RetrievalAcceptance",
+    "tests.unit.test_distilled_skill_hybrid_retrieval",
+    "tests.unit.test_search_skill_kb_tool_builder"
+  ],
+  "工具循环与收尾输出上限": [
+    "tests.unit.test_skill_tool_loop_budget"
+  ],
+  "逐对象分组与失败隔离": [
+    "tests.unit.test_user_table_call_skill",
+    "tests.unit.test_user_table_formal_start.PublishedTableStartTests.test_published_call_skill_table_formal_start",
+    "tests.unit.test_user_table_formal_start.PublishedTableStartTests.test_user_table_rejects_extra_file_or_case_before_queueing"
+  ],
+  "子运行依据权威": [
+    "tests.unit.test_table_child_floor"
+  ],
+  "两类依据与伪引用": [
+    "tests.unit.test_evidence_floors"
+  ],
+  "导出软截断与中文表头": [
+    "tests.unit.test_platform_live_check",
+    "tests.unit.test_table_export_readable"
+  ],
+  "绑定写入读回": [
+    "tests.unit.test_platform_acceptance.BindingAcceptance",
+    "tests.unit.test_kb_flex_binding",
+    "tests.unit.test_general_workflow_v2_rag_wiring.TestPublishedBindingProtection.test_rebinding_an_existing_document_cannot_change_its_role"
+  ]
+}

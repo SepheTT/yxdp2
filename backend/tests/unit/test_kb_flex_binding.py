@@ -60,15 +60,17 @@ class TestGetSelectableKb(unittest.TestCase):
 class TestBindExistingDoc(unittest.TestCase):
     """T-K2, T-K3: bind_existing_doc success and duplicate handling."""
 
+    @patch("app.services.kb_service.uuid.uuid4", return_value="b1")
     @patch("app.services.kb_service.utc_now_iso", return_value="2026-03-01T00:00:00Z")
     @patch("app.services.kb_service.execute")
     @patch("app.services.kb_service.fetch_one")
-    def test_bind_success(self, mock_fetch_one: MagicMock, mock_execute: MagicMock, _mock_now: MagicMock) -> None:
+    def test_bind_success(self, mock_fetch_one: MagicMock, mock_execute: MagicMock, _mock_now: MagicMock, _mock_uuid: MagicMock) -> None:
         from app.services.kb_service import bind_existing_doc
 
         mock_fetch_one.side_effect = [
             {"skill_id": "s1"},  # skill exists
             {"doc_id": "d1"},    # doc exists
+            {"binding_id": "b1"}, # read back insert
         ]
 
         result = bind_existing_doc(MagicMock(), "s1", "d1", enabled=True, priority=5)
@@ -86,8 +88,8 @@ class TestBindExistingDoc(unittest.TestCase):
         mock_fetch_one.side_effect = [
             {"skill_id": "s1"},
             {"doc_id": "d1"},
+            {"binding_id": "existing"},
         ]
-        mock_execute.side_effect = Exception("duplicate key value violates unique constraint uq_bindings_skill_doc")
 
         with self.assertRaises(ValueError) as ctx:
             bind_existing_doc(MagicMock(), "s1", "d1")
