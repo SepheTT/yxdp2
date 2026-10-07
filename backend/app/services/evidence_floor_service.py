@@ -433,3 +433,65 @@ def persisted_deliveries(child):
                 and not any(x['source_ref'] == s['source_ref'] for x in result)):
             result.append(s)
     return result
+
+
+ITEM_REASONS = {
+    'object_original_basis_missing':'缺少本项病历对象原文依据',
+    'reference_original_basis_missing':'缺少本项规范资料原文依据',
+    'citation_rejected':'部分引用未通过本次交付原文核对',
+    'literal_claim_unverified':'本项部分数值、日期、时间或药名字面未核实',
+    'reason_missing':'模型未说明该项原因', 'recommendation_missing':'该项缺少核查或继续检查建议',
+    'manual_required':'该项分析仍需人工核查', 'not_checked':'尚未形成该项检查结论',
+    'result_conflict':'同一项收到冲突结果，保留首项并待人工核查',
+    'invalid_item_submission':'该项提交格式不合格', 'budget_exhausted':'预算停止前未提交该项',
+    'cancelled':'用户取消前未提交该项', 'object_original_not_delivered':'该对象原文未实际交付',
+    'result_not_submitted':'模型未提交该项结果',
+}
+
+
+def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=()):
+    """The sole explicit-item floor. No judgement words or report-wide matching."""
+    from copy import deepcopy
+    from app.services.check_items_contract import ROLES
+    item = deepcopy(draft)
+    code = item['conclusion_code']
+    required = (check['scope_basis_roles'] if code in ('not_applicable','out_of_scope') else
+                check['assessed_basis_roles'] if code in ('issue','no_concern') else [])
+    statuses = {}
+    gaps = list(extra_gaps)
+    for role in ROLES:
+        good = any(b['role'] == role for b in basis)
+        bad = any(r.get('role') == role for r in rejected)
+        statuses[role] = ('partial' if bad else 'verified') if good else ('unverified' if bad else 'not_found')
+        if role not in required and not good and not bad:
+            statuses[role] = 'not_required'
+        if role in required and not good:
+            gaps.append(role + '_basis_missing')
+    if rejected:
+        gaps.append('citation_rejected')
+    if literal_gaps:
+        gaps.append('literal_claim_unverified')
+    if not item['reason'].strip():
+        gaps.append('reason_missing')
+    if code in ('issue','manual_required','not_checked') and not item['recommendation'].strip():
+        gaps.append('recommendation_missing')
+    if not item['reason'].strip():
+        item['reason']='模型未说明该项原因，需人工补充'
+    if code in ('issue','manual_required','not_checked') and not item['recommendation'].strip():
+        item['recommendation']='请药师核查该项并补充建议'
+    if code in ('manual_required','not_checked'):
+        gaps.append('manual_required' if code == 'manual_required' else 'not_checked')
+    gaps = list(dict.fromkeys(gaps))
+    if gaps and code not in ('manual_required','not_checked'):
+        item.update(proposed_conclusion_code=code, proposed_conclusion=item['conclusion'],
+            conclusion_code='manual_required', conclusion='需人工核查：'+item['conclusion'])
+    item.update(basis=deepcopy(basis), basis_status=statuses, gap_reasons=gaps,
+        rejected_citations=deepcopy(list(rejected)), unverified_mentions=deepcopy(list(literal_gaps)),
+        evidence_floor_verdict='需人工' if gaps else '已核对依据', origin='model',
+        clinical_review_status='pending_pharmacist_review',review_reasons=[ITEM_REASONS.get(g,REASONS.get(g,g)) for g in gaps])
+    finding = dict(object_id=item['object_id'], check_id=item['check_id'], conclusion=item['conclusion'],
+        reason=item['reason'], verdict=item['evidence_floor_verdict'],
+        require='source_text' if 'reference_original' in required else 'record', require_roles=list(required),
+        basis=deepcopy(basis), gap_reasons=gaps, review_reasons=[ITEM_REASONS.get(g,REASONS.get(g,g)) for g in gaps],
+        rejected_citations=deepcopy(list(rejected)))
+    return item, finding

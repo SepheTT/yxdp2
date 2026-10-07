@@ -2036,6 +2036,8 @@ def create_skill_version(
     from app.services.material_blocks.templates import normalize_material_config, assert_template_selection
     skill_config = normalize_material_config(skill_config, payload.get('input_schema') or {},
         runtime_mode=runtime_mode, execution_protocol=execution_protocol, new_version=True)
+    from app.services.check_items_contract import declaration as check_items_declaration
+    check_items_declaration(dict(skill_config=skill_config,output_schema=payload.get('output_schema') or {}))
     assert_template_selection(skill_config, privileged=caller_is_admin)
     _assert_external_operations_allowed(
         conn,

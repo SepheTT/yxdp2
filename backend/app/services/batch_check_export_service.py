@@ -14,6 +14,11 @@ from app.services.batch_export_presentation import (EXCEL_CELL_LIMIT, TRUNCATED_
 
 def workbook_bytes(projection):
     book = Workbook()
+    from app.services.table_review_export_service import append_check_items_sheets
+    for item in projection['items']:
+        if item.get('schema_version') == 'check_items/v1':
+            report=dict(items=item['check_items'],completion=item['completion'])
+            append_check_items_sheets(book,report,prefix=str(item['item_index']+1)+'-',record_label=str(item.get('record_label') or ''))
     records = book.active
     records.title = '逐份汇总'
     records.append(['序号', '就诊', '入院日期', '医院', '状态', '执行状态', '子报告链接',

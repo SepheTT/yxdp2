@@ -7943,7 +7943,7 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * polling must use this owner-scoped Studio endpoint instead.
  */
 export type SavedVersionPreviewDetail = {
-  output_object?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | null;
+  output_object?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue | null;
   run_id: string;
   skill_id: string;
   skill_version_id: string;

@@ -148,8 +148,13 @@ def mark_completion(table, floor, *, reason=None, reading_progress=()):
 
 class TableRowAccumulator:
     """Run-local result storage, with row evidence checked when submitted."""
-    def __init__(self, *, registry=None, run_id=''):
+    def __init__(self, *, registry=None, run_id='', item_contract=None):
         self.registry, self.run_id = registry, run_id
+        self.item_contract = deepcopy(item_contract)
+        self.item_snapshot = None
+        self.item_rows, self.item_findings, self.item_digests = {}, {}, {}
+        self.item_rejections = []
+        self.item_revalidate = None
         self.table = None
         self.pending_rejection = False
         self.saved_batches = {}
@@ -203,6 +208,8 @@ class TableRowAccumulator:
             self.reads_since_submit = 0
 
     def before_read(self, name, args):
+        if self.item_contract is not None:
+            return None
         if name in ('read_skill_kb_section', 'search_skill_kb') and self.reads_since_submit >= 2:
             return dict(ok=False, error='table_submit_required', reads_since_submit=self.reads_since_submit,
                 saved_rows=len(self.table['rows']) if self.table else 0,
@@ -275,6 +282,8 @@ class TableRowAccumulator:
             self.reminder = None
 
     def append(self, args):
+        if self.item_contract is not None:
+            return self._append_items(args)
         count = len(self.table['rows']) if self.table else 0
         expected = self.table['columns'] if self.table else None
         empty_paused = False
@@ -382,6 +391,8 @@ class TableRowAccumulator:
         return receipt(True, already_saved=False, read_batch_closed=True, **original)
 
     def finish(self, output, *, reason=None, reading_progress=()):
+        if self.item_contract is not None:
+            return self._finish_items(output, reason=reason)
         if self.pending_rejection:
             reason = reason or 'invalid_row'
         if self.table is None:
@@ -395,6 +406,149 @@ class TableRowAccumulator:
             reason = reason or 'invalid_json'
         return mark_completion(deepcopy(self.table), deepcopy(self.floor), reason=reason,
             reading_progress=reading_progress)
+
+
+    def bind_items(self, record_input, version_id):
+        from app.services.check_items_contract import freeze
+        from app.services.patient_record_run_context import revalidate
+        self.item_input = record_input
+        self.registry = record_input.registry
+        self.item_snapshot = freeze(self.item_contract, record_input.delivery.expected,
+            complete=record_input.delivery.expected_complete,
+            generation={k:record_input.context.get(k) for k in ('generation_id','structure_id','parse_run_id','terminology_ref')},
+            context=record_input.context, version_id=version_id)
+        self.item_revalidate = lambda: revalidate(record_input.conn, record_input.context)
+
+    def _append_items(self, args):
+        from app.services.check_items_contract import COLUMNS, CODES, digest, validate_snapshot, ItemIdentityError, resolve_item_basis, literal_gaps
+        from app.services.evidence_floor_service import qualify_item
+        if self.item_snapshot is None:
+            raise ItemIdentityError('check_items_snapshot_missing')
+        validate_snapshot(self.item_snapshot)
+        self.item_revalidate()
+        saved = len(self.item_rows)
+        def receipt(ok, **extra):
+            count = len(self.item_rows)
+            return dict(ok=ok, saved_rows=count, next_start_row=count, expected_columns=COLUMNS,
+                remaining_pairs=len(self.item_snapshot['object_ids'])*len(self.item_snapshot['check_ids'])-count,
+                notice=f'已保存{count}项；下一批start_row={count}。依据缺口的项已保留，勿重复提交。', **extra)
+        if (not isinstance(args, dict) or args.get('columns') != COLUMNS
+                or not isinstance(args.get('rows'),list) or len(args['rows']) > 100
+                or type(args.get('start_row')) is not int):
+            return receipt(False, error='check_items_envelope_invalid')
+        start, rows = args['start_row'], args['rows']
+        batch_digest = digest(rows)
+        if (start,batch_digest) in self.saved_batches:
+            return receipt(True, already_saved=True, accepted_pairs=[], rejected_rows=[])
+        if start != saved:
+            return receipt(False, error='start_row_mismatch')
+        checks = {c['check_id']:c for c in self.item_snapshot['checks']}
+        accepted, rejected, already = [], [], []
+        for index,row in enumerate(rows):
+            key = None
+            if isinstance(row,dict) and isinstance(row.get('cells'),dict):
+                cells = row['cells']
+                o,c = cells.get('object_id'),cells.get('check_id')
+                if isinstance(o,str) and isinstance(c,str) and o in self.item_snapshot['object_ids'] and c in checks:
+                    key = (o,c)
+            if (not isinstance(row,dict) or set(row) != {'cells','basis'} or not isinstance(row.get('cells'),dict)
+                    or set(row['cells']) != set(COLUMNS) or any(not isinstance(v,str) for v in row['cells'].values())
+                    or row['cells'].get('conclusion_code') not in CODES or not row['cells'].get('conclusion','').strip()):
+                error = 'invalid_item_submission'
+            elif key is None:
+                error = 'unknown_object_or_check'
+            else:
+                normalized = dict(cells=deepcopy(row['cells']),basis=deepcopy(row['basis']))
+                row_digest = digest(normalized)
+                if key in self.item_rows:
+                    if row_digest == self.item_digests[key]:
+                        already.append(dict(object_id=key[0],check_id=key[1]))
+                        continue
+                    # Never replace first content. Conflict makes the saved decision unresolved.
+                    item, finding = self.item_rows[key],self.item_findings[key]
+                    if 'result_conflict' not in item['gap_reasons']:
+                        item['gap_reasons'].append('result_conflict')
+                        finding['gap_reasons'] = list(item['gap_reasons'])
+                        item['review_reasons'].append('同一对象检查项收到冲突结果，保留首条并需人工核实')
+                        finding['review_reasons'] = list(item['review_reasons'])
+                        item.setdefault('proposed_conclusion_code',item['conclusion_code'])
+                        item.setdefault('proposed_conclusion',item['conclusion'])
+                        item.update(conclusion_code='manual_required',evidence_floor_verdict='需人工')
+                        finding['verdict'] = '需人工'
+                    error = 'duplicate_pair'
+                else:
+                    basis, bad = resolve_item_basis(row['basis'], registry=self.registry, run_id=self.run_id,
+                        context=self.item_input.context,conn=self.item_input.conn,delivery=self.item_input.delivery)
+                    gaps = literal_gaps(row['cells'],basis)
+                    item,finding = qualify_item(row['cells'],checks[key[1]],basis,bad,gaps)
+                    self.item_rows[key],self.item_findings[key],self.item_digests[key] = item,finding,row_digest
+                    self.submitted_refs.update(b['source_ref'] for b in basis)
+                    accepted.append(dict(object_id=key[0],check_id=key[1]))
+                    continue
+            rejection = dict(index=index,code=error)
+            if key:
+                rejection.update(object_id=key[0],check_id=key[1])
+            rejected.append(rejection)
+        self.item_rejections.extend(rejected)
+        self.saved_batches[start,batch_digest] = True
+        # Keep legacy tool progress code usable without duplicating storage ownership.
+        self.table = dict(columns=COLUMNS,rows=list(self.item_rows.values()))
+        return receipt(True, accepted_pairs=accepted, rejected_rows=rejected, already_saved_pairs=already,
+            read_batch_closed=True, needs_manual=any(i['gap_reasons'] for i in self.item_rows.values()))
+
+    def _finish_items(self, output, *, reason=None):
+        from app.services.check_items_contract import MARKER, SCHEMA, validate_snapshot
+        from app.services.evidence_floor_service import qualify_item
+        validate_snapshot(self.item_snapshot)
+        self.item_revalidate()
+        from app.services.check_items_contract import authorize_saved_sources
+        authorize_saved_sources(self)
+        if not reason:
+            try:
+                ack = json.loads(output)
+            except (ValueError,TypeError):
+                ack = None
+            if ack != {'complete':True}:
+                reason = 'invalid_final_ack'
+        items,findings,missing = [],[],[]
+        checks = {c['check_id']:c for c in self.item_snapshot['checks']}
+        objects = {o['object_id']:o for o in self.item_snapshot['objects']}
+        for o in self.item_snapshot['object_ids']:
+            for c in self.item_snapshot['check_ids']:
+                key = (o,c)
+                if key in self.item_rows:
+                    item,finding = deepcopy(self.item_rows[key]),deepcopy(self.item_findings[key])
+                else:
+                    missing.append(dict(object_id=o,check_id=c))
+                    why = ('cancelled' if reason == 'cancelled' else
+                           'invalid_item_submission' if any(r.get('object_id') == o and r.get('check_id') == c for r in self.item_rejections) else
+                           'budget_exhausted' if reason in ('input_cap','total_input_cap','cumulative_input_cap','max_steps','max_rounds','time_cap','attempt_cap') else
+                           'object_original_not_delivered' if not any(w['actually_sent'] and w['source'].get('source_role')=='object' and
+                               any(s.get('unit_id') == w['source'].get('unit_id') and s.get('page_no') == w['source'].get('page_no')
+                                   for s in objects[o].get('sources') or []) for w in self.registry.delivery_windows.values()) else
+                           'result_not_submitted')
+                    labels = dict(cancelled='用户取消前未提交该项', invalid_item_submission='该项提交格式不合格',
+                        budget_exhausted='预算停止前未提交该项', object_original_not_delivered='该对象原文未实际交付',
+                        result_not_submitted='模型未提交该项结果')
+                    draft=dict(object_id=o,check_id=c,conclusion_code='not_checked',conclusion='未检查',
+                        reason='本次未形成该项结果：'+labels[why],recommendation='继续读取并检查该项')
+                    item,finding=qualify_item(draft,checks[c],[],extra_gaps=[why])
+                    item['origin']='host_missing'
+                item.update(object_name=objects[o].get('name') or o,object_source_role=objects[o].get('source_role'),check_label=checks[c]['label'])
+                items.append(item); findings.append(finding)
+        resolved=sum(i['conclusion_code'] in ('issue','no_concern','not_applicable','out_of_scope') and not i['gap_reasons'] for i in items)
+        completion=dict(status='complete' if resolved==len(items) else 'partial' if resolved else 'not_completed',
+            expected_pairs=len(items),addressed_pairs=len(items),resolved_pairs=resolved,
+            model_submitted_pairs=len(self.item_rows),host_missing_pairs=len(missing),missing_items=missing,
+            stop_reason=reason,rejected_rows=deepcopy(self.item_rejections),
+            counts={code:sum(i['conclusion_code']==code for i in items) for code in
+                    ('issue','no_concern','manual_required','not_checked','not_applicable','out_of_scope')},
+            notice='无对象' if not items else '')
+        floor=dict(schema_version='evidence_floor/v1',findings=findings,needs_manual=any(i['gap_reasons'] for i in items))
+        report=dict(schema_version=SCHEMA,record_reading_contract=MARKER,
+            encounter_ref=deepcopy(self.item_snapshot['encounter_ref']),coverage_snapshot=deepcopy(self.item_snapshot),
+            items=items,completion=completion,clinical_review_status='pending_pharmacist_review',evidence_floor=deepcopy(floor))
+        return report,floor
 
 
 def table_contract(version):
