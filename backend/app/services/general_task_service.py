@@ -5064,7 +5064,11 @@ def _execute_deep_agent(
 
     def heartbeat_progress(event):
         from app.services.general_run_lifecycle_service import _update_heartbeat_sync
-        _update_heartbeat_sync(run_id)
+        try:
+            _update_heartbeat_sync(run_id)
+        except Exception:
+            # Liveness bookkeeping must never fail the run it reports on.
+            logger.debug("heartbeat write failed for run_id=%s", run_id, exc_info=True)
         if original_progress_callback is not None:
             original_progress_callback(event)
 

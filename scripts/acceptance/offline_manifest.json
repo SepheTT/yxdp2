@@ -54,5 +54,8 @@
   "创建助手资料与表格关联": [
     "tests.unit.test_authoring_gaps_batch1",
     "tests.unit.test_table_authoring_draft"
+  ],
+  "运行心跳不阻塞运行": [
+    "tests.unit.test_heartbeat_skip_locked"
   ]
 }
