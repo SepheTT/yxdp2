@@ -1149,6 +1149,7 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
             conn.commit()
         return result
     except Exception as exc:
+        logger.exception("Streamed %s execution failed for run_id=%s", runtime_mode, run_id)
         # The independent failure writer cannot lock our run until the host
         # releases it. Its failed terminal must survive the outer rollback.
         if conn is not None:
