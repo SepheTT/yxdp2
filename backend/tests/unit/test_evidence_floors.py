@@ -1,3 +1,4 @@
+import unittest
 """Offline route acceptance: actual finalizers/executors, host-minted receipts."""
 from tests.support import test_env  # noqa: F401
 import json
@@ -407,3 +408,25 @@ class PersistedVersionTests(TestCase):
             detail=_normalize_general_run_detail({'run_id':result['run_id'],'status':'success','output':row['output'],
                 'trace':agent,'output_object':json.loads(row['output_object_json'])},None)
             self.assertTrue(detail['analysis_result']['evidence_floor']['needs_manual'])
+
+
+class SummaryLineTests(unittest.TestCase):
+    """Real case 2026-10-08: '总体结论：不合理' was itself checked for a citation."""
+
+    def test_summary_supported_by_verified_item(self):
+        from app.services.evidence_floor_service import audit_evidence_floor
+        records = {'rows': [{'row': 1, 'fields': {'原文': '奥美拉唑肠溶胶囊 泮托拉唑钠肠溶片'}}]}
+        text = '总体结论：不合理\n\n2. 重复用药：不合理\n理由：同时开具奥美拉唑肠溶胶囊与泮托拉唑钠肠溶片。\n'
+        audit = audit_evidence_floor(text, records=records)
+        summary = audit['findings'][0]
+        self.assertEqual(summary['require'], 'derived')
+        self.assertEqual(summary['gap_reasons'], [])
+        self.assertTrue(audit['output'].startswith('总体结论：不合理'))
+
+    def test_summary_without_any_verified_item_needs_manual(self):
+        from app.services.evidence_floor_service import audit_evidence_floor
+        text = '总体结论：不合理\n\n1. 剂量：不合理\n理由：剂量过大。\n'
+        audit = audit_evidence_floor(text, records={'rows': []})
+        self.assertEqual(audit['findings'][0]['gap_reasons'], ['summary_unsupported'])
+        self.assertTrue(audit['output'].startswith('【需人工】总体结论：不合理'))
+        self.assertIn('【需人工】1. 剂量', audit['output'])
