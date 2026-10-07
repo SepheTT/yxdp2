@@ -157,7 +157,7 @@ def user_workbook_bytes(projection):
     def append(sheet, values):
         append_row(sheet, values)
     append(records, ['序号', '分组键', '原行', '对象内容', '状态', '总体结论', '需人工原因',
-                     '结论条数', '技术错误', '子运行', '审核能力版本'])
+                     '结论条数', '技术错误', '子运行', '审核能力版本', '附注（不参与总体结论）'])
     details = book.create_sheet('结论明细')
     # Keep user-requested result fields; only platform contract keys are renamed.
     fields = sorted({k for i in projection['items'] for f in (i.get('result') or {}).get('findings', [])
@@ -176,7 +176,8 @@ def user_workbook_bytes(projection):
             manual = '审核结果要求人工确认。'
         append(records, [index, item.get('group_key'), '、'.join(map(str, item['row_indices'])), content,
                          USER_STATUS_LABELS.get(item['status'], item['status']), result.get('verdict'), manual,
-                         len(findings), item.get('error_code'), child.get('run_id'), child.get('skill_version_id')])
+                         len(findings), item.get('error_code'), child.get('run_id'), child.get('skill_version_id'),
+                         '\n'.join(n.get('text', '') for n in result.get('summary_notes', []))])
         for finding in findings:
             basis = finding.get('basis') or []
             append(details, [index, finding.get('check_label'), finding.get('verdict'), finding.get('reason'),

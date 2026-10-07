@@ -79,7 +79,12 @@ def evidence_prompt(version=None):
     config = evidence_config(version)
     return ('\n判断类结论必须逐项写检查项、结论、理由和依据。依据可用本次工具真实返回的资料原文'
             '（文件名、页码、原文、source_ref），或本次审核对象原文（字段/行号/原值）。'
-            '不要编造引用，不要把提示词和示例当审核对象。无依据写需人工。\n'
+            '不要编造引用，不要把提示词和示例当审核对象。无依据写需人工。'
+            '只对用户要求的检查项下结论，不自行增加审核项目。需求之外的观察写为附注/提示，'
+            '结构化输出沿用 notes:[{text}] 说明栏；附注不参与总体结论派生，不使对象变需人工。'
+            '范围内的资料缺口、未检查或需人工不能藏入附注。'
+            '对象原文可写第N行 列名：“单元格值”，多行同列可写第N–M行 列名：A、B、C；'
+            '列表每项必须来自本对象该列，不改数字，不跨对象。\n'
             '检查项依据要求：' + json.dumps(config.get('evidence_requirements', []), ensure_ascii=False))
 
 
@@ -94,19 +99,33 @@ def original_records(value: Any) -> dict:
             return original_records(parsed)
         rows, passages = [], []
         nested_input = False
+        table_row = None
         for index, line in enumerate(value.splitlines(), 1):
             if not line.strip():
+                continue
+            marker = re.fullmatch(r'\s*原表第\s*(\d+)\s*行\s*[:：]\s*', line)
+            if marker:
+                table_row = {'row': int(marker[1]), 'fields': {}}
+                rows.append(table_row)
                 continue
             label, sep, content = line.partition('：')
             if not sep:
                 label, sep, content = line.partition(':')
             if sep and content.strip().startswith(('{', '[')):
                 nested = original_records(content.strip())
+                for row in nested['rows']:
+                    row['_object_scope'] = (index, row.get('_object_scope'))
                 rows.extend(nested['rows'])
                 passages.extend(nested.get('passages', []))
                 nested_input = True
             else:
-                rows.append({'row': index, 'fields': {label.strip() if sep else '原文': content.strip() if sep else line}})
+                if table_row is not None and sep:
+                    table_row['fields'][label.strip()] = content.strip()
+                elif table_row is not None and table_row['fields']:
+                    key = next(reversed(table_row['fields']))
+                    table_row['fields'][key] += '\n' + line
+                else:
+                    rows.append({'row': index, 'fields': {label.strip() if sep else '原文': content.strip() if sep else line}})
         # Plain text is this run's original passage, including line breaks and
         # field labels. Embedded structured objects retain separate scopes.
         return {'rows': rows, 'passages': passages if nested_input else [value]}
@@ -121,6 +140,8 @@ def original_records(value: Any) -> dict:
     def walk(obj, path=''):
         if isinstance(obj, dict) and isinstance(obj.get('rows'), list):
             original = original_records(obj)
+            for row in original['rows']:
+                row['_object_scope'] = (len(passages), row.get('_object_scope'))
             rows.extend(original['rows'])
             passages.extend(original['passages'])
             return
@@ -153,6 +174,47 @@ def delivered_sources(registry, refs=None) -> list[dict]:
 
 
 SUMMARY_LINE = re.compile(r'^\s*(?:#{1,6}\s*)?(?:总体结论|综合结论|总结论|总体评价)\s*[:：]')
+
+
+def _check_label(text):
+    return re.sub(r'\s+', '', re.split(r'[:：]|[（(]', re.sub(
+        r'^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]\s*)?', '', text))[0]).strip()
+
+
+def _requested_labels(version):
+    # Reuse explicit user lists / existing item requirements. Never invent
+    # domain check names or infer a checklist from free-form clinical prose.
+    labels = [e['item'] for e in evidence_config(version).get('evidence_requirements', [])]
+    for line in str((version or {}).get('logic_notes') or '').splitlines():
+        if re.match(r'^\s*\d+[.、)）]\s*', line):
+            labels.append(_check_label(line))
+    return [_check_label(label) for label in labels if _check_label(label)]
+
+
+def scope_note(text, *, version=None, label=''):
+    """Explicit scope explanations are notes, never hidden required checks."""
+    label = _check_label(label or next(iter(text.splitlines()), ''))
+    if any(label and (label in required or required in label) for required in _requested_labels(version)):
+        return False
+    visible = '\n'.join(line for line in text.splitlines() if not re.match(
+        r'^\s*(?:[-*]\s*)?(?:依据|来源|原文|引用|审核对象原文|(?:原表)?第\s*\d+\s*行)', line))
+    visible = re.sub(r'(?:并未|并不|没有|未|不)超出', '', visible)
+    return bool(re.search(r'(?:超出|不在|不属于|不属)[^。；;\n]{0,24}(?:用户|需求)[^。；;\n]{0,24}(?:审核|检查)?范围(?:内)?', visible)
+                or re.match(r'^\s*(?:#{1,6}\s*)?(?:附注|提示|备注)(?:\s*[:：（(]|\s*$)', text))
+
+
+def _scope_notes(text, version):
+    # Keep a whole numbered check together, including its evidence/limitations.
+    boundaries = [m.start() for m in re.finditer(
+        r'(?m)^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]\s*|(?:附注|提示|备注)(?=\s*[:：（(]|\s*$))', text)]
+    starts = sorted(set([0, *boundaries]))
+    ranges = []
+    for i, start in enumerate(starts):
+        end = starts[i+1] if i+1 < len(starts) else len(text)
+        section = text[start:end].strip()
+        if section and not SUMMARY_LINE.match(section) and scope_note(section, version=version):
+            ranges.append((start, end, section))
+    return ranges
 
 
 def _terms(config):
@@ -198,12 +260,16 @@ def _sections(text, config):
     for line in lines:
         clean = re.sub(r'\*\*|__|`', '', line)
         is_heading = bool(re.match(r'^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]|[-*]\s)\s*', clean))
+        if re.match(r'^\s*[-*]\s', clean) and not judgement(clean):
+            is_heading = False
         # Bullet fields belong to the same item; its reason and citation must
         # stay together. A numbered check still starts a separate evidence unit.
         if re.match(r'^\s*[-*]\s*(?:理由(?:/依据)?|依据(?:原文)?|引用原文|原文|审核对象原文|检查项|说明)\s*[:：]', clean):
             is_heading = False
         # Quote/source lines are not conclusions, even when quoting a term.
-        is_basis = bool(re.match(r'^\s*(?:[-*]\s*)?(?:依据(?:原文)?|引用原文|原文|审核对象原文|理由(?:/依据)?|检查项|说明)\s*[:：]', clean))
+        is_basis = bool(re.match(r'^\s*(?:[-*]\s*)?(?:(?:依据(?:原文)?|引用原文|原文|审核对象原文|理由(?:/依据)?|检查项|说明|补充说明|辅助资料)(?:[（(][^）)]*[）)])?\s*[:：]|(?:原表)?第\s*\d+\s*(?:[–—\-~～至]\s*\d+\s*)?行)', clean))
+        if is_basis:
+            is_heading = False
         if is_heading or (judgement(clean) and not is_basis):
             # Distinct judgement sentences on one line remain distinct checks.
             pieces = list(re.finditer(r'[^。；;\n]+[。；;]?', line))
@@ -214,10 +280,19 @@ def _sections(text, config):
                 starts.append(offset)
         offset += len(line)
     starts = sorted(set(starts))
+    check_start = None
     for index, start in enumerate(starts):
         end = starts[index+1] if index+1 < len(starts) else len(text)
+        end = start + len(text[start:end].rstrip())
         section = text[start:end].strip()
+        numbered = bool(re.match(r'^\s*(?:#{1,6}\s*)?\d+[.、)）]\s*', section))
+        if numbered:
+            check_start = start
         if judgement(section.splitlines()[0]):
+            if check_start is not None:
+                start = check_start
+                section = text[start:end].strip()
+                check_start = None
             yield start, end, section
 
 
@@ -246,7 +321,8 @@ def _check(section, *, config, records, sources, run_id, rejected_claims=()):
     rejected.extend(rejected_claims)
     requirement, gaps = qualify_basis(section, config=config, record=record, source_basis=source_basis, rejected=rejected)
     display = re.sub(r'\[\[source:[^\]]+\]\]', '', section)
-    return dict(conclusion=display.splitlines()[0], reason=display,
+    conclusion = next((line for line in display.splitlines() if _judgement(line, config)), display.splitlines()[0])
+    return dict(conclusion=conclusion, reason=display,
                 verdict='需人工' if gaps else '已核对依据', require=requirement,
                 basis=[*source_basis, *record], gap_reasons=gaps,
                 review_reasons=[REASONS[g] for g in gaps], rejected_citations=rejected)
@@ -290,10 +366,15 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
     # Invalid historical configs cannot silently weaken the floor.
     validate_evidence_config(config)
     raw = str(text or '')
+    note_ranges = _scope_notes(raw, version)
+    summary_notes = [{'text': section} for _, _, section in note_ranges]
+    scoped = raw
+    for start, end, _ in reversed(note_ranges):
+        scoped = scoped[:start] + ''.join('\n' if c == '\n' else ' ' for c in scoped[start:end]) + scoped[end:]
     findings = []
-    patches = []
+    patches = [(start, end, '附注（不参与总体结论）：\n' + section + '\n') for start, end, section in note_ranges]
     summaries = []
-    for start, end, section in _sections(raw, config):
+    for start, end, section in _sections(scoped, config):
         if SUMMARY_LINE.match(re.sub(r'\*\*|__|`', '', section.splitlines()[0])):
             # An overall line summarises the item judgements below it; it is
             # supported by them, not by a citation of its own.
@@ -308,11 +389,11 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
     negative = any(business_verdict(f['conclusion']) == '不合理' and not f['gap_reasons'] for f in findings)
     for start, end, section in summaries:
         line = section.splitlines()[0]
-        derived = '需人工' if manual or not supported else '不合理' if negative else None
+        derived = '需人工' if manual or not supported else '不合理' if negative else '合理' if summary_notes else None
         gaps = ['summary_unsupported'] if not supported else ['item_manual'] if manual else []
         clean_line = re.sub(r'\*\*|__|`', '', line)
         rewritten = line
-        if derived and re.search(r'[:：]\s*合理(?:[（(].*)?\s*$', clean_line):
+        if derived and (summary_notes or re.search(r'[:：]\s*合理(?:[（(].*)?\s*$', clean_line)):
             rewritten = re.sub(r'([:：])\s*.*$', r'\1' + derived + '（' + REASONS['summary_inconsistent'] + '）', clean_line)
             patches.append((start, start + len(line), rewritten))
         elif gaps:
@@ -324,17 +405,21 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
     # This closes the empty-findings hole for evidence-bound text answers only.
     if source_required is None:
         source_required = any(e['require'] == 'source_text' for e in config.get('evidence_requirements', []))
-    if not findings and source_required and _has_answer_content(raw):
-        finding = _answer_floor(raw, sources=list(sources), run_id=run_id, rejected_claims=rejected_claims)
+    if not findings and source_required and (_has_answer_content(scoped) or summary_notes):
+        finding = _answer_floor(scoped if _has_answer_content(scoped) else raw,
+            sources=list(sources), run_id=run_id, rejected_claims=rejected_claims)
         findings.append(finding)
         if finding['gap_reasons']:
-            patches.append((0, len(raw), '【需人工】' + raw + '\n原因：' + ' '.join(finding['review_reasons']) + '\n'))
+            patches = [(0, len(raw), '【需人工】' + raw + '\n原因：' + ' '.join(finding['review_reasons']) + '\n')]
     patches.sort()
     output = raw
     for start, end, replacement in reversed(patches):
         output = output[:start] + replacement + output[end:]
-    return {'schema_version': 'evidence_floor/v1', 'output': output, 'findings': findings,
-            'needs_manual': any(f['gap_reasons'] for f in findings)}
+    result = {'schema_version': 'evidence_floor/v1', 'output': output, 'findings': findings,
+              'needs_manual': any(f['gap_reasons'] for f in findings)}
+    if summary_notes:
+        result['summary_notes'] = summary_notes
+    return result
 
 
 def apply_evidence_floor(result: dict, *, version=None, original_input=None, registry=None, refs=None,
@@ -354,7 +439,7 @@ def apply_evidence_floor(result: dict, *, version=None, original_input=None, reg
         audit = audit_evidence_floor(text_before, version=version, records=records, sources=served,
             run_id=run_id or getattr(registry, 'run_id', ''), rejected_claims=rejected_claims,
             source_required=source_required)
-    if audit['findings']:
+    if audit['findings'] or audit.get('summary_notes'):
         result['output'] = audit.pop('output')
         audit['original_output'] = str(text_before)
         result.setdefault('trace', {})['evidence_floor'] = audit
@@ -374,6 +459,7 @@ def audit_structured_floor(value, *, version=None, records=None, sources=(), run
     config = evidence_config(version)
     validate_evidence_config(config)
     audits = []
+    summary_notes = []
     def walk(obj):
         if isinstance(obj, list):
             return [walk(v) for v in obj]
@@ -384,18 +470,32 @@ def audit_structured_floor(value, *, version=None, records=None, sources=(), run
                 audits.extend(a['findings'])
                 return a['output']
             return obj
+        if isinstance(obj.get('findings'), list):
+            obj = deepcopy(obj)
+            active = []
+            for finding in obj['findings']:
+                label = str(finding.get('check_label') or finding.get('item') or finding.get('title') or '') if isinstance(finding, dict) else ''
+                description = '\n'.join(str(finding.get(k) or '') for k in ('reason', 'conclusion')) if isinstance(finding, dict) else str(finding)
+                if scope_note(description, version=version, label=label):
+                    obj.setdefault('notes', []).append({'text': description})
+                else:
+                    active.append(finding)
+            obj['findings'] = active
+        for note in obj.get('notes', []) if isinstance(obj.get('notes'), list) else []:
+            if isinstance(note, dict) and isinstance(note.get('text'), str) and note['text'].strip():
+                summary_notes.append(deepcopy(note))
         summary_keys = [k for k, v in obj.items() if isinstance(v, str) and
                         (k in ('总体结论', '综合结论', 'overall_verdict', 'summary') or
                          k in ('verdict', 'conclusion') and isinstance(obj.get('findings'), list))]
         if summary_keys and isinstance(obj.get('findings'), list):
             before = len(audits)
-            safe = {k: deepcopy(v) if k in summary_keys else walk(v) for k, v in obj.items()}
+            safe = {k: deepcopy(v) if k in (*summary_keys, 'notes', 'summary_notes') else walk(v) for k, v in obj.items()}
             local = audits[before:]
             manual = any(f['verdict'] == '需人工' for f in local)
             negative = any(business_verdict(f['reason']) == '不合理' and not f['gap_reasons'] for f in local)
-            derived = '需人工' if manual or not local else '不合理' if negative else None
+            derived = '需人工' if manual or not local else '不合理' if negative else '合理' if obj.get('notes') else None
             for key in summary_keys:
-                if derived and re.fullmatch(r'(?:总体结论\s*[:：]\s*)?合理(?:[（(].*)?', obj[key]):
+                if derived and (obj.get('notes') or re.fullmatch(r'(?:总体结论\s*[:：]\s*)?合理(?:[（(].*)?', obj[key])):
                     safe[key] = derived
                     audits.append(dict(conclusion=key+'：'+derived, reason=REASONS['summary_inconsistent'],
                         verdict='需人工' if derived == '需人工' else '已核对依据', require='derived', basis=[],
@@ -407,7 +507,7 @@ def audit_structured_floor(value, *, version=None, records=None, sources=(), run
                           k in ('verdict', 'conclusion', '结论') and v.strip() in ('合理', '不合理', '需人工'))
                           and k not in ('quote', 'excerpt', 'source_ref', 'document_name')]
         if not judgement_keys:
-            return {k: walk(v) for k, v in obj.items()}
+            return {k: deepcopy(v) if k in ('notes', 'summary_notes') else walk(v) for k, v in obj.items()}
         parts = [str(obj.get('item') or obj.get('check_label') or obj.get('title') or '')]
         parts.extend(f'{k}：{v}' for k, v in direct.items() if k not in ('quote', 'excerpt'))
         for b in obj.get('basis', obj.get('evidence', [])) if isinstance(obj.get('basis', obj.get('evidence', [])), list) else []:
@@ -423,11 +523,15 @@ def audit_structured_floor(value, *, version=None, records=None, sources=(), run
                 safe[k] = '【需人工】' + direct[k] + ' 原因：' + ' '.join(f['review_reasons'])
         # Nested findings are independently checked even if the parent declares a verdict.
         for k, v in obj.items():
-            if isinstance(v, (list, dict)) and k not in ('basis', 'evidence'):
+            if isinstance(v, (list, dict)) and k not in ('basis', 'evidence', 'notes', 'summary_notes'):
                 safe[k] = walk(v)
         return safe
-    return walk(value), {'schema_version': 'evidence_floor/v1', 'findings': audits,
-                         'needs_manual': any(f['gap_reasons'] for f in audits)}
+    safe = walk(value)
+    audit = {'schema_version': 'evidence_floor/v1', 'findings': audits,
+             'needs_manual': any(f['gap_reasons'] for f in audits)}
+    if summary_notes:
+        audit['summary_notes'] = summary_notes
+    return safe, audit
 
 
 def persisted_deliveries(child):
