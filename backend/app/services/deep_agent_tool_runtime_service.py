@@ -7,6 +7,7 @@ from __future__ import annotations
 from app.llm.provider_quota import find_quota_error
 
 import json
+from copy import deepcopy
 import logging
 import re
 import shlex
@@ -2427,7 +2428,7 @@ def _build_tool_runtime_tool_set(
     if getattr(dispatch_ctx, 'table_row_accumulator', None) is not None:
         from app.services.tool_runtime import table_rows_tool
         specs.append(table_rows_tool.spec())
-        catalog[table_rows_tool.NAME] = table_rows_tool.builder()
+        catalog[table_rows_tool.NAME] = table_rows_tool.builder(getattr(dispatch_ctx.table_row_accumulator,'item_contract',None))
     if _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
         specs.extend(build_rich_artifact_tool_specs())
         catalog.update(build_rich_artifact_tool_catalog())
@@ -2822,6 +2823,11 @@ def _build_partial_trace(
         trace["execution_budget_shadow"] = budget_shadow
     if dispatch_ctx is not None and dispatch_ctx.default_agent_kb_scope is not None:
         trace["default_agent_kb_scope"] = dispatch_ctx.default_agent_kb_scope
+    if dispatch_ctx is not None:
+        accumulator=getattr(dispatch_ctx,'table_row_accumulator',None)
+        if accumulator is not None and getattr(accumulator, 'item_contract', None) is not None:
+            trace['check_items_audit']=dict(snapshot=deepcopy(accumulator.item_snapshot),
+                accepted_items=deepcopy(list(accumulator.item_rows.values())),rejected_rows=deepcopy(accumulator.item_rejections))
     trace.update(extra)
     return trace
 
@@ -3757,6 +3763,12 @@ def run_tool_runtime_agent(
     patient_report_bound = bool(run_tool_context and run_tool_context.encounter_context)
     from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled
     record_skill_loop = patient_report_bound and record_skill_loop_enabled(version_meta)
+    from app.services.check_items_contract import declaration as items_declaration
+    items_contract = items_declaration(version_meta)
+    if items_contract is not None:
+        original_input_records = deepcopy(evidence_input if evidence_input is not None else user_input)
+    if items_contract is not None and not patient_report_bound:
+        raise ValueError('check_items_record_binding_required')
     record_input = None
     evidence_token_summary: dict[str, Any] | None = None
     required_coverage_summary: dict[str, Any] | None = None
@@ -3818,6 +3830,12 @@ def run_tool_runtime_agent(
         # Qualification was performed row by row at append time. Preserve those
         # decisions: sources read later cannot upgrade previously unsupported rows.
         from app.services.common_result_exit_service import submit_result
+        if items_contract is not None:
+            table_rows.item_final_ack=output
+            table_rows.item_final_stop_reason=reason
+            return submit_result(dict(status='success',output=output,warnings=[]),version=version_meta,
+                original_input=original_input_records,registry=dispatch_ctx.knowledge_receipt_registry,
+                run_id=run_id,item_accumulator=table_rows,item_stop_reason=reason)
         progress = list(dispatch_ctx.kb_read_progress.values())
         table_rows.registry = dispatch_ctx.knowledge_receipt_registry
         table, floor = table_rows.finish(output, reason=reason, reading_progress=progress)
@@ -3830,7 +3848,7 @@ def run_tool_runtime_agent(
 
     def table_artifact(table):
         from app.services.table_review_export_service import workbook_bytes
-        if not isinstance(table, dict) or 'rows' not in table:
+        if not isinstance(table, dict) or ('rows' not in table and table.get('schema_version') != 'check_items/v1'):
             raise DeepAgentError('structured_table_result_missing')
         output_dir.mkdir(parents=True, exist_ok=True)
         body = workbook_bytes(table)
@@ -3976,10 +3994,11 @@ def run_tool_runtime_agent(
             )
             setattr(dispatch_ctx, "run_id", run_id)
             table_rows = None
-            if table_contract(version_meta) and not patient_report_bound:
+            if items_contract is not None or (table_contract(version_meta) and not patient_report_bound):
                 from app.services.structured_table_result_service import TableRowAccumulator
-                table_rows = TableRowAccumulator(run_id=run_id)
-                table_rows.bind_budget(loop_budget, trace_steps)
+                table_rows = TableRowAccumulator(run_id=run_id,item_contract=items_contract)
+                if items_contract is None:
+                    table_rows.bind_budget(loop_budget, trace_steps)
                 dispatch_ctx.table_row_accumulator = table_rows
             dispatch_ctx.external_write_test_mode = (
                 external_write_test_mode if external_write_test_mode in {"real", "sample"} else "real"
@@ -4091,23 +4110,40 @@ def run_tool_runtime_agent(
                 from app.services.tool_runtime.bound_document_input import BoundDocumentInput
                 from app.services.tool_runtime.bound_record_reader import enabled as bound_record_enabled
                 from app.services.evidence_floor_service import evidence_prompt
-                prompt += skill_report_prompt(run_tool_context.encounter_context)
+                if items_contract is None:
+                    prompt += skill_report_prompt(run_tool_context.encounter_context)
+                else:
+                    from app.services.check_items_contract import COLUMNS
+                    prompt += ('\n[逐项检查合同] 每个对象ID×检查项ID必须交代。使用append_table_rows分批提交，columns固定为'
+                        + json.dumps(COLUMNS,ensure_ascii=False) + '；cells全部字符串，basis=[{source_ref,quote,page_no?}]与cells并列。'
+                        'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope。'
+                        '结论和原因非空，需人工、问题和未检查须有建议；范围排除必须说明理由及对象原文。'
+                        '依据角色由宿主确定。有问题和未见可疑都须对象/规范原文。每批建议1至10项，start_row按saved_rows。'
+                        '单项依据失败已保存待人工，不要重发修改；最后仅输出{"complete":true}，不得整份报告JSON。'
+                        + json.dumps(items_contract['checks'],ensure_ascii=False))
                 # Only deterministic encounter inputs and bound-reference reads;
                 # no sandbox/file escape or model-based QA sub-agent for this input.
                 input_tools = READ_TOOLS | {'search_skill_kb', 'read_skill_kb_section'}
+                if items_contract is not None:
+                    input_tools = input_tools | {'append_table_rows'}
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in input_tools]
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in input_tools}
                 input_adapter = BoundDocumentInput if bound_record_enabled(version_meta) else RecordSkillInput
                 record_input = input_adapter(conn=host_conn, run_id=run_id,
                     context=run_tool_context.encounter_context, version=version_meta,
                     tool_set=runtime_tool_set, registry=dispatch_ctx.knowledge_receipt_registry,
-                    loop_budget=loop_budget, prompt=prompt + evidence_prompt(version_meta), user_input=user_input,
+                    loop_budget=loop_budget, prompt=prompt + ('' if items_contract is not None else evidence_prompt(version_meta)), user_input=user_input,
                     cancelled=lambda: _general_run_cancel_requested(host_conn, run_id))
+                if items_contract is not None:
+                    table_rows.bind_items(record_input,version_meta.get('skill_version_id'))
+                    trace_steps.append(dict(step='check_items_snapshot',snapshot=table_rows.item_snapshot))
+                    record_input.prefetch_messages.append(dict(role='user',content=json.dumps(dict(
+                        coverage_snapshot=table_rows.item_snapshot,notice='object_id使用冻结object_ids，导航不是原文。'),ensure_ascii=False)))
                 llm_kwargs['max_tokens'] = max(int(llm_kwargs.get('max_tokens') or 0), loop_budget.final_output_tokens)
 
             from app.services.evidence_floor_service import evidence_prompt
             messages: list[dict[str, Any]] = [
-                {"role": "system", "content": prompt + evidence_prompt(version_meta)},
+                {"role": "system", "content": prompt + ('' if items_contract is not None else evidence_prompt(version_meta))},
                 {"role": "user", "content": user_input},
             ]
             if record_input is not None:
@@ -4222,6 +4258,11 @@ def run_tool_runtime_agent(
                 budget_shadow = _budget_shadow_snapshot(trace_steps, dispatch_ctx)
                 if budget_shadow is not None:
                     result["trace"]["execution_budget_shadow"] = budget_shadow
+                if items_contract is not None:
+                    from app.services.common_result_exit_service import submit_result
+                    result=submit_result(result,version=version_meta,original_input=original_input_records,
+                        run_id=run_id,item_accumulator=table_rows,item_stop_reason='cancelled')
+                    return result
                 if record_input is not None:
                     from app.services.material_blocks.runtime import no_judgement
                     cancelled_report = record_input.finish(no_judgement(record_input.context, record_input.delivery), bounded=True)
@@ -5224,7 +5265,10 @@ def run_tool_runtime_agent(
                         )
                         raise
                     except Exception as exc:  # noqa: BLE001
+                        from app.services.check_items_contract import ItemIdentityError
                         if record_input is not None and isinstance(exc, HTTPException):
+                            raise
+                        if items_contract is not None and isinstance(exc,(ItemIdentityError,HTTPException)):
                             raise
                         tool_payload = {"ok": False, "error": str(exc)}
 
@@ -5514,13 +5558,13 @@ def run_tool_runtime_agent(
                     terminal_error = closing["error"]
                 warnings.append(f"tool_loop_{budget_stop_reason}_reached")
                 trace_steps.append({"tool": "tool_loop_finalize", **closing["audit"]})
-                if record_input is not None:
+                if record_input is not None and items_contract is None:
                     patient_report = record_input.finish(
                         '' if closing.get('status') == 'failed' else output_text, bounded=True,
                         failure_reason=closing['audit'].get('failure'))
 
             table_execution_active = False
-            if patient_report_bound:
+            if patient_report_bound and items_contract is None:
                 from app.services.patient_record_result_contract import validate_report
 
                 if patient_report is None:
@@ -5542,6 +5586,10 @@ def run_tool_runtime_agent(
             floor_result = {"output": output_text, "warnings": []}
             if table_rows is not None:
                 floor_result = close_table(output_text, table_output_stop_reason)
+                if items_contract is not None:
+                    patient_report=dict(output=floor_result['output'],output_object=floor_result['output_object'],
+                        warnings=floor_result['warnings'],status='success',audit=dict(step='check_items_contract',status='success'))
+                    trace_steps.extend(record_input.steps)
             if not patient_report_bound:
                 floor_result = submit_result(floor_result,
                     version=version_meta, original_input=original_input_records,
@@ -5952,7 +6000,7 @@ def run_tool_runtime_agent(
                             rescued_artifact_paths = list(rescued)
                             artifacts = session.collect_output_artifacts(str(output_dir))
 
-        if table_contract(version_meta):
+        if table_contract(version_meta) or items_contract is not None:
             artifacts = table_artifact(floor_result.get('output_object'))
         if artifacts:
             artifacts, rejected_artifacts = _filter_invalid_output_artifacts(output_dir, artifacts)
@@ -6006,7 +6054,10 @@ def run_tool_runtime_agent(
 
     except Exception as exc:
         from app.services.general_task_service import GeneralRunCancelled
-        if (table_execution_active and dispatch_ctx is not None
+        from app.services.check_items_contract import ItemIdentityError
+        if items_contract is not None and isinstance(exc, GeneralRunCancelled):
+            return _cancelled_result()
+        if (table_execution_active and not isinstance(exc,(ItemIdentityError,HTTPException)) and dispatch_ctx is not None
                 and not isinstance(exc, GeneralRunCancelled)
                 and not (isinstance(exc, ValueError) and str(exc) == 'CANCELLED')):
             # Only execution interruptions are recoverable. Export, persistence,
@@ -6017,6 +6068,13 @@ def run_tool_runtime_agent(
         else:
             if record_input is not None:
                 trace_steps.extend(s for s in record_input.steps if s not in trace_steps)
+            if items_contract is not None and isinstance(exc,(ItemIdentityError,HTTPException)):
+                code=str(exc.detail if isinstance(exc,HTTPException) else exc)
+                fatal=DeepAgentError(code,partial_trace=_build_partial_trace(trace_steps,dispatch_ctx,
+                    source_identity_failure=dict(code=code)))
+                fatal.error_stage='source_identity'
+                fatal.error_code=code
+                raise fatal from exc
             if isinstance(exc, DeepAgentError):
                 _attach_runtime_snapshots_to_error(exc, dispatch_ctx, trace_steps)
                 raise
@@ -6213,6 +6271,8 @@ def run_tool_runtime_agent(
         result["output_object"] = ecl_output_object
         result["convergence_trace"] = ecl_convergence_trace
         result["evidence_convergence_active"] = True
+    if items_contract is not None and 'floor_result' in locals():
+        result['patient_record_report_active']=True
     if patient_report is not None:
         result["output_object"] = patient_report["output_object"]
         result["patient_record_report_active"] = True
@@ -6231,7 +6291,9 @@ def run_tool_runtime_agent(
             result["output_object"] = floor_result["output_object"]
     from app.services.common_result_exit_service import submit_result
     result = submit_result(result, version=version_meta, original_input=original_input_records,
-        registry=dispatch_ctx.knowledge_receipt_registry, run_id=run_id)
+        registry=dispatch_ctx.knowledge_receipt_registry, run_id=run_id,
+        item_accumulator=table_rows if items_contract is not None else None,
+        item_stop_reason=table_output_stop_reason if items_contract is not None else None)
     if result["status"] == "success":
         emit(
             "completed",

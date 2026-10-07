@@ -151,13 +151,47 @@ def _patient_floor(result, version):
 
 
 def submit_result(result, *, version=None, original_input=None, registry=None, refs=None,
-                  sources=None, run_id='', rejected_claims=(), source_required=None):
+                  sources=None, run_id='', rejected_claims=(), source_required=None, item_accumulator=None, item_stop_reason=None):
     """Submit normal, budget, recovered or failed output before it is published.
 
     Existing file/completion gates run before final sealing; their failures are
     preserved. A saved host floor is authoritative and is never quote-matched twice.
     """
     result = deepcopy(result)
+    from app.services.check_items_contract import declaration, SCHEMA, render, validate_saved
+    from app.services.material_blocks.skill_input import config
+    if (config(version or {}).get('record_reading_contract') == 'bound_document_items_v1'
+            and item_accumulator is None and terminal_status(result) == 'failed' and result.get('output_object') is None):
+        # A fatal run still needs durable error/audit writeback, never a valid item report.
+        trace=result.setdefault('trace',{})
+        if not isinstance(trace,dict):
+            trace={'steps':trace};result['trace']=trace
+        trace['evidence_floor']=dict(schema_version='evidence_floor/v1',findings=[],needs_manual=True)
+        result.update(status='failed',patient_record_report_active=False,evidence_floor_active=False,verification_status='needs_manual')
+        return seal_submission(result,run_id=run_id,version=version,original_input=original_input)
+    contract = declaration(version)
+    is_items = contract is not None or (isinstance(result.get('output_object'),dict) and result['output_object'].get('schema_version') == SCHEMA)
+    if is_items:
+        if item_accumulator is None:
+            if not verify_submission(result,run_id=run_id,version_id=(version or {}).get('skill_version_id'),original_input=original_input,check_input=True):
+                raise ValueError('check_items_host_submission_required')
+            validate_saved(result['output_object'])
+            return result
+        report,floor = item_accumulator.finish(getattr(item_accumulator,'item_final_ack',result.get('output')),
+            reason=item_stop_reason or getattr(item_accumulator,'item_final_stop_reason',None))
+        validate_saved(report,snapshot=item_accumulator.item_snapshot)
+        result.update(output=render(report),output_object=report,patient_record_report_active=True,evidence_floor_active=True)
+        result.setdefault('trace',{}).update(evidence_floor=deepcopy(floor),
+            check_items_snapshot=deepcopy(item_accumulator.item_snapshot),
+            document_delivery_snapshot=item_accumulator.registry.export_delivery_windows(),
+            patient_record_report=dict(step='check_items_contract',status='success'))
+        from app.services.material_blocks.supplements import PRIVATE_KEY, private_area
+        if item_accumulator.item_input.conn is not None:
+            result['trace'][PRIVATE_KEY]=private_area(item_accumulator.item_input.delivery,item_accumulator.item_input.conn,run_id)
+        result.setdefault('warnings',[])
+        result['verification_status']='needs_manual' if floor['needs_manual'] else 'verified'
+        result['status']=terminal_status(result)
+        return seal_submission(result,run_id=run_id,version=version,original_input=original_input)
     if registry is not None and run_id and registry.run_id != run_id:
         sources = []
     trace = result.get('trace')
@@ -219,7 +253,7 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
         version=version, original_input=original_input)
 
 
-def adopt_child_result(child, *, run_id, version_id=None, parent_version=None):
+def adopt_child_result(child, *, run_id, version_id=None, parent_version=None, original_input=None, check_input=False):
     """Adopt host data after the caller checks persisted child/parent ownership.
 
     Historical host floors remain usable; no new execution can omit submission.
@@ -230,6 +264,20 @@ def adopt_child_result(child, *, run_id, version_id=None, parent_version=None):
     trace = trace.get('agent_trace', trace)
     if 'result_submission' in trace and not verify_submission(result, run_id=run_id, version_id=version_id):
         raise ValueError('child_result_submission_invalid')
+    if isinstance(result.get('output_object'),dict) and result['output_object'].get('schema_version') == 'check_items/v1':
+        from app.services.check_items_contract import validate_saved
+        if not verify_submission(result,run_id=run_id,version_id=version_id,original_input=original_input,check_input=check_input):
+            raise ValueError('child_result_submission_invalid')
+        validate_saved(result['output_object'])
+        if result['output_object']['evidence_floor'] != trace.get('evidence_floor'):
+            raise ValueError('child_result_floor_mismatch')
+        # Explicit parent requirements add composition gaps; the signed child stays unchanged.
+        from app.services.check_items_contract import parent_item_gaps
+        extra=parent_item_gaps(result['output_object'],parent_version)
+        if extra['findings']:
+            result['wrapper_evidence_floor']=extra
+            result['verification_status']='needs_manual'
+        return result
     floor = trace.get('evidence_floor')
     if not isinstance(floor, dict) or floor.get('schema_version') != 'evidence_floor/v1':
         raise ValueError('child_result_submission_missing')
@@ -313,3 +361,13 @@ def submit_legacy_review(analysis, *, run_id, version=None, original_input=None)
     analysis = result['output_object']
     analysis['result_submission'] = result['trace']['result_submission']
     return analysis
+
+
+def adopted_floor(result):
+    """Composition floor, with child originals still covered by their own seal."""
+    trace=result.get('trace') or {}
+    floor=deepcopy(trace.get('agent_trace',trace)['evidence_floor'])
+    extra=result.get('wrapper_evidence_floor') or {}
+    floor['findings'].extend(deepcopy(extra.get('findings',[])))
+    floor['needs_manual'] |= bool(extra.get('needs_manual'))
+    return floor

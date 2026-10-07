@@ -57,7 +57,7 @@ def config(version):
 
 def enabled(version):
     from app.services.tool_runtime.bound_record_reader import CONTRACT as BOUND_CONTRACT
-    return config(version).get('record_reading_contract') in (CONTRACT, BOUND_CONTRACT)
+    return config(version).get('record_reading_contract') in (CONTRACT, BOUND_CONTRACT, 'bound_document_items_v1')
 
 
 def default_plan():

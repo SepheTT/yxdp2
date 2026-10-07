@@ -1,5 +1,6 @@
 "use client";
 
+import type { CheckItemsReportValue } from "./CheckItemsReport";
 import { EvidenceFloorPanel } from "./EvidenceFloorPanel";
 import { AlertTriangle, FileText } from "lucide-react";
 import type { SkillRunDetail } from "@/lib/api";
@@ -39,8 +40,8 @@ export function RunResultRenderer({ detail }: { detail: SkillRunDetail }) {
   ].map((item) => String(item)).filter(Boolean)));
   const statusMeta = getSkillRunStatusMeta(detail.status);
   const hasOutput = output !== undefined && output !== null && output !== "";
-  const patientReport = analysis.patient_record_report && analysis.output_object
-    ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue : null;
+  const patientReport = (analysis.patient_record_report || (analysis.output_object as {schema_version?: string} | undefined)?.schema_version === "check_items/v1") && analysis.output_object
+    ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue | CheckItemsReportValue : null;
 
   if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'user_table_review/v1') return <UserTableReviewSummary runId={detail.run_id} />;
   if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'ppi_table_review/v1') {

@@ -15,6 +15,8 @@ STATUS_LABELS = {'skipped': '无PPI跳过', 'technical_failures': '技术失败'
 
 
 def workbook_bytes(projection):
+    if projection.get('schema_version') == 'check_items/v1':
+        return check_items_workbook_bytes(projection)
     if 'columns' in projection and 'rows' in projection:
         return structured_workbook_bytes(projection)
     if projection.get('kind')=='user_table_review/v1':
@@ -191,4 +193,33 @@ def user_workbook_bytes(projection):
     for key, count in projection['counts'].items():
         append(totals, [USER_STATUS_LABELS.get(key, key), count])
     append_audit_scope(book, projection)
+    return finish_workbook(book)
+
+
+def append_check_items_sheets(book, report, *, prefix='', record_label=''):
+    from app.services.check_items_contract import LABELS
+    sheet = book.create_sheet(prefix+'逐项明细')
+    append_row(sheet,['就诊','药品 / 条目','分区','检查项','结论状态','结论','待核原判断','原因','建议动作','对象依据','规范依据','依据核对','缺口','药师审核'])
+    sources=book.create_sheet(prefix+'原文依据')
+    append_row(sources,['就诊','药品 / 条目','检查项','依据角色','文档','物理页','单元','起点','终点','原文','原页','识别质量'])
+    for item in report['items']:
+        append_row(sheet,[record_label,item['object_name'],item.get('object_source_role'),item['check_label'],LABELS[item['conclusion_code']],
+            item['conclusion'],item.get('proposed_conclusion'),item['reason'],item['recommendation'],
+            item['basis_status']['object_original'],item['basis_status']['reference_original'],item['evidence_floor_verdict'],
+            '\n'.join(item.get('review_reasons',item['gap_reasons'])),'待药师审核'])
+        for source in item['basis']:
+            for offset in range(0,max(1,len(source['quote'])),30000):
+                append_row(sources,[record_label,item['object_name'],item['check_label'],
+                    '病历对象原文' if source['role']=='object_original' else '规范资料原文',source.get('document_name'),source.get('page_no'),
+                    source.get('unit_id'),source.get('start'),source.get('end'),source['quote'][offset:offset+30000],source.get('original_page_url'),
+                    json.dumps({k:source.get(k) for k in ('quality','recognition','physical_spans','location') if source.get(k) is not None},ensure_ascii=False)])
+    state=book.create_sheet(prefix+'检查状态')
+    append_row(state,['就诊','完成状态','应答组合','已交代组合','已核对组合','模型提交组合','宿主补缺组合','停止原因','药师审核'])
+    c=report['completion']
+    append_row(state,[record_label,*[c[k] for k in ('status','expected_pairs','addressed_pairs','resolved_pairs','model_submitted_pairs','host_missing_pairs','stop_reason')],'待药师审核'])
+
+
+def check_items_workbook_bytes(report):
+    book=Workbook();book.remove(book.active)
+    append_check_items_sheets(book,report)
     return finish_workbook(book)
