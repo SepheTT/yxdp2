@@ -89,16 +89,16 @@ class CallSkillContracts(TestCase):
         for text in ('没有结论', '总体结论：合理\n总体结论：不合理', '总体结论：不合理的可能性待排除'):
             self.assertEqual(table.extract_child_result(obj,text,child,table.DEFAULT_RESULT_FORMAT)['verdict'],'需人工')
 
-    def test_real_output_replay_maps_negative_and_eight_findings(self):
+    def test_real_output_without_object_facts_cannot_borrow_unrelated_receipts(self):
         replay = json.loads((Path(__file__).parents[1] / 'support/table_call_skill_real_replay.json').read_text())
         child = dict(run_id=replay['sources'][0]['origin_run_id'], status='success',
                      source_refs=replay['sources'], rejected_citations=[])
         result = table.extract_child_result({'item_key': 'one'}, replay['text'], child, table.DEFAULT_RESULT_FORMAT)
-        self.assertEqual(result['verdict'], '不合理')
+        self.assertEqual(result['verdict'], '需人工')
         self.assertEqual(len(result['findings']), 8)
-        self.assertEqual(result['findings'][1]['verdict'], '不合理')
+        self.assertEqual(result['findings'][1]['verdict'], '需人工')
         self.assertEqual(result['findings'][0]['verdict'], '合理')
-        self.assertTrue(result['findings'][1]['basis'])
+        self.assertEqual(result['findings'][1]['basis'], [])
         self.assertEqual(result['child_output'], replay['text'])
 
     def test_each_finding_uses_own_citation_and_fake_quote_downgrades(self):
@@ -200,14 +200,35 @@ class CallSkillPG(TestCase):
         with self.connection() as conn:
             self.assertEqual(conn.execute('SELECT count(*) FROM general_runs WHERE parent_run_id=%s',(self.run_id,)).fetchone()['count'],2)
 
-    def test_real_persisted_output_replay_through_coordinator(self):
+    def test_real_output_with_unrelated_input_through_coordinator_is_manual(self):
         self.real_replay=True
         result,_=self.coordinator(self.graph())
         self.assertIsNone(result['error'],result)
         for item in result['output_object']['reports']:
-            self.assertEqual(item['result']['verdict'],'不合理')
+            self.assertEqual(item['result']['verdict'],'需人工')
             self.assertEqual(len(item['result']['findings']),8)
+            self.assertEqual(item['result']['findings'][1]['basis'], [])
             self.assertFalse(item['child_run']['rejected_citations'])
+
+    def test_record_evidence_persists_through_coordinator_without_borrowing_kb_sources(self):
+        original = self.fake_child
+        def record_child(conn, **kw):
+            child = original(conn, **kw)
+            output = '总体结论：不合理\n1. 对象核对：不合理\n理由：原始输入有问题\n' + kw['input_text']
+            conn.execute('UPDATE general_runs SET output=%s WHERE run_id=%s', (output, child['run_id']))
+            conn.commit()
+            return {**child, 'output': output}
+        self.fake_child = record_child
+        result, _ = self.coordinator(self.graph())
+        self.assertIsNone(result['error'], result)
+        for item in result['output_object']['reports']:
+            self.assertEqual(item['result']['verdict'], '不合理')
+            basis = item['result']['findings'][0]['basis']
+            self.assertTrue(basis)
+            self.assertTrue(all(b['kind'] == 'record' for b in basis))
+        with self.connection() as conn:
+            rows = conn.execute('SELECT result_json FROM workflow_v2_iteration_items WHERE parent_run_id=%s', (self.run_id,)).fetchall()
+        self.assertTrue(all(json.loads(r['result_json'])['result']['findings'][0]['basis'] for r in rows))
 
     def test_served_unadopted_receipt_is_evidence_but_foreign_and_unsealed_are_not(self):
         self.served_only=True
