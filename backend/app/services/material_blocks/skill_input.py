@@ -223,7 +223,32 @@ class RecordSkillInput:
             hits = payload.get('results', [])
             payload['results'] = LabelReader(self.conn, self.run_id, self.context['user_id'], self.registry).general_references(hits)
             if len(payload['results']) != len(hits):
-                payload['identity_gap'] = 'drug_label_requires_read_record_reference'
+                payload['identity_gap'] = 'reference_identity_not_eligible'
+                payload['reference_identity_excluded_count'] = len(hits) - len(payload['results'])
+            if name == 'search_skill_kb':
+                from app.services.tool_runtime.kb_delivery import render_chunk, delivered_text
+                # Keep a bounded exact prefix rather than discard all evidence.
+                # At .5 estimated tokens/char this consumes at most a quarter
+                # of the per-request budget, with an emergency 4000-char cap.
+                char_budget = min(4000, max(1, self.loop_budget.max_input // 2))
+                remaining, bounded = char_budget, []
+                for hit in payload['results']:
+                    text = delivered_text(hit)
+                    if not text or remaining <= 0:
+                        continue
+                    item = {**hit, **render_chunk(text, max_chars=remaining)}
+                    if hit.get('truncated'):
+                        item['original_chars'] = hit.get('original_chars', len(text))
+                    bounded.append(item)
+                    remaining -= min(len(text), remaining)
+                truncated = len(bounded) < len(payload['results']) or any(h.get('truncated') for h in bounded)
+                payload['results'] = bounded
+                payload['content_char_budget'] = char_budget
+                if truncated:
+                    payload['limitations'] = list(dict.fromkeys([*payload.get('limitations', []), 'kb_content_truncated']))
+                    payload['content_budget_notice'] = '检索原文已按预算截短或减少条数；仅已交付原文可引用，缺失部分须补读。'
+            payload['total'] = len(payload['results'])
+            payload['model_visible_count'] = len(payload['results'])
         return result
 
     def message(self):
