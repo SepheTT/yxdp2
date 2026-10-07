@@ -4113,14 +4113,8 @@ def run_tool_runtime_agent(
                 if items_contract is None:
                     prompt += skill_report_prompt(run_tool_context.encounter_context)
                 else:
-                    from app.services.check_items_contract import COLUMNS
-                    prompt += ('\n[逐项检查合同] 每个对象ID×检查项ID必须交代。使用append_table_rows分批提交，columns固定为'
-                        + json.dumps(COLUMNS,ensure_ascii=False) + '；cells全部字符串，basis=[{source_ref,quote,page_no?}]与cells并列。'
-                        'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope。'
-                        '结论和原因非空，需人工、问题和未检查须有建议；范围排除必须说明理由及对象原文。'
-                        '依据角色由宿主确定。有问题和未见可疑都须对象/规范原文。每批建议1至10项，start_row按saved_rows。'
-                        '单项依据失败已保存待人工，不要重发修改；最后仅输出{"complete":true}，不得整份报告JSON。'
-                        + json.dumps(items_contract['checks'],ensure_ascii=False))
+                    from app.services.check_items_contract import item_prompt
+                    prompt += item_prompt(items_contract)
                 # Only deterministic encounter inputs and bound-reference reads;
                 # no sandbox/file escape or model-based QA sub-agent for this input.
                 input_tools = READ_TOOLS | {'search_skill_kb', 'read_skill_kb_section'}
@@ -6093,7 +6087,7 @@ def run_tool_runtime_agent(
             if items_contract is not None and isinstance(exc,(ItemIdentityError,HTTPException)):
                 code=str(exc.detail if isinstance(exc,HTTPException) else exc)
                 fatal=DeepAgentError(code,partial_trace=_build_partial_trace(trace_steps,dispatch_ctx,
-                    source_identity_failure=dict(code=code)))
+                    source_identity_failure=dict(code=code, **getattr(exc,'details',{}))))
                 fatal.error_stage='source_identity'
                 fatal.error_code=code
                 raise fatal from exc

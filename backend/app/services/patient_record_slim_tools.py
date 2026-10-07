@@ -81,6 +81,7 @@ def search_records(conn, ctx, version, run, args, call_id):
 
 
 PUBLIC_SOURCE_FIELDS = ('source_ref', 'qa_run_id', 'general_run_id', 'tool_call_id', 'returned_to',
+                        'encounter_id', 'version_id', 'parse_run_id',
                         'page_no', 'unit_id', 'representation', 'start', 'end', 'citation_eligible', 'returned',
                         'recognition', 'scan_origin', 'page_handwriting_signal')
 
@@ -158,6 +159,7 @@ def read_original(conn, ctx, version, run, args, call_id):
                         usage_restrictions=unit.get('usage_restrictions', []),
                         structure_defect=unit.get('structure_defect'),
                         source=dict(source_ref='0' * 36, qa_run_id=ctx['qa_run_id'], general_run_id=ctx['general_run_id'],
+                            encounter_id=ctx['encounter_id'], version_id=ctx['version_id'], parse_run_id=ctx['parse_run_id'],
                             tool_call_id=call_id, returned_to=ctx['user_id'], page_no=page, unit_id=unit['unit_id'],
                             representation=representation, start=lo, end=end, unit_length=len(text), citation_eligible=True, returned=True))
             item['source'].update(
