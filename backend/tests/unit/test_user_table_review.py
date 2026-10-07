@@ -187,6 +187,11 @@ class GenericTablePG(TestCase):
             summary=table.summary(conn,self.run_id,user_id=self.user)
             self.assertEqual(summary['counts'],{'total':2,'需人工':1,'合理':1})
             self.assertEqual(len(summary['items']),2); self.assertGreater(len(workbook_bytes(summary)),100)
+            self.assertEqual(summary['items'][0]['rows'], objects[0]['object']['rows'])
+            wb = load_workbook(BytesIO(workbook_bytes(summary)))
+            self.assertIn('第2行\n组：x\n值：1', wb['逐对象']['D2'].value)
+            self.assertIn('第3行\n组：x\n值：2', wb['逐对象']['D2'].value)
+            wb.close()
     def test_full_v2_coordinator_calls_per_object(self):
         from tests.support.workflow_v2_graphs import workflow_v2_harness,run
         from app.services.general_workflow_v2_service import workflow_v2_hashes
