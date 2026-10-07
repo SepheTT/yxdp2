@@ -95,6 +95,10 @@
   ],
   "病历逐项合同与唯一依据出口": [
     "tests.unit.test_check_items_contract",
+    "tests.unit.test_check_items_streamed_run"
+  ],
+  "范围附注与对象单元格引用": [
+    "tests.unit.test_scope_notes_object_quotes",
     "tests.unit.test_check_items_streamed_run",
     "tests.unit.test_items_gate_submit_finalize"
   ]
