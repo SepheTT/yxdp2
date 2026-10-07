@@ -525,7 +525,7 @@ def result_node(ctx,node,resolver):
                       trace={'item_count':1})
 
 
-def execute_items(ctx, callback, *, control_conn=None):
+def execute_items(ctx, callback, *, control_conn=None, definition=None, iteration_id=ITERATION_ID):
     from app.services import workflow_v2_iteration_store as store
     with ctx.conn_factory() as conn: rows=store.items(conn,ctx.parent_run_id)
     contexts = {}
@@ -568,9 +568,23 @@ def execute_items(ctx, callback, *, control_conn=None):
             saved={'result':value,'tool_calls':item_ctx.user_table_calls,
                    'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
                    'child_run':item_ctx.user_table_child}
-            with ctx.conn_factory() as conn: store.update_table(conn,row,status='success',result=saved)
-            return {'item_index':row['item_index'],'status':'success',**saved}
+            status='failed' if item_ctx.document_section_definition is not None and value.get('table',{}).get('completion',{}).get('status') not in ('complete','no_entries_declared') else 'success'
+            cost=item_ctx.user_table_child.get('cost') if item_ctx.document_section_definition is not None else None
+            with ctx.conn_factory() as conn: store.update_table(conn,row,status=status,result=saved,cost=cost)
+            return {'item_index':row['item_index'],'status':status,**saved}
         except Exception as exc:
+            if item_ctx.document_section_definition is not None:
+                from app.llm.provider_quota import find_quota_error, ProviderQuotaExhausted, CODE
+                if find_quota_error(exc):
+                    with ctx.conn_factory() as conn:
+                        store.update_table(conn,row,status='pending',quota_pause=True,error_code=CODE,
+                            result={'child_run':deepcopy(item_ctx.user_table_child)})
+                        parent=fetch_one(conn,'SELECT inputs_json FROM general_runs WHERE run_id=%s FOR UPDATE',(ctx.parent_run_id,))
+                        inputs=loads_json(parent['inputs_json'],{})
+                        inputs['_document_sections'].setdefault('quota_paused_at',utc_now_iso())
+                        execute(conn,'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',(dumps_json(inputs),ctx.parent_run_id))
+                        conn.commit()
+                    raise ProviderQuotaExhausted() from exc
             # A persistence failure stops dispatch. Never return an unsaved success.
             reason = str(exc)[:500] if isinstance(exc, NodeFailure) else f'{type(exc).__name__}: {str(exc)[:400]}'
             logger.warning('table object %s failed: %s', row['item_index'], reason)
@@ -586,10 +600,12 @@ def execute_items(ctx, callback, *, control_conn=None):
             # from the UPDATE above still stop the table rather than fake success.
             from app.services.general_workflow_v2_executors import RunCancelled
             if isinstance(exc, RunCancelled): raise
+            if item_ctx.document_section_definition is not None and getattr(exc,'code',None) in ('workflow_skill_source_invalid','document_section_identity_drift','workflow_skill_unavailable'):
+                raise
             return {'item_index':row['item_index'],'status':'pending' if unfinished else 'failed','error_code':getattr(exc,'code','workflow_table_item_failed'),'safe_reason':reason}
         finally:
             item_ctx.user_table_stop.set()
-    loop = next(n for n in ctx.user_table_definition['nodes'] if n['id'] == ITERATION_ID)
+    loop = next(n for n in (definition or ctx.user_table_definition)['nodes'] if n['id'] == iteration_id)
     concurrency = loop['config']['max_concurrency']
     values = []
     from app.services.workflow_item_dispatch import ItemTask, dispatch_items

@@ -42,7 +42,7 @@ const catalog = buildCatalogIndex(rawCatalog as unknown as WorkflowV2NodeCatalog
 // --- the catalog is the fact source ----------------------------------------
 assert.equal(catalog.raw.format, "general_workflow_v2");
 assert.equal(catalog.raw.catalog_schema_version, 1, "a catalog schema bump must be an explicit frontend change");
-assert.equal(catalog.raw.nodes.length, 15, "the current catalog includes the two table host gates");
+assert.equal(catalog.raw.nodes.length, 17, "the current catalog includes the two table host gates");
 
 // --- renderer coverage is exact --------------------------------------------
 const coverage = catalogRendererCoverage(catalog);

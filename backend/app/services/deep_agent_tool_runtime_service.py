@@ -1709,6 +1709,9 @@ def _append_generic_kb_marker_prompt(
     # Structured rows carry refs in basis objects. Prose marker instructions
     # would put private markers into JSON cells and the exported workbook.
     if table_contract(version_meta):
+        from app.services.document_section_organize import section_version
+        if section_version(version_meta):
+            return str(prompt or '')+'\n当前调用只整理宿主冻结的一个段；read_skill_kb_section无参数读取主范围，continuation只能续读本次冻结范围。跨段条目可用supplemental=true补读相邻范围；显式引用可用source_chunk_id补读，最多3个单元、每个2000字，不扩大主提取范围。主范围读完后输出columns/rows JSON，或append_table_rows分批保存后输出{"complete":true}。空段须no_entries_reason及checked_ranges逐字复制宿主主范围。空批不改变续读权限。每行basis含实际source_ref及逐字quote。边界条目归属于起始原文所在主范围，缺口标boundary_pending。'
         from app.services.structured_table_result_service import TABLE_BASIS_PROMPT
         return prompt if TABLE_BASIS_PROMPT in prompt else f"{str(prompt or '').rstrip()}\n\n{TABLE_BASIS_PROMPT}"
     if dispatch_ctx.knowledge_receipt_registry is None:
@@ -2428,7 +2431,7 @@ def _build_tool_runtime_tool_set(
     if getattr(dispatch_ctx, 'table_row_accumulator', None) is not None:
         from app.services.tool_runtime import table_rows_tool
         specs.append(table_rows_tool.spec())
-        catalog[table_rows_tool.NAME] = table_rows_tool.builder(getattr(dispatch_ctx.table_row_accumulator,'item_contract',None))
+        catalog[table_rows_tool.NAME] = table_rows_tool.builder(getattr(dispatch_ctx.table_row_accumulator,'item_contract',None),section=getattr(dispatch_ctx.table_row_accumulator,'section_item',None) is not None)
     if _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
         specs.extend(build_rich_artifact_tool_specs())
         catalog.update(build_rich_artifact_tool_catalog())
@@ -3765,6 +3768,10 @@ def run_tool_runtime_agent(
     record_skill_loop = patient_report_bound and record_skill_loop_enabled(version_meta)
     from app.services.check_items_contract import declaration as items_declaration
     items_contract = items_declaration(version_meta)
+    from app.services.document_section_organize import section_version, SectionIdentityError
+    if section_version(version_meta):
+        from app.services.common_result_exit_service import submission_input
+        original_input_records=submission_input(version_meta,user_input,conn=host_conn,run_id=run_id)
     if items_contract is not None:
         original_input_records = deepcopy(evidence_input if evidence_input is not None else user_input)
     if items_contract is not None and not patient_report_bound:
@@ -3997,9 +4004,15 @@ def run_tool_runtime_agent(
             if items_contract is not None or (table_contract(version_meta) and not patient_report_bound):
                 from app.services.structured_table_result_service import TableRowAccumulator
                 table_rows = TableRowAccumulator(run_id=run_id,item_contract=items_contract)
+                if section_version(version_meta):
+                    from app.services.document_section_organize import bound_item
+                    table_rows.section_item=bound_item(host_conn,run_id)
+                    if table_rows.section_item is None: raise ValueError('document_section_wrapper_required')
                 if items_contract is None:
                     table_rows.bind_budget(loop_budget, trace_steps)
                 dispatch_ctx.table_row_accumulator = table_rows
+                if table_rows.section_item is not None:
+                    system_prompt += '\n宿主冻结主范围（定位，不是依据）：'+json.dumps(table_rows.section_item,ensure_ascii=False)
             dispatch_ctx.external_write_test_mode = (
                 external_write_test_mode if external_write_test_mode in {"real", "sample"} else "real"
             )
@@ -5286,7 +5299,7 @@ def run_tool_runtime_agent(
                         from app.services.check_items_contract import ItemIdentityError
                         if record_input is not None and isinstance(exc, HTTPException):
                             raise
-                        if items_contract is not None and isinstance(exc,(ItemIdentityError,HTTPException)):
+                        if isinstance(exc,SectionIdentityError) or items_contract is not None and isinstance(exc,(ItemIdentityError,HTTPException)):
                             raise
                         tool_payload = {"ok": False, "error": str(exc)}
 
@@ -6088,11 +6101,12 @@ def run_tool_runtime_agent(
     except Exception as exc:
         from app.services.general_task_service import GeneralRunCancelled
         from app.services.check_items_contract import ItemIdentityError
+        from app.services.document_section_organize import SectionIdentityError
         if items_contract is not None and (isinstance(exc, GeneralRunCancelled) or (
                 getattr(record_input, 'object_scope', None) is not None and isinstance(exc, HTTPException)
                 and exc.detail == 'PATIENT_RECORD_RUN_CANCELLED')):
             return _cancelled_result()
-        if (table_execution_active and not isinstance(exc,(ItemIdentityError,HTTPException)) and dispatch_ctx is not None
+        if (table_execution_active and not isinstance(exc,(ItemIdentityError,SectionIdentityError,HTTPException)) and dispatch_ctx is not None
                 and not isinstance(exc, GeneralRunCancelled)
                 and not (isinstance(exc, ValueError) and str(exc) == 'CANCELLED')):
             # Only execution interruptions are recoverable. Export, persistence,
@@ -6108,7 +6122,7 @@ def run_tool_runtime_agent(
         else:
             if record_input is not None:
                 trace_steps.extend(s for s in record_input.steps if s not in trace_steps)
-            if items_contract is not None and isinstance(exc,(ItemIdentityError,HTTPException)):
+            if isinstance(exc,SectionIdentityError) or items_contract is not None and isinstance(exc,(ItemIdentityError,HTTPException)):
                 code=str(exc.detail if isinstance(exc,HTTPException) else exc)
                 fatal=DeepAgentError(code,partial_trace=_build_partial_trace(trace_steps,dispatch_ctx,
                     source_identity_failure=dict(code=code, **getattr(exc,'details',{}))))

@@ -38,6 +38,7 @@ export const BANNED_USER_COPY_TERMS = [
 ] as const;
 
 const REASON_MESSAGES: Record<string, string> = {
+  document_section_identity_drift: "绑定资料或访问权限已变化，本次分段整理已停止，请核对资料后新建运行。",
   // -- graph / configuration -------------------------------------------------
   workflow_definition_invalid: "流程结构还不完整，请按提示补齐。",
   workflow_node_invalid: "这个步骤的设置还不完整，请补齐必填项。",

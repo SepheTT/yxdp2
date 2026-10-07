@@ -75,16 +75,25 @@ def structured_workbook_bytes(table):
     book = Workbook()
     sheet = book.active
     sheet.title = '整理结果'
-    append_row(sheet, [*table['columns'], '依据', '依据核对', '需人工原因'])
+    append_row(sheet, [*table['columns'], '依据', '依据核对', '需人工原因', *(['来源段','子运行'] if table.get('sections') else [])])
     for row in table['rows']:
         append_row(sheet, [*[row['cells'].get(c) for c in table['columns']],
-            _basis_text(row['basis']), row['status'], '\n'.join(row['review_reasons'])])
+            _basis_text(row['basis']), row['status'], '\n'.join(row['review_reasons']),
+            *([', '.join(o['item_key'] for o in row.get('origins',[])), ', '.join(o['child_run_id'] for o in row.get('origins',[]))] if table.get('sections') else [])])
     if table.get('completion'):
         completion = table['completion']
         status = book.create_sheet('整理状态')
         append_row(status, ['整理状态', '已保存行数', '最后已核对依据页', '说明'])
         append_row(status, ['未完成，需人工' if completion['status'] != 'complete' else '已完成整理',
             completion['row_count'], completion['last_basis_page_no'], completion['notice']])
+    if table.get('sections'):
+        segments=book.create_sheet('逐段完成')
+        append_row(segments,['来源段','章节','页段','状态','行数','原因与缺口','子运行','尝试','修复原子运行','补读交付'])
+        for segment in table['sections']:
+            append_row(segments,[segment['item_key'],' / '.join(segment['section_path']),str(segment['pages']),
+                segment['status'],segment['row_count'],str(segment.get('reason') or '')+' '+','.join(segment['gaps']),
+                segment.get('child_run_id'),segment.get('attempt'),(segment.get('repair_of') or {}).get('child_run_id'),
+                json.dumps(segment.get('supplemental_deliveries',[]),ensure_ascii=False)])
     if table.get('reading_progress'):
         coverage = book.create_sheet('阅读范围')
         append_row(coverage, ['资料', '起始页', '最后交付页', '下一页', '阅读状态'])

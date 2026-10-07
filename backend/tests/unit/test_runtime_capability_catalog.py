@@ -243,7 +243,7 @@ class GeneratorTests(unittest.TestCase):
     def test_exact_current_definitions_and_compatibility_slices(self):
         result = self.build(role='admin')
         self.assertEqual(result['schema_version'], 'runtime_capability_catalog_v2')
-        for view, count in (('tools',8),('input_types',7),('material_blocks',8),('templates',2),('nodes',15)):
+        for view, count in (('tools',8),('input_types',7),('material_blocks',8),('templates',2),('nodes',17)):
             self.assertEqual(len(result[view]), count)
         self.assertEqual({e['variant'] for e in result['entries'] if e['kind']=='template'}, {'medication_review','general_record_check','ppi'})
         self.assertEqual(set(result['categories']), {'input','material','knowledge','computation','judgement','output','guarantee'})

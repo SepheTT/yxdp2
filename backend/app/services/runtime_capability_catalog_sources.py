@@ -33,6 +33,8 @@ TOOL_TEXT = {
     'read_skill_kb_section': ('需读完整相关章节或续读时。', '未交付后文不可引用；只读绑定资料。', '从检索片段定位，按continuation续读本节。'),
 }
 NODE_TEXT = {
+    'document_prepare': ('整理绑定长文档时。','只处理已冻结、有权限的章节/页段。','冻结完整原文单元覆盖与结构缺口。'),
+    'document_merge': ('汇总逐段子结果时。','不能提升子结果的依据状态。','按原文位置合并封存行并登记逐段完成。'),
     'table_prepare': ('已确认列对应的CSV/XLSX需要逐行或按用户分组键审核时。', '不能猜测空分组键或把输入当作判断依据。', '确定性准备完整审核对象；旧PPI模式保持处方还原。'),
     'table_review_result': ('核验表格审核对象的结构化结论时。', '不能用未交付原文或跨对象来源支持问题结论。', '无真实返回依据的硬结论降为需人工。'),
     'start_input': ('收集一次运行的表单或上传文件时。', '不提供病历中心的就诊绑定。', '让用户上传要整理的文档。'),
@@ -50,6 +52,7 @@ NODE_TEXT = {
     'output': ('需要决定最终展示文字、结构或文件时。', '展示成功不代表业务结果通过验收。', '返回正文和生成的文件。'),
 }
 NODE_CATEGORY = {
+    'document_prepare': 'material', 'document_merge': 'computation',
     'table_prepare': 'material', 'table_review_result': 'computation',
     'start_input': 'input', 'document_extract': 'material', 'grounded_structure_extract': 'material',
     'knowledge_retrieval': 'knowledge', 'llm': 'judgement', 'template_transform': 'computation',

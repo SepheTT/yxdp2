@@ -539,6 +539,8 @@ _NODE_CALLS = [
         "scope": "medication",
         "exact_only": True,
     }),
+    _add("document_prepare", "sections", {}),
+    _add("document_merge", "sections_result", {"items_ref": _ref("sections", "items")}),
     _add("table_prepare", "table", {
         "file_ref": _ref("s", "files", [0]), "mapping_ref": _ref("s", "question"),
     }),

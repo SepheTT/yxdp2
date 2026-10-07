@@ -249,6 +249,10 @@ function NodeForm(props: Props) {
   const set = (next: Record<string, unknown>) => onChange(patch(node, next));
 
   switch (node.type) {
+    case "document_prepare":
+      return <p className="text-sm text-muted-foreground">平台自动冻结全部章节/页段；无需填写切段参数。</p>;
+    case "document_merge":
+      return <p className="text-sm text-muted-foreground">平台按原文位置汇总子结果，保留依据状态与逐段完成清单。</p>;
     case "table_prepare":
       return <p className="text-sm text-muted-foreground">运行时上传审核表，确认列对应和分组键；此步骤保留平台的文件与对象校验。</p>;
     case "table_review_result": {

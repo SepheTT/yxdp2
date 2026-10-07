@@ -1498,6 +1498,135 @@
       "type": "table_review_result",
       "user_description": "转换子 skill 已核验的结果供页面和导出展示。",
       "user_label": "展示子结果"
+    },
+    {
+      "category": "material",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {},
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "document_section_identity_drift"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {},
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "coverage": "抽取覆盖",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "records": "事实记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "unresolved": "待处理项",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "static",
+      "output_schema": [
+        {
+          "key": "items",
+          "nullable": false,
+          "type": "list<object>",
+          "user_label": "条目列表"
+        }
+      ],
+      "retryable_error_codes": [],
+      "selectable": true,
+      "side_effect": "read",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "document_prepare",
+      "user_description": "准备文档章节对象",
+      "user_label": "准备文档章节对象"
+    },
+    {
+      "category": "material",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "items_ref": {
+            "kind": "value_ref",
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "document_section_identity_drift"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {},
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "coverage": "抽取覆盖",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "records": "事实记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "unresolved": "待处理项",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "static",
+      "output_schema": [
+        {
+          "key": "object",
+          "nullable": false,
+          "type": "object",
+          "user_label": "结构化结果"
+        }
+      ],
+      "retryable_error_codes": [],
+      "selectable": true,
+      "side_effect": "read",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "document_merge",
+      "user_description": "汇总章节整理表格",
+      "user_label": "汇总章节整理表格"
     }
   ],
   "schema_version": 1,
