@@ -1,7 +1,7 @@
 """Thin encounter-owned adapter for the ordinary document reader.
 
-No KB projection or shared evidence registry: step 1 retains the existing
-patient source receipts and report consumer. Cursors belong to one exact run.
+No KB projection is invented. Domain receipts retain lifecycle validation;
+the shared host registry owns actual-send qualification. Cursors are run-local.
 """
 from copy import deepcopy
 import uuid
@@ -21,10 +21,11 @@ def enabled(version):
 
 
 class BoundRecordReader:
-    def __init__(self, conn, run_ctx):
+    def __init__(self, conn, run_ctx, registry=None):
         self.conn, self.run_id, self.user_id = conn, run_ctx.run_id, run_ctx.user_id
         self.snapshot = deepcopy(run_ctx.encounter_context)
         self.cursors = {}
+        self.registry = registry
 
     def authorize(self):
         context, version, run = contexts.revalidate(self.conn, self.snapshot)
@@ -211,6 +212,15 @@ class BoundRecordReader:
             delivered_chars=sum(len(r['content']) for r in results))
         contexts.revalidate(self.conn, qa, lock=True)
         evidence.mark_returned(self.conn, qa, call_id, response)
+        if self.registry is not None:
+            for item in items:
+                source = item['source']
+                self.registry.prepare_window(source['source_ref'], start=source['start'], end=source['end'],
+                    text=item['text'], source=dict(source, source_kind='record', source_role='object',
+                        coordinates=item['coordinates'], table_rows=item['table_rows']))
+                # Complete originals stay in host state, not beside a narrowed
+                # model-facing body or a compacted receipt.
+                source.pop('excerpt', None)
         if continuation:
             self.cursors[continuation] = dict(selected=selected, index=index, offset=offset, representation=representation)
         if token:

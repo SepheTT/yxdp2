@@ -242,6 +242,8 @@ def _receipt_seal_body(source: Mapping[str, Any]) -> bytes:
         "runtime_owner": source.get("runtime_owner"),
         "origin_run_id": source.get("origin_run_id"),
     }
+    if 'delivery_window' in source:
+        body['delivery_window'] = source['delivery_window']
     return json.dumps(
         body,
         ensure_ascii=False,
@@ -387,6 +389,7 @@ class SourceReceipt:
     evidence_text_hash: str | None = None
     origin_run_id: str | None = None
     channel: str = ""
+    delivery_window: tuple[int, int] | None = None
 
     @property
     def retrieval_tier(self) -> str | None:
@@ -458,6 +461,8 @@ class SourceReceipt:
                     "lifecycle_hash": self.lifecycle_hash,
                 }
             )
+        if self.delivery_window is not None:
+            payload['delivery_window'] = list(self.delivery_window)
         return seal_persisted_source_receipt(payload)
 
 
@@ -522,6 +527,10 @@ class HostReceiptRegistry:
         self._aliases: dict[str, SourceReceipt] = {}
         self._identity_index: dict[tuple[Any, ...], str] = {}
         self._accesses: list[dict[str, Any]] = []
+        self.windowed_delivery = False
+        # Window state is shared by all bound-document readers and the actual
+        # transport observer; legacy receipts retain their existing semantics.
+        self.delivery_windows: dict[str, dict[str, Any]] = {}
 
     @property
     def registry_id(self) -> str:
@@ -551,6 +560,7 @@ class HostReceiptRegistry:
         evidence_text_hash: Any = None,
         origin_run_id: Any = None,
         channel: str = "",
+        delivery_window: tuple[int, int] | None = None,
     ) -> SourceReceipt:
         """Record one served source. Callers must pass host-owned values only.
 
@@ -577,7 +587,14 @@ class HostReceiptRegistry:
 
         clean_chunk_id = _text(chunk_id, max_chars=120) or None
         clean_page_no = _page_no(page_no)
-        clean_excerpt = _text(excerpt, max_chars=EXCERPT_MAX_CHARS) or None
+        if delivery_window is not None:
+            start, end = delivery_window
+            if (type(start) is not int or type(end) is not int or not 0 <= start < end
+                    or not isinstance(excerpt, str) or len(excerpt) != end - start):
+                raise ValueError('host_receipt_window_invalid')
+            clean_excerpt = excerpt
+        else:
+            clean_excerpt = _text(excerpt, max_chars=EXCERPT_MAX_CHARS) or None
         clean_evidence_text_hash = _text(evidence_text_hash, max_chars=200) or None
         clean_exact_scope = _normalize_exact_evidence_scope(
             document_id=clean_document_id,
@@ -607,6 +624,8 @@ class HostReceiptRegistry:
             clean_page_no,
             clean_exact_scope,
         )
+        if delivery_window is not None:
+            identity += (delivery_window, hashlib.sha256(clean_excerpt.encode()).hexdigest())
         existing_ref = self._identity_index.get(identity)
         if existing_ref is not None:
             return self._receipts[existing_ref]
@@ -627,10 +646,99 @@ class HostReceiptRegistry:
             evidence_text_hash=clean_evidence_text_hash,
             origin_run_id=_text(origin_run_id, max_chars=120) or None,
             channel=_text(channel, max_chars=60),
+            delivery_window=delivery_window,
         )
         self._receipts[source_ref] = receipt
         self._identity_index[identity] = source_ref
+        if delivery_window is not None:
+            self.prepare_window(source_ref, start=start, end=end, text=clean_excerpt,
+                source={**receipt.to_public(), 'source_role':'reference', 'source_kind':'reference',
+                        'channel':receipt.channel})
         return receipt
+
+    @_registry_synchronized
+    def prepare_window(self, source_ref, *, start, end, text, source):
+        """Host-only staging; neither preparation nor tool return grants a citation."""
+        if (type(start) is not int or type(end) is not int or not 0 <= start < end
+                or not isinstance(text, str) or len(text) != end - start
+                or source.get('general_run_id', source.get('origin_run_id')) != self.run_id):
+            raise ValueError('host_delivery_window_invalid')
+        window = dict(source_ref=source_ref, start=start, end=end, text=text,
+            text_hash=hashlib.sha256(text.encode()).hexdigest(), source=dict(source),
+            prepared=True, returned=False, actually_sent=False, sent_ranges=[])
+        previous = self.delivery_windows.get(source_ref)
+        if previous is not None:
+            if any(previous[k] != window[k] for k in ('start','end','text_hash','source')):
+                raise ValueError('host_delivery_window_identity_conflict')
+            return previous
+        self.delivery_windows[source_ref] = window
+        return window
+
+    @_registry_synchronized
+    def return_window(self, source_ref):
+        self.delivery_windows[source_ref]['returned'] = True
+
+    @_registry_synchronized
+    def send_window(self, source_ref, start, text):
+        window = self.delivery_windows.get(source_ref)
+        if not window or not window['returned'] or not isinstance(text, str) or not text:
+            return False
+        end = start + len(text)
+        if not window['start'] <= start < end <= window['end']:
+            return False
+        if text != window['text'][start-window['start']:end-window['start']]:
+            return False
+        if [start,end] not in window['sent_ranges']:
+            window['sent_ranges'].append([start,end])
+        window['actually_sent'] = True
+        return True
+
+    def window_allows(self, source_ref, start, end):
+        window = self.delivery_windows.get(source_ref)
+        if not window or not window['actually_sent'] or not start < end:
+            return False
+        cursor = start
+        for lo, hi in sorted(window['sent_ranges']):
+            if lo <= cursor < hi:
+                cursor = max(cursor, hi)
+        return end <= cursor
+
+    def resolve_window(self, source_ref, *, start=None, end=None, quote=None, role=None):
+        """Resolve only sent bytes. The source owner still rechecks live authority."""
+        window = self.delivery_windows.get(source_ref)
+        if not window or not window['actually_sent']:
+            return None, 'source_not_actually_sent'
+        if role is not None and window['source'].get('source_role') != role:
+            return None, 'source_role_mismatch'
+        start = window['start'] if start is None else start
+        end = window['end'] if end is None else end
+        if type(start) is not int or type(end) is not int or not self.window_allows(source_ref, start, end):
+            return None, 'source_range_not_actually_sent'
+        text = window['text'][start-window['start']:end-window['start']]
+        if quote is not None and quote not in text:
+            return None, 'quote_not_literal_in_sent_range'
+        return dict(window['source'], source_ref=source_ref, start=start, end=end,
+                    excerpt=text, content_hash=hashlib.sha256(text.encode()).hexdigest(),
+                    actually_sent=True), None
+
+    def export_delivery_windows(self):
+        # Full originals and exact sent intervals survive prompt compression.
+        payload = dict(schema_version='document_delivery/v1', run_id=self.run_id,
+                       windows=list(self.delivery_windows.values()))
+        raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(',',':')).encode()
+        return dict(payload, seal=hmac.new(_receipt_seal_secret(), b'document-delivery/v1:' + raw,
+                                         hashlib.sha256).hexdigest())
+
+    @_registry_synchronized
+    def restore_delivery_windows(self, payload):
+        body = {k:v for k,v in payload.items() if k != 'seal'}
+        raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(',',':')).encode()
+        expected = hmac.new(_receipt_seal_secret(), b'document-delivery/v1:' + raw, hashlib.sha256).hexdigest()
+        if (body.get('schema_version') != 'document_delivery/v1' or body.get('run_id') != self.run_id
+                or not hmac.compare_digest(str(payload.get('seal') or ''), expected)):
+            raise ValueError('host_delivery_restore_invalid')
+        from copy import deepcopy
+        self.delivery_windows.update({w['source_ref']:deepcopy(w) for w in body['windows']})
 
     @_registry_synchronized
     def restore_public(self, payload: Mapping[str, Any]) -> SourceReceipt:
@@ -646,7 +754,8 @@ class HostReceiptRegistry:
         typed_expected = legacy_expected | {
             "retrieval_tier", "lifecycle_identity", "lifecycle_hash",
         }
-        payload_keys = frozenset(payload)
+        window = payload.get('delivery_window')
+        payload_keys = frozenset(payload) - ({'delivery_window'} if window is not None else set())
         if payload_keys not in {legacy_expected, typed_expected}:
             raise ValueError("host_receipt_restore_shape_invalid")
         exact_evidence_scope = _persisted_exact_scope(payload)
@@ -668,12 +777,15 @@ class HostReceiptRegistry:
             exact_evidence_scope=exact_evidence_scope,
             excerpt=payload.get("excerpt"), origin_run_id=payload.get("origin_run_id"),
             evidence_text_hash=payload.get("evidence_text_hash"),
+            delivery_window=tuple(window) if window is not None else None,
         )
         identity = (
             normalized.document_id, normalized.locator_kind,
             normalized.chunk_id, normalized.page_no,
             normalized.exact_evidence_scope,
         )
+        if normalized.delivery_window is not None:
+            identity += (normalized.delivery_window, hashlib.sha256(normalized.excerpt.encode()).hexdigest())
         existing_ref = self._identity_index.get(identity)
         if existing_ref is not None:
             existing = self._receipts[existing_ref]
@@ -703,6 +815,7 @@ class HostReceiptRegistry:
             exact_evidence_scope=normalized.exact_evidence_scope,
             evidence_text_hash=normalized.evidence_text_hash,
             origin_run_id=normalized.origin_run_id,
+            delivery_window=normalized.delivery_window,
         )
         self._receipts[source_ref] = receipt
         self._identity_index[identity] = source_ref

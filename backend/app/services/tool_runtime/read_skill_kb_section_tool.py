@@ -209,7 +209,8 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                         source_chunk_id=hit['chunk_id'], section_path=_list(hit.get('section_path_json')),
                         delivered_start=offset, delivered_end=end)
                     results.append(item)
-                    pending_hits.append({**hit, 'doc_title': metadata['doc_title'], 'text': served, 'chunk_text': served})
+                    pending_hits.append({**hit, 'doc_title': metadata['doc_title'], 'text': served, 'chunk_text': served,
+                                         'delivered_start':offset, 'delivered_end':end})
                     remaining -= len(served)
                 if end >= len(text):
                     index, offset = index+1, 0

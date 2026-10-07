@@ -2356,6 +2356,9 @@ def _build_generic_kb_receipt_minter(
                 ),
                 origin_run_id=registry.run_id,
                 channel=channel,
+                delivery_window=(int(hit.get('delivered_start', 0)),
+                    int(hit.get('delivered_end', len(hit.get('text') or hit.get('chunk_text') or ''))))
+                    if registry.windowed_delivery else None,
             )
         except ValueError:
             return None
@@ -2428,7 +2431,11 @@ def _build_tool_runtime_tool_set(
         enabled_tools.update(READ_TOOLS | {'search_skill_kb'})
         if bound_record_enabled(dispatch_ctx.version_meta):
             enabled_tools.add('read_skill_kb_section')
-            record_reader = BoundRecordReader(dispatch_ctx.host_conn, run_ctx)
+            if dispatch_ctx.knowledge_receipt_registry is None:
+                dispatch_ctx.knowledge_receipt_registry = HostReceiptRegistry(request_id=run_ctx.run_id,
+                    scope=SCOPE_SKILL_KB, run_id=run_ctx.run_id)
+            dispatch_ctx.knowledge_receipt_registry.windowed_delivery = True
+            record_reader = BoundRecordReader(dispatch_ctx.host_conn, run_ctx, dispatch_ctx.knowledge_receipt_registry)
     # S1 has no producer of encounter_context. S2 will load the host binding.
     if run_ctx.encounter_context:
         from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, tool_specs, tool_catalog
@@ -4066,6 +4073,8 @@ def run_tool_runtime_agent(
 
             if record_skill_loop:
                 from app.services.material_blocks.skill_input import RecordSkillInput, skill_report_prompt, READ_TOOLS
+                from app.services.tool_runtime.bound_document_input import BoundDocumentInput
+                from app.services.tool_runtime.bound_record_reader import enabled as bound_record_enabled
                 from app.services.evidence_floor_service import evidence_prompt
                 prompt += skill_report_prompt(run_tool_context.encounter_context)
                 # Only deterministic encounter inputs and bound-reference reads;
@@ -4073,7 +4082,8 @@ def run_tool_runtime_agent(
                 input_tools = READ_TOOLS | {'search_skill_kb', 'read_skill_kb_section'}
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in input_tools]
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in input_tools}
-                record_input = RecordSkillInput(conn=host_conn, run_id=run_id,
+                input_adapter = BoundDocumentInput if bound_record_enabled(version_meta) else RecordSkillInput
+                record_input = input_adapter(conn=host_conn, run_id=run_id,
                     context=run_tool_context.encounter_context, version=version_meta,
                     tool_set=runtime_tool_set, registry=dispatch_ctx.knowledge_receipt_registry,
                     loop_budget=loop_budget, prompt=prompt + evidence_prompt(version_meta), user_input=user_input,
@@ -4086,7 +4096,10 @@ def run_tool_runtime_agent(
                 {"role": "user", "content": user_input},
             ]
             if record_input is not None:
-                messages.append(record_input.message())
+                if isinstance(record_input, BoundDocumentInput):
+                    messages.extend(record_input.messages())
+                else:
+                    messages.append(record_input.message())
             output_text = patient_report["output"] if patient_report else ""
             patient_medication_deliveries: list[dict[str, Any]] = []
             terminal_status = patient_report["status"] if patient_report else "success"

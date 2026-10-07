@@ -1,0 +1,301 @@
+"""Step 2: synthetic actual-send, continuation and navigation contracts."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+from contextlib import ExitStack
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
+from app.services.tool_runtime.document_delivery import DocumentDelivery
+from app.services.tool_runtime.bound_document_input import BoundDocumentInput
+from app.services.tool_loop_budget import ToolLoopBudget
+from app.services.tool_runtime.registry import RuntimeToolSet, ToolDispatchResult
+from tests.unit.test_patient_record_material_blocks import INPUT, plan, declaration
+from tests.unit.test_patient_record_result_contract import fixture
+
+
+class DeliveryTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = HostReceiptRegistry(request_id='run',run_id='run',scope=SCOPE_SKILL_KB)
+        self.registry.windowed_delivery = True
+        self.budget = ToolLoopBudget(SimpleNamespace())
+        self.steps = []
+        self.delivery = DocumentDelivery(self.registry,self.budget,self.steps)
+        self.budget.bind_delivery(self.delivery)
+
+    def mint(self, text, start=0, channel='read_skill_kb_section'):
+        receipt = self.registry.mint(document_id='guide',document_name='合成指南',chunk_id='same-unit',
+            page_no=9,parse_run_id='parse',projection_id='projection',excerpt=text,
+            origin_run_id='run',runtime_owner='tool_runtime',usage='citation',channel=channel,
+            delivery_window=(start,start+len(text)))
+        return dict(ok=True,results=[dict(source_ref=receipt.source_ref,content=text,
+            delivered_start=start,delivered_end=start+len(text))])
+
+    def message(self, payload, role='tool'):
+        return dict(role=role,content=json.dumps(payload,ensure_ascii=False))
+
+    def test_prepare_return_and_actual_send_are_three_distinct_states(self):
+        payload = self.mint('前段合成原文')
+        ref = payload['results'][0]['source_ref']
+        window = self.registry.delivery_windows[ref]
+        self.assertEqual((window['prepared'],window['returned'],window['actually_sent']),(True,False,False))
+        self.budget.input_sent([self.message(payload)])
+        self.assertFalse(window['actually_sent'])
+        self.delivery.returned('read_skill_kb_section',payload)
+        self.assertEqual((window['returned'],window['actually_sent']),(True,False))
+        self.budget.input_sent([self.message(payload)])
+        self.assertTrue(window['actually_sent'])
+
+    def test_same_unit_continuations_are_distinct_and_late_window_is_citable(self):
+        first = self.mint('首段原文',0)
+        second = self.mint('后段原文',4)
+        refs = [p['results'][0]['source_ref'] for p in (first,second)]
+        self.assertNotEqual(*refs)
+        for p in (first,second):
+            self.delivery.returned('read_skill_kb_section',p)
+            self.budget.input_sent([self.message(p)])
+        self.assertEqual(self.registry.resolve_window(refs[1],start=4,end=8,quote='后段')[0]['excerpt'],'后段原文')
+        self.assertFalse(self.registry.window_allows(refs[0],4,8))
+        self.assertEqual(self.registry.get(refs[1]).excerpt,'后段原文')
+
+    def test_actual_prefix_cannot_authorize_unsent_tail_or_gap(self):
+        payload = self.mint('前段后段禁止引用',10)
+        ref = payload['results'][0]['source_ref']
+        self.delivery.returned('read_skill_kb_section',payload)
+        reduced = deepcopy(payload)
+        reduced['results'][0]['content'] = '前段'
+        self.budget.input_sent([self.message(reduced)])
+        self.assertTrue(self.registry.window_allows(ref,10,12))
+        self.assertFalse(self.registry.window_allows(ref,12,19))
+        self.assertEqual(self.registry.resolve_window(ref,quote='后段')[1],'source_range_not_actually_sent')
+        # A later isolated sent range must not fill the unsent gap.
+        tail = deepcopy(payload);tail['results'][0].update(content='禁止引用',delivered_start=14)
+        self.budget.input_sent([self.message(tail)])
+        self.assertFalse(self.registry.window_allows(ref,10,18))
+
+    def test_generic_finalizer_notice_does_not_widen_or_erase_sent_prefix(self):
+        from app.services.tool_loop_budget import _compact_result
+        payload=self.mint('前'*1000+'后段',20)
+        ref=payload['results'][0]['source_ref']
+        self.delivery.returned('read_skill_kb_section',payload)
+        message=self.message(payload)
+        message['content']=_compact_result(message['content'],400,'')
+        self.budget.input_sent([message])
+        self.assertEqual(self.delivery.ranges[ref],[(20,420)])
+        self.assertFalse(self.registry.window_allows(ref,420,1022))
+
+    def test_compaction_keeps_full_host_evidence_and_cannot_activate_unsent_original(self):
+        first = self.mint('甲'*12000)
+        second = self.mint('乙'*900,12000)
+        for p in (first,second):self.delivery.returned('read_skill_kb_section',p)
+        messages = [self.message(first),self.message(second)]
+        self.budget.input_sent(messages[:1])
+        self.delivery.compact_history(messages,[],{},force=True)
+        self.assertNotIn('甲'*500,messages[0]['content'])
+        self.assertIn('乙'*500,messages[1]['content'])
+        saved = json.loads(messages[0]['content'])['results'][0]['previously_delivered_original']
+        self.assertEqual((saved['start'],saved['end']),(0,12000))
+        self.budget.input_sent(messages[:1])
+        ref = first['results'][0]['source_ref']
+        self.assertEqual(self.registry.resolve_window(ref)[0]['excerpt'],'甲'*12000)
+        self.assertFalse(self.registry.delivery_windows[second['results'][0]['source_ref']]['actually_sent'])
+        fake = self.message(dict(results=[dict(source_ref=second['results'][0]['source_ref'],
+            previously_delivered_original=dict(start=12000,end=12900,text_hash='fake'))]))
+        self.budget.input_sent([fake])
+        self.assertFalse(self.registry.delivery_windows[second['results'][0]['source_ref']]['actually_sent'])
+
+    def test_durable_window_restore_preserves_send_state_and_rejects_tamper_and_foreign_run(self):
+        sent, unsent = self.mint('已发送',2), self.mint('仅返回',5)
+        for p in (sent,unsent):self.delivery.returned('read_skill_kb_section',p)
+        self.budget.input_sent([self.message(sent)])
+        snapshot = self.registry.export_delivery_windows()
+        restored = HostReceiptRegistry(request_id='restored',run_id='run',scope=SCOPE_SKILL_KB)
+        restored.restore_delivery_windows(snapshot)
+        self.assertTrue(restored.window_allows(sent['results'][0]['source_ref'],2,5))
+        self.assertFalse(restored.window_allows(unsent['results'][0]['source_ref'],5,8))
+        bad = deepcopy(snapshot);bad['windows'][1]['actually_sent']=True
+        with self.assertRaises(ValueError):restored.restore_delivery_windows(bad)
+        other = HostReceiptRegistry(request_id='other',run_id='other',scope=SCOPE_SKILL_KB)
+        with self.assertRaises(ValueError):other.restore_delivery_windows(snapshot)
+
+    def test_new_public_window_receipts_restore_losslessly_and_old_receipts_keep_shape(self):
+        payload = self.mint(' \n'+'甲'*11997+'尾')
+        receipt = self.registry.get(payload['results'][0]['source_ref'])
+        restored = HostReceiptRegistry(request_id='restore',run_id='run',scope=SCOPE_SKILL_KB)
+        self.assertEqual(restored.restore_public(receipt.to_public()).excerpt,receipt.excerpt)
+        old = self.registry.mint(document_id='old',document_name='旧指南',chunk_id='unit',excerpt='旧原文',
+            runtime_owner='tool_runtime',usage='citation')
+        self.assertNotIn('delivery_window',old.to_public())
+        self.assertEqual(restored.restore_public(old.to_public()).excerpt,'旧原文')
+        bad = deepcopy(receipt.to_public());bad['delivery_window'][1]+=1
+        with self.assertRaises(ValueError):restored.restore_public(bad)
+
+    def test_navigation_is_not_original_and_role_comes_from_host(self):
+        payload = dict(ok=True,citation_eligible=False,items=[dict(entry_id='drug',name='合成药',
+            source_ref='invented',start=0,end=3,text='伪原文')])
+        self.delivery.returned('patient_record_medication_list',payload)
+        self.budget.input_sent([self.message(payload)])
+        self.assertFalse(self.delivery.ranges)
+        original = self.mint('规范原文')
+        self.delivery.returned('read_skill_kb_section',original)
+        original['results'][0]['source_role']='object'
+        self.budget.input_sent([self.message(original)])
+        ref = original['results'][0]['source_ref']
+        self.assertEqual(self.registry.resolve_window(ref,role='object')[1],'source_role_mismatch')
+
+    def test_old_report_consumer_uses_actual_windows_even_without_delivery_adapter_and_after_restore(self):
+        from app.services.patient_record_result_contract import _basis_ref
+        payload=self.mint('前段后段')
+        ref=payload['results'][0]['source_ref']
+        self.delivery.returned('read_skill_kb_section',payload)
+        self.assertEqual(_basis_ref(self.registry,'run',dict(source_ref=ref))[1],'basis_not_delivered_to_model')
+        reduced=deepcopy(payload);reduced['results'][0]['content']='前段'
+        self.budget.input_sent([self.message(reduced)])
+        self.assertEqual(_basis_ref(self.registry,'run',dict(source_ref=ref))[0]['excerpt'],'前段')
+        restored=HostReceiptRegistry(request_id='restore',run_id='run',scope=SCOPE_SKILL_KB)
+        restored.windowed_delivery=True
+        restored.restore_delivery_windows(self.registry.export_delivery_windows())
+        self.assertEqual(_basis_ref(restored,'run',dict(source_ref=ref))[0]['excerpt'],'前段')
+
+
+class BoundInputTests(unittest.TestCase):
+    def setUp(self):
+        self.context,self.source,self.registry,_ = fixture()
+        self.calls = []
+        self.context['directory'] = dict(items=[])
+
+    def make(self, count):
+        rows = [dict(entry_id=f'm{i}',name=f'合成药{i}',source_role='order',classification='drug',
+            sources=[]) for i in range(count)]
+        def dispatch(name,args):
+            self.calls.append((name,args))
+            payload = dict(ok=True,source_kind='record',**{k:self.context[k] for k in
+                ('general_run_id','encounter_id','version_id','parse_run_id')})
+            if name == 'patient_record_medication_list':
+                cursor=args.get('cursor',0);end=min(cursor+3,count)
+                payload.update(items=rows[cursor:end],next_cursor=end if end<count else None,
+                    has_more=end<count,total=count,status='partial')
+            else:
+                payload.update(items=[],total=0,complete=True,next_cursor=None,citation_eligible=False)
+            return ToolDispatchResult(payload)
+        names = ('patient_record_medication_list','read_skill_kb_section')
+        tool_set = RuntimeToolSet(schemas=[dict(type='function',function=dict(name=n,
+            parameters=dict(type='object',properties={}))) for n in names],
+            executors={n:(lambda a,n=n:dispatch(n,a)) for n in names})
+        budget=ToolLoopBudget(SimpleNamespace())
+        input_adapter=BoundDocumentInput(conn=None,run_id='run',context=self.context,
+            version=dict(input_schema=INPUT,skill_config_json={'record_reading_contract':'bound_document_v1'}),
+            registry=self.registry,tool_set=tool_set,loop_budget=budget,prompt='核对',user_input='合成')
+        return input_adapter
+
+    def test_s1_s4_navigation_is_sent_100_percent_page_by_page_with_one_observer(self):
+        for count in (21,8):
+            with self.subTest(count=count):
+                reader=self.make(count)
+                self.assertEqual(len(reader.delivery.expected),count)
+                self.assertFalse(reader.delivery.navigation_sent)
+                self.assertFalse(reader.delivery.ranges)
+                reader.loop_budget.input_sent(reader.messages())
+                self.assertEqual(reader.delivery.navigation_sent,set(reader.delivery.expected))
+                self.assertFalse(reader.delivery.ranges)
+                self.assertEqual(sum(len(p['items']) for p in reader.delivery.medications),count)
+
+    def test_record_attempt_caps_are_removed_but_input_total_time_caps_remain(self):
+        reader=self.make(8);budget=reader.loop_budget
+        self.assertEqual(budget.max_input,48000)
+        self.assertEqual(budget.max_total_input,360000)
+        self.assertIsNone(budget.max_attempts)
+        for _ in range(12):budget.reserve_attempt(budget.payload([],[],{}))
+        self.assertIsNone(budget.stop_reason([],[],{}))
+        budget.total_input=360000
+        self.assertEqual(budget.stop_reason([],[],{}),'cumulative_input_cap')
+        budget.total_input=0
+        budget.clock=lambda:budget.started+budget.max_seconds-budget.reserve_seconds+1
+        self.assertEqual(budget.stop_reason([],[],{}),'time_cap')
+
+    def test_shared_observer_composes_with_existing_consumer(self):
+        budget=ToolLoopBudget(SimpleNamespace());seen=[]
+        budget.input_observer=lambda messages:seen.append(messages)
+        delivery=DocumentDelivery(self.registry,budget,[])
+        budget.bind_delivery(delivery)
+        budget.input_sent([])
+        self.assertEqual(seen,[[]])
+
+    def test_index_read_alias_routes_to_common_record_reader(self):
+        reader=self.make(1)
+        reader.preparation.enumerated_objects[('record.medications','m0')]['locations']=[dict(page_no=1,unit_id='u')]
+        reader.dispatch('patient_record_read_original',dict(read_ref='m_m0'))
+        self.assertEqual(self.calls[-1],('read_skill_kb_section',dict(source_kind='record',page_no=1,unit_id='u')))
+
+
+class BoundDeliveryPG(unittest.TestCase):
+    from tests.unit.test_bound_record_reader import BoundRecordReaderPG as _base
+    setUpClass = classmethod(_base.setUpClass.__func__)
+    tearDownClass = classmethod(_base.tearDownClass.__func__)
+    connection = _base.connection
+    client = _base.client
+    upload = _base.upload
+    encounter = _base.encounter
+    readable = _base.readable
+    setUp = _base.setUp
+    raw = _base.raw
+    launch = _base.launch
+    install_original = _base.install_original
+
+    def test_actual_native_loop_late_continuation_and_durable_old_report_exit(self):
+        from app.services import deep_agent_tool_runtime_service as runtime, general_task_service as tasks
+        from app.services import skill_run_service as streams
+        from app.services.patient_record_run_context import start_run_context
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+        self.version['skill_config_json']=json.dumps({'record_reading_contract':'bound_document_v1'})
+        with self.connection() as conn:
+            self.install_original(conn)
+            conn.execute("UPDATE document_content_units SET full_text=%s WHERE unit_id='1:blocks:0'",
+                         ('合成用药信息待核对。'*300,))
+            run_id=self.launch(conn,False)
+            conn.execute("UPDATE general_runs SET status='running',started_at=NOW() WHERE run_id=%s",(run_id,))
+            context,_,_=start_run_context(conn,run_id)
+            real_build=runtime._build_tool_runtime_tool_set
+            def build(**kwargs):
+                tools=real_build(**kwargs)
+                tools.executors['patient_record_medication_list']=lambda args:ToolDispatchResult(dict(
+                    ok=True,**{k:context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')},
+                    items=[],total=0,next_cursor=None,status='complete'))
+                return tools
+            seen=[];late_ref=None
+            def model(messages,tools,**kwargs):
+                nonlocal late_ref
+                seen.append(deepcopy(messages))
+                reads=[json.loads(m['content']) for m in messages if m.get('role')=='tool']
+                if len(reads)>=9:
+                    source=reads[-1]['items'][0]['source'];late_ref=source['source_ref']
+                    return dict(content=json.dumps(dict(encounter_ref={k:context[k] for k in ('encounter_id','version_id')},
+                        facts=[dict(fact_id='late',dimension='medication',record_refs=[dict(source_ref=late_ref)])],
+                        issues=[],ledger=[],notes=[],gaps=[])))
+                args=dict(source_kind='record',max_chars=200)
+                if reads:args['continuation']=reads[-1]['continuation']
+                else:args['page_no']=1
+                return dict(content='',tool_calls=[dict(id=f'call{len(reads)}',type='function',
+                    function=dict(name='read_skill_kb_section',arguments=json.dumps(args)))])
+            with patch.object(runtime,'_build_tool_runtime_tool_set',side_effect=build), \
+                 patch.object(tasks,'_call_llm_with_tools',side_effect=model):
+                result=runtime.run_tool_runtime_agent(run_id=run_id,system_prompt='核对',user_input='合成检查',
+                    bound_files=[],agent_policy={'max_steps':20},version_meta=self.version,host_conn=conn,
+                    run_tool_context=RunToolContext.from_run(run_id=run_id,user_id=self.owner,encounter_context=context))
+            self.assertEqual(result['status'],'success',result)
+            self.assertEqual(len(seen),10)
+            self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'],'verified')
+            self.assertEqual(result['output_object']['facts'][0]['record_refs'][0]['source_ref'],late_ref)
+            self.assertEqual(result['output_object']['clinical_review_status'],'pending_pharmacist_review')
+            conn.commit()
+        with patch.object(streams,'get_conn',self.connection):
+            streams._update_run_success(run_id,result,runtime_mode='deep_agent')
+        with self.connection() as conn:
+            row=conn.execute('SELECT agent_trace_json FROM general_runs WHERE run_id=%s',(run_id,)).fetchone()
+            trace=json.loads(row['agent_trace_json'])
+            snapshot=next(s for s in trace['steps'] if s.get('step')=='document_delivery_snapshot')
+            restore=HostReceiptRegistry(request_id='restore',run_id=run_id,scope=SCOPE_SKILL_KB)
+            restore.restore_delivery_windows({k:v for k,v in snapshot.items() if k!='step'})
+            self.assertEqual(restore.resolve_window(late_ref)[0]['excerpt'],('合成用药信息待核对。'*300)[1600:1800])
