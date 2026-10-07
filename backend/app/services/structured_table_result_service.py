@@ -1,4 +1,5 @@
 """Host qualification of generic structured rows; uses the shared passage matcher."""
+import hashlib
 import json
 from copy import deepcopy
 
@@ -8,8 +9,9 @@ from app.services.table_finding_evidence import _quote_supported
 
 TABLE_BASIS_PROMPT = (
     "## 表格结果合同（宿主要求）\n"
-    "优先调用append_table_rows分批提交，每批建议1至10行（长原文减少行数）。边读边提交，"
-    "不要等读完整本再输出整张表。columns固定，start_row为宿主已保存行数（从0开始）；"
+    "执行顺序：读一节→立即用append_table_rows提交这一节整理出的行→再读下一节。"
+    "每批建议1至10行（长原文减少行数），一节超过一批时先分批提交完再续读。已提交的行会被平台保存；"
+    "不要等读完整本再输出整张表。提交后的原文历史会压缩为定位回执，不能据回执猜测原文；需复用原文时重新读取。columns固定，start_row为宿主已保存行数（从0开始）；"
     '最后只输出{"complete":true}，不得重发已保存的行。宿主累积并导出Excel。\n'
     '每批参数：{"start_row":0,"columns":["药品","内容"],"rows":[{"cells":{"药品":"名称","内容":"整理内容"},'
     '"basis":[{"source_ref":"复制工具实际返回的source_ref","quote":"逐字复制该条content中的原文","page_no":1}]}]}。\n'
@@ -146,7 +148,101 @@ class TableRowAccumulator:
         self.registry, self.run_id = registry, run_id
         self.table = None
         self.pending_rejection = False
+        self.submitted_refs = set()
+        self.sent_hashes = set()
+        self.active_read_refs = set()
+        self.reads_since_submit = 0
+        self.reminder = None
         self.floor = dict(schema_version='evidence_floor/v1', findings=[], needs_manual=False)
+
+    @staticmethod
+    def _digest(content):
+        return hashlib.sha256(str(content or '').encode()).hexdigest()
+
+    def bind_budget(self, budget, steps):
+        # Same actual-request observer and history-compactor lifecycle as
+        # RecordSkillInput (#735/#741). Full receipts stay host-owned.
+        self.loop_budget, self.steps = budget, steps
+        budget.input_observer = self.input_sent
+        budget.message_compactor = self.compact_history
+
+    def input_sent(self, messages):
+        self.sent_hashes.update(self._digest(m.get('content')) for m in messages
+                                if m.get('role') == 'tool')
+
+    def returned(self, name, payload):
+        if not payload.get('ok'):
+            return
+        if name in ('read_skill_kb_section', 'search_skill_kb') and payload.get('results'):
+            self.reads_since_submit += 1
+            self.active_read_refs = {r.get('source_ref') for r in payload['results'] if isinstance(r, dict)}
+        elif name == 'append_table_rows':
+            self.reads_since_submit = 0
+
+    def compact_history(self, messages, tools, kwargs, force=False):
+        from app.services.material_blocks.run_budget import estimate_tokens
+        from app.services.tool_runtime.kb_delivery import delivered_text
+        before = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
+        count = 0
+        for message in messages:
+            if (message.get('role') != 'tool'
+                    or self._digest(message.get('content')) not in self.sent_hashes):
+                continue
+            try:
+                payload = json.loads(message.get('content') or '')
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(payload, dict) or not isinstance(payload.get('results'), list):
+                continue
+            changed = False
+            for hit in payload['results']:
+                if not isinstance(hit, dict) or hit.get('source_ref') not in self.submitted_refs:
+                    continue
+                # Keep the latest read available for multiple submission batches.
+                # Advancing to another read closes that working section.
+                if not force and hit['source_ref'] in self.active_read_refs:
+                    continue
+                text = delivered_text(hit)
+                if not text:
+                    continue
+                hit['previously_delivered_original'] = dict(source_ref=hit['source_ref'],
+                    page_no=hit.get('page_no'), chars=len(text),
+                    text_hash=hashlib.sha256(text.encode()).hexdigest(),
+                    notice='原文此前已实际交付并提交整理行，宿主保留完整依据；此处仅为回执，需原文时重新读取。')
+                for key in ('content', 'quote_text', 'text', 'excerpt', 'snippet', 'parent_context'):
+                    hit.pop(key, None)
+                changed = True
+            if changed:
+                message['content'] = json.dumps(payload, ensure_ascii=False)
+                self.sent_hashes.add(self._digest(message['content']))
+                count += 1
+        if count:
+            self.steps.append(dict(tool='table_context_compaction', messages=count,
+                input_tokens_before=before,
+                input_tokens_after=estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
+                evidence_policy='actually_sent_and_submitted_only; host_originals_unchanged'))
+        # One current reminder, updated in place, after complete tool pairs.
+        pressure = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) >= self.loop_budget.max_input * .65
+        returned_ids = {m.get('tool_call_id') for m in messages if m.get('role') == 'tool'}
+        pending_tools = any(call.get('id') not in returned_ids for m in messages
+                            for call in m.get('tool_calls', []))
+        if pending_tools:
+            return
+        remind = bool(tools and self.reads_since_submit and (self.reads_since_submit >= 2 or pressure))
+        if remind:
+            if self.reminder is None:
+                self.reminder = dict(role='system', content='')
+                messages.append(self.reminder)
+            count = len(self.table['rows']) if self.table else 0
+            self.reminder['content'] = (
+                f'[宿主表格提交提醒] 已连续读取{self.reads_since_submit}次，已保存{count}行。'
+                + ('输入预算已达到65%，' if pressure else '')
+                + '请先用append_table_rows提交已读资料中整理出的行，再读下一节；'
+                '已提交的行会被平台保存。每行仍须实际交付的source_ref与逐字原文，'
+                '没有相关条目可继续读取，禁止为了提交而编造行。')
+        elif self.reminder is not None:
+            messages[:] = [m for m in messages if m is not self.reminder]
+            self.reminder = None
 
     def append(self, args):
         try:
@@ -167,6 +263,7 @@ class TableRowAccumulator:
         if self.table is None:
             self.table = dict(columns=columns, rows=[])
         self.table['rows'].extend(table['rows'])
+        self.submitted_refs.update(b['source_ref'] for row in table['rows'] for b in row['basis'])
         for finding in floor['findings']:
             finding['conclusion'] = f"第{len(self.floor['findings'])+1}行"
             self.floor['findings'].append(finding)

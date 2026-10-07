@@ -3866,6 +3866,7 @@ def run_tool_runtime_agent(
             if table_contract(version_meta) and not patient_report_bound:
                 from app.services.structured_table_result_service import TableRowAccumulator
                 table_rows = TableRowAccumulator(run_id=run_id)
+                table_rows.bind_budget(loop_budget, trace_steps)
                 dispatch_ctx.table_row_accumulator = table_rows
             dispatch_ctx.external_write_test_mode = (
                 external_write_test_mode if external_write_test_mode in {"real", "sample"} else "real"
@@ -5024,6 +5025,12 @@ def run_tool_runtime_agent(
                     if _general_run_cancel_requested(host_conn, run_id):
                         return _cancelled_result()
                     batch_stop = loop_budget.stop_reason(messages, round_tool_schemas, llm_kwargs)
+                    # Saving already-generated rows makes no model request. Allow
+                    # input overflow to drain into host storage, then shrink
+                    # arguments/history before the next model admission.
+                    if (batch_stop == 'input_cap' and table_rows is not None
+                            and tool_call.get('function', {}).get('name') == 'append_table_rows'):
+                        batch_stop = None
                     if batch_stop:
                         budget_stop_reason = batch_stop
                         messages.append({"role": "tool", "tool_call_id": tool_call.get("id"),
@@ -5149,6 +5156,8 @@ def run_tool_runtime_agent(
                             start_row=tool_args['start_row'], columns=tool_args['columns'], rows=[],
                             saved_rows=tool_payload['saved_rows']))
                     tool_result = json.dumps(model_payload, ensure_ascii=False)
+                    if table_rows is not None:
+                        table_rows.returned(tool_name, tool_payload)
                     if record_input is not None:
                         record_input.returned(tool_name, tool_payload, tool_args)
                     messages.append(
