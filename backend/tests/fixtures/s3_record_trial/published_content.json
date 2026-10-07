@@ -1,0 +1,485 @@
+{
+  "input_schema": {
+    "source": "prompt_editor",
+    "fields": [
+      {
+        "key": "encounter",
+        "label": "一次就诊",
+        "required": true,
+        "type": "encounter"
+      },
+      {
+        "description": "可选，补充本次要重点核对的手术或抗菌药名称",
+        "key": "focus_scope",
+        "label": "关注范围",
+        "required": false,
+        "type": "text"
+      }
+    ]
+  },
+  "output_schema": {
+    "source": "prompt_editor",
+    "fields": [],
+    "model_config": {},
+    "result_contract": {
+      "kind": "patient_record_report",
+      "description": "系统规定的病历报告格式",
+      "required_keys": []
+    },
+    "skill_meta": {
+      "declared_patterns": [],
+      "detected_patterns": [
+        "reviewer"
+      ],
+      "pattern_source": "rule_engine",
+      "detected_at": "2026-10-07T08:35:49.917498+00:00"
+    }
+  },
+  "skill_config": {
+    "template": {
+      "id": "check_one_record",
+      "version": 1,
+      "variant": "medication_review"
+    },
+    "material_plan": {
+      "blocks": [
+        {
+          "block": "record.procedures",
+          "key": "procedures",
+          "params": {},
+          "version": 1
+        },
+        {
+          "block": "record.medications",
+          "key": "medications",
+          "params": {
+            "focus": "围手术期抗菌药物预防用药：药名、剂量、给药时间、停药时间",
+            "partitions": [
+              "order",
+              "discharge_medication"
+            ]
+          },
+          "version": 1
+        },
+        {
+          "block": "record.basics",
+          "key": "basics",
+          "params": {
+            "names": [
+              "年龄",
+              "性别",
+              "体重",
+              "过敏"
+            ]
+          },
+          "version": 1
+        },
+        {
+          "block": "record.diagnoses",
+          "key": "diagnoses",
+          "params": {},
+          "version": 1
+        },
+        {
+          "block": "compute.medication_math",
+          "key": "math",
+          "params": {},
+          "version": 1
+        },
+        {
+          "block": "knowledge.topic_search",
+          "key": "guidelines",
+          "params": {
+            "max_queries": 3,
+            "queries": [
+              "围手术期 抗菌药物 预防用药 首剂时机 切皮前 万古霉素 氟喹诺酮",
+              "Ⅰ类切口 一代 二代头孢菌素 品种选择 疗程 术后24小时 心脏手术48小时",
+              "手术时间超过3小时 失血量大于1500ml 术中追加一剂 儿童 按体重 单次剂量"
+            ],
+            "top_k": 3
+          },
+          "version": 1
+        },
+        {
+          "block": "record.original_pages",
+          "key": "surgery_pages",
+          "params": {
+            "document_types": [
+              "手术记录",
+              "麻醉记录",
+              "手术安全核查表"
+            ],
+            "max_packages": 2
+          },
+          "version": 1
+        }
+      ],
+      "ledger_mode": "medication_entries",
+      "limits": {
+        "max_supplement_rounds": 2,
+        "max_supplement_calls": 4,
+        "max_calls_per_round": 2,
+        "max_qa_calls": 1,
+        "max_kb_queries_total": 3,
+        "max_prompt_tokens": 48000,
+        "max_total_prompt_tokens": 360000,
+        "max_outer_model_attempts": 5,
+        "max_model_attempts_total": 12,
+        "max_qa_model_attempts": 6,
+        "max_run_seconds": 900,
+        "stop_supplement_seconds": 720,
+        "max_prefetch_seconds": 45,
+        "max_prefetch_responses": 128,
+        "max_prepared_chars": 1000000
+      },
+      "medication_kb_lookup": true,
+      "profiles": {},
+      "schema_version": "material_plan_v1"
+    },
+    "external_operations": [],
+    "launch_contract": {},
+    "clinical_domains": [],
+    "required_case_views": [],
+    "required_assets": [],
+    "run_contract": {
+      "needs_case": false,
+      "supports_case_upload": false,
+      "needs_data_source": false,
+      "needs_kb_selector": false,
+      "needs_rule_selector": false
+    },
+    "derived_views": {
+      "enabled": false,
+      "optional_views": [],
+      "required_local_views": [],
+      "persistence": "run_local"
+    },
+    "evidence_policy": {
+      "priority": []
+    },
+    "ui_manifest": {
+      "display_name": "",
+      "short_description": "",
+      "badges": [],
+      "empty_state_hint": ""
+    }
+  },
+  "agent_policy": {
+    "sandbox_image": "skill-runtime:latest",
+    "allow_code_execution": true,
+    "allowed_paths": [
+      "/input",
+      "/work",
+      "/output"
+    ],
+    "max_steps": 10,
+    "timeout_seconds": 120,
+    "network_enabled": false
+  },
+  "tool_runtime_tools": {
+    "schema_version": "tool_runtime_tools_v1",
+    "enabled_tools": [
+      "patient_record_list_records",
+      "patient_record_medication_list",
+      "patient_record_overview",
+      "patient_record_read_original",
+      "search_skill_kb"
+    ]
+  },
+  "authoring_meta": {
+    "brief": {
+      "choices": {
+        "batch_child": null,
+        "multiple_steps": false,
+        "object": "single",
+        "operation": null,
+        "result": "report",
+        "source": "records",
+        "template_variant": "medication_review"
+      },
+      "collection_refs": [],
+      "confirmation": {
+        "brief_revision": 1,
+        "confirmed_at": 1791228845394,
+        "confirmed_by": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+        "content_hash": "aabcc04f0ba86b228b2abfea9f9f0abad9978175f77a56146c76bc327ba9b4aa"
+      },
+      "content_hash": "aabcc04f0ba86b228b2abfea9f9f0abad9978175f77a56146c76bc327ba9b4aa",
+      "notices": [
+        "按原文换行列出，未替你补写专业内容；请核对有无遗漏。",
+        "写得太简单，生成效果通常不好。未写明的范围、标准和依据不会由平台补齐；没有依据的判断只能待人工核对。"
+      ],
+      "original_text": "检查一次住院病历中的围手术期抗菌药物预防用药是否合理。\n要查的内容：\n1. 找出本次住院所有手术（手术名称、日期、切口类别），以及围手术期使用的每一种抗菌药物（药名、剂量、给药时间、停药时间）。\n2. 预防用药时机：首剂是否在切皮前 0.5–1 小时内（万古霉素、氟喹诺酮类 1–2 小时）给药。\n3. 品种选择：Ⅰ类切口是否选用了指南推荐的一代/二代头孢菌素；是否无指征使用了更高级别或联合用药。\n4. 疗程：Ⅰ类切口预防用药是否在术后 24 小时内停药；超过 24 小时（心脏手术等特殊情况可到 48 小时）要指出。\n5. 手术时间超过 3 小时或失血量大于 1500ml 时是否术中追加一剂。\n6. 儿童患者按体重核对单次剂量。\n判断依据只用绑定的《抗菌药物临床应用指导原则（2015年版）》和新生儿儿童腹部/高风险手术抗菌预防共识（2022）。病历里找不到的信息（例如切皮时间、切口类别、体重没写）不要猜，写\"病历未记录，需人工核对\"。\n输出：每台手术一节；每种抗菌药一行，列出：药名、用法用量、开始与停止时间、判断（合理/不合理/需人工）、理由、指南依据（文件名和页码）、病历原文出处（页码）。最后给一段总体结论。",
+      "platform_gaps": [],
+      "points": [
+        {
+          "id": "p1",
+          "source_spans": [
+            {
+              "end": 27,
+              "quote": "检查一次住院病历中的围手术期抗菌药物预防用药是否合理。",
+              "start": 0
+            }
+          ],
+          "text": "检查一次住院病历中的围手术期抗菌药物预防用药是否合理。"
+        },
+        {
+          "id": "p2",
+          "source_spans": [
+            {
+              "end": 34,
+              "quote": "要查的内容：",
+              "start": 28
+            }
+          ],
+          "text": "要查的内容："
+        },
+        {
+          "id": "p3",
+          "source_spans": [
+            {
+              "end": 97,
+              "quote": "1. 找出本次住院所有手术（手术名称、日期、切口类别），以及围手术期使用的每一种抗菌药物（药名、剂量、给药时间、停药时间）。",
+              "start": 35
+            }
+          ],
+          "text": "1. 找出本次住院所有手术（手术名称、日期、切口类别），以及围手术期使用的每一种抗菌药物（药名、剂量、给药时间、停药时间）。"
+        },
+        {
+          "id": "p4",
+          "source_spans": [
+            {
+              "end": 148,
+              "quote": "2. 预防用药时机：首剂是否在切皮前 0.5–1 小时内（万古霉素、氟喹诺酮类 1–2 小时）给药。",
+              "start": 98
+            }
+          ],
+          "text": "2. 预防用药时机：首剂是否在切皮前 0.5–1 小时内（万古霉素、氟喹诺酮类 1–2 小时）给药。"
+        },
+        {
+          "id": "p5",
+          "source_spans": [
+            {
+              "end": 199,
+              "quote": "3. 品种选择：Ⅰ类切口是否选用了指南推荐的一代/二代头孢菌素；是否无指征使用了更高级别或联合用药。",
+              "start": 149
+            }
+          ],
+          "text": "3. 品种选择：Ⅰ类切口是否选用了指南推荐的一代/二代头孢菌素；是否无指征使用了更高级别或联合用药。"
+        },
+        {
+          "id": "p6",
+          "source_spans": [
+            {
+              "end": 260,
+              "quote": "4. 疗程：Ⅰ类切口预防用药是否在术后 24 小时内停药；超过 24 小时（心脏手术等特殊情况可到 48 小时）要指出。",
+              "start": 200
+            }
+          ],
+          "text": "4. 疗程：Ⅰ类切口预防用药是否在术后 24 小时内停药；超过 24 小时（心脏手术等特殊情况可到 48 小时）要指出。"
+        },
+        {
+          "id": "p7",
+          "source_spans": [
+            {
+              "end": 299,
+              "quote": "5. 手术时间超过 3 小时或失血量大于 1500ml 时是否术中追加一剂。",
+              "start": 261
+            }
+          ],
+          "text": "5. 手术时间超过 3 小时或失血量大于 1500ml 时是否术中追加一剂。"
+        },
+        {
+          "id": "p8",
+          "source_spans": [
+            {
+              "end": 317,
+              "quote": "6. 儿童患者按体重核对单次剂量。",
+              "start": 300
+            }
+          ],
+          "text": "6. 儿童患者按体重核对单次剂量。"
+        },
+        {
+          "id": "p9",
+          "source_spans": [
+            {
+              "end": 422,
+              "quote": "判断依据只用绑定的《抗菌药物临床应用指导原则（2015年版）》和新生儿儿童腹部/高风险手术抗菌预防共识（2022）。病历里找不到的信息（例如切皮时间、切口类别、体重没写）不要猜，写\"病历未记录，需人工核对\"。",
+              "start": 318
+            }
+          ],
+          "text": "判断依据只用绑定的《抗菌药物临床应用指导原则（2015年版）》和新生儿儿童腹部/高风险手术抗菌预防共识（2022）。病历里找不到的信息（例如切皮时间、切口类别、体重没写）不要猜，写\"病历未记录，需人工核对\"。"
+        },
+        {
+          "id": "p10",
+          "source_spans": [
+            {
+              "end": 512,
+              "quote": "输出：每台手术一节；每种抗菌药一行，列出：药名、用法用量、开始与停止时间、判断（合理/不合理/需人工）、理由、指南依据（文件名和页码）、病历原文出处（页码）。最后给一段总体结论。",
+              "start": 423
+            }
+          ],
+          "text": "输出：每台手术一节；每种抗菌药一行，列出：药名、用法用量、开始与停止时间、判断（合理/不合理/需人工）、理由、指南依据（文件名和页码）、病历原文出处（页码）。最后给一段总体结论。"
+        }
+      ],
+      "raw_text": "检查一次住院病历中的围手术期抗菌药物预防用药是否合理。\n要查的内容：\n1. 找出本次住院所有手术（手术名称、日期、切口类别），以及围手术期使用的每一种抗菌药物（药名、剂量、给药时间、停药时间）。\n2. 预防用药时机：首剂是否在切皮前 0.5–1 小时内（万古霉素、氟喹诺酮类 1–2 小时）给药。\n3. 品种选择：Ⅰ类切口是否选用了指南推荐的一代/二代头孢菌素；是否无指征使用了更高级别或联合用药。\n4. 疗程：Ⅰ类切口预防用药是否在术后 24 小时内停药；超过 24 小时（心脏手术等特殊情况可到 48 小时）要指出。\n5. 手术时间超过 3 小时或失血量大于 1500ml 时是否术中追加一剂。\n6. 儿童患者按体重核对单次剂量。\n判断依据只用绑定的《抗菌药物临床应用指导原则（2015年版）》和新生儿儿童腹部/高风险手术抗菌预防共识（2022）。病历里找不到的信息（例如切皮时间、切口类别、体重没写）不要猜，写\"病历未记录，需人工核对\"。\n输出：每台手术一节；每种抗菌药一行，列出：药名、用法用量、开始与停止时间、判断（合理/不合理/需人工）、理由、指南依据（文件名和页码）、病历原文出处（页码）。最后给一段总体结论。",
+      "raw_text_hash": "4fe64c4facec52b3656cb6f821a81e538ea4404b0cd5309fae09ce4703886810",
+      "resource_refs": [],
+      "revision": 1,
+      "route": {
+        "binding_refs": [
+          "input.encounter:authoring"
+        ],
+        "catalog_revision": "b3fa9e2f9c68ffa1fe305734092e7327db182aef43a2e8b55e129066ba39c8aa",
+        "exact_entry_refs": [
+          {
+            "id": "template.check_one_record",
+            "variant": "medication_review",
+            "version": 1
+          },
+          {
+            "id": "input.encounter",
+            "version": "catalog_metadata_v1"
+          }
+        ],
+        "object_type": "skill"
+      },
+      "schema_version": "skill_brief_v1"
+    },
+    "coverage": {
+      "brief_hash": "aabcc04f0ba86b228b2abfea9f9f0abad9978175f77a56146c76bc327ba9b4aa",
+      "candidate_hash": "4f2abecb122b4673dab5748d6ce4d4c2841a3d414b1eb4f0287fb79d3376a44e",
+      "items": [
+        {
+          "point_id": "p1",
+          "status": "retained",
+          "executable_targets": [
+            {
+              "path": "skill_spec.system_prompt",
+              "quote": "检查一次住院病历中的围手术期抗菌药物预防用药是否合理。",
+              "target_hash": "323339afcd476d442a8c48ec669af9fd447dd72124d3aec0b4c47cb7e92c0746"
+            }
+          ]
+        },
+        {
+          "point_id": "p2",
+          "status": "retained",
+          "executable_targets": [
+            {
+              "path": "skill_spec.system_prompt",
+              "quote": "要查的内容：",
+              "target_hash": "323339afcd476d442a8c48ec669af9fd447dd72124d3aec0b4c47cb7e92c0746"
+            }
+          ]
+        },
+        {
+          "point_id": "p3",
+          "status": "retained",
+          "executable_targets": [
+            {
+              "path": "skill_spec.system_prompt",
+              "quote": "1. 找出本次住院所有手术（手术名称、日期、切口类别），以及围手术期使用的每一种抗菌药物（药名、剂量、给药时间、停药时间）。",
+              "target_hash": "323339afcd476d442a8c48ec669af9fd447dd72124d3aec0b4c47cb7e92c0746"
+            }
+          ]
+        },
+        {
+          "point_id": "p4",
+          "status": "retained",
+          "executable_targets": [
+            {
+              "path": "skill_spec.system_prompt",
+              "quote": "2. 预防用药时机：首剂是否在切皮前 0.5–1 小时内（万古霉素、氟喹诺酮类 1–2 小时）给药。",
+              "target_hash": "323339afcd476d442a8c48ec669af9fd447dd72124d3aec0b4c47cb7e92c0746"
+            }
+          ]
+        },
+        {
+          "point_id": "p5",
+          "status": "retained",
+          "executable_targets": [
+            {
+              "path": "skill_spec.system_prompt",
+              "quote": "3. 品种选择：Ⅰ类切口是否选用了指南推荐的一代/二代头孢菌素；是否无指征使用了更高级别或联合用药。",
+              "target_hash": "323339afcd476d442a8c48ec669af9fd447dd72124d3aec0b4c47cb7e92c0746"
+            }
+          ]
+        },
+        {
+          "point_id": "p6",
+          "status": "retained",
+          "executable_targets": [
+            {
+              "path": "skill_spec.system_prompt",
+              "quote": "4. 疗程：Ⅰ类切口预防用药是否在术后 24 小时内停药；超过 24 小时（心脏手术等特殊情况可到 48 小时）要指出。",
+              "target_hash": "323339afcd476d442a8c48ec669af9fd447dd72124d3aec0b4c47cb7e92c0746"
+            }
+          ]
+        },
+        {
+          "point_id": "p7",
+          "status": "retained",
+          "executable_targets": [
+            {
+              "path": "skill_spec.system_prompt",
+              "quote": "5. 手术时间超过 3 小时或失血量大于 1500ml 时是否术中追加一剂。",
+              "target_hash": "323339afcd476d442a8c48ec669af9fd447dd72124d3aec0b4c47cb7e92c0746"
+            }
+          ]
+        },
+        {
+          "point_id": "p8",
+          "status": "retained",
+          "executable_targets": [
+            {
+              "path": "skill_spec.system_prompt",
+              "quote": "6. 儿童患者按体重核对单次剂量。",
+              "target_hash": "323339afcd476d442a8c48ec669af9fd447dd72124d3aec0b4c47cb7e92c0746"
+            }
+          ]
+        },
+        {
+          "point_id": "p9",
+          "status": "retained",
+          "executable_targets": [
+            {
+              "path": "skill_spec.system_prompt",
+              "quote": "判断依据只用绑定的《抗菌药物临床应用指导原则（2015年版）》和新生儿儿童腹部/高风险手术抗菌预防共识（2022）。病历里找不到的信息（例如切皮时间、切口类别、体重没写）不要猜，写\"病历未记录，需人工核对\"。",
+              "target_hash": "323339afcd476d442a8c48ec669af9fd447dd72124d3aec0b4c47cb7e92c0746"
+            }
+          ]
+        },
+        {
+          "point_id": "p10",
+          "status": "retained",
+          "executable_targets": [
+            {
+              "path": "skill_spec.system_prompt",
+              "quote": "输出：每台手术一节；每种抗菌药一行，列出：药名、用法用量、开始与停止时间、判断（合理/不合理/需人工）、理由、指南依据（文件名和页码）、病历原文出处（页码）。最后给一段总体结论。",
+              "target_hash": "323339afcd476d442a8c48ec669af9fd447dd72124d3aec0b4c47cb7e92c0746"
+            }
+          ]
+        }
+      ],
+      "structural_check": "passed",
+      "semantic_review_state": "user_reviewed",
+      "reviewed_by": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "reviewed_at": 1791228894020
+    },
+    "schema_version": "general_authoring_apply_v1",
+    "general_authoring_draft_id": "gas_d779d6b892ef4f3fbc12ab3f0e854b5f",
+    "general_authoring_session_id": "gas_d779d6b892ef4f3fbc12ab3f0e854b5f",
+    "request_id": "gac_38b59bf2436c46708bf2fcb4",
+    "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+    "model_alias": null,
+    "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+    "config_version": 57,
+    "prompt_hash": null,
+    "environment_requirements": [],
+    "evidence_required": true
+  },
+  "runtime_mode": "deep_agent",
+  "runtime_adapter": "deep_agent",
+  "execution_protocol": "tool_runtime_v1"
+}
