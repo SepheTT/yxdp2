@@ -351,6 +351,8 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
 def render_report(report):
     lines = ['病历分析报告', '临床状态：待药师审核',
              '病历引用状态：' + report['record_evidence_status']]
+    if report.get('report_degradation'):
+        lines.append('【需人工】' + report['report_degradation']['detail'])
     if report.get('scope_summary'):
         lines.append('需求范围结论：' + report['scope_summary']['text'])
     from app.services.patient_record_report_presentation import summary_note_text
@@ -686,7 +688,8 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
     try:
         context, _, _ = contexts.start_run_context(conn, run_id, lock=True)
         report['encounter_ref'] = {k: context[k] for k in ('encounter_id', 'version_id')}
-        # No tolerant JSON repair: extra prose and duplicate keys both fail closed.
+        # S3 accepts a unique complete object surrounded by formatting. Contents
+        # and duplicate-key checks stay strict; legacy parsing is unchanged.
         def object_pairs(pairs):
             obj = {}
             for key, value in pairs:
@@ -694,7 +697,11 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                     raise ValueError('duplicate_json_key')
                 obj[key] = value
             return obj
-        draft = json.loads(raw, object_pairs_hook=object_pairs) if isinstance(raw, str) else raw
+        if getattr(model_delivery, 'skill_defined_scope', False):
+            from app.services.material_blocks.skill_loop_report_json import parse
+            draft = parse(raw, object_pairs, audit['warnings'])
+        else:
+            draft = json.loads(raw, object_pairs_hook=object_pairs) if isinstance(raw, str) else raw
         if isinstance(draft, dict) and len(draft) == 1 and _report_shape(next(iter(draft.values()))):
             draft = next(iter(draft.values()))
             audit['warnings'].append('wrapped_output_unwrapped')
@@ -828,6 +835,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                     set(row['fact_ids']) <= verified else 'blocked')
                 row['evidence_rejections'] = errors
     except (ValueError, TypeError, HTTPException) as exc:
+        audit['report_exception_type'] = type(exc).__name__
         reject('report', str(exc.detail) if isinstance(exc, HTTPException) else str(exc))
         report['facts'], report['issues'], report['gaps'] = [], [], []
         report['summary_notes'] = []

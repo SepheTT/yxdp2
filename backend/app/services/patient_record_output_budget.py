@@ -5,11 +5,17 @@ for its small transport envelope. Oversize individual values are losslessly
 split into explicitly labelled JSON fragments, never clipped.
 """
 import json
+from contextvars import ContextVar
 
-BUDGETS = {'patient_record_overview': 4000, **{name: 8000 for name in (
+BUDGETS = {'patient_record_overview': 4000, 'prepare_record_materials': 8000, **{name: 8000 for name in (
     'patient_record_list_records', 'patient_record_medication_list',
     'patient_record_search', 'patient_record_read_original', 'patient_record_qa')}}
 ENVELOPE_RESERVE = 700
+OUTPUT_LIMITS = ContextVar('patient_record_output_limits', default={})
+
+
+def budget_for(name):
+    return OUTPUT_LIMITS.get().get(name, BUDGETS[name])
 
 
 def encoded(value):
@@ -31,7 +37,7 @@ def fragments(value, index, limit):
 
 
 def paginate(name, items, metadata, cursor=0, page_size=200):
-    limit = BUDGETS[name] - ENVELOPE_RESERVE
+    limit = budget_for(name) - ENVELOPE_RESERVE
     metadata = dict(metadata)
     stream = []
     if size(metadata) > limit // 2:
@@ -60,13 +66,13 @@ def paginate(name, items, metadata, cursor=0, page_size=200):
     result = {**metadata, 'items': stream[start:end], 'next_cursor': end if more else None,
               'page': number + 1, 'page_count': len(pages), 'has_more': more,
               'paging_notice': f'第 {number + 1}/{len(pages)} 页，' + ('还有更多' if more else '没有更多'),
-              'output_budget': BUDGETS[name]}
+              'output_budget': budget_for(name)}
     assert size(result) <= limit
     return result
 
 
 def check(name, result):
     # Also covers the outer ToolDispatchResult ok flag.
-    if size({'ok': True, **result}) > BUDGETS[name]:
+    if size({'ok': True, **result}) > budget_for(name):
         raise ValueError('PATIENT_RECORD_OUTPUT_ENVELOPE_TOO_LARGE')
     return result

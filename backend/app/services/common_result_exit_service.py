@@ -128,7 +128,9 @@ def _patient_floor(result, version):
                 if obj.get('entry_id', obj.get('object_id')) in downgraded:
                     obj['check_status'] = 'not_checked'
     floor = dict(schema_version='evidence_floor/v1', findings=findings,
-        needs_manual=any(f['gap_reasons'] for f in findings))
+        needs_manual=any(f['gap_reasons'] for f in findings) or
+            (report.get('record_reading_contract') == 'skill_loop_v1' and
+             report.get('analysis_completion') in ('partial', 'not_completed')))
     report['evidence_floor'] = floor
     result.setdefault('trace', {})['evidence_floor'] = floor
     result['evidence_floor_active'] = True

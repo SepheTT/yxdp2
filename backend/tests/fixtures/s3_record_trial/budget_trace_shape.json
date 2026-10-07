@@ -1,0 +1,83 @@
+{
+  "source": "9bce3982-1ca1-4a21-a1c2-9587eb92fae7 trace metadata only; all regression text synthetic",
+  "blocks": [
+    {
+      "block_id": "record.procedures",
+      "coverage": {
+        "expected_count": 22,
+        "delivered_count": 4,
+        "pending_count": 18
+      }
+    },
+    {
+      "block_id": "record.medications",
+      "coverage": {
+        "expected_count": 21,
+        "delivered_count": 21,
+        "pending_count": 0,
+        "expected_complete": true
+      }
+    },
+    {
+      "block_id": "record.basics",
+      "coverage": {
+        "expected_count": 7,
+        "delivered_count": 4,
+        "pending_count": 3
+      }
+    },
+    {
+      "block_id": "record.diagnoses",
+      "coverage": {
+        "expected_count": 48,
+        "delivered_count": 5,
+        "pending_count": 43
+      }
+    },
+    {
+      "block_id": "knowledge.topic_search",
+      "coverage": {
+        "expected_count": 0,
+        "delivered_count": 0,
+        "pending_count": 0
+      }
+    },
+    {
+      "block_id": "record.original_pages",
+      "coverage": {
+        "expected_count": 96,
+        "delivered_count": 27,
+        "pending_count": 69
+      }
+    }
+  ],
+  "finalize": {
+    "reason": "input_cap",
+    "input_tokens_before": 47716,
+    "input_tokens_after": 47716,
+    "compressed_results": 0
+  },
+  "coverage": {
+    "expected_count": 194,
+    "delivered_count": 62,
+    "pending_count": 132
+  },
+  "tool_calls": [
+    {
+      "name": "patient_record_search",
+      "args": {
+        "keywords": [
+          "手术"
+        ],
+        "page_size": 100
+      }
+    },
+    {
+      "name": "patient_record_read_original",
+      "args": {
+        "page_no": 17
+      },
+      "has_more": true
+    }
+  ]
+}
