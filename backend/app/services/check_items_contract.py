@@ -16,6 +16,95 @@ LABELS = dict(issue='问题提示', no_concern='未见可疑', manual_required='
 class ItemIdentityError(ValueError):
     """Fatal identity/lifecycle failure, never a local rejected row."""
 
+    def __init__(self, code, **details):
+        super().__init__(code)
+        self.details = details
+
+
+# Only citation shape/locator failures are local. Unknown owner errors remain fatal.
+LOCAL_RECORD_ERRORS = frozenset({
+    'invalid_record_ref', 'invalid_subrange', 'ref_not_delivered', 'locator_or_quality_missing',
+    'candidate_not_citable', 'receipt_shape_invalid', 'missing_receipt_or_excerpt',
+    'incorrect_explicit_range', 'excerpt_not_literal',
+    'ambiguous_excerpt', 'resolved_range_invalid', 'PATIENT_RECORD_SOURCE_INVALID',
+})
+
+
+def item_prompt(contract):
+    return ('\n[逐项检查合同] 每个对象ID×检查项ID必须交代。使用append_table_rows分批提交，columns固定为'
+        + json.dumps(COLUMNS, ensure_ascii=False) + '；cells全部字符串，basis与cells并列。'
+        '每项basis必须附本项对象原文的source_ref+quote：source_ref原样复制读原文工具返回编号，'
+        'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
+        'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope。'
+        '结论和原因非空，需人工、问题和未检查须有建议；不适用/范围外须说明理由，只需对象原文依据。'
+        '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。每批建议1至10项，start_row按saved_rows。'
+        '单项依据失败已保存待人工，不要重发修改；最后仅输出{"complete":true}，不得整份报告JSON。'
+        + json.dumps(contract['checks'], ensure_ascii=False))
+
+
+def sent_ranges(window):
+    """Merge only authenticated adjacent sent intervals; malformed intervals grant none."""
+    ranges = []
+    for span in window['sent_ranges']:
+        if (not isinstance(span, (list, tuple)) or len(span) != 2
+                or any(type(v) is not int for v in span)
+                or not window['start'] <= span[0] < span[1] <= window['end']):
+            return []
+    for lo, hi in sorted(window['sent_ranges']):
+        if ranges and lo <= ranges[-1][1]:
+            ranges[-1][1] = max(ranges[-1][1], hi)
+        else:
+            ranges.append([lo, hi])
+    return ranges
+
+
+def reason_object_claims(draft, snapshot, registry):
+    """Recover complete literal quotes only from this frozen object's sent originals."""
+    from app.services.table_finding_evidence import _passage_text
+    obj = next(o for o in snapshot['objects'] if o['object_id'] == draft['object_id'])
+    name = _passage_text(obj.get('name') or '')
+    locations = {(s.get('page_no'), s.get('unit_id')) for s in obj.get('sources') or []}
+    if not name or not locations:
+        return []
+    # Identical names at one locator cannot identify a unique occurrence.
+    if any(o['object_id'] != obj['object_id'] and _passage_text(o.get('name') or '') == name
+           and locations & {(s.get('page_no'), s.get('unit_id')) for s in o.get('sources') or []}
+           for o in snapshot['objects']):
+        return []
+    quotes = [next(g for g in m.groups() if g is not None) for m in
+              re.finditer(r'“([^”]+)”|「([^」]+)」|"([^"\n]+)"|\'([^\'\n]+)\'', draft['reason'])]
+    claims = []
+    for quote in dict.fromkeys(quotes):
+        if name not in _passage_text(quote):
+            continue
+        for ref, window in registry.delivery_windows.items():
+            source = window['source']
+            if (source.get('source_kind') != 'record' or source.get('source_role') != 'object'
+                    or (source.get('page_no'), source.get('unit_id')) not in locations):
+                continue
+            for lo, hi in sent_ranges(window):
+                resolved, _ = registry.resolve_window(ref, start=lo, end=hi)
+                # No fuzzy or fragment recovery of an explicitly quoted claim.
+                if resolved and quote in resolved['excerpt'] and item_quote_supported(quote, resolved['excerpt']):
+                    claims.append(dict(source_ref=ref, quote=quote))
+                    break
+            else:
+                continue
+            break
+    if not quotes:
+        for ref, window in registry.delivery_windows.items():
+            source = window['source']
+            if (source.get('source_kind') != 'record' or source.get('source_role') != 'object'
+                    or (source.get('page_no'), source.get('unit_id')) not in locations):
+                continue
+            for lo, hi in sent_ranges(window):
+                resolved, _ = registry.resolve_window(ref, start=lo, end=hi)
+                text = resolved['excerpt'] if resolved else ''
+                if (text and name in _passage_text(text) and text in draft['reason']
+                        and item_quote_supported(text, draft['reason'])):
+                    claims.append(dict(source_ref=ref, quote=text))
+    return claims
+
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
@@ -84,7 +173,6 @@ def validate_snapshot(snapshot):
 
 def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery):
     """Resolve exact sent intervals first; domain owners remain authority for ACL."""
-    from app.services.table_finding_evidence import _quote_supported
     from app.services.patient_record_result_contract import _record_ref
     accepted, rejected = [], []
     if registry is None or registry.run_id != run_id or not registry.windowed_delivery:
@@ -101,10 +189,8 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery):
             if not window:
                 # Domain lookup distinguishes invented from genuine foreign receipts.
                 _, error = _record_ref(conn, run_id, dict(source_ref=ref), model_delivery=delivery)
-                if error in ('frozen_identity_mismatch', 'PATIENT_RECORD_SCOPE_INVALID',
-                             'PATIENT_RECORD_CONTENT_CHANGED_RETRY', 'PATIENT_RECORD_VERSION_VOIDED',
-                             'PATIENT_RECORD_ACTOR_INACTIVE'):
-                    raise ItemIdentityError(error)
+                if error and error not in LOCAL_RECORD_ERRORS:
+                    raise ItemIdentityError(error, source_ref=ref)
                 reason = 'source_ref_unknown'
             else:
                 source = window['source']
@@ -115,18 +201,14 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery):
                 role = {'object':'object_original', 'reference':'reference_original'}.get(source.get('source_role'))
                 if role is None:
                     raise ItemIdentityError('check_items_source_role_invalid')
-                authorize_source(source, ref, registry=registry,run_id=run_id,context=context,conn=conn,delivery=delivery)
-                if 'page_no' in claim and (type(claim['page_no']) is not int or claim['page_no'] != source.get('page_no')):
+                reason = authorize_source(source, ref, registry=registry,run_id=run_id,context=context,conn=conn,delivery=delivery)
+                if reason:
+                    pass
+                elif 'page_no' in claim and (type(claim['page_no']) is not int or claim['page_no'] != source.get('page_no')):
                     reason = 'source_page_mismatch'
                 else:
                     # Adjacent sent ranges may merge; gaps never merge. No full-text fallback.
-                    ranges = []
-                    for lo, hi in sorted(window['sent_ranges']):
-                        if ranges and lo <= ranges[-1][1]:
-                            ranges[-1][1] = max(ranges[-1][1], hi)
-                        else:
-                            ranges.append([lo, hi])
-                    for lo,hi in ranges:
+                    for lo,hi in sent_ranges(window):
                         resolved, error = registry.resolve_window(ref,start=lo,end=hi)
                         if resolved and item_quote_supported(quote,resolved['excerpt']):
                             # The matched physical window, not invented model offsets.
@@ -202,11 +284,17 @@ def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
     from app.services.patient_record_result_contract import _record_ref
     kind=source.get('source_kind')
     if kind=='record':
-        if any(source.get(k)!=context.get(k) for k in ('encounter_id','version_id','parse_run_id')):
-            raise ItemIdentityError('check_items_record_identity_invalid')
+        keys = ('encounter_id','version_id','parse_run_id')
+        mismatched = [k for k in keys if source.get(k) is not None and source[k] != context.get(k)]
+        if mismatched:
+            raise ItemIdentityError('check_items_record_identity_invalid', source_ref=ref, mismatched_fields=mismatched)
         _,error=_record_ref(conn,run_id,dict(source_ref=ref),model_delivery=delivery)
         if error:
-            raise ItemIdentityError(error)
+            if error in LOCAL_RECORD_ERRORS:
+                return error
+            raise ItemIdentityError(error, source_ref=ref)
+        if any(source.get(k) is None for k in keys):
+            return 'record_identity_missing'
     elif kind=='supplement':
         from app.services.material_blocks.supplements import resolve_ref
         _,error=resolve_ref(conn,run_id,dict(source_ref=ref),
@@ -230,18 +318,30 @@ def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
 
 
 def authorize_saved_sources(accumulator):
-    seen=set()
-    for item in accumulator.item_rows.values():
+    from app.services.evidence_floor_service import qualify_item
+    checked={}
+    checks={c['check_id']:c for c in accumulator.item_snapshot['checks']}
+    for key, item in list(accumulator.item_rows.items()):
+        accepted, rejected = [], []
         for b in item['basis']:
             ref=b['source_ref']
-            if ref in seen:
-                continue
-            seen.add(ref)
-            w=accumulator.registry.delivery_windows.get(ref)
-            if not w or w['source'].get('general_run_id',w['source'].get('origin_run_id'))!=accumulator.run_id:
-                raise ItemIdentityError('check_items_registry_identity_invalid')
-            authorize_source(w['source'],ref,registry=accumulator.registry,run_id=accumulator.run_id,
-                context=accumulator.item_input.context,conn=accumulator.item_input.conn,delivery=accumulator.item_input.delivery)
+            if ref not in checked:
+                w=accumulator.registry.delivery_windows.get(ref)
+                if not w or w['source'].get('general_run_id',w['source'].get('origin_run_id'))!=accumulator.run_id:
+                    raise ItemIdentityError('check_items_registry_identity_invalid', source_ref=ref)
+                checked[ref]=authorize_source(w['source'],ref,registry=accumulator.registry,run_id=accumulator.run_id,
+                    context=accumulator.item_input.context,conn=accumulator.item_input.conn,delivery=accumulator.item_input.delivery)
+            if checked[ref]:
+                rejected.append(dict(code=checked[ref], role=b['role'], claim=dict(source_ref=ref,quote=b['quote'])))
+            else:
+                accepted.append(b)
+        if rejected:
+            draft={k:item[k] for k in COLUMNS}
+            draft['conclusion_code']=item.get('proposed_conclusion_code',item['conclusion_code'])
+            draft['conclusion']=item.get('proposed_conclusion',item['conclusion'])
+            updated,finding=qualify_item(draft,checks[key[1]],accepted,
+                [*item['rejected_citations'],*rejected],item['unverified_mentions'],item['gap_reasons'])
+            accumulator.item_rows[key],accumulator.item_findings[key]=updated,finding
 
 
 def item_quote_supported(quote, excerpt):

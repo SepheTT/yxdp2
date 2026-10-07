@@ -19,6 +19,7 @@ _FINAL_INSTRUCTION = (
     "资料不足或未完成的部分明确标为“需人工”，不得声称任务全部完成。"
     "只输出最终答复，沿用原任务的输出格式；不要输出草稿、自我纠错或多个版本。"
     "若任务要求总体结论，只写一条总体结论，并与最终逐项判断一致。"
+    "只对用户要求的检查项下结论；额外观察写附注/提示，不参与总体结论派生。"
     "沿用原有引用格式，只能引用本次工具真实返回的出处和原文，"
     "不得为已删去的段落补造内容或引用。"
 )
@@ -115,7 +116,12 @@ class ToolLoopBudget:
         finally:
             ACTIVE_TOOL_LOOP_BUDGET.reset(token)
 
-    def finalize(self, messages, *, call_model, kwargs, reason, preserve_partial_output=False):
+    def finalize(self, messages, *, call_model, kwargs, reason, preserve_partial_output=False,
+                 submission_tools=None, submit_tool=None):
+        if submission_tools:
+            return self._finalize_submissions(messages, call_model=call_model, kwargs=kwargs,
+                reason=reason, tools=submission_tools, submit_tool=submit_tool,
+                preserve_partial_output=preserve_partial_output)
         """Never send oversized input or execute a tool during finalization."""
         if self.message_compactor is not None:
             self.message_compactor(messages, [], kwargs, force=True)
@@ -172,6 +178,87 @@ class ToolLoopBudget:
                     "audit": audit}
             if preserve_partial_output and code == 'finalize_output_truncated':
                 # Private hand-off to the table qualifier, never published raw.
+                result['partial_output'] = content
+            return result
+        finally:
+            self.finalizing = False
+
+    def _finalize_submissions(self, messages, *, call_model, kwargs, reason, tools, submit_tool,
+                              preserve_partial_output=False):
+        """Drain conclusions into the existing validator, within reserved budgets."""
+        from fastapi import HTTPException
+        from app.services.check_items_contract import ItemIdentityError
+        from app.services.tool_call_protocol import validate_tool_call_response
+        audit = dict(reason=reason, mode='submit_only', rounds=0, submitted_batches=0,
+                     compressed_results=0, input_tokens_before=estimate_tokens(self.payload(messages, tools, kwargs)))
+        final_kwargs = {**kwargs, 'max_tokens': max(int(kwargs.get('max_tokens') or 0), self.final_output_tokens)}
+        self.finalizing = True
+        content = '{"complete":true}'
+        try:
+            if self.message_compactor is not None:
+                self.message_compactor(messages, tools, final_kwargs, force=True)
+            final_messages = copy.deepcopy(messages)
+            final_messages.append(dict(role='system', content=(
+                f'[宿主仅提交收尾] 读取预算已耗尽（{reason}）。最多两轮，仅开放append_table_rows。'
+                '请立即提交此前实际读到且能下结论的项/行；长原文已压缩为回执，宿主保留完整交付记录。'
+                '只能引用此前实际交付的逐字原文，不能据回执猜测。不得继续读取。'
+                '尚无可提交项时提交rows=[]及no_entries_reason明确说明；未完成部分由宿主补缺，禁止编造。'
+                '已提交部分无需重发，完成提交后只输出{"complete":true}。')))
+            # Unsent results must retain exact prefixes, never become receipts
+            # that claim prior delivery. The transport observer grants only the
+            # prefix actually sent in this reserved request.
+            protected = '\n'.join(str(m.get('content') or '') for m in messages if m.get('role') == 'assistant')
+            for limit in (2000, 1000, 400, 0):
+                for message in final_messages:
+                    if estimate_tokens(self.payload(final_messages, tools, final_kwargs)) <= self.max_input:
+                        break
+                    if message.get('role') == 'tool':
+                        reduced = _compact_result(message['content'], limit, protected)
+                        if reduced != message['content']:
+                            message['content'] = reduced
+                            audit['compressed_results'] += 1
+            for _ in range(2):
+                self.admit(self.payload(final_messages, tools, final_kwargs))
+                audit['input_tokens_after'] = estimate_tokens(self.payload(final_messages, tools, final_kwargs))
+                with self.activate():
+                    before_attempts = self.attempts
+                    response = call_model(final_messages, tools, **final_kwargs)
+                    if self.max_attempts is not None and self.attempts == before_attempts:
+                        self.reserve_attempt(self.payload(final_messages, tools, final_kwargs))
+                    self.input_sent(final_messages)
+                audit['rounds'] += 1
+                if self.output_observer is not None:
+                    self.output_observer(response, phase='finalize', max_tokens=final_kwargs['max_tokens'])
+                response = validate_tool_call_response(response)
+                calls = response.get('tool_calls') or []
+                if not calls:
+                    content = str(response.get('content') or '').strip()
+                    if response.get('finish_reason') == 'length':
+                        raise ToolLoopBudgetExceeded('finalize_output_truncated')
+                    if not content:
+                        raise ToolLoopBudgetExceeded('finalize_empty_output')
+                    break
+                final_messages.append(dict(role='assistant', content=response.get('content'), tool_calls=calls))
+                for call, args in zip(calls, response['parsed_tool_args']):
+                    if call['function']['name'] != 'append_table_rows':
+                        payload = dict(ok=False, error='submit_only_finalize', notice='仅允许提交，禁止读取。')
+                    else:
+                        payload = submit_tool(args)
+                        audit['submitted_batches'] += int(bool(payload.get('ok')))
+                        if payload.get('ok'):
+                            call['function']['arguments'] = json.dumps(dict(start_row=args['start_row'],
+                                columns=args['columns'], rows=[], saved_rows=payload['saved_rows']))
+                    final_messages.append(dict(role='tool', tool_call_id=call['id'],
+                        content=json.dumps(payload, ensure_ascii=False)))
+            return dict(output=content, audit=audit)
+        except (ItemIdentityError, HTTPException):
+            raise
+        except Exception as exc:
+            code = exc.reason if isinstance(exc, ToolLoopBudgetExceeded) else type(exc).__name__
+            audit['failure'] = code
+            result = dict(status='failed', error=f'tool_loop_finalize_failed:{code}',
+                output=content, audit=audit)
+            if preserve_partial_output and code == 'finalize_output_truncated':
                 result['partial_output'] = content
             return result
         finally:

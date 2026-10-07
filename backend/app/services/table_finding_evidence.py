@@ -36,6 +36,12 @@ def _same_document(cited, delivered, canonical):
 
 
 def record_basis(obj, text, *, rejected=None):
+    located, remainder, invalid = _located_record_basis(obj, text)
+    if invalid:
+        if rejected is not None:
+            rejected.append({'reason': 'record_quote_not_in_input'})
+        return []
+    text = remainder
     # Explicit object quotes are whole claims: a real drug name must never
     # rescue a fabricated dose or another object's text later in that quote.
     claims = []
@@ -51,7 +57,7 @@ def record_basis(obj, text, *, rejected=None):
                     quoted = [unquoted.group(1)]
             claims.extend(quoted)
     if claims:
-        basis = []
+        basis = list(located)
         for quote in claims:
             matches = []
             for row in obj.get('rows', []):
@@ -92,7 +98,7 @@ def record_basis(obj, text, *, rejected=None):
                       r'(?:不合理|合理|需人工)(?:[（(][^）)]*[）)])?[。.\s]*', '', line)
         lines.append(re.split(r'(?:依据|来源|引用原文)\s*[:：]', line)[0])
     reason = _compact('\n'.join(lines))
-    basis = []
+    basis = list(located)
     for row in obj.get('rows', []):
         for column, value in row['fields'].items():
             raw = _compact(value)
@@ -124,6 +130,91 @@ def record_basis(obj, text, *, rejected=None):
                 basis.append(dict(kind='record', row=row['row'], column_name=column,
                                   value=value, quote=quote))
     return basis
+
+
+_CELL_NUMBER = re.compile(r'([+-]?\d+(?:\.\d+)?)(岁|年|月|天|日|小时|分钟|秒|kg|g|mg|μg|ug|mL|ml|L|cm|mm|h|min|s|%)?')
+_ROW_CELL = re.compile(r'(?:原表)?第\s*(\d+)\s*(?:[–—\-~～至]\s*(\d+)\s*)?行\s*([^：:\n]+)[:：]\s*')
+
+
+def _same_cell(quote, value):
+    """Whole-cell equality, optionally a common unit on a bare number.
+
+    No conversion, rounding, synonyms or fuzzy match. Different explicit units
+    remain different; a suffix cannot change any digit of the source value.
+    """
+    q, v = _compact(quote), _compact(value)
+    if q == v:
+        return True
+    a, b = _CELL_NUMBER.fullmatch(q), _CELL_NUMBER.fullmatch(v)
+    return bool(a and b and Decimal(a[1]) == Decimal(b[1])
+                and (not a[2] or not b[2] or a[2] == b[2]))
+
+
+def _located_record_basis(obj, text):
+    basis, lines, invalid = [], [], False
+    scopes = set()
+    for line in text.splitlines():
+        locators = list(_ROW_CELL.finditer(line))
+        if not locators:
+            # A labelled original-cell list may omit row numbers. Each member
+            # must still equal a complete cell in this object's same column.
+            listed = re.match(r'^\s*(?:[-*]\s*)?(?:(?:依据[:：]\s*)?审核对象原文[:：]\s*)?([^：:]+)[:：]\s*(.+)', line)
+            if (listed and '、' in listed[2] and '《' not in line
+                    and (any(listed[1].strip() in r['fields'] for r in obj.get('rows', []))
+                         or '审核对象原文：' in line or '审核对象原文:' in line)):
+                column = listed[1].strip()
+                values = [v.strip().strip('“”「」"\'') for v in re.split(r'[（(]', listed[2], 1)[0].rstrip('。；;').split('、')]
+                for quote in values:
+                    matches = [dict(kind='record', row=r['row'], column_name=column,
+                                    value=r['fields'][column], quote=quote) for r in obj.get('rows', [])
+                               if quote and column in r['fields'] and _compact(quote) == _compact(r['fields'][column])]
+                    if not matches:
+                        invalid = True
+                    scopes.update(repr(r.get('_object_scope')) for r in obj.get('rows', [])
+                                  if any(b['row'] == r['row'] for b in matches))
+                    basis.extend(matches)
+                continue
+            lines.append(line)
+            continue
+        for index, match in enumerate(locators):
+            first, last = int(match[1]), int(match[2] or match[1])
+            column = match[3].strip()
+            segment = line[match.end():locators[index+1].start() if index+1 < len(locators) else len(line)].strip()
+            # A trailing parenthetical explanation is not part of an unquoted
+            # cell list. Quoted cells may themselves contain parentheses.
+            explicit_quote = segment[:1] in '“「"\''
+            if explicit_quote:
+                quoted = re.match(r'[“「"\']([^”」"\']+)[”」"\']', segment)
+                values = [quoted[1]] if quoted else []
+                tail = segment[quoted.end():].strip() if quoted else ''
+                if tail.startswith('、'):
+                    values = [v.strip().strip('“”「」"\'') for v in
+                              re.split(r'[（(]', segment, maxsplit=1)[0].rstrip('。；;').split('、')]
+                    explicit_quote = False  # A list requires whole-cell equality.
+                elif re.search(r'[“「"\']', tail):
+                    # Additional quoted fields need their own row/column locator;
+                    # the first real name must not rescue an unchecked fake dose.
+                    invalid = True
+            else:
+                segment = re.split(r'[（(]', segment, maxsplit=1)[0].rstrip('。；;，, ')
+                values = [v.strip().strip('“”「」"\'') for v in segment.split('、')]
+            rows = [r for r in obj.get('rows', []) if first <= r['row'] <= last]
+            if (first > last or not rows or not values or any(not v for v in values)
+                    or len({repr(r.get('_object_scope')) for r in rows}) > 1):
+                invalid = True
+                continue
+            for quote in values:
+                matches = [dict(kind='record', row=r['row'], column_name=column,
+                                value=r['fields'][column], quote=quote) for r in rows
+                           if column in r['fields'] and (_same_cell(quote, r['fields'][column])
+                               or explicit_quote and not _CELL_NUMBER.fullmatch(_compact(quote))
+                               and _compact(quote) in _compact(r['fields'][column]))]
+                if not matches:
+                    invalid = True
+                scopes.update(repr(r.get('_object_scope')) for r in rows if any(b['row'] == r['row'] for b in matches))
+                basis.extend(matches)
+        # Never let a failed located quote fall back to an unlocated drug name.
+    return basis, '\n'.join(lines), invalid or len(scopes) > 1
 
 
 def _unavailable(prefix, suffix):

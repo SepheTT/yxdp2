@@ -28,7 +28,7 @@ RESULT_SCHEMA = {'type': 'object', 'properties': {
     'result_json': {'type': 'string'}, 'used_source_refs': {'type': 'array', 'items': {'type': 'string'}}},
     'required': ['result_json']}
 RESULT_PROMPT = '''\n【平台结果合同】返回JSON对象，result_json是JSON字符串：{"findings":[{"verdict":"合理/不合理/需人工","reason":"说明","basis":[{"source_ref":"本项真实返回编号","quote":"依据原文"}],"用户字段":"用户要求的值"}]}。
-全部结构化结论放入findings，每项可增加用户要求的字段。无法完成或拿不准时verdict=需人工；有问题、不合理的判断verdict=不合理，并提供本次本对象工具返回的依据原文。不得把常识或用户输入当作工具依据。没有依据时需人工。每个对象至少返回一项，逐项遵守用户说明。'''
+只把用户要求的检查项放入findings，每项可增加用户要求的字段。额外观察放入notes:[{"text":"附注/提示"}]，不参与总体结论派生；范围内检查的缺口不得放入notes。无法完成或拿不准时verdict=需人工；有问题、不合理的判断verdict=不合理，并提供本次本对象工具返回的依据原文。不得把常识或用户输入当作工具依据。没有依据时需人工。每个对象至少返回一项，逐项遵守用户说明。'''
 
 
 def definition(instructions, scope_refs=(), *, query_template='{{object}}', reviewer=None,
@@ -200,12 +200,19 @@ def bind_deliveries(ctx, prompt, refs):
 
 def validate_result(obj, result, *, registry, run_id, deliveries, evidence_version=None):
     result = json.loads(result['result_json'])
-    if not isinstance(result,dict) or set(result) != {'findings'} or not isinstance(result['findings'],list) or not result['findings']:
+    if not isinstance(result,dict) or set(result) - {'findings', 'notes'} or not isinstance(result.get('findings'),list) or not result['findings']:
         raise ValueError('user_table_findings_required')
+    from app.services.evidence_floor_service import scope_note
     findings=[]
+    notes = deepcopy(result.get('notes') or [])
+    if not isinstance(notes, list) or any(not isinstance(n, dict) or not isinstance(n.get('text'), str) or not n['text'].strip() for n in notes):
+        raise ValueError('user_table_notes_invalid')
     for raw in result['findings']:
         if not isinstance(raw,dict) or not isinstance(raw.get('reason'),str):
             raise ValueError('user_table_finding_invalid')
+        if scope_note(raw['reason'], version=evidence_version, label=raw.get('check_label') or ''):
+            notes.append({'text': raw['reason']})
+            continue
         finding=deepcopy(raw); verdict=raw.get('verdict'); basis=[]; rejected=[]
         if not isinstance(raw.get('basis',[]),list): raise ValueError('user_table_basis_invalid')
         for b in raw.get('basis',[]):
@@ -238,8 +245,11 @@ def validate_result(obj, result, *, registry, run_id, deliveries, evidence_versi
         if gaps: verdict='需人工'
         finding.update(verdict=verdict,basis=basis,gap_reasons=gaps,rejected_citations=rejected)
         findings.append(finding)
-    verdict='不合理' if any(f['verdict']=='不合理' for f in findings) else '需人工' if any(f['verdict']=='需人工' for f in findings) else '合理'
-    return dict(verdict=verdict,findings=findings,item_key=obj['item_key'],pharmacist_review_status='pending')
+    verdict='不合理' if any(f['verdict']=='不合理' for f in findings) else '需人工' if not findings or any(f['verdict']=='需人工' for f in findings) else '合理'
+    value = dict(verdict=verdict,findings=findings,item_key=obj['item_key'],pharmacist_review_status='pending')
+    if notes:
+        value['summary_notes'] = notes
+    return value
 
 
 def capture_child(ctx, conn, *, child_run_id, frozen):
@@ -284,6 +294,7 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
         sources = {s['source_ref']: deepcopy(s) for s in inventory if isinstance(s, dict)
                    and s.get('source_ref') and s.get('origin_run_id') == child_run_id and s.get('excerpt')}
         ctx.user_table_child.update(status=row['status'], evidence_floor=deepcopy(agent['evidence_floor']),
+            evidence_version=loads_json(row.get('skill_version_snapshot_json'), {}) or {},
             source_refs=list(sources.values()), rejected_citations=[], tool_calls=agent.get('tool_calls') or [],
             child_notes=[w for w in trace.get('warnings') or []
                          if w in ('tool_runtime_kb_citation_unverified', 'chat_visible_citation_removed')],
@@ -353,6 +364,11 @@ def extract_child_result(obj, text, child, fmt):
     rejected = child.get('rejected_citations') or []
     raw_text = str(text or '')
     clean = re.sub(r'\*\*|__|`', '', raw_text)
+    from app.services.evidence_floor_service import _scope_notes
+    note_ranges = _scope_notes(clean, child.get('evidence_version'))
+    summary_notes = [{'text': section} for _, _, section in note_ranges]
+    for start, end, _ in reversed(note_ranges):
+        clean = clean[:start] + clean[end:]
     values = re.findall(r'^\s*(?:#{1,6}\s*)?' + re.escape(fmt['conclusion_label']) + r'\s*[:：]\s*(.*?)\s*$', clean, re.M)
     mapped = [_map_child_verdict(value, fmt) for value in values]
     verdict = mapped[0] if mapped and all(v == mapped[0] for v in mapped) else None
@@ -373,7 +389,10 @@ def extract_child_result(obj, text, child, fmt):
     for section, own_verdict, label in sections:
         basis, local_rejected = _child_basis(section, sources, child['run_id'])
         basis.extend(record_basis(obj, section, rejected=local_rejected))
-        finding_verdict = own_verdict or verdict
+        from app.services.evidence_floor_service import business_verdict
+        visible = '\n'.join(line for line in section.splitlines() if not re.match(
+            r'^\s*(?:总体结论|依据|来源|原文|引用)', line))
+        finding_verdict = own_verdict or (business_verdict(visible) or '合理' if summary_notes else verdict)
         finding_gaps = list(gaps)
         if finding_verdict == '不合理' and not basis: finding_gaps.append('basis_missing')
         if rejected or local_rejected: finding_gaps.append('citation_rejected')
@@ -390,14 +409,20 @@ def extract_child_result(obj, text, child, fmt):
     _, all_rejected = _child_basis(clean, sources, child['run_id'])
     if any(f['gap_reasons'] for f in findings) or gaps or rejected or all_rejected or (verdict == '不合理' and not any(f['verdict']=='不合理' for f in findings)):
         verdict = '需人工'
-    return dict(verdict=verdict, findings=findings, item_key=obj['item_key'],
+    elif summary_notes:
+        verdict = '不合理' if any(f['verdict'] == '不合理' for f in findings) else '需人工' if not findings or any(f['verdict'] == '需人工' for f in findings) else '合理'
+    value = dict(verdict=verdict, findings=findings, item_key=obj['item_key'],
                 child_run_id=child['run_id'], child_output=raw_text,
                 extracted_conclusion=values, pharmacist_review_status='pending')
+    if summary_notes:
+        value['summary_notes'] = summary_notes
+    return value
 
 
 def _extract_child_floor(obj, text, child, fmt):
     """Project host findings; never re-match a floor's accepted/rejected quotes."""
     from app.services.table_finding_evidence import record_basis
+    from app.services.evidence_floor_service import scope_note, _scope_notes
     floor = child['evidence_floor']
     if (not isinstance(floor, dict) or floor.get('schema_version') != 'evidence_floor/v1'
             or not isinstance(floor.get('findings'), list) or not floor['findings']
@@ -417,12 +442,21 @@ def _extract_child_floor(obj, text, child, fmt):
     if obj.get('gaps'): object_gaps.append('input_gap')
     if child.get('status') != 'success': object_gaps.append('child_run_failed')
     findings = []
+    summary_notes = deepcopy(floor.get('summary_notes') or [])
+    note_ranges = _scope_notes(floor.get('original_output') or original, child.get('evidence_version'))
+    summary_notes.extend({'text': section} for _, _, section in note_ranges
+                         if not any(n.get('text') == section for n in summary_notes))
     for raw in floor['findings']:
         if (not isinstance(raw, dict) or raw.get('verdict') not in ('已核对依据', '需人工')
                 or not isinstance(raw.get('reason'), str) or not isinstance(raw.get('conclusion'), str)
                 or any(not isinstance(raw.get(k), list) for k in
                        ('basis', 'gap_reasons', 'review_reasons', 'rejected_citations'))):
             raise ValueError('child_evidence_floor_invalid')
+        if raw.get('derived_from') != 'item_judgements' and (scope_note(raw['reason'], version=child.get('evidence_version'),
+                label=raw.get('check_label') or raw['conclusion']) or any(raw['reason'].strip() in section for _, _, section in note_ranges)):
+            if not any(raw['reason'].strip() in n.get('text', '') for n in summary_notes):
+                summary_notes.append({'text': raw['reason']})
+            continue
         finding = deepcopy(raw)
         conclusion = re.sub(r'\*\*|__|`', '', raw['conclusion'])
         # Map declared business words, while retaining the floor's separate
@@ -430,7 +464,8 @@ def _extract_child_floor(obj, text, child, fmt):
         candidates = [conclusion.strip()]
         candidates.extend(re.split(r'[:：]|\s*[—–]{1,2}\s*', conclusion)[1:])
         candidates.extend(re.findall(r'(?:故判|判定为|判为|结论为|判)([^。；;\n]+)', conclusion))
-        own = next((v for c in candidates if (v := _map_child_verdict(c.strip(), fmt))), overall)
+        own = next((v for c in candidates if (v := _map_child_verdict(c.strip(), fmt))),
+                   '合理' if summary_notes and raw['verdict'] == '已核对依据' else overall)
         gaps = list(dict.fromkeys([*raw['gap_reasons'], *object_gaps]))
         finding.update(floor_verdict=raw['verdict'], verdict='需人工' if raw['verdict'] == '需人工' or gaps else own,
                        gap_reasons=gaps)
@@ -439,7 +474,7 @@ def _extract_child_floor(obj, text, child, fmt):
         for basis in record_basis(obj, raw['reason']):
             if basis not in finding['basis']: finding['basis'].append(basis)
         findings.append(finding)
-    summaries = [f for f in findings if f.get('derived_from') == 'item_judgements']
+    active = [f for f in findings if f.get('derived_from') != 'item_judgements']
     # Derive the object verdict from every child finding, including historical
     # floors whose summary predates the host consistency rule.
     from app.services.evidence_floor_service import business_verdict
@@ -448,14 +483,29 @@ def _extract_child_floor(obj, text, child, fmt):
         verdict = '需人工'
     elif any(f['verdict'] == '不合理' for f in findings if f.get('derived_from') != 'item_judgements'):
         verdict = '不合理'
-    elif (floor['needs_manual'] or business_verdict('\n'.join(line for line in original.splitlines()
+    elif (not summary_notes and (floor['needs_manual'] or business_verdict('\n'.join(line for line in original.splitlines()
             if not re.match(r'^\s*(?:[-*]\s*)?(?:依据|引用|原文)', line))) == '需人工'
-            or any(f['verdict'] == '需人工' or business_verdict(f['reason']) == '需人工' for f in findings)):
+            or any(f['verdict'] == '需人工' or business_verdict(f['reason']) == '需人工' for f in findings))
+            or summary_notes and (not active or any(f['verdict'] == '需人工' or business_verdict(f['conclusion']) == '需人工' for f in active))):
         verdict = '需人工'
-    return dict(verdict=verdict, findings=findings, item_key=obj['item_key'],
+    elif summary_notes:
+        verdict = '合理'
+    if summary_notes:
+        # Historical derived summaries may have counted the extra observations.
+        # Item provenance remains authoritative; only the aggregate is rebuilt.
+        for f in findings:
+            if f.get('derived_from') == 'item_judgements':
+                f.update(verdict=verdict, conclusion=fmt['conclusion_label']+'：'+verdict,
+                         reason=fmt['conclusion_label']+'：'+verdict,
+                         gap_reasons=['item_manual'] if verdict == '需人工' else [],
+                         review_reasons=['范围内检查仍需人工。'] if verdict == '需人工' else [])
+    value = dict(verdict=verdict, findings=findings, item_key=obj['item_key'],
                 child_run_id=child['run_id'], child_output=str(text or ''),
                 extracted_conclusion=values, evidence_authority='child_evidence_floor',
                 pharmacist_review_status='pending')
+    if summary_notes:
+        value['summary_notes'] = summary_notes
+    return value
 
 
 def result_node(ctx,node,resolver):

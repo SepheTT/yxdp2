@@ -30,6 +30,9 @@ def builder(item_contract=None, *, section=False):
         properties['columns'].update(minItems=6,maxItems=6,description=str(COLUMNS))
         properties['rows']['items']['properties']['cells']=dict(type='object',required=COLUMNS,additionalProperties=False,
             properties={c:dict(type='string',**({'enum':list(CODES)} if c=='conclusion_code' else {})) for c in COLUMNS})
+        properties['rows']['items']['properties']['basis']['description']=(
+            '每项附本项对象原文的source_ref+quote，原样复制读原文工具实际交付编号与逐字原文；'
+            '不适用/范围外只需对象原文，有问题/未见可疑还须规范原文。reason中的引用、导航或页码不能替代basis。')
     def build(run_ctx, dispatch_ctx):
         def execute(args):
             accumulator = dispatch_ctx.table_row_accumulator

@@ -351,6 +351,9 @@ def inherit_floors(result, floors):
         result.setdefault('trace', {})['evidence_floor'] = dict(
             schema_version='evidence_floor/v1', findings=findings,
             needs_manual=any(f['gap_reasons'] for f in findings))
+        notes = [deepcopy(note) for floor in floors for note in floor.get('summary_notes', [])]
+        if notes:
+            result['trace']['evidence_floor']['summary_notes'] = notes
         result['evidence_floor_active'] = bool(findings)
     return result
 

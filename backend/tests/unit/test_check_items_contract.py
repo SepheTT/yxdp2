@@ -31,7 +31,7 @@ class CheckItemsTests(unittest.TestCase):
         self.delivery.expected_complete=True
         self.reader=SimpleNamespace(registry=self.registry,delivery=self.delivery,context=self.context,conn=None)
         self.revalidate=self.enterContext(patch('app.services.patient_record_run_context.revalidate'))
-        self.authorize=self.enterContext(patch('app.services.check_items_contract.authorize_source'))
+        self.authorize=self.enterContext(patch('app.services.check_items_contract.authorize_source',return_value=None))
         self.unknown=self.enterContext(patch('app.services.patient_record_result_contract._record_ref',return_value=(None,'PATIENT_RECORD_SOURCE_INVALID')))
         self.acc=self.make()
         self.object_ref=self.window('object', '合成对象原文：医嘱剂量1.5g，时间14:13。',source_kind='record')
