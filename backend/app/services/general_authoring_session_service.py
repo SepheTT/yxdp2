@@ -219,7 +219,7 @@ def normalize_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
             ),
         }
         # Keep declaration order: it is the host's material retention priority.
-        for key in ("template", "material_plan"):
+        for key in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format"):
             if spec.get(key) is not None:
                 normalized["skill_spec"][key] = deepcopy(spec[key])
     workflow = snapshot.get("workflow_spec")
@@ -240,6 +240,9 @@ def normalize_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
                 ),
             },
         }
+        for key in ('evidence_requirements', 'conclusion_terms', 'conclusion_format'):
+            if workflow.get(key) is not None:
+                normalized['workflow_spec'][key] = deepcopy(workflow[key])
     return normalized
 
 
@@ -305,7 +308,7 @@ def build_diff(previous: dict[str, Any] | None, current: dict[str, Any] | None) 
 
     before_spec = before.get("skill_spec") or {}
     after_spec = after.get("skill_spec") or {}
-    for key in ("runtime_mode", "prompt_template", "system_prompt", "execution_protocol", "evidence_required", "tool_runtime_tools", "template", "material_plan"):
+    for key in ("runtime_mode", "prompt_template", "system_prompt", "execution_protocol", "evidence_required", "tool_runtime_tools", "template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format"):
         if before_spec.get(key) != after_spec.get(key):
             entries.append({
                 "kind": "field",
@@ -336,6 +339,11 @@ def build_diff(previous: dict[str, Any] | None, current: dict[str, Any] | None) 
             "after_lines": len((after_files.get(path) or "").splitlines()),
         })
 
+    for key in ('evidence_requirements', 'conclusion_terms', 'conclusion_format'):
+        before_value = (before.get('workflow_spec') or {}).get(key)
+        after_value = (after.get('workflow_spec') or {}).get(key)
+        if before_value != after_value:
+            entries.append({'kind':'config', 'path':f'workflow_spec.{key}', 'changed':True})
     before_wf = (before.get("workflow_spec") or {}).get("workflow_definition") or {}
     after_wf = (after.get("workflow_spec") or {}).get("workflow_definition") or {}
     before_nodes = {str(node.get("id")): node for node in (before_wf.get("nodes") or [])}
@@ -519,9 +527,9 @@ def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
     # Keep authoring defaults visible in the reviewable candidate. Validation
     # alone would discard the schema-normalized plan in conversational creation.
     if validated.skill_spec is not None:
-        for key in ('template', 'material_plan'):
-            value = getattr(validated.skill_spec, key)
-            if value is not None:
+        for key in ('template', 'material_plan', 'evidence_requirements', 'conclusion_terms', 'conclusion_format'):
+            value = validated.skill_spec.model_dump().get(key)
+            if value is not None and (key in candidate['skill_spec'] or bool(value)):
                 candidate['skill_spec'][key] = deepcopy(value)
     spec = candidate.get("skill_spec") or {}
     if spec.get("runtime_mode") == "deep_agent":
@@ -947,6 +955,11 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
                 },
                 "environment_requirements": _projected_environment(row),
             }
+            from app.services.evidence_floor_service import evidence_config
+            for key in ('evidence_requirements', 'conclusion_terms', 'conclusion_format'):
+                config = evidence_config(dict(row))
+                if config.get(key) is not None:
+                    snapshot['workflow_spec'][key] = deepcopy(config[key])
         elif workflow_format == GENERAL_WORKFLOW_FORMAT:
             raise AuthoringError("workflow_v1_authoring_unsupported", LEGACY_WORKFLOW_MESSAGE)
         else:
@@ -994,7 +1007,7 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
         from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
         spec["tool_runtime_tools"] = (load_tool_runtime_tools(row.get("tool_runtime_tools_json")) or {}).get("enabled_tools", [])
         baseline_config = loads_json(row.get("skill_config_json"), {}) or {}
-        for key in ("template", "material_plan"):
+        for key in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format"):
             if key in baseline_config:
                 spec[key] = deepcopy(baseline_config[key])
         spec["external_operations"] = candidate_external_operations(
@@ -2590,6 +2603,10 @@ def _strict_v2_candidate(session: dict[str, Any], payload: dict[str, Any]) -> di
         "format": session_format,
         "workflow_definition": parsed.workflow_spec.workflow_definition,
     }
+    for key in ('evidence_requirements', 'conclusion_terms', 'conclusion_format'):
+        value = parsed.workflow_spec.model_dump().get(key)
+        if key in payload['workflow_spec'] or value:
+            normalized['workflow_spec'][key] = value
     return normalized
 
 

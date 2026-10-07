@@ -1952,6 +1952,7 @@ def run_skill_sync(
                 require_workflow_v2_enabled()
                 result = execute_general_workflow_v2(
                     conn,
+                    evidence_version=version,
                     parent_skill_id=skill_id,
                     workflow_definition=workflow_definition,
                     input_text=input_text,
@@ -2049,7 +2050,7 @@ def run_skill_sync(
         # the shape of the result) so a non-ECL run can never pick up the branch.
         ecl_active = result.get("evidence_convergence_active") is True
         structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
-                                    or result.get('batch_check_active') is True or result.get('table_review_active') is True)
+                                    or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
         run_cancel_row = fetch_one(
             conn,
             "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s",
@@ -4006,6 +4007,8 @@ def _finalize_default_result(
     linearrag_trace: list[dict] | None = None,
     tool_trace: list[dict] | None = None,
     receipt_registry: HostReceiptRegistry | None = None,
+    evidence_version: dict | None = None,
+    evidence_input: Any = None,
 ) -> dict:
     """Unified exit point for _execute_default. All return branches must use this.
 
@@ -4014,6 +4017,10 @@ def _finalize_default_result(
     `knowledge_grounding` projection is added only when this run actually accessed
     knowledge, so a run that never touched the KB keeps today's payload verbatim.
     """
+    from app.services.evidence_floor_service import apply_evidence_floor
+    floor_result = apply_evidence_floor({"output": output, "warnings": []},
+        version=evidence_version, original_input=evidence_input, registry=receipt_registry)
+    output = floor_result["output"]
     grounding: dict[str, Any] | None = None
     grounding_trace: dict[str, Any] | None = None
     if receipt_registry is None:
@@ -4029,12 +4036,20 @@ def _finalize_default_result(
         "artifacts": artifacts or [],
         "warnings": warnings or [],
     }
+    from app.services.tool_runtime.kb_citation_audit import audit_kb_citations
+    visible_audit = audit_kb_citations(output, [{"status": "success", "results": [
+        {"doc_title": r.document_name, "page_no": r.page_no} for r in receipt_registry.receipts]}]
+        if receipt_registry is not None else [])
+    result["output"] = visible_audit.new_text
+    result["warnings"] = [*result["warnings"], *visible_audit.warnings]
     if not output.strip():
         result.update(status="failed", error="tool_loop_empty_output",
                       output="本轮未生成有效答复，需人工复核或重试。")
     if grounding is not None:
         result["knowledge_grounding"] = grounding
     trace_data: dict = {}
+    if visible_audit.warnings:
+        trace_data["visible_citation_audit"] = visible_audit.trace_step
     if linearrag_trace:
         trace_data["linearrag_general"] = linearrag_trace
     if tool_trace:
@@ -4043,6 +4058,12 @@ def _finalize_default_result(
         # Host-only diagnostics (served-but-unadopted receipts, rejected markers,
         # access counts). Kept out of the display projection on purpose.
         trace_data["knowledge_grounding_audit"] = grounding_trace
+    if floor_result.get("evidence_floor_active"):
+        trace_data["evidence_floor"] = floor_result["trace"]["evidence_floor"]
+        trace_data.setdefault("knowledge_grounding_audit", {}).update(
+            floor_result["trace"].get("knowledge_grounding_audit", {}))
+        result.update(evidence_floor_active=True, output_object=floor_result["output_object"])
+        result["warnings"] = [*result["warnings"], *floor_result["warnings"]]
     if trace_data:
         result["trace"] = trace_data
     return result
@@ -4533,8 +4554,11 @@ def _execute_default(
 ) -> dict:
     """Execute default prompt-based LLM call with an optional runtime tool loop."""
     if execution_check is not None: execution_check()
+    from app.services.evidence_floor_service import evidence_prompt, original_records
+    evidence_input = original_records(input_text)
     tool_names = frozenset(t["function"]["name"] for t in (tools or []))
     system_prompt = _build_system_prompt(version, conn=conn, available_tools=tool_names)
+    system_prompt += evidence_prompt(version)
     if receipt_registry is not None and tool_names & _GROUNDING_RECEIPT_TOOLS:
         system_prompt += "\n" + _SOURCE_MARKER_CONTRACT
     if file_role_context:
@@ -4565,6 +4589,7 @@ def _execute_default(
             output,
             linearrag_trace=linearrag_trace,
             receipt_registry=receipt_registry,
+            evidence_version=version, evidence_input=evidence_input,
         )
 
     messages: list[dict[str, Any]] = [
@@ -4729,6 +4754,7 @@ def _execute_default(
                 linearrag_trace=linearrag_trace,
                 tool_trace=tool_trace,
                 receipt_registry=receipt_registry,
+                evidence_version=version, evidence_input=evidence_input,
             )
             if protocol_trace:
                 result.setdefault("trace", {})["tool_call_protocol"] = protocol_trace
@@ -4774,6 +4800,15 @@ def _execute_default(
                 except Exception as exc:  # noqa: BLE001
                     if find_quota_error(exc): raise find_quota_error(exc)
                     tool_result = _json.dumps({"error": str(exc)}, ensure_ascii=False)
+            if tool_name == "read_uploaded_file":
+                # The host executor restricts this tool to this run's actual uploads.
+                # Capture only text really returned, excluding samples and unread files.
+                try:
+                    delivered = _json.loads(tool_result)
+                except (ValueError, TypeError):
+                    delivered = {}
+                if isinstance(delivered, dict) and not delivered.get('error') and delivered.get('content'):
+                    evidence_input['rows'].extend(original_records(delivered['content'])['rows'])
             # Collect trace for audit. The model still receives the full tool
             # result below; what is persisted here is a projection. External
             # operations carry hospital business payloads in both directions, so
@@ -4807,6 +4842,7 @@ def _execute_default(
         linearrag_trace=linearrag_trace,
         tool_trace=tool_trace,
         receipt_registry=receipt_registry,
+        evidence_version=version, evidence_input=evidence_input,
     )
     if closing.get("status") == "failed":
         result.update(status="failed", error=closing["error"])
@@ -4955,6 +4991,7 @@ def _execute_deep_agent(
     only gates the external-write sample option; the executor re-reads it from
     `general_runs` anyway, so a wrong value here cannot enable a fake write.
     """
+    original_run_input = input_text
     import json as json_mod
     from app.services.general_agent_runtime_service import run_deep_agent
     from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
@@ -5162,6 +5199,7 @@ def _execute_deep_agent(
             run_id=run_id,
             system_prompt=system_prompt,
             user_input=input_text,
+            evidence_input=original_run_input,
             bound_files=bound_files,
             agent_policy=policy,
             version_meta=version_meta,
@@ -5412,6 +5450,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         and frozen_batch.get('wrapper_version_id') == version.get('skill_version_id'))
                     result = execute_general_workflow_v2(
                         conn,
+                        evidence_version=version,
                         parent_skill_id=str(version.get("skill_id") or (run_row or {}).get("skill_id") or ""),
                         workflow_definition=workflow_definition,
                         input_text=user_message,
@@ -5492,7 +5531,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             # A4b: ECL write-back gated on the runtime's explicit active flag.
             ecl_active = result.get("evidence_convergence_active") is True
             structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
-                                        or result.get('batch_check_active') is True or result.get('table_review_active') is True)
+                                        or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,
                 agent_trace=result.get("trace"),

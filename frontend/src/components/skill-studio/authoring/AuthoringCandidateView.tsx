@@ -16,6 +16,7 @@
  * never a second draft.
  */
 
+import { EvidenceRequirementsEditor } from "./EvidenceRequirementsEditor";
 import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -80,11 +81,15 @@ function SkillCandidateView({
   candidate,
   session,
   onApplyBlockerChange,
+  onSessionChange,
+  onDirtyChange,
   loadOperationCatalog,
 }: {
   candidate: CandidateRecord;
   session: GeneralAuthoringSession;
   onApplyBlockerChange: (reason: string | null) => void;
+  onSessionChange: (s: GeneralAuthoringSession) => void;
+  onDirtyChange: (dirty: boolean) => void;
   loadOperationCatalog?: () => Promise<ExternalOperationCatalog>;
 }) {
   const operations = useOperationCatalog(loadOperationCatalog);
@@ -111,6 +116,7 @@ function SkillCandidateView({
         <p className="text-sm font-medium">{review.displayName}</p>
         <p className="text-xs text-muted-foreground">{review.description}</p>
       </div>
+      <EvidenceRequirementsEditor session={session} onSessionChange={onSessionChange} onDirtyChange={onDirtyChange} />
       <Group title="逻辑" lines={review.logic} testId="authoring-skill-logic" />
       <Group
         title="文件与知识"
@@ -209,6 +215,7 @@ function WorkflowV2CandidateView({
   const [mode, setMode] = useState<"steps" | "canvas">("steps");
   const [local, setLocal] = useState<WorkflowV2Definition | null>(serverDefinition);
   const [dirty, setDirty] = useState(false);
+  const [evidenceDirty, setEvidenceDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -222,8 +229,8 @@ function WorkflowV2CandidateView({
   // on screen but not committed must block Apply, or the object would be created
   // from the previous candidate.
   useEffect(() => {
-    onDirtyChange(dirty);
-  }, [dirty, onDirtyChange]);
+    onDirtyChange(dirty || evidenceDirty);
+  }, [dirty, evidenceDirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   useEffect(() => {
@@ -285,6 +292,7 @@ function WorkflowV2CandidateView({
 
   return (
     <div className="space-y-3" data-testid="authoring-workflow-v2-candidate">
+      <EvidenceRequirementsEditor session={session} onSessionChange={onSessionChange} onDirtyChange={setEvidenceDirty} disabled={dirty || saving} />
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-xs font-medium text-muted-foreground">
           {mode === "steps" ? "这次会生成的步骤" : "高级画布"}
@@ -299,7 +307,7 @@ function WorkflowV2CandidateView({
             size="sm"
             variant="outline"
             data-action="toggle-canvas"
-            disabled={!catalog}
+            disabled={!catalog || evidenceDirty}
             onClick={() => setMode(mode === "steps" ? "canvas" : "steps")}
           >
             {mode === "steps" ? "高级画布" : "简单步骤"}
@@ -350,7 +358,7 @@ function WorkflowV2CandidateView({
             现在就可以在高级画布里调整；应用后也可以继续修改。
           </p>
         </>
-      ) : catalog && local ? (
+      ) : evidenceDirty ? <p className="text-xs">先保存依据要求，再修改画布。</p> : catalog && local ? (
         // A definite height, and the canvas is told it is embedded: this frame
         // is a review panel, so it clips, and it is too narrow to give the step
         // library 16rem and still leave a usable graph. The canvas fills
@@ -530,6 +538,8 @@ export function AuthoringCandidateView({
   if (session.object_type !== "workflow") {
     return (
       <SkillCandidateView
+        onSessionChange={onSessionChange}
+        onDirtyChange={onDirtyChange}
         candidate={candidate}
         session={session}
         onApplyBlockerChange={onApplyBlockerChange}

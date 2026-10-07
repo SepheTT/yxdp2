@@ -22,6 +22,7 @@ frozen contract requires:
 """
 
 from __future__ import annotations
+from copy import deepcopy
 from app.services.ppi_review_content import content_at_least
 from app.llm.provider_quota import find_quota_error, ProviderQuotaExhausted, CODE as QUOTA_CODE
 
@@ -189,6 +190,8 @@ class ExecutionContext:
     runtime_options: dict[str, Any]
     # The one host-resolved external write mode for this whole run.  Derived
     # from the persisted run purpose, never from a caller flag alone.
+    evidence_version: dict = field(default_factory=dict)
+    original_documents: dict[str, dict] = field(default_factory=dict)
     external_write_test_mode: str = "real"
     # A short-lived DB connection per executor call.  Concurrent executors must
     # never share the Coordinator's transaction.
@@ -453,6 +456,9 @@ def exec_document_extract(ctx: ExecutionContext, node: dict[str, Any], resolver:
         if mode == "single":
             file_id = str(resolved.value or "")
             text, metadata = _extract_one_document(ctx, conn, file_id)
+            if file_id in ctx.runtime_file_ids:
+                from app.services.evidence_floor_service import original_records
+                ctx.original_documents[hashlib.sha256(text.encode()).hexdigest()] = original_records(text)
             return NodeResult(
                 outputs={
                     "text": RuntimeValue(value=text),
@@ -478,6 +484,9 @@ def exec_document_extract(ctx: ExecutionContext, node: dict[str, Any], resolver:
         for file_id in file_ids:
             ctx.check_budget()
             text, metadata = _extract_one_document(ctx, conn, str(file_id))
+            if str(file_id) in ctx.runtime_file_ids:
+                from app.services.evidence_floor_service import original_records
+                ctx.original_documents[hashlib.sha256(text.encode()).hexdigest()] = original_records(text)
             total += len(text)
             items.append({"text": text, "metadata": metadata})
     return NodeResult(
@@ -1348,7 +1357,8 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
             logger.warning("workflow_v2 llm call failed on %s: %s", node.get("id"), exc)
             raise NodeFailure("workflow_llm_failed", "模型调用失败", retryable=True) from exc
 
-    raw = invoke(_LLM_SYSTEM_PROMPT, prompt)
+    from app.services.evidence_floor_service import evidence_prompt
+    raw = invoke(_LLM_SYSTEM_PROMPT + evidence_prompt(getattr(ctx, 'evidence_version', None)), prompt)
     parse_audit = {}
     for format_attempt in range(2):
         try:
@@ -1375,27 +1385,59 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
                 json.dumps({'original_output': raw, 'parse_error': error}, ensure_ascii=False))
     if ctx.table_item is not None and parse_audit:
         ctx.table_cost['output_recovery'] = parse_audit
-    if declared_refs and claimed is None and ctx.table_item is None:
+    from app.services.evidence_floor_service import _judgement, evidence_config
+    judging = _judgement(text if mode == "text" else json.dumps(obj, ensure_ascii=False), evidence_config(getattr(ctx, 'evidence_version', None)))
+    rejected_claims = []
+    if declared_refs and claimed is None and ctx.table_item is None and not judging:
         # The model answered with a used_source_refs field the host cannot read
         # as a list of refs.  That is a broken claim, not "no citation".
         raise NodeFailure("workflow_llm_source_ref_invalid", "模型返回的引用声明格式不合法")
+    if declared_refs and claimed is None and judging:
+        rejected_claims.append({"reason": "source_ref_declaration_invalid"})
     adopted: frozenset[str] = frozenset()
     if claimed:
         unknown = [
             ref for ref in claimed
             if ref not in candidate_refs or ctx.registry.get(ref) is None
         ]
-        if unknown and ctx.table_item is None and getattr(ctx,'user_table_item',None) is None:
+        if unknown and ctx.table_item is None and getattr(ctx,'user_table_item',None) is None and not judging:
             # An explicit claim on a source this node was never given is a
             # fabricated citation, which must fail rather than be dropped.
             raise NodeFailure(
                 "workflow_llm_source_ref_invalid",
                 "模型引用了本步骤没有提供的资料",
             )
+        if unknown and judging:
+            rejected_claims.extend({"source_ref": ref, "reason": "source_not_delivered_to_node"} for ref in unknown)
         adopted = frozenset(ref for ref in claimed if ref in candidate_refs and ctx.registry.get(ref) is not None)
 
+    floor = None
+    if ctx.table_item is None and getattr(ctx, 'user_table_item', None) is None:
+        from app.services.evidence_floor_service import (audit_evidence_floor, audit_structured_floor,
+            original_records, delivered_sources)
+        # Only the node's actual inputs with receipt lineage count as knowledge.
+        # Record inputs come from the original host input, never generated upstream values.
+        records = original_records(ctx.workflow_inputs or ctx.input_text)
+        for value in resolved.values():
+            if isinstance(value.value, str):
+                original = ctx.original_documents.get(hashlib.sha256(value.value.encode()).hexdigest())
+                if original:
+                    records["rows"].extend(original["rows"])
+        sources = delivered_sources(ctx.registry, candidate_refs)
+        # Catalogue excerpts are exactly what this model turn saw, including truncation.
+        by_ref = {entry["source_ref"]: entry for entry in catalog}
+        sources = [dict(source, excerpt=by_ref[source["source_ref"]]["excerpt"]) for source in sources
+                   if source["source_ref"] in by_ref]
+        if mode == "object":
+            _assert_object_matches_schema(obj, output_spec.get("json_schema"))
+            obj, floor = audit_structured_floor(obj, version=getattr(ctx, 'evidence_version', None),
+                records=records, sources=sources, run_id=ctx.parent_run_id, rejected_claims=rejected_claims)
+        else:
+            floor = audit_evidence_floor(text, version=getattr(ctx, 'evidence_version', None),
+                records=records, sources=sources, run_id=ctx.parent_run_id, rejected_claims=rejected_claims)
+            text = floor.pop('output')
     if mode == "object":
-        if ctx.table_item is None:
+        if ctx.table_item is None and floor is None:
             _assert_object_matches_schema(obj, output_spec.get("json_schema"))
         outputs = {
             "object": RuntimeValue(value=obj, refs=adopted),
@@ -1411,6 +1453,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
     return NodeResult(
         outputs=outputs,
         trace={
+            **({"evidence_floor": floor} if floor and floor["findings"] else {}),
             "output_mode": mode,
             **parse_audit,
             "candidate_source_ref_count": len(candidate_refs),
@@ -2066,8 +2109,44 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
             raise NodeFailure("workflow_skill_source_invalid", "子运行的知识来源无法验证") from exc
 
     refs = frozenset(reminted)
+    from app.services.evidence_floor_service import apply_evidence_floor, persisted_deliveries
+    original_child = dict(child)
+    from app.services.evidence_floor_service import original_records
+    parent_records = original_records(ctx.workflow_inputs or ctx.input_text)
+    prior_trace = original_child.get('trace') or {}
+    prior_floor = prior_trace.get('agent_trace', prior_trace).get('evidence_floor') or {}
+    # Replay only the host's persisted, already matched original-object basis.
+    # Uploaded originals read inside a child need not be repeated in parent text.
+    if prior_floor.get('schema_version') == 'evidence_floor/v1':
+        for finding in prior_floor.get('findings', []):
+            for basis in finding.get('basis', []):
+                if basis.get('kind') == 'record':
+                    parent_records['rows'].append({'row': basis['row'],
+                        'fields': {basis['column_name']: basis['value']}})
+    child = apply_evidence_floor(deepcopy(child), version=getattr(ctx, 'evidence_version', None),
+        original_input=parent_records, sources=persisted_deliveries(original_child),
+        run_id=child_run_id)
+    if prior_floor.get('needs_manual'):
+        # A wrapper must never promote a child finding already requiring review.
+        audit = child.setdefault('trace', {}).setdefault('evidence_floor', {
+            'schema_version':'evidence_floor/v1', 'findings':[], 'needs_manual':False})
+        audit['findings'].extend([deepcopy(f) for f in prior_floor['findings'] if f.get('gap_reasons')])
+        audit['needs_manual'] = True
+        child['evidence_floor_active'] = True
     artifacts = [item for item in (child.get("artifacts") or []) if isinstance(item, dict)]
     output_object = child.get("output_object") if isinstance(child.get("output_object"), dict) else None
+    # A child may return a separate structured object rather than JSON prose.
+    if output_object and output_object.get("schema_version") != "evidence_floor/v1":
+        from app.services.evidence_floor_service import audit_structured_floor, original_records
+        output_object, object_floor = audit_structured_floor(output_object, version=getattr(ctx, 'evidence_version', None),
+            records=parent_records,
+            sources=persisted_deliveries(original_child), run_id=child_run_id)
+        if object_floor['findings']:
+            existing = child.setdefault('trace', {}).setdefault('evidence_floor', object_floor)
+            if existing is not object_floor:
+                existing['findings'].extend(object_floor['findings'])
+                existing['needs_manual'] = existing['needs_manual'] or object_floor['needs_manual']
+            child['evidence_floor_active'] = True
     return NodeResult(
         outputs={
             "text": RuntimeValue(value=child.get("output"), refs=refs),
@@ -2080,6 +2159,7 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
             "child_run_id": child_run_id,
             "terminal_status": "success",
             "source_ref_count": len(refs),
+            **({"evidence_floor": child["trace"]["evidence_floor"]} if child.get("evidence_floor_active") else {}),
             "external_write_test_mode": ctx.external_write_test_mode,
             "artifact_names": [str(item.get("name") or "") for item in artifacts][:MAX_TRACE_ITEMS],
             "output_preview": _summary_text(child.get("output")),

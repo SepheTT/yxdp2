@@ -1293,6 +1293,7 @@ def execute_general_workflow_v2(
     runtime_options: dict[str, Any] | None = None,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
     conn_factory: Callable[[], Any] | None = None,
+    evidence_version: dict | None = None,
 ) -> dict[str, Any]:
     """Run one ``general_workflow_v2`` definition and return the run result.
 
@@ -1379,6 +1380,7 @@ def execute_general_workflow_v2(
         lifecycle_enforcement=lifecycle_enforcement,
         registry=registry,
         manifest=manifest,
+        evidence_version=evidence_version or {},
         runtime_file_ids=[str(item) for item in (runtime_file_ids or [])],
         runtime_files=list(runtime_files or []),
         workflow_inputs=workflow_inputs,
@@ -1544,6 +1546,15 @@ def execute_general_workflow_v2(
         "warnings": list(state.warnings),
         "workflow_trace": _trace_payload(state),
     }
+    floors = [entry.get('evidence_floor') for entry in state.trace_nodes]
+    floors = [f for f in floors if isinstance(f, dict) and f.get('findings')]
+    if floors:
+        findings = [finding for floor in floors for finding in floor['findings']]
+        floor = {'schema_version': 'evidence_floor/v1', 'findings': findings,
+                 'needs_manual': any(f.get('gap_reasons') for f in findings)}
+        result['trace'] = {'evidence_floor': floor}
+        result['evidence_floor_active'] = True
+        result['output_object']['evidence_floor'] = floor
     if table_active or user_table_active:
         result["table_review_active"] = True
         reports = result["output_object"]["reports"]

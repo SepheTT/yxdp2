@@ -50,6 +50,7 @@ def _served(registry: HostReceiptRegistry, **overrides):
         "runtime_owner": RUNTIME_OWNER_GENERAL_PROMPT,
         "locator_kind": LOCATOR_KIND_CHUNK,
         "chunk_id": "chunk-1",
+        "origin_run_id": registry.run_id,
         "page_no": 12,
         "excerpt": "妊娠期禁用该药。",
     }

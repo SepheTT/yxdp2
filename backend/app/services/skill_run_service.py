@@ -887,44 +887,26 @@ async def stream_skill_run(
                     yield format_text_delta(formatted)
                 streamed_result = result
             else:
-                # Default mode: build tools and run
+                # Use the same host finalizer for streamed and synchronous runs.
+                # Judgements cannot be published token-by-token before evidence verification.
+                from app.services.general_task_service import _new_prompt_runtime_receipt_registry
+                registry = _new_prompt_runtime_receipt_registry(run_id)
                 tools, executors, linearrag_trace = _build_skill_runtime_tools(
-                    conn,
-                    skill_id,
-                    runtime_files=runtime_files,
-                    user_id=user_id,
-                    is_admin=is_admin,
-                    runtime_options=runtime_payload,
+                    conn, skill_id, runtime_files=runtime_files, user_id=user_id,
+                    is_admin=is_admin, runtime_options=runtime_payload,
                     external_operation_bindings=external_bindings,
-                    run_purpose=run_purpose,
+                    run_purpose=run_purpose, receipt_registry=registry,
                 )
-                if not tools:
-                    # No tools: stream token-by-token
-                    async for line in _stream_default_no_tools(
-                        version, input_text,
-                        run_id=run_id,
-                        file_role_context=frc.get("system", ""),
-                        sample_data_context=frc.get("data", ""),
-                    ):
-                        yield line
-                else:
-                    # With tools: run synchronously in thread, yield result
-                    result = await asyncio.to_thread(
-                        _execute_default,
-                        version,
-                        input_text,
-                        tools=tools,
-                        tool_executors=executors,
-                        linearrag_trace=linearrag_trace,
-                        run_id=run_id,
-                        file_role_context=frc.get("system", ""),
-                        sample_data_context=frc.get("data", ""),
-                    )
-                    _assert_authoring_result_contract(version, result)
-                    output = result.get("output", "")
-                    if output:
-                        yield format_text_delta(output)
-                    streamed_result = result
+                result = await asyncio.to_thread(
+                    _execute_default, version, input_text,
+                    tools=tools, tool_executors=executors, linearrag_trace=linearrag_trace,
+                    run_id=run_id, file_role_context=frc.get("system", ""),
+                    sample_data_context=frc.get("data", ""), receipt_registry=registry,
+                )
+                _assert_authoring_result_contract(version, result)
+                if result.get("output"):
+                    yield format_text_delta(result["output"])
+                streamed_result = result
 
             patient_report_failed = bool(
                 streamed_result and streamed_result.get("patient_record_report_active") is True
@@ -1227,7 +1209,8 @@ def _update_run_success(
                     warnings=warnings,
                     knowledge_grounding=result.get("knowledge_grounding"),
                 )
-                report_active = result.get("patient_record_report_active") is True
+                report_active = (result.get("patient_record_report_active") is True
+                                 or result.get("evidence_floor_active") is True)
                 report_set = ", output_object_json = %s" if report_active else ""
                 params = [
                     now, error_text, error_stage,

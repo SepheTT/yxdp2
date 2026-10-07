@@ -194,7 +194,7 @@ def bind_deliveries(ctx, prompt, refs):
     ctx.user_table_deliveries=tuple(deliveries)
 
 
-def validate_result(obj, result, *, registry, run_id, deliveries):
+def validate_result(obj, result, *, registry, run_id, deliveries, evidence_version=None):
     result = json.loads(result['result_json'])
     if not isinstance(result,dict) or set(result) != {'findings'} or not isinstance(result['findings'],list) or not result['findings']:
         raise ValueError('user_table_findings_required')
@@ -217,7 +217,16 @@ def validate_result(obj, result, *, registry, run_id, deliveries):
                 continue
             basis.append(dict(source_ref=source,quote=quote,document_id=receipt.document_id,
                               document_name=receipt.document_name,page_no=receipt.page_no))
+        from app.services.table_finding_evidence import record_basis
+        from app.services.evidence_floor_service import evidence_config
+        source_basis = list(basis)
+        basis.extend(record_basis(obj, raw['reason']))
+        config = evidence_config(evidence_version)
+        source_only = any(e['require'] == 'source_text' and (e['item'] in raw['reason']
+            or e['item'] == raw.get('check_label')
+            or any(b.get('column_name') == e['item'] for b in basis)) for e in config.get('evidence_requirements', []))
         gaps=[]
+        if source_only and not source_basis: gaps.append('source_text_required')
         if verdict not in ('合理','不合理','需人工'): gaps.append('verdict_unknown')
         if verdict=='不合理' and not basis: gaps.append('basis_missing')
         if rejected: gaps.append('citation_rejected')
@@ -237,7 +246,7 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
     """
     from app.services.chat_artifact_service import validate_knowledge_grounding
     from app.services.knowledge_source_projection_service import verify_persisted_source_receipt_seal
-    row = fetch_one(conn, '''SELECT status,parent_run_id,skill_id,skill_version_id,trace_json,output AS output_text
+    row = fetch_one(conn, '''SELECT status,parent_run_id,skill_id,skill_version_id,skill_version_snapshot_json,trace_json,output AS output_text
         FROM general_runs WHERE run_id=%s''', (child_run_id,))
     if (not row or row['parent_run_id'] != ctx.parent_run_id or row['skill_id'] != frozen['skill_id']
             or row['skill_version_id'] != frozen['skill_version_id']):
@@ -268,9 +277,13 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
     warnings = trace.get('warnings') or []
     if any(w in ('tool_runtime_kb_citation_unverified', 'chat_visible_citation_removed') for w in warnings):
         rejected.append({'reason': 'child_citation_rejected'})
-    ctx.user_table_child.update(status=row['status'], source_refs=sources,
+    floor = agent.get('evidence_floor') or {}
+    from app.services.evidence_floor_service import merge_evidence_versions
+    ctx.user_table_child.update(evidence_version=merge_evidence_versions(ctx.evidence_version,
+                                loads_json(row.get('skill_version_snapshot_json'), {}) or {}),
+                                status=row['status'], source_refs=sources,
                                 rejected_citations=rejected, tool_calls=agent.get('tool_calls') or [],
-                                output_text=row.get('output_text') or '')
+                                output_text=floor.get('original_output') or row.get('output_text') or '')
     ctx.user_table_calls.extend(ctx.user_table_child['tool_calls'])
     return ctx.user_table_child
 
@@ -316,6 +329,10 @@ def extract_child_result(obj, text, child, fmt):
         finding_gaps = list(gaps)
         if finding_verdict == '不合理' and not basis: finding_gaps.append('basis_missing')
         if rejected or local_rejected: finding_gaps.append('citation_rejected')
+        from app.services.evidence_floor_service import evidence_config
+        config = evidence_config(child.get('evidence_version'))
+        if any(e['require'] == 'source_text' and (e['item'] in section or any(b.get('column_name') == e['item'] for b in basis)) for e in config.get('evidence_requirements', [])) and not any(b.get('kind') == 'kb' for b in basis):
+            finding_gaps.append('source_text_required')
         finding = dict(verdict='需人工' if finding_gaps else finding_verdict, reason=section, basis=basis,
                        gap_reasons=finding_gaps, rejected_citations=[*rejected, *local_rejected])
         if label: finding['check_label'] = label
@@ -323,7 +340,7 @@ def extract_child_result(obj, text, child, fmt):
     # Validate citations in the preamble too; a supported check cannot excuse a
     # fabricated citation elsewhere in the child's answer.
     _, all_rejected = _child_basis(clean, sources, child['run_id'])
-    if gaps or rejected or all_rejected or (verdict == '不合理' and not any(f['verdict']=='不合理' for f in findings)):
+    if any(f['gap_reasons'] for f in findings) or gaps or rejected or all_rejected or (verdict == '不合理' and not any(f['verdict']=='不合理' for f in findings)):
         verdict = '需人工'
     return dict(verdict=verdict, findings=findings, item_key=obj['item_key'],
                 child_run_id=child['run_id'], child_output=raw_text,
@@ -339,10 +356,10 @@ def result_node(ctx,node,resolver):
         if node['config'].get('review_mode') == 'call_skill':
             value = extract_child_result(obj, raw, ctx.user_table_child, node['config']['result_format'])
         else:
-            value=validate_result(obj,raw,registry=ctx.registry,run_id=ctx.parent_run_id,deliveries=ctx.user_table_deliveries)
+            value=validate_result(obj,raw,registry=ctx.registry,run_id=ctx.parent_run_id,deliveries=ctx.user_table_deliveries, evidence_version=ctx.evidence_version)
     except (ValueError,KeyError,TypeError) as exc:
         raise NodeFailure('workflow_table_result_invalid','结构化审核结论不符合平台合同') from exc
-    refs = frozenset() if node['config'].get('review_mode') == 'call_skill' else frozenset(b['source_ref'] for f in value['findings'] for b in f['basis'])
+    refs = frozenset() if node['config'].get('review_mode') == 'call_skill' else frozenset(b['source_ref'] for f in value['findings'] for b in f['basis'] if b.get('source_ref'))
     return NodeResult(outputs={'object':RuntimeValue(value,refs=refs)},
                       trace={'item_count':1})
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { EvidenceFloorPanel } from "./EvidenceFloorPanel";
 import { AlertTriangle, FileText } from "lucide-react";
 import type { SkillRunDetail } from "@/lib/api";
 import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
@@ -91,6 +92,8 @@ export function RunResultRenderer({ detail }: { detail: SkillRunDetail }) {
           <RunReportTableBatch report={tableReport} runId={detail.run_id} />
         </section>
       ) : null}
+
+      <EvidenceFloorPanel value={analysis.evidence_floor} />
 
       <AnswerSourcesWithPreview
         grounding={detail.knowledge_grounding}
