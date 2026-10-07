@@ -111,7 +111,7 @@ class DocumentOrganizePG(unittest.TestCase):
             seen = []
             def model(messages,tools,**kwargs):
                 seen.append(copy.deepcopy(messages))
-                self.assertEqual({s['function']['name'] for s in tools}, {'search_skill_kb','read_skill_kb_section'})
+                self.assertEqual({s['function']['name'] for s in tools}, {'search_skill_kb','read_skill_kb_section','append_table_rows'})
                 if len(seen)==1:
                     return {'tool_calls':[_tool_call('read_skill_kb_section',{'source_chunk_id':ids[1]})]}
                 payload = json.loads([m['content'] for m in messages if m['role']=='tool'][-1])

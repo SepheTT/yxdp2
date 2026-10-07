@@ -2409,6 +2409,10 @@ def _build_tool_runtime_tool_set(
 ):
     specs = _sandbox_tool_specs()
     catalog = _build_sandbox_tool_catalog()
+    if getattr(dispatch_ctx, 'table_row_accumulator', None) is not None:
+        from app.services.tool_runtime import table_rows_tool
+        specs.append(table_rows_tool.spec())
+        catalog[table_rows_tool.NAME] = table_rows_tool.builder()
     if _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
         specs.extend(build_rich_artifact_tool_specs())
         catalog.update(build_rich_artifact_tool_catalog())
@@ -3858,6 +3862,11 @@ def run_tool_runtime_agent(
                 budget_shadow_resolution=budget_shadow_resolution,
             )
             setattr(dispatch_ctx, "run_id", run_id)
+            table_rows = None
+            if table_contract(version_meta) and not patient_report_bound:
+                from app.services.structured_table_result_service import TableRowAccumulator
+                table_rows = TableRowAccumulator(run_id=run_id)
+                dispatch_ctx.table_row_accumulator = table_rows
             dispatch_ctx.external_write_test_mode = (
                 external_write_test_mode if external_write_test_mode in {"real", "sample"} else "real"
             )
@@ -3999,6 +4008,7 @@ def run_tool_runtime_agent(
             recovery_continuation_retries = 0
             terminal_finalization_started = False
             budget_stop_reason = None
+            table_output_stop_reason = None
             capability_decision_retries = 0
             final_gate_retries = 0
             truncated_tool_response_recoveries = 0
@@ -4420,6 +4430,9 @@ def run_tool_runtime_agent(
                     if exc.content:
                         messages.append({"role": "assistant", "content": exc.content})
                     if counters.protocol_errors > _MAX_PROTOCOL_ERRORS:
+                        if table_rows is not None:
+                            table_output_stop_reason = 'protocol_error'
+                            break
                         exhausted_id = _close_protocol_incident()
                         trace_steps.append(
                             {
@@ -4479,6 +4492,14 @@ def run_tool_runtime_agent(
                     return _cancelled_result()
                 tool_calls = response.get("tool_calls") or []
                 content = str(response.get("content") or "").strip()
+                if table_rows is not None and not tool_calls:
+                    # Table output is qualified by the host, including whole
+                    # rows before a length stop. Never route it to file recovery.
+                    output_text = content
+                    if str(response.get('finish_reason') or '').lower() == 'length':
+                        table_output_stop_reason = 'output_truncated'
+                        trace_steps.append(dict(tool='table_output_truncated', finish_reason='length'))
+                    break
                 if record_input is not None and not tool_calls:
                     record_input.observe_output(response, max_tokens=effective_llm_kwargs.get('max_tokens'))
                     if str(response.get('finish_reason') or '').lower() == 'length':
@@ -5121,6 +5142,12 @@ def run_tool_runtime_agent(
                             preview=result_preview,
                         )
                     model_payload = _model_tool_payload(runtime_tool_set, tool_name, tool_payload)
+                    if tool_name == 'append_table_rows' and tool_payload.get('ok'):
+                        # The host owns committed rows. Keep only their receipt
+                        # in subsequent prompts, avoiding quadratic row replay.
+                        tool_call['function']['arguments'] = json.dumps(dict(
+                            start_row=tool_args['start_row'], columns=tool_args['columns'], rows=[],
+                            saved_rows=tool_payload['saved_rows']))
                     tool_result = json.dumps(model_payload, ensure_ascii=False)
                     if record_input is not None:
                         record_input.returned(tool_name, tool_payload, tool_args)
@@ -5344,9 +5371,13 @@ def run_tool_runtime_agent(
                     messages, call_model=_call_llm_with_tools,
                     kwargs={**llm_kwargs, "source_context": llm_source_context},
                     reason=budget_stop_reason,
+                    preserve_partial_output=table_rows is not None,
                 )
-                output_text = closing["output"]
-                if closing.get("status") == "failed" and record_input is None:
+                output_text = closing.get('partial_output', closing["output"])
+                if table_rows is not None:
+                    table_output_stop_reason = ('output_truncated' if closing['audit'].get('failure') == 'finalize_output_truncated'
+                                                else budget_stop_reason)
+                if closing.get("status") == "failed" and record_input is None and table_rows is None:
                     terminal_status = "failed"
                     terminal_error = closing["error"]
                 warnings.append(f"tool_loop_{budget_stop_reason}_reached")
@@ -5376,6 +5407,15 @@ def run_tool_runtime_agent(
             # Encounter reports already bind each issue to host facts/source receipts.
             # Their rendered prose deliberately omits internal receipt markers.
             floor_result = {"output": output_text, "warnings": []}
+            if table_rows is not None:
+                table_rows.registry = dispatch_ctx.knowledge_receipt_registry
+                table, floor = table_rows.finish(output_text, reason=table_output_stop_reason,
+                    reading_progress=list(dispatch_ctx.kb_read_progress.values()))
+                floor_result.update(output=json.dumps(table, ensure_ascii=False), output_object=table,
+                    evidence_floor_active=True, trace=dict(evidence_floor=floor))
+                if table['completion']['notice']:
+                    floor_result['warnings'].append(table['completion']['notice'])
+                trace_steps.append(dict(tool='table_result_closeout', **table['completion']))
             if not patient_report_bound:
                 floor_result = submit_result(floor_result,
                     version=version_meta, original_input=original_input_records,
