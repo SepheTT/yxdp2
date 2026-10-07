@@ -28,7 +28,7 @@ class EmptyBatchRecovery(unittest.TestCase):
     read = organize_fixture.OrganizeRowsRejectedTests.read
     append = organize_fixture.OrganizeRowsRejectedTests.append
 
-    def test_seven_saved_rows_recover_after_twelve_empty_rejections(self):
+    def test_empty_batch_after_reads_is_accepted_without_reason(self):
         hit = self.hit('合成逐字原文。', 'one')
         self.read(hit)
         for _ in range(7):
@@ -36,41 +36,27 @@ class EmptyBatchRecovery(unittest.TestCase):
             self.acc.returned('append_table_rows', result)
         self.read(hit); self.read(hit)
         original = deepcopy(self.acc.table)
-        args = dict(start_row=7, columns=['内容'], rows=[])
-        for _ in range(12):
-            result = self.acc.append(args)
-            self.assertFalse(result['ok'])
-            self.assertIn('若本节确无条目，请填写 no_entries_reason（一句话说明本节为何无条目）',
-                          str(result['issues']))
-            self.assertIn('续读已暂停', result['notice'])
-            self.assertIn('start_row=7', result['notice'])
-            self.acc.returned('append_table_rows', result)
-            self.assertIsNotNone(self.acc.before_read('read_skill_kb_section', {}))
-            self.assertEqual(self.acc.table, original)
-        result = self.acc.append(dict(args, no_entries_reason='本节仅有目录，没有待整理条目。'))
-        self.assertTrue(result['ok'])
+        self.assertIsNotNone(self.acc.before_read('read_skill_kb_section', {}))
+        result = self.acc.append(dict(start_row='7', columns=['内容'], rows=[]))
+        self.assertTrue(result['ok'], result)
         self.assertEqual(result['saved_rows'], 7)
-        self.assertFalse(self.acc.pending_rejection)
         self.acc.returned('append_table_rows', result)
         self.assertIsNone(self.acc.before_read('read_skill_kb_section', {}))
         self.assertEqual(self.acc.table, original)
+        self.assertIn('模型提交空批', self.acc.steps[-1]['reason'])
         table, floor = self.acc.finish('{"complete":true}')
         self.assertEqual(table['completion']['status'], 'complete')
-        self.assertFalse(floor['needs_manual'])
         self.assertEqual([r['status'] for r in table['rows']], ['已核对依据'] * 7)
-        self.assertEqual(self.acc.steps[-1]['reason'], '本节仅有目录，没有待整理条目。')
 
-    def test_invalid_no_entries_cannot_open_gate_or_add_rows(self):
+    def test_bad_empty_batches_cannot_open_gate_or_add_rows(self):
         hit = self.hit('目录。', 'one')
         self.read(hit); self.read(hit)
-        for reason in (None, '', '  ', 1, '长' * 1001):
-            with self.subTest(reason_type=type(reason).__name__):
-                result = self.acc.append(dict(start_row=0, columns=['内容'], rows=[], no_entries_reason=reason))
-                self.assertFalse(result['ok'])
-                self.acc.returned('append_table_rows', result)
-                self.assertIsNotNone(self.acc.before_read('search_skill_kb', {}))
-                self.assertIsNone(self.acc.table)
-        for start in (1, False, '0'):
+        result = self.acc.append(dict(start_row=0, columns=['内容'], rows=[], no_entries_reason='长' * 1001))
+        self.assertFalse(result['ok'])
+        self.acc.returned('append_table_rows', result)
+        self.assertIsNotNone(self.acc.before_read('search_skill_kb', {}))
+        self.assertIsNone(self.acc.table)
+        for start in (1, False, '1', 'x'):
             with self.subTest(start=start):
                 result = self.acc.append(dict(start_row=start, columns=['内容'], rows=[], no_entries_reason='只有目录。'))
                 self.assertFalse(result['ok'])
@@ -152,7 +138,7 @@ class EmptyBatchRuntimePG(unittest.TestCase):
     draft = runtime_fixture.DocumentOrganizePG.draft
     assets = runtime_fixture.DocumentOrganizePG.assets
 
-    def test_rejected_empty_then_explicit_confirmation_resumes_and_exports_seven_rows(self):
+    def test_empty_batch_without_reason_resumes_and_exports_seven_rows(self):
         runtime = runtime_fixture.runtime
         with self.connection() as conn, TemporaryDirectory() as tmp:
             fid, did, version = self.draft(conn)
@@ -176,23 +162,19 @@ class EmptyBatchRuntimePG(unittest.TestCase):
                     return dict(tool_calls=[call('append_table_rows', dict(start_row=0, columns=['内容'],
                         rows=[dict(cells={'内容':f'合成条目{i}'}, basis=[dict(source_ref=hit['source_ref'],
                             quote=hit['content'], page_no=1)]) for i in range(7)]))])
-                if stage in (3, 4, 5, 8):
+                if stage in (3, 4, 5, 7):
                     reads = [p for p in observed if p.get('continuation')]
                     return dict(tool_calls=[call('read_skill_kb_section',
                         dict(continuation=reads[-1]['continuation'], max_chars=len(texts[1])))])
                 if stage == 6:
                     self.assertEqual(last['error'], 'table_submit_required')
-                    return dict(tool_calls=[call('append_table_rows', empty)])
-                if stage == 7:
-                    self.assertFalse(last['ok'])
-                    self.assertIn('no_entries_reason', str(last['issues']))
-                    self.assertIn('续读已暂停', last['notice'])
-                    return dict(tool_calls=[call('append_table_rows', dict(empty, no_entries_reason='本节仅为目录说明，无用药条目。'))])
-                if stage == 9:
+                    # Real run 74a01b93: models send start_row as a JSON string and omit the reason.
+                    return dict(tool_calls=[call('append_table_rows', dict(empty, start_row='7'))])
+                if stage == 8:
                     self.assertTrue(last['ok'])
                     self.assertEqual(last['results'][0]['page_no'], 4)
                     return dict(tool_calls=[call('append_table_rows', dict(empty, no_entries_reason='末节为目录说明，无用药条目。'))])
-                self.assertEqual(stage, 10)
+                self.assertEqual(stage, 9)
                 self.assertTrue(last['read_batch_closed'])
                 return dict(content='{"complete":true}')
 
@@ -209,7 +191,7 @@ class EmptyBatchRuntimePG(unittest.TestCase):
                     run_tool_context=runtime_fixture.RunToolContext.from_run(run_id=run, user_id=self.user, is_admin=True),
                     host_conn=conn)
             self.assertEqual(result['status'], 'success', result)
-            self.assertEqual(stage, 10)
+            self.assertEqual(stage, 9)
             table = result['output_object']
             self.assertEqual(table['completion']['status'], 'complete')
             self.assertTrue(table['reading_progress'][0]['complete'])
