@@ -41,6 +41,8 @@ export const WORKFLOW_V2_NODE_TYPES = [
   "external_action",
   "table_prepare",
   "table_review_result",
+  "document_prepare",
+  "document_merge",
   "output",
 ] as const;
 
@@ -530,7 +532,7 @@ export function readIterationBody(node: WorkflowV2Node): IterationBody {
 }
 
 /** Types a 逐项处理 sub-canvas may never contain. */
-export const ITERATION_FORBIDDEN_TYPES: WorkflowV2NodeType[] = ["start_input", "output", "iteration", "table_prepare"];
+export const ITERATION_FORBIDDEN_TYPES: WorkflowV2NodeType[] = ["start_input", "output", "iteration", "table_prepare", "document_prepare", "document_merge"];
 
 export function canAddIterationBodyNode(
   body: IterationBody,
@@ -1014,6 +1016,10 @@ export function defaultConfigFor(type: WorkflowV2NodeType): Record<string, unkno
         output: { mode: "text", json_schema: null },
         generation: { temperature: 0.2, max_tokens: 2048 },
       };
+    case "document_prepare":
+      return {};
+    case "document_merge":
+      return { items_ref: null };
     case "table_prepare":
       return {mode: 'user_table_review/v1', file_ref: null, mapping_ref: null};
     case "table_review_result":

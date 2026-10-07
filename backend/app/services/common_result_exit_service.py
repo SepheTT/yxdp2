@@ -82,7 +82,8 @@ def _item_marker(version):
 
 def submission_input(version, fallback, *, conn, run_id):
     """Item reports bind the full frozen input, not the model's display text."""
-    if _item_marker(version) != 'bound_document_items_v1':
+    from app.services.document_section_organize import section_version
+    if _item_marker(version) != 'bound_document_items_v1' and not section_version(version):
         return fallback
     from contextlib import nullcontext
     from app.core.database import fetch_one, get_conn, loads_json
@@ -283,7 +284,7 @@ def adopt_child_result(child, *, run_id, version_id=None, parent_version=None, o
     result = deepcopy(child)
     trace = result.get('trace') or {}
     trace = trace.get('agent_trace', trace)
-    if 'result_submission' in trace and not verify_submission(result, run_id=run_id, version_id=version_id):
+    if 'result_submission' in trace and not verify_submission(result, run_id=run_id, version_id=version_id,original_input=original_input,check_input=check_input):
         raise ValueError('child_result_submission_invalid')
     if isinstance(result.get('output_object'),dict) and result['output_object'].get('schema_version') == 'check_items/v1':
         from app.services.check_items_contract import validate_saved

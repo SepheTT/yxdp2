@@ -150,6 +150,11 @@ class TableRowAccumulator:
     """Run-local result storage, with row evidence checked when submitted."""
     def __init__(self, *, registry=None, run_id='', item_contract=None):
         self.registry, self.run_id = registry, run_id
+        self.section_item = None
+        self.section_no_entries = None
+        self.section_checked = None
+        self.section_sent_refs = set()
+        self.section_deliveries = []
         self.item_contract = deepcopy(item_contract)
         self.item_snapshot = None
         self.item_rows, self.item_findings, self.item_digests = {}, {}, {}
@@ -177,6 +182,22 @@ class TableRowAccumulator:
         budget.bind_delivery(self)
 
     def input_sent(self, messages):
+        if self.section_item is not None:
+            for m in messages:
+                if m.get('role')!='tool': continue
+                try: payload=json.loads(m.get('content') or '{}')
+                except ValueError: continue
+                if isinstance(payload,dict):
+                    by_ref={s['source_ref']:s for s in delivered_sources(self.registry)}
+                    for hit in payload.get('results',[]):
+                        if not isinstance(hit,dict) or not hit.get('content'): continue
+                        source=by_ref.get(hit.get('source_ref'))
+                        if source:
+                            delivery={**source,'excerpt':hit['content'],
+                                'delivery_window':[hit.get('delivered_start',0),hit.get('delivered_end',len(hit['content']))]}
+                            delivery.pop('delivered_windows',None)
+                            if delivery not in self.section_deliveries: self.section_deliveries.append(delivery)
+                            self.section_sent_refs.add(hit['source_ref'])
         self.sent_hashes.update(self._digest(m.get('content')) for m in messages
                                 if m.get('role') == 'tool')
 
@@ -209,6 +230,10 @@ class TableRowAccumulator:
             self.reads_since_submit = 0
 
     def before_read(self, name, args):
+        if self.section_item is not None:
+            # A frozen section object is already bounded; the read gate only
+            # protects open-ended whole-document and per-item loops (#760).
+            return None
         if self.is_read(name) and self.reads_since_submit >= 2:
             return dict(ok=False, error='table_submit_required', reads_since_submit=self.reads_since_submit,
                 saved_rows=len(self.table['rows']) if self.table else 0,
@@ -271,7 +296,7 @@ class TableRowAccumulator:
                             for call in m.get('tool_calls', []))
         if pending_tools:
             return
-        remind = bool(tools and self.reads_since_submit and (self.reads_since_submit >= 2 or pressure))
+        remind = bool(self.section_item is None and tools and self.reads_since_submit and (self.reads_since_submit >= 2 or pressure))
         if remind:
             if self.reminder is None:
                 self.reminder = dict(role='system', content='')
@@ -321,6 +346,15 @@ class TableRowAccumulator:
             if rows == [] and type(start) is int and start == count:
                 empty_paused = self.reads_since_submit >= 2
                 no_entries = args.get('no_entries_reason')
+                if self.section_item is not None:
+                    if not isinstance(no_entries,str) or not no_entries.strip():
+                        raise ValueError('no_entries_reason_required')
+                    if len(no_entries)>1000: raise ValueError('no_entries_reason_too_long')
+                    self.pending_rejection=False
+                    self.section_no_entries=no_entries
+                    self.section_checked=args.get('checked_ranges')
+                    self.table=dict(columns=columns,rows=[]) if self.table is None else self.table
+                    return receipt(True,read_batch_closed=False,no_entries_reason=no_entries)
                 if not (isinstance(no_entries, str) and no_entries.strip()):
                     # The read gate only exists to stop endless reading; an empty
                     # batch after a real read already says "no entries here".
@@ -399,6 +433,20 @@ class TableRowAccumulator:
     def finish(self, output, *, reason=None, reading_progress=()):
         if self.item_contract is not None:
             return self._finish_items(output, reason=reason)
+        if self.section_item is not None:
+            from app.services.document_section_organize import finish_section
+            try: value=json.loads(output) if isinstance(output,str) else output
+            except (ValueError,TypeError): value={};reason=reason or 'invalid_json'
+            if self.table is None:
+                table,floor=qualify_table_submission(value,registry=self.registry,run_id=self.run_id,reason=reason,read_windows=self.read_windows)
+            else:
+                table,floor=deepcopy(self.table),deepcopy(self.floor)
+                if not isinstance(value,dict) or value.get('complete') is not True: reason=reason or 'invalid_json'
+            if self.pending_rejection: reason=reason or 'invalid_row'
+            return finish_section(table,floor,item=self.section_item,sources=self.section_deliveries,
+                reading_progress=reading_progress,reason=reason,
+                no_entries_reason=(value or {}).get('no_entries_reason') or self.section_no_entries,
+                checked_ranges=(value or {}).get('checked_ranges') or self.section_checked)
         if self.pending_rejection:
             reason = reason or 'invalid_row'
         if self.table is None:

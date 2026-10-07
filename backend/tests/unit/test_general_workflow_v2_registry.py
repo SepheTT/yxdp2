@@ -17,7 +17,7 @@ from app.services.general_workflow_v2_registry import (
 )
 
 EXPECTED_TYPES = {
-    "table_prepare", "table_review_result",
+    "table_prepare", "table_review_result", "document_prepare", "document_merge",
     "start_input",
     "document_extract",
     "grounded_structure_extract",
@@ -35,7 +35,7 @@ EXPECTED_TYPES = {
 
 
 class TestRegistryIsClosed(unittest.TestCase):
-    def test_registry_declares_exactly_the_thirteen_frozen_types(self) -> None:
+    def test_registry_declares_exactly_the_registered_frozen_types(self) -> None:
         self.assertEqual(set(NODE_SPECS), EXPECTED_TYPES)
 
     def test_every_entry_declares_the_full_contract(self) -> None:

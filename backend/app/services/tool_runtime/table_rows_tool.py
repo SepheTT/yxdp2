@@ -7,6 +7,7 @@ SCHEMA = dict(type='function', function=dict(name=NAME,
     parameters=dict(type='object', required=['start_row', 'columns', 'rows'], additionalProperties=False,
         properties=dict(start_row=dict(type='integer', minimum=0, description='宿主已保存行数；按上次next_start_row（saved_rows）继续；原批次重试返回already_saved，无需重复'),
             columns=dict(type='array', minItems=1, maxItems=100, items=dict(type='string')),
+            checked_ranges=dict(type='array',items=dict(type='object')),
             no_entries_reason=dict(type='string', minLength=1, maxLength=1000, description='已实际读取且本节确无条目时必填：一句话说明本节为何无条目，1至1000字的非空文字；同时提交rows=[]，保持columns与start_row=已保存行数，确认后可续读；禁止编造行'),
             rows=dict(type='array', minItems=0, maxItems=100, items=dict(type='object', required=['cells', 'basis'],
                 properties=dict(cells=dict(type='object'), basis=dict(type='array', items=dict(type='object',
@@ -18,9 +19,11 @@ def spec():
     return ToolSpec(NAME, Realm.HOST_CONTEXT, 'write', False, False)
 
 
-def builder(item_contract=None):
+def builder(item_contract=None, *, section=False):
     from copy import deepcopy
     schema=deepcopy(SCHEMA)
+    if section:
+        schema['function']['description']='保存当前冻结段的整理行，start_row从本子运行0开始。空批不解除读取限制；最终无条目声明须有no_entries_reason与已检查checked_ranges，每行basis须实际source_ref与逐字原文。'
     if item_contract is not None:
         from app.services.check_items_contract import COLUMNS, CODES
         properties=schema['function']['parameters']['properties']

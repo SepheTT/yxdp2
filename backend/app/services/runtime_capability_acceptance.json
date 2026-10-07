@@ -1956,6 +1956,38 @@
         "evidence_kind": "offline_regression_not_real_data_acceptance",
         "observations": []
       }
+    },
+    {
+      "record_id": "acceptance:workflow.document_prepare:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.document_prepare",
+        "version": 1
+      },
+      "binding_ref": "workflow.document_prepare:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/organize-per-section-plan.md",
+      "result_ref": "tasks/platform-capability/organize-per-section-plan.md",
+      "result_hash": "f4b7afaf3b750aae47379013882393d47993edc4e00d2cee8f28943b23025fbf",
+      "limitations": [
+        "批次A-C仅离线验证；批次D由Claude部署后执行真实#14c全量原文对照，当前没有真实验收或发布审批。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.document_merge:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.document_merge",
+        "version": 1
+      },
+      "binding_ref": "workflow.document_merge:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/organize-per-section-plan.md",
+      "result_ref": "tasks/platform-capability/organize-per-section-plan.md",
+      "result_hash": "f4b7afaf3b750aae47379013882393d47993edc4e00d2cee8f28943b23025fbf",
+      "limitations": [
+        "批次A-C仅离线验证；批次D由Claude部署后执行真实#14c全量原文对照，当前没有真实验收或发布审批。"
+      ]
     }
   ]
 }

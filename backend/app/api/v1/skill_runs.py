@@ -345,6 +345,9 @@ def continue_batch_check_endpoint(
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     from app.services.batch_check_service import continue_batch
+    from app.services.document_section_organize import read_access, continue_sections
+    document,error=read_access(conn,run_id,current_user.user_id)
+    if document: return ok(continue_sections(conn,run_id,user_id=current_user.user_id))
     from app.services.table_review_service import marker_for, continue_table
     if marker_for(conn, run_id)[1]:
         return ok(continue_table(conn, run_id, user_id=current_user.user_id))

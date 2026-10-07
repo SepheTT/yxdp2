@@ -203,6 +203,8 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
                    platform_gaps=gaps,
                    route=dict(object_type=route_type, exact_entry_refs=refs, binding_refs=bindings,
                               catalog_revision=catalog["catalog_revision"]), confirmation=None)
+    if document_table_choices(choices):
+        content['notices'].append('自动准备单段整理版本和逐段汇总入口；无需配置切段。草稿可关联试跑，核对后先发布单段版本，再发布入口。')
     if paired_table:
         content['notices'].append('将一起准备单对象审核和表格批量入口。先试跑、核对并发布单对象审核；平台随后自动创建引用该精确版本的批量草稿，再试跑、发布批量入口。无需再次描述需求。')
     if choices["object"] == "batch" and child:
@@ -315,8 +317,8 @@ def build_document_candidate(session):
             input_schema=dict(source='prompt_editor', fields=[dict(key='notes', label='补充说明（可选）', type='textarea', required=False)]),
             output_schema=dict(source='prompt_editor', fields=[], result_contract=dict(kind='json',
                 description='按用户要求的中文栏目整理表格，平台导出Excel', required_keys=['columns', 'rows'], export_formats=['xlsx'])),
-            system_prompt='只整理已绑定资料，补充说明只是任务要求，不是原文依据。先检索定位，再用read_skill_kb_section读完整相关章节，按continuation续读。'
-                '不能把检索片段当成完整文档；预算不足时明确未读范围，不声称穷尽全部条目。'
+            system_prompt='只整理宿主冻结的当前章节/页段，补充说明只是任务要求，不是原文依据。用read_skill_kb_section无参数读取当前段原文，按continuation读到本段尾。'
+                '只提取起始原文属于主范围的条目；补充范围仅用于理解跨段条目。未说明字段写原文未说明；边界拿不准时标明待补，不声称穷尽全部条目。'
                 '最终直接输出JSON：{"columns":["用户要求的中文栏目"],"rows":[{"cells":{"栏目":"内容"},"basis":[{"source_ref":"实际返回编号","quote":"已交付原文","page_no":1}]}]}。'
                 '每行都必须有已交付原文依据；每个涉及出处的单元格在内容中注明《文件》第几页。没有依据写需人工。'
                 '栏目由用户要求决定，不增加专业判断；不要写文件或代码，Excel由平台导出。'

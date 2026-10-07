@@ -30,6 +30,7 @@ SCHEMA = {'type': 'function', 'function': {'name': NAME,
     'parameters': {'type': 'object', 'properties': {
         'source_chunk_id': {'type': 'string'}, 'document_name': {'type': 'string'},
         'page_no': {'type': 'integer', 'minimum': 1}, 'section_path': {'type': 'array', 'items': {'type': 'string'}},
+        'supplemental': {'type':'boolean','description':'分段整理时显式补读边界/引用原文，仅作上下文，不扩展主提取范围。'},
         'continuation': {'type': 'string'}, 'max_chars': {'type': 'integer', 'minimum': 1, 'maximum': MAX_CHARS},
     }, 'additionalProperties': False}}}
 
@@ -57,6 +58,7 @@ def ordered_children(conn, exact):
 
 def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None):
     cursors = {}
+    supplemental_admitted = set()
     schema = deepcopy(SCHEMA)
     if record_reader is not None:
         schema['function']['description'] += (' 本版本也读取运行绑定病历：source_kind=record；'
@@ -80,6 +82,14 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                        else record_reader.read(args))
             return ToolDispatchResult(payload)
         try:
+            from app.services.document_section_organize import bound_item, check_identity
+            section_item=bound_item(conn,run_ctx.run_id)
+            if section_item:
+                from app.services.document_version_scope_service import CanonicalDocumentScope
+                check_identity(conn, section_item, CanonicalDocumentScope(**section_item['identity']['exact']))
+            if section_item and not args.get('continuation') and not args.get('source_chunk_id'):
+                metadata=fetch_one(conn,'SELECT doc_title FROM kb_documents WHERE doc_id=%s',(section_item['identity']['exact']['doc_id'],))
+                args={**args,'document_name':metadata['doc_title']}
             docs = _resolve_bound_doc_ids(conn, skill_id=dispatch.version_meta['skill_id'],
                 user_id=run_ctx.user_id, is_admin=run_ctx.is_admin, kb_scope=run_ctx.kb_scope)
             scope = resolve_retrieval_scope(conn, AuthorizationContext(kind='skill_run', actor_user_id=run_ctx.user_id,
@@ -178,6 +188,7 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                         and (not section or paths[i][:len(section)] == section)), None)
                 if start is None:
                     raise ValueError('section_not_found')
+                anchor_unit=units[start] if anchor else None
                 # A named section starts at its first unit, including content
                 # before the searched child. Page-only navigation reads onward.
                 if section:
@@ -193,6 +204,40 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 ids, index, offset = chosen, 0, 0
                 units = selected
                 start_page = selected[0]['page_no']
+            ranges=None
+            if section_item:
+                if asdict(exact)!=section_item['identity']['exact']:
+                    raise ValueError('document_section_scope_mismatch')
+                check_identity(conn,section_item,exact)
+                if state:
+                    ranges=state['ranges']
+                else:
+                    primary=section_item['primary']
+                    supplemental=section_item['supplemental']
+                    requested=anchor_unit['kb_chunk_id'] if args.get('source_chunk_id') and anchor_unit else None
+                    primary_ids={p['chunk_id'] for p in primary}
+                    supplemental_ids={p['chunk_id'] for p in supplemental}
+                    if requested and requested not in primary_ids|supplemental_ids:
+                        policy=section_item['supplement_policy']
+                        if requested not in supplemental_admitted and len(supplemental_admitted)>=policy['max_chunks']:
+                            raise ValueError('document_section_supplement_budget_exhausted')
+                        extra=open_canonical_children(conn,resolved_scope=scope,exact_scope=exact,chunk_ids=[requested])
+                        if len(extra)!=1: raise ValueError('document_section_supplement_unavailable')
+                        ranges=[dict(chunk_id=requested,unit_id=anchor_unit['source_unit_id'],start=0,
+                            end=min(len(extra[0]['text']),policy['max_chars_per_chunk']),page_no=anchor_unit['page_no'])]
+                        supplemental_admitted.add(requested)
+                    elif requested in supplemental_ids and (requested not in primary_ids or args.get('supplemental')):
+                        ranges=deepcopy([p for p in supplemental if p['chunk_id']==requested])
+                    elif args.get('supplemental') and not requested:
+                        if not supplemental: raise ValueError('document_section_no_boundary_context')
+                        ranges=deepcopy(supplemental)
+                    else: ranges=deepcopy(section_item.get('repair_ranges') or primary)
+                    ids=[p['chunk_id'] for p in ranges]
+                    index=0;offset=ranges[0]['start']
+                    all_units=ordered_children(conn,exact)
+                    by_id={u['kb_chunk_id']:u for u in all_units}
+                    units=[by_id[c] for c in ids]
+                    start_page=units[0]['page_no']
             remaining = max(1, min(int(args.get('max_chars', MAX_CHARS)), MAX_CHARS))
             metadata = fetch_one(conn, 'SELECT doc_title FROM kb_documents WHERE doc_id=%s', (exact.doc_id,))
             results, pending_hits = [], []
@@ -202,7 +247,8 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                     raise ValueError('section_child_unavailable')
                 hit = hits[0]
                 text = hit['text']
-                served = text[offset:offset+remaining]
+                bound_end=ranges[index]['end'] if ranges else len(text)
+                served = text[offset:min(offset+remaining,bound_end)]
                 end = offset + len(served)
                 if served:
                     item = dict(doc_title=metadata['doc_title'], page_no=hit['page_no'], content=served,
@@ -212,8 +258,9 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                     pending_hits.append({**hit, 'doc_title': metadata['doc_title'], 'text': served, 'chunk_text': served,
                                          'delivered_start':offset, 'delivered_end':end})
                     remaining -= len(served)
-                if end >= len(text):
-                    index, offset = index+1, 0
+                if end >= bound_end:
+                    index+=1
+                    offset=ranges[index]['start'] if ranges and index<len(ids) else 0
                 else:
                     offset = end
             # Failed reads above cannot register a withheld partial result.
@@ -227,7 +274,7 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
             continuation = None
             if index < len(ids):
                 continuation = uuid.uuid4().hex
-                cursors[continuation] = dict(exact=asdict(exact), ids=ids, index=index, offset=offset, units=units, start_page=start_page, section=section)
+                cursors[continuation] = dict(exact=asdict(exact), ids=ids, index=index, offset=offset, units=units, start_page=start_page, section=section,ranges=ranges)
             if token:
                 cursors.pop(token, None)
             last_page = results[-1]['page_no'] if results else start_page
@@ -242,12 +289,24 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
             # Only this cursor chain's scope is complete, never infer whole-book
             # coverage from a later-page or named-section read.
             progress['scope'] = 'section' if section else 'document_tail'
-            dispatch.kb_read_progress[exact.doc_id] = progress
+            if section_item:
+                progress.update(scope='document_object',item_key=section_item['item_key'],primary=ranges==section_item['primary'] or ranges==section_item.get('repair_ranges'))
+            dispatch.kb_read_progress[exact.doc_id + (':supplemental' if section_item and not progress['primary'] else '')] = progress
             dispatch.kb_search_audit.append(dict(status='success' if results else 'empty', tool=NAME,
                 results=[{'doc_title':r['doc_title'], 'page_no':r['page_no']} for r in results]))
             return ToolDispatchResult(dict(ok=True, results=results, total=len(results), continuation=continuation,
                 complete=complete, reading_progress=progress, delivered_chars=sum(len(r['content']) for r in results)))
         except (ValueError, TypeError, KeyError) as exc:
+            from app.services.document_section_organize import SectionIdentityError
+            if isinstance(exc,SectionIdentityError): raise
+            from app.services.document_retrieval_gateway import DocumentRetrievalGatewayError
+            if 'section_item' in locals() and section_item and isinstance(exc,DocumentRetrievalGatewayError):
+                raise SectionIdentityError(str(exc)) from exc
+            if 'section_item' in locals() and section_item and str(exc) in ('section_scope_changed','document_section_scope_mismatch','section_document_ambiguous_or_unavailable'):
+                raise SectionIdentityError(str(exc)) from exc
+            if 'section_item' in locals() and section_item and str(exc).startswith(('document_section_supplement','section_anchor_')):
+                dispatch.kb_read_progress[section_item['identity']['exact']['doc_id']+':supplemental_gap']=dict(
+                    item_key=section_item['item_key'],primary=False,complete=False,reason='boundary_pending')
             return ToolDispatchResult(dict(ok=False, error=str(exc)))
 
     return ToolBuilder(schema=schema, build_executor=lambda run_ctx, dispatch: lambda args: execute(args,run_ctx,dispatch),

@@ -37,23 +37,30 @@ class DocumentOrganizePG(unittest.TestCase):
     setUp = authoring_fixture.AuthoringGapsPG.setUp
     guide = authoring_fixture.AuthoringGapsPG.guide
 
-    def draft(self, conn):
+    def draft(self, conn, *, is_admin=True):
         fid, did = self.guide(conn, name=TITLE)
         session = authoring.create_session(conn, payload=dict(request_id=uuid.uuid4().hex,
             object_type='skill', operation='create', description=REQUIREMENT,
             brief_choices=dict(object='document', source='bound', result='file', multiple_steps=False),
-            resources=[{'file_id':fid, 'role':'reference'}]), user_id=self.user, is_admin=True, store=self.store)
+            resources=[{'file_id':fid, 'role':'reference'}]), user_id=self.user, is_admin=is_admin, store=self.store)
         self.assertEqual(session['brief']['platform_gaps'], [])
         generated = authoring.confirm_brief(conn, session_id=session['session_id'], payload=dict(expected_revision=0,
             expected_brief_revision=1, content_hash=session['brief']['content_hash'], turn_id=uuid.uuid4().hex),
-            user_id=self.user, is_admin=True, store=self.store, llm_client=self.model)
+            user_id=self.user, is_admin=is_admin, store=self.store, llm_client=self.model)
         self.assertEqual(generated['revision'], 1, generated.get('turn_validation'))
         applied = authoring.apply_session(conn, session_id=session['session_id'], expected_revision=1,
             apply_request_id=uuid.uuid4().hex, brief_review_hash=generated['coverage']['candidate_hash'],
-            user_id=self.user, is_admin=True, store=self.store)
+            user_id=self.user, is_admin=is_admin, store=self.store)
         self.assertEqual(applied['bound_resources'], [{'doc_id':did, 'display_name':TITLE}])
         result = applied['apply_result']
-        version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (result['skill_version_id'],)).fetchone()
+        wrapper=conn.execute('SELECT compiled_dsl_json FROM skill_versions WHERE skill_version_id=%s',(result['skill_version_id'],)).fetchone()
+        graph=json.loads(wrapper['compiled_dsl_json'])
+        child=graph['nodes'][2]['config']['body']['nodes'][0]['config']
+        version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (child['skill_version_id'],)).fetchone()
+        # This suite preserves the historical whole-document read/export path;
+        # the new section composition has its own end-to-end regression.
+        meta=json.loads(version['authoring_meta_json']);meta.pop('document_batch_intent',None)
+        version['authoring_meta_json']=json.dumps(meta)
         version['system_prompt'] = (Path(version['bundle_root_path']) / 'SKILL.md').read_text()
         self.assertIn(REQUIREMENT, version['system_prompt'])
         self.assertEqual(version['execution_protocol'], 'tool_runtime_v1')

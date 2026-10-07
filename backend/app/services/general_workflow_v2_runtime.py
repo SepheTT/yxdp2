@@ -19,6 +19,7 @@ from __future__ import annotations
 from app.llm.provider_quota import ProviderQuotaExhausted
 
 import concurrent.futures
+import json
 import logging
 import queue
 import threading
@@ -783,7 +784,8 @@ def _run_graph(
         ]
         # The fixed batch owns durable dispatch and confirms child termination
         # itself. Never abandon its coordinator in a generic node future.
-        controlled_iteration = ('review_objects' if state.ctx.user_table_definition is not None else
+        controlled_iteration = ('organize_sections' if state.ctx.document_section_definition is not None else
+                                'review_objects' if state.ctx.user_table_definition is not None else
                                 'review_prescriptions' if state.ctx.table_definition is not None else 'check_records')
         if state.batch_check_active and controlled_iteration in ready and controlled_iteration not in writes:
             writes.append(controlled_iteration)
@@ -1111,6 +1113,13 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
             resolved = resolver.resolve(output_ref, field_name="body.output_ref")
             return index, resolved.value, resolved.all_refs(), {}
 
+        if state.ctx.document_section_definition is not None and node_id == 'organize_sections':
+            from app.services.user_table_review import execute_items
+            values=execute_items(state.ctx,run_item,control_conn=state.conn,
+                definition=state.ctx.document_section_definition,iteration_id='organize_sections')
+            return NodeResult(outputs={'items':RuntimeValue(values), 'item_statuses':RuntimeValue(
+                [{'index':v['item_index'],'status':v['status']} for v in values]), 'count':RuntimeValue(len(values))},
+                trace={'item_count':len(values),'max_concurrency':3})
         if state.ctx.user_table_definition is not None and node_id == 'review_objects':
             from app.services.user_table_review import execute_items
             values=execute_items(state.ctx,run_item,control_conn=state.conn)
@@ -1256,7 +1265,8 @@ def _exclusive_batch_execution(run):
         parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (kwargs['parent_run_id'],)) if kwargs.get('run_purpose') == 'studio_eval' else None
         trial_batch = bool(loads_json((parent or {}).get('inputs_json'), {}).get('_batch_check'))
         from app.services.ppi_review_workflow import qualified_definition
-        if qualified_definition(kwargs['workflow_definition']):
+        from app.services.document_section_organize import qualified_definition as document_definition
+        if qualified_definition(kwargs['workflow_definition']) or document_definition(kwargs['workflow_definition']):
             with executor_lock(conn, kwargs['parent_run_id']) as acquired:
                 if not acquired:
                     raise WorkflowV2RunError('workflow_table_executor_busy', '该批次已有执行者')
@@ -1336,6 +1346,8 @@ def execute_general_workflow_v2(
     table_active = qualified_definition(definition)
     from app.services.user_table_review import qualified_definition as user_table_definition
     user_table_active = user_table_definition(definition)
+    from app.services.document_section_organize import qualified_definition as document_definition
+    document_active = document_definition(definition)
     batch_marker = None
     run_seconds = MAX_RUN_SECONDS
     parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (parent_run_id,)) if run_purpose == 'studio_eval' else None
@@ -1365,7 +1377,7 @@ def execute_general_workflow_v2(
         is_admin=is_admin,
     )
 
-    if (table_active or user_table_active) and scope_plan.test_scope != 'full_workflow':
+    if (table_active or user_table_active or document_active) and scope_plan.test_scope != 'full_workflow':
         raise WorkflowV2Error('workflow_table_full_scope_required', '固定处方流程必须完整运行')
     registry = WorkflowReceiptRegistry(
         request_id=f"workflow_v2:{parent_run_id}",
@@ -1391,6 +1403,7 @@ def execute_general_workflow_v2(
         runtime_options=options,
         external_write_test_mode=resolve_external_write_test_mode(options, run_purpose=run_purpose),
         conn_factory=lambda: bounded_run_connection(conn_factory or _default_conn_factory),
+        document_section_definition=definition if document_active else None,
         table_definition=definition if table_active else None,
         user_table_definition=definition if user_table_active else None,
         deadline=time.monotonic() + run_seconds,
@@ -1402,13 +1415,13 @@ def execute_general_workflow_v2(
         progress_callback=progress_callback,
         manifest=manifest,
         hashes=hashes,
-        batch_check_active=bool(batch_marker) or table_active or user_table_active,
+        batch_check_active=bool(batch_marker) or table_active or user_table_active or document_active,
     )
     ctx.cancel_check = _make_cancel_check(state)
     ctx.cancel_probe = _make_cancel_probe(state)
     ctx.budget_check = _make_budget_check(state)
     ctx.run_iteration_body = _make_iteration_runner(state)
-    if table_active or user_table_active:
+    if table_active or user_table_active or document_active:
         ctx.table_journal_drain = lambda: _drain_journal(state)
     # One immutable chat target for the whole run: the snapshot recorded in the
     # proof is the target every ``llm`` node actually calls.
@@ -1558,6 +1571,13 @@ def execute_general_workflow_v2(
         result['trace'] = {'evidence_floor': floor}
         result['evidence_floor_active'] = True
         result['output_object']['evidence_floor'] = floor
+    if document_active:
+        table=result['output_object']['table']
+        from app.services.common_result_exit_service import inherit_floors
+        inherit_floors(result,[table['evidence_floor']])
+        result['trace']['evidence_floor']['needs_manual'] |= table['evidence_floor']['needs_manual']
+        result['output_object']=table
+        result['output']=json.dumps(table,ensure_ascii=False)
     if table_active or user_table_active:
         result["table_review_active"] = True
         reports = result["output_object"]["reports"]

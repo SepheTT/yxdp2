@@ -1026,6 +1026,11 @@ class DbDependencyResolver:
             """,
             (skill_id, skill_version_id) if skill_version_id else (skill_id,),
         )
+        linked=False
+        if not row and skill_version_id and self.skill_id:
+            from app.services.document_section_organize import linked_child
+            row=linked_child(self.conn,parent_skill_id=self.skill_id,skill_id=skill_id,version_id=skill_version_id,user_id=self.user_id,is_admin=self.is_admin)
+            linked=bool(row)
         if not row:
             raise DependencyUnavailable("workflow_skill_unavailable", f"skill {skill_id} has no published version")
         runtime_mode = str(row.get("runtime_mode") or "default")
@@ -1053,6 +1058,9 @@ class DbDependencyResolver:
             raise DependencyUnavailable("workflow_skill_unavailable", "skill is not accessible")
         from app.services.patient_record_publish_service import has_encounter_input, version_fingerprint
         content = {}
+        from app.services.document_section_organize import section_version
+        if section_version(row):
+            content=dict(content_hash=version_fingerprint(row),document_section_child=True,published_at_freeze=bool(row.get('is_published')))
         if has_encounter_input(row):
             from app.services.encounter_skill_run_launch import eligible_child
             try:
@@ -1479,6 +1487,10 @@ def validate_general_workflow_v2_definition(
 
     from app.services.ppi_review_workflow import qualified_definition
     from app.services.user_table_review import qualified_definition as user_table_definition
+    from app.services.document_section_organize import qualified_definition as document_definition
+    if any(n.get('type') in ('document_prepare','document_merge') for n in node_map.values()) and not document_definition(workflow):
+        validator.fail(CODE_DEFINITION_INVALID, '文档对象操作仅用于冻结的逐段整理组合')
+    validator.document_profile = document_definition(workflow)
     validator.table_profile = qualified_definition(workflow) or user_table_definition(workflow)
     if (any(n.get('type') in ('table_prepare', 'table_review_result') for n in node_map.values())
             or any(c.get('type') in ('table_prepare', 'table_review_result') for n in node_map.values()
@@ -1885,6 +1897,8 @@ def _v_skill(validator, node, spec, config, scope) -> dict[str, OutputField]:
         except DependencyUnavailable as exc:
             validator.fail(CODE_DEPENDENCY_UNRESOLVED, f"{exc.code}: {exc.message}", node_id=node_id, field="skill_id")
         else:
+            if resolved.get('document_section_child') and not getattr(validator,'document_profile',False):
+                validator.fail('workflow_skill_input_invalid','单段整理能力须由分段整理入口调用',node_id=node_id,field='skill_id')
             declared, required, child_types = _child_schema_fields(resolved.get("input_schema"))
             if getattr(validator, 'table_profile', False) and node_id == 'judge' and resolved.get('external_write_capable'):
                 validator.fail('workflow_skill_unavailable', '表格审核者不能写入外部系统', node_id=node_id, field='skill_id')
@@ -1911,7 +1925,7 @@ def _v_skill(validator, node, spec, config, scope) -> dict[str, OutputField]:
                 key: resolved[key]
                 for key in (
                     "skill_id", "skill_version_id", "version_label",
-                    "runtime_mode", "external_write_capable", "content_hash", "published_at_freeze",
+                    "runtime_mode", "external_write_capable", "content_hash", "published_at_freeze", "document_section_child",
                 )
                 if key in resolved
             }
@@ -2325,7 +2339,18 @@ def _v_table_review_result(validator, node, spec, config, scope):
     return _static_outputs(spec)
 
 
+def _v_document_prepare(validator, node, spec, config, scope):
+    return _static_outputs(spec)
+
+
+def _v_document_merge(validator, node, spec, config, scope):
+    actual=validator.value_ref_type(config.get('items_ref'),scope=scope,owner_node_id=node['id'],field='items_ref')
+    validator.expect_type(actual,'list<object>',node_id=node['id'],field='items_ref')
+    return _static_outputs(spec)
+
+
 _NODE_VALIDATORS = {
+    'document_prepare': _v_document_prepare, 'document_merge': _v_document_merge,
     "table_prepare": _v_table_prepare, "table_review_result": _v_table_review_result,
     "start_input": _v_start_input,
     "document_extract": _v_document_extract,
@@ -3093,7 +3118,13 @@ def _assert_frozen_manifest_still_runnable(
         child_version_id = str((entry or {}).get("skill_version_id") or "")
         if config.get('skill_version_id') is not None and config['skill_version_id'] != child_version_id:
             raise _identity_error(f"step {node_id} has a different exact version pin")
-        if entry.get('content_hash'):
+        if entry.get('document_section_child'):
+            from app.services.patient_record_publish_service import version_fingerprint
+            from app.services.document_section_organize import linked_child
+            live=fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',(entry['skill_id'],child_version_id))
+            if not live or not live['is_published'] or version_fingerprint(live)!=entry['content_hash']:
+                raise WorkflowV2Error('workflow_skill_version_drift','frozen section skill changed or is unpublished')
+        elif entry.get('content_hash'):
             from app.services.encounter_skill_run_launch import eligible_child
             from app.services.patient_record_publish_service import version_fingerprint
             try:

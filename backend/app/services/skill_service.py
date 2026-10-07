@@ -2154,7 +2154,7 @@ def create_skill_version(
         {**payload, 'runtime_mode': runtime_mode, 'execution_protocol': execution_protocol,
          'tool_runtime_tools': tools, 'skill_config': skill_config},
         privileged=caller_is_admin if catalog_privileged is None else catalog_privileged,
-        user_id=caller_user_id or payload.get('updated_by'))
+        user_id=caller_user_id or payload.get('updated_by'),parent_skill_id=skill_id)
     compiled_dsl = {}
     workflow_validation_result: str | None = None
     # V1 emits plain strings; V2 emits structured {code, message, node_id, field}.
@@ -3325,7 +3325,7 @@ def _publish_reference_skill_ids(conn, skill_row, version):
         return own
     frozen = (graph.get('frozen_dependencies') or {}).get('skills') or {}
     refs = []
-    passive = {'start_input', 'output', 'iteration', 'template_transform', 'table_prepare', 'table_review_result'}
+    passive = {'start_input', 'output', 'iteration', 'template_transform', 'table_prepare', 'table_review_result', 'document_prepare', 'document_merge'}
     def scan(nodes):
         for node in nodes:
             kind, config = node.get('type'), node.get('config') or {}
@@ -3435,6 +3435,8 @@ def publish_version(
         raise ValueError("version not found")
 
     if version.get("runtime_mode") == "workflow":
+        from app.services.document_section_organize import assert_published_child
+        assert_published_child(conn,loads_json(version.get('compiled_dsl_json'),{}))
         from app.services.batch_check_service import fixed_batch_child
         definition = loads_json(version.get("compiled_dsl_json"), {})
         if isinstance(definition, dict) and fixed_batch_child(conn, definition) is not None and not actor_is_admin:

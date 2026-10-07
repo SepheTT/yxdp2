@@ -113,7 +113,7 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
         'material_blocks/compute.py', 'material_blocks/run_budget.py', 'material_blocks/contracts.py',
         'general_workflow_v2_registry.py', 'general_workflow_v2_executors.py', 'general_workflow_v2_service.py',
         'general_workflow_v2_runtime.py', 'agent_controlled_excerpt_contract_service.py',
-        'user_table_review.py', 'table_prescription_material.py', 'table_review_result_contract.py', 'table_supply_days.py',
+        'document_section_organize.py', 'user_table_review.py', 'table_prescription_material.py', 'table_review_result_contract.py', 'table_supply_days.py',
     ]
     import hashlib
     dependencies = {name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest() for name in dependency_paths}
@@ -330,12 +330,18 @@ def catalog_requires_resources(candidate):
         for n in workflow.get('nodes', []) if isinstance(n, dict)))
 
 
-def assert_new_catalog_declarations(conn, payload, *, user_id=None, privileged=False):
+def assert_new_catalog_declarations(conn, payload, *, user_id=None, privileged=False, parent_skill_id=None):
     """Write-side gate only. Never called when loading or running old versions."""
     dynamic = catalog_requires_resources(payload)
     catalog = build_runtime_capability_catalog(conn, user_id=user_id,
         role='admin' if privileged else 'member', include_resources=dynamic)
     errors = validate_catalog_selection(payload, catalog)
+    from app.services.document_section_organize import qualified_definition, linked_child
+    graph=payload.get('workflow_definition') or {}
+    if parent_skill_id and qualified_definition(graph):
+        child=graph['nodes'][2]['config']['body']['nodes'][0]['config']
+        if linked_child(conn,parent_skill_id=parent_skill_id,skill_id=child['skill_id'],version_id=child['skill_version_id'],user_id=user_id,is_admin=privileged):
+            errors=[e for e in errors if e!='workflow_skill_unavailable:'+child['skill_id']]
     if errors:
         raise ValueError('; '.join(errors))
     return catalog
