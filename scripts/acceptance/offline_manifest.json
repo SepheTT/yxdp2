@@ -95,6 +95,7 @@
   ],
   "病历逐项合同与唯一依据出口": [
     "tests.unit.test_check_items_contract",
-    "tests.unit.test_check_items_streamed_run"
+    "tests.unit.test_check_items_streamed_run",
+    "tests.unit.test_items_gate_submit_finalize"
   ]
 }

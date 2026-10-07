@@ -4136,6 +4136,7 @@ def run_tool_runtime_agent(
                     cancelled=lambda: _general_run_cancel_requested(host_conn, run_id))
                 if items_contract is not None:
                     table_rows.bind_items(record_input,version_meta.get('skill_version_id'))
+                    table_rows.bind_budget(loop_budget, trace_steps)
                     trace_steps.append(dict(step='check_items_snapshot',snapshot=table_rows.item_snapshot))
                     record_input.prefetch_messages.append(dict(role='user',content=json.dumps(dict(
                         coverage_snapshot=table_rows.item_snapshot,notice='object_id使用冻结object_ids，导航不是原文。'),ensure_ascii=False)))
@@ -5181,6 +5182,7 @@ def run_tool_runtime_agent(
                 capability_discovery_diverted_this_round = False
 
                 parsed_tool_args = (response.get("parsed_tool_args") or [])[:len(tool_calls)]
+                round_reads = 0
 
                 for tool_call, tool_args in zip(tool_calls, parsed_tool_args):
                     if _general_run_cancel_requested(host_conn, run_id):
@@ -5231,6 +5233,11 @@ def run_tool_runtime_agent(
                     try:
                         with loop_budget.activate():
                             read_block = table_rows.before_read(tool_name, tool_args) if table_rows is not None else None
+                            if table_rows is not None and table_rows.is_read(tool_name):
+                                round_reads += 1
+                                if round_reads > 4:
+                                    read_block = dict(ok=False, error='read_batch_limit',
+                                        notice='本轮读取最多执行4次；请先提交已有结论，再分批读取。')
                             dispatch_result = (ToolDispatchResult(read_block) if read_block else
                                                record_input.dispatch(tool_name, tool_args) if record_input is not None
                                                else runtime_tool_set.dispatch(tool_name, tool_args))
@@ -5543,11 +5550,26 @@ def run_tool_runtime_agent(
                     budget_stop_reason = "max_rounds"
 
             if budget_stop_reason and (not patient_report_bound or record_skill_loop):
+                def submit_closing_rows(args):
+                    if _general_run_cancel_requested(host_conn, run_id):
+                        raise HTTPException(409, 'PATIENT_RECORD_RUN_CANCELLED')
+                    table_rows.registry = dispatch_ctx.knowledge_receipt_registry
+                    payload = runtime_tool_set.dispatch('append_table_rows', args).payload
+                    table_rows.returned('append_table_rows', payload)
+                    trace_steps.append(dict(tool='append_table_rows', phase='submit_only_finalize',
+                        result_preview=json.dumps(payload, ensure_ascii=False)))
+                    return payload
+
+                if table_rows is not None:
+                    table_rows.submission_closing = True
                 closing = loop_budget.finalize(
                     messages, call_model=_call_llm_with_tools,
                     kwargs={**llm_kwargs, "source_context": llm_source_context},
                     reason=budget_stop_reason,
                     preserve_partial_output=table_rows is not None,
+                    submission_tools=([s for s in tool_schemas if s['function']['name'] == 'append_table_rows']
+                                      if table_rows is not None else None),
+                    submit_tool=submit_closing_rows if table_rows is not None else None,
                 )
                 output_text = closing.get('partial_output', closing["output"])
                 if table_rows is not None:
