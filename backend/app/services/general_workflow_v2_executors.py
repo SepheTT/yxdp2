@@ -1428,14 +1428,17 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         by_ref = {entry["source_ref"]: entry for entry in catalog}
         sources = [dict(source, excerpt=by_ref[source["source_ref"]]["excerpt"]) for source in sources
                    if source["source_ref"] in by_ref]
-        if mode == "object":
-            _assert_object_matches_schema(obj, output_spec.get("json_schema"))
-            obj, floor = audit_structured_floor(obj, version=getattr(ctx, 'evidence_version', None),
-                records=records, sources=sources, run_id=ctx.parent_run_id, rejected_claims=rejected_claims)
+        from app.services.common_result_exit_service import submit_result
+        if mode == 'object':
+            _assert_object_matches_schema(obj, output_spec.get('json_schema'))
+        submitted = submit_result({'output': text if mode == 'text' else json.dumps(obj, ensure_ascii=False)},
+            version=ctx.evidence_version, original_input=records, sources=sources,
+            run_id=ctx.parent_run_id, rejected_claims=rejected_claims)
+        floor = submitted.get('trace', {}).get('evidence_floor')
+        if mode == 'object':
+            obj = json.loads(submitted['output'])
         else:
-            floor = audit_evidence_floor(text, version=getattr(ctx, 'evidence_version', None),
-                records=records, sources=sources, run_id=ctx.parent_run_id, rejected_claims=rejected_claims)
-            text = floor.pop('output')
+            text = submitted['output']
     if mode == "object":
         if ctx.table_item is None and floor is None:
             _assert_object_matches_schema(obj, output_spec.get("json_schema"))
@@ -2056,6 +2059,10 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         finally:
             watchdog.stop()
 
+        returned_trace = child.get('trace') or {}
+        returned_trace = returned_trace.get('agent_trace', returned_trace)
+        if returned_trace.get('result_submission') and child.get('run_id') != child_run_id:
+            raise NodeFailure('workflow_skill_source_invalid', '子运行对象身份无法验证')
         child_run_id = str(child.get("run_id") or child_run_id)
         # Checked before the terminal status: a child that left a write it could
         # not confirm must never be reported as a plain failure or a plain
@@ -2084,69 +2091,69 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                       'source_ref_count': len(audit['source_refs'])})
 
         if encounter_child:
+            from app.services.common_result_exit_service import adopt_child_result
+            try:
+                if returned_trace.get('result_submission'):
+                    child = adopt_child_result(child, run_id=child_run_id,
+                        version_id=str(frozen['skill_version_id']), parent_version=ctx.evidence_version)
+            except ValueError as exc:
+                raise NodeFailure('workflow_skill_source_invalid', '子运行提交结果无法验证') from exc
             # Medical sources stay in the bound child's canonical report. The
             # parent receives only an index and cannot reuse those receipts.
             return NodeResult(outputs={
                 'text': RuntimeValue(value=None),
                 'object': RuntimeValue(value={'child_run_id': child_run_id, 'status': 'success'}),
                 'artifacts': RuntimeValue(value=[]), 'source_refs': RuntimeValue(value=[]),
-            }, trace={'child_run_id': child_run_id, 'terminal_status': 'success', 'source_ref_count': 0})
+            }, trace={'child_run_id': child_run_id, 'terminal_status': 'success', 'source_ref_count': 0,
+                      **({'evidence_floor': child['trace']['evidence_floor']} if returned_trace.get('result_submission') else {})})
 
         from app.services.general_workflow_runtime import _remint_child_grounding
 
-        try:
-            reminted = _remint_child_grounding(
-                conn,
-                parent_skill_id=ctx.parent_skill_id,
-                parent_run_id=ctx.parent_run_id,
-                child_run_id=child_run_id,
-                frozen=frozen,
-                user_id=ctx.user_id,
-                is_admin=ctx.is_admin,
-                registry=ctx.registry,
-            )
-        except ValueError as exc:
-            raise NodeFailure("workflow_skill_source_invalid", "子运行的知识来源无法验证") from exc
+        prior_trace = child.get('trace') or {}
+        prior_trace = prior_trace.get('agent_trace', prior_trace)
+        if prior_trace.get('result_submission'):
+            # Sources remain child-owned. Parent bindings cannot change a saved
+            # child decision, and may never enlarge its delivered excerpt.
+            row = fetch_one(conn, 'SELECT skill_id,skill_version_id,parent_run_id FROM general_runs WHERE run_id=%s', (child_run_id,))
+            if (not row or row.get('parent_run_id') != ctx.parent_run_id
+                    or row.get('skill_id') != frozen['skill_id']
+                    or row.get('skill_version_id') != frozen['skill_version_id']):
+                raise NodeFailure('workflow_skill_source_invalid', '子运行身份无法验证')
+            reminted = []
+        else:
+            try:
+                reminted = _remint_child_grounding(
+                    conn,
+                    parent_skill_id=ctx.parent_skill_id,
+                    parent_run_id=ctx.parent_run_id,
+                    child_run_id=child_run_id,
+                    frozen=frozen,
+                    user_id=ctx.user_id,
+                    is_admin=ctx.is_admin,
+                    registry=ctx.registry,
+                )
+            except ValueError as exc:
+                raise NodeFailure("workflow_skill_source_invalid", "子运行的知识来源无法验证") from exc
 
     refs = frozenset(reminted)
-    from app.services.evidence_floor_service import apply_evidence_floor, persisted_deliveries
-    original_child = dict(child)
-    from app.services.evidence_floor_service import original_records
-    parent_records = original_records(ctx.workflow_inputs or ctx.input_text)
-    prior_trace = original_child.get('trace') or {}
-    prior_floor = prior_trace.get('agent_trace', prior_trace).get('evidence_floor') or {}
-    # Replay only the host's persisted, already matched original-object basis.
-    # Uploaded originals read inside a child need not be repeated in parent text.
-    if prior_floor.get('schema_version') == 'evidence_floor/v1':
-        for finding in prior_floor.get('findings', []):
-            for basis in finding.get('basis', []):
-                if basis.get('kind') == 'record':
-                    parent_records['rows'].append({'row': basis['row'],
-                        'fields': {basis['column_name']: basis['value']}})
-    child = apply_evidence_floor(deepcopy(child), version=getattr(ctx, 'evidence_version', None),
-        original_input=parent_records, sources=persisted_deliveries(original_child),
-        run_id=child_run_id)
-    if prior_floor.get('needs_manual'):
-        # A wrapper must never promote a child finding already requiring review.
-        audit = child.setdefault('trace', {}).setdefault('evidence_floor', {
-            'schema_version':'evidence_floor/v1', 'findings':[], 'needs_manual':False})
-        audit['findings'].extend([deepcopy(f) for f in prior_floor['findings'] if f.get('gap_reasons')])
-        audit['needs_manual'] = True
-        child['evidence_floor_active'] = True
-    artifacts = [item for item in (child.get("artifacts") or []) if isinstance(item, dict)]
-    output_object = child.get("output_object") if isinstance(child.get("output_object"), dict) else None
-    # A child may return a separate structured object rather than JSON prose.
-    if output_object and output_object.get("schema_version") != "evidence_floor/v1":
-        from app.services.evidence_floor_service import audit_structured_floor, original_records
-        output_object, object_floor = audit_structured_floor(output_object, version=getattr(ctx, 'evidence_version', None),
-            records=parent_records,
-            sources=persisted_deliveries(original_child), run_id=child_run_id)
-        if object_floor['findings']:
-            existing = child.setdefault('trace', {}).setdefault('evidence_floor', object_floor)
-            if existing is not object_floor:
-                existing['findings'].extend(object_floor['findings'])
-                existing['needs_manual'] = existing['needs_manual'] or object_floor['needs_manual']
-            child['evidence_floor_active'] = True
+    from app.services.common_result_exit_service import adopt_child_result, submit_result
+    from app.services.evidence_floor_service import persisted_deliveries
+    prior_trace = child.get('trace') or {}
+    prior_trace = prior_trace.get('agent_trace', prior_trace)
+    try:
+        if 'evidence_floor' in prior_trace:
+            child = adopt_child_result(child, run_id=child_run_id,
+                version_id=str(frozen['skill_version_id']), parent_version=ctx.evidence_version)
+        else:
+            # Compatibility for historical executors without a floor. This is
+            # the common submission boundary, never a wrapper quote validator.
+            child = submit_result(child, version=ctx.evidence_version,
+                original_input=ctx.workflow_inputs or ctx.input_text,
+                sources=persisted_deliveries(child), run_id=child_run_id)
+    except ValueError as exc:
+        raise NodeFailure('workflow_skill_source_invalid', '子运行提交结果无法验证') from exc
+    artifacts = [item for item in (child.get('artifacts') or []) if isinstance(item, dict)]
+    output_object = child.get('output_object') if isinstance(child.get('output_object'), dict) else None
     return NodeResult(
         outputs={
             "text": RuntimeValue(value=child.get("output"), refs=refs),

@@ -3751,7 +3751,7 @@ def run_tool_runtime_agent(
                 yibao_runtime_active=yibao_runtime_active,
                 host_conn=host_conn,
                 sandbox_manager=sandbox_manager,
-                transient_event_callback=None if patient_report_bound else transient_event_callback,
+                transient_event_callback=None,  # Publish conclusions only after host submission.
                 budget_shadow_enabled=budget_shadow_enabled,
                 budget_shadow_resolution=budget_shadow_resolution,
             )
@@ -5207,12 +5207,12 @@ def run_tool_runtime_agent(
                 if patient_report["status"] == "failed":
                     terminal_status = "failed"
                     terminal_error = patient_report["error"]
-            from app.services.evidence_floor_service import apply_evidence_floor
+            from app.services.common_result_exit_service import submit_result
             # Encounter reports already bind each issue to host facts/source receipts.
             # Their rendered prose deliberately omits internal receipt markers.
             floor_result = {"output": output_text, "warnings": []}
             if not patient_report_bound:
-                floor_result = apply_evidence_floor(floor_result,
+                floor_result = submit_result(floor_result,
                     version=version_meta, original_input=original_input_records,
                     registry=dispatch_ctx.knowledge_receipt_registry, run_id=run_id)
             output_text = floor_result["output"]
@@ -5783,17 +5783,6 @@ def run_tool_runtime_agent(
         terminal_status = "failed"
         terminal_error = "tool_loop_empty_output"
         output_text = "本轮未生成有效答复，需人工复核或重试。"
-    if terminal_status == "success":
-        emit(
-            "completed",
-            "done",
-            "completed",
-            payload={
-                "artifacts": len(artifacts),
-                "display_title": "运行完成",
-                "display_summary": f"生成 {len(artifacts)} 个结果文件" if artifacts else "未生成结果文件",
-            },
-        )
     total_duration_ms = int((time.monotonic() - total_start) * 1000)
     result: dict[str, Any] = {
         "status": terminal_status,
@@ -5871,4 +5860,18 @@ def run_tool_runtime_agent(
         result["evidence_floor_active"] = True
         if not result.get("output_object"):
             result["output_object"] = floor_result["output_object"]
+    from app.services.common_result_exit_service import submit_result
+    result = submit_result(result, version=version_meta, original_input=original_input_records,
+        registry=dispatch_ctx.knowledge_receipt_registry, run_id=run_id)
+    if result["status"] == "success":
+        emit(
+            "completed",
+            "done",
+            "completed",
+            payload={
+                "artifacts": len(artifacts),
+                "display_title": "运行完成",
+                "display_summary": f"生成 {len(artifacts)} 个结果文件" if artifacts else "未生成结果文件",
+            },
+        )
     return result

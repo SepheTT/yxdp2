@@ -2007,7 +2007,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     )
                     status_row = fetch_one(
                         child_conn,
-                        """SELECT status, error_text, trace_json
+                        """SELECT status, error_text, trace_json, skill_version_id
                            FROM general_runs WHERE run_id = %s""",
                         (child_run_id,),
                     ) or {}
@@ -2020,6 +2020,13 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     verify_artifact_delivery,
                 )
 
+                child_trace = result.get('trace') or {}
+                if child_trace.get('agent_trace', child_trace).get('result_submission'):
+                    from app.services.common_result_exit_service import adopt_child_result
+                    if status_row.get('skill_version_id') != version.get('skill_version_id'):
+                        raise ValueError('child_result_version_invalid')
+                    result = adopt_child_result(result, run_id=child_run_id,
+                        version_id=str(version.get('skill_version_id') or ''))
                 child_ok = child_status == "success"
                 if child_ok:
                     response = build_skill_tool_result(row["skill_name"], result)

@@ -420,7 +420,7 @@ class ExecuteDefaultProjectionTests(unittest.TestCase):
         result, _ = self._run("未找到依据。", registry, mint=False)
         self.assertEqual(result["knowledge_grounding"]["status"], "unavailable")
 
-    def test_run_that_never_touched_knowledge_keeps_todays_result_shape(self):
+    def test_run_without_knowledge_keeps_no_grounding_but_has_host_submission(self):
         from app.services.general_task_service import _execute_default
 
         registry = _registry()
@@ -432,7 +432,9 @@ class ExecuteDefaultProjectionTests(unittest.TestCase):
                 receipt_registry=registry,
             )
         self.assertNotIn("knowledge_grounding", result)
-        self.assertNotIn("trace", result)
+        from app.services.common_result_exit_service import verify_submission
+        self.assertTrue(verify_submission(result, run_id=registry.run_id))
+        self.assertNotIn('knowledge_grounding_audit', result['trace'])
 
     def test_markers_are_stripped_even_when_no_registry_exists(self):
         from app.services.general_task_service import _execute_default

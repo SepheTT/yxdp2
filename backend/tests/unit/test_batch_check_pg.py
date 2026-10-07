@@ -126,7 +126,11 @@ class BatchLaunchPG(unittest.TestCase):
             after = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (rid,)).fetchone()
             self.assertEqual(after['inputs_json'], before['inputs_json'])
             self.assertEqual(after['skill_version_snapshot_json'], before['skill_version_snapshot_json'])
-            self.assertEqual(json.loads(after['output_object_json']), report)
+            saved = json.loads(after['output_object_json'])
+            self.assertEqual(saved, actual['output_object'])
+            self.assertEqual(saved['evidence_floor']['schema_version'], 'evidence_floor/v1')
+            self.assertEqual(saved['evidence_floor']['findings'], [])
+            self.assertEqual({k: v for k, v in saved.items() if k != 'evidence_floor'}, report)
         with self.connection() as conn:
             self.assertEqual(conn.execute('SELECT status FROM general_runs WHERE run_id=%s', (rid,)).fetchone()['status'], 'success')
 

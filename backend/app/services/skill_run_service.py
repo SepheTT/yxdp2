@@ -1135,6 +1135,8 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
     """The executing thread owns persistence even when the HTTP waiter leaves."""
     try:
         result = execute_fn()
+        from app.services.common_result_exit_service import submit_result
+        result = submit_result(result, version=version, run_id=run_id)
         # Cancellation has no final answer to validate against a success contract.
         if result.get("status") != "cancelled":
             _assert_authoring_result_contract(version, result)
@@ -1175,9 +1177,15 @@ def _update_run_success(
         from app.services.material_blocks.transaction import bounded_lock_wait
         with (nullcontext(conn) if conn is not None else bounded_run_connection(get_conn)) as conn, bounded_lock_wait(conn):
             now = utc_now_iso()
-            row = fetch_one(conn, "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s FOR UPDATE", (run_id,))
+            row = fetch_one(conn, "SELECT status, cancel_requested_at, skill_version_snapshot_json, inputs_json FROM general_runs WHERE run_id = %s FOR UPDATE", (run_id,))
             if not row or row["status"] != "running":
                 return
+            from app.services.common_result_exit_service import submit_result
+            if isinstance(result, dict) and not (result.get('trace') or {}).get('result_submission'):
+                result = submit_result(result,
+                    version=loads_json(row.get('skill_version_snapshot_json'), {}) or {},
+                    original_input=(loads_json(row.get('inputs_json'), {}) or {}).get('input_text'),
+                    run_id=run_id)
             from app.services.general_task_service import _runtime_result_terminal_status
             from app.services.general_run_event_service import append_general_run_event
 

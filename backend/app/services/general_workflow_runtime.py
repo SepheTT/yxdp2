@@ -324,6 +324,7 @@ def execute_general_workflow(
     run_purpose: str,
     workflow_inputs: dict[str, Any] | None = None,
     progress_callback: Any | None = None,
+    evidence_version: dict | None = None,
 ) -> dict[str, Any]:
     from app.services.general_workflow_service import (
         GENERAL_WORKFLOW_FORMAT,
@@ -368,6 +369,7 @@ def execute_general_workflow(
     current = start_ids[0]
     selected_output_refs: set[str] = set()
     active_control_refs: set[str] = set()
+    result_floors = []
 
     while current:
         if time.monotonic() > deadline:
@@ -459,7 +461,11 @@ def execute_general_workflow(
                 )
             except Exception as exc:
                 _raise_node_failure(exc, trace=trace, node_id=current, node_type=node_type, started=started)
-            node_values[current] = NodeValue({"text": output}, lineage, controls | active_control_refs)
+            from app.services.common_result_exit_service import submit_result
+            submitted = submit_result({'output': output}, registry=registry, refs=lineage,
+                version=evidence_version, original_input=workflow_inputs or input_text, run_id=parent_run_id)
+            result_floors.append(submitted['trace']['evidence_floor'])
+            node_values[current] = NodeValue({"text": submitted['output']}, lineage, controls | active_control_refs)
             next_edge = outgoing[current][0]
         elif node_type == "skill":
             mapping: dict[str, Any] = {}
@@ -519,16 +525,30 @@ def execute_general_workflow(
                     },
                 )
                 child_run_id = str(child.get("run_id") or "")
-                lineage.update(_remint_child_grounding(
-                    conn,
-                    parent_skill_id=parent_skill_id,
-                    parent_run_id=parent_run_id,
-                    child_run_id=child_run_id,
-                    frozen=frozen,
-                    user_id=user_id,
-                    is_admin=is_admin,
-                    registry=registry,
-                ))
+                child_trace = child.get('trace') or {}
+                child_trace = child_trace.get('agent_trace', child_trace) if isinstance(child_trace, dict) else {}
+                if child_trace.get('result_submission'):
+                    from app.services.common_result_exit_service import adopt_child_result
+                    saved = fetch_one(conn, 'SELECT skill_id,skill_version_id,parent_run_id FROM general_runs WHERE run_id=%s', (child_run_id,))
+                    if (not saved or saved.get('parent_run_id') != parent_run_id
+                            or saved.get('skill_id') != frozen['skill_id']
+                            or saved.get('skill_version_id') != frozen['skill_version_id']):
+                        raise ValueError('workflow_child_grounding_mismatch')
+                    child = adopt_child_result(child, run_id=child_run_id,
+                        version_id=str(frozen['skill_version_id']), parent_version=evidence_version)
+                    result_floors.append(child['trace']['evidence_floor'])
+                else:
+                    lineage.update(_remint_child_grounding(
+                        conn,
+                        parent_skill_id=parent_skill_id,
+                        parent_run_id=parent_run_id,
+                        child_run_id=child_run_id,
+                        frozen=frozen,
+                        user_id=user_id,
+                        is_admin=is_admin,
+                        registry=registry,
+                    ))
+
             except Exception as exc:
                 _raise_node_failure(exc, trace=trace, node_id=current, node_type=node_type, started=started)
             node_values[current] = NodeValue(
@@ -598,7 +618,8 @@ def execute_general_workflow(
             }
             if grounding.get("sources"):
                 result["knowledge_grounding"] = grounding
-            return result
+            from app.services.common_result_exit_service import inherit_floors
+            return inherit_floors(result, result_floors)
         else:
             raise ValueError("runtime_unsupported")
 

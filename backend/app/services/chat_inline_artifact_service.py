@@ -552,6 +552,13 @@ def build_skill_tool_result(
     if warnings:
         response["warnings"] = warnings
 
+    trace = run_result.get('trace') or {}
+    floor = trace.get('agent_trace', trace).get('evidence_floor')
+    if floor is not None:
+        response['evidence_floor'] = floor
+        response['evidence_authority'] = 'child_result_submission'
+    if run_result.get('output_object') is not None:
+        response['output_object'] = run_result['output_object']
     grounded_fact_sets = run_result.get("grounded_fact_sets")
     if isinstance(grounded_fact_sets, list) and grounded_fact_sets:
         response["grounded_fact_sets"] = grounded_fact_sets
