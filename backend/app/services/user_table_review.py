@@ -281,52 +281,12 @@ def _map_child_verdict(value, fmt):
 
 
 def _child_basis(text, sources, child_run_id):
-    """Check affirmative citations against sealed child deliveries only.
-
-    Mentioning a document the child could not retrieve is a gap description,
-    not an assertion that it was returned. No KB re-read or model preview is used.
-    """
-    from app.services.tool_runtime.kb_citation_audit import (
-        _extract_citations, _returned_sources, _citation_is_verified, _canonical_title)
-    returned = _returned_sources([{'status': 'success', 'results': [
-        {'doc_title': s['document_name'], 'page_no': s['page_no']} for s in sources]}])
-    cited = []
-    lines = text.splitlines()
-    for citation in _extract_citations(text):
-        line = lines[citation['line_idx']]
-        prefix = line[:citation['start']]
-        suffix = line[citation['end']:]
-        if (re.search(r'(?:未返回|未检索到|未能获取|查不到)\s*$', prefix)
-                or '未直接用于本项判定' in suffix):
-            continue
-        cited.append(citation)
-    rejected = []
-    matched = []
-    for citation in cited:
-        if not _citation_is_verified(citation, returned):
-            rejected.append({'document_name': citation['doc_title'], 'page_no': citation['page_no'],
-                             'reason': 'child_visible_citation_rejected'})
-            continue
-        matched.extend(s for s in sources
-                       if _canonical_title(s['document_name']) == _canonical_title(citation['doc_title'])
-                       and (citation['page_no'] is None or citation['page_no'] == s['page_no']))
-    # Explicit quotes must themselves have been delivered, even for a real title.
-    quotes = re.findall(r'^\s*(?:依据原文|原文|引用原文)\s*[:：]\s*(.+)$', text, re.M)
-    selected = matched if cited else sources
-    for ref in re.findall(r'\[\[source:([^\]]+)\]\]', text):
-        if not any(s['source_ref'] == ref for s in sources):
-            rejected.append({'source_ref': ref, 'reason': 'child_source_ref_unknown'})
-    for quote in quotes:
-        quote = re.sub(r'\[\[source:[^\]]+\]\]', '', quote).strip().strip('“”「」"')
-        if quote and not any(_normalized(quote) in _normalized(s['excerpt']) for s in selected):
-            rejected.append({'reason': 'child_quote_not_delivered'})
-    basis = [dict(source_ref=s['source_ref'], quote=s['excerpt'], document_id=s['document_id'],
-                  document_name=s['document_name'], page_no=s['page_no'], child_run_id=child_run_id)
-             for s in {s['source_ref']: s for s in selected}.values()]
-    return basis, rejected
+    from app.services.table_finding_evidence import child_basis
+    return child_basis(text, sources, child_run_id)
 
 
 def extract_child_result(obj, text, child, fmt):
+    from app.services.table_finding_evidence import record_basis
     validate_result_format(fmt)
     sources = child.get('source_refs') or []
     rejected = child.get('rejected_citations') or []
@@ -351,6 +311,7 @@ def extract_child_result(obj, text, child, fmt):
     findings = []
     for section, own_verdict, label in sections:
         basis, local_rejected = _child_basis(section, sources, child['run_id'])
+        basis.extend(record_basis(obj, section))
         finding_verdict = own_verdict or verdict
         finding_gaps = list(gaps)
         if finding_verdict == '不合理' and not basis: finding_gaps.append('basis_missing')
