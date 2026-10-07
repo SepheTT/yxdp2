@@ -275,14 +275,16 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
     else:
         agent = {}
     warnings = trace.get('warnings') or []
-    if any(w in ('tool_runtime_kb_citation_unverified', 'chat_visible_citation_removed') for w in warnings):
-        rejected.append({'reason': 'child_citation_rejected'})
+    # A child-level "some citation unverified" warning is an object note, not
+    # a rejection of every finding: each finding's own citations are matched
+    # against the sealed deliveries, and fabricated ones are rejected there.
+    child_notes = [w for w in warnings if w in ('tool_runtime_kb_citation_unverified', 'chat_visible_citation_removed')]
     floor = agent.get('evidence_floor') or {}
     from app.services.evidence_floor_service import merge_evidence_versions
     ctx.user_table_child.update(evidence_version=merge_evidence_versions(ctx.evidence_version,
                                 loads_json(row.get('skill_version_snapshot_json'), {}) or {}),
                                 status=row['status'], source_refs=sources,
-                                rejected_citations=rejected, tool_calls=agent.get('tool_calls') or [],
+                                rejected_citations=rejected, child_notes=child_notes, tool_calls=agent.get('tool_calls') or [],
                                 output_text=floor.get('original_output') or row.get('output_text') or '')
     ctx.user_table_calls.extend(ctx.user_table_child['tool_calls'])
     return ctx.user_table_child
