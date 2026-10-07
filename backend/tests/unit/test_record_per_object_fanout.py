@@ -162,8 +162,8 @@ class FanoutEntriesPG(unittest.TestCase):
             tools.executors['patient_record_medication_list'] = lambda args: ToolDispatchResult(dict(ok=True,
                 **{k:c[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')},
                 items=[dict(entry_id=f'o{i}',name='合成病历',source_role='order',
-                    sources=[dict(page_no=1,unit_id='1:blocks:0',char_start=0,char_end=len('合成病历原文：用药信息待核对。'))]) for i in range(3)],
-                total=3,next_cursor=None,status='complete'))
+                    sources=[dict(page_no=1,unit_id='1:blocks:0',char_start=0,char_end=len('合成病历原文：用药信息待核对。'))]) for i in range(5 if failure == 'preclaim' else 3)],
+                total=5 if failure == 'preclaim' else 3,next_cursor=None,status='complete'))
             return tools
         def model(messages, tools, **kwargs):
             child_id = kwargs['patient_record_run_id']
@@ -217,9 +217,14 @@ class FanoutEntriesPG(unittest.TestCase):
                             skill_version_id=self.version_id)['run_id']
                     conn.execute("UPDATE general_runs SET run_purpose='studio_eval' WHERE run_id=%s",(run_id,));conn.commit()
                     row=conn.execute('SELECT input_text,options_json FROM general_runs WHERE run_id=%s',(run_id,)).fetchone()
-                    tasks.run_skill_sync(conn,skill_id=self.sid,version=self.version,input_text=row['input_text'],
-                        lifecycle_enforcement='allow_non_active',run_purpose='studio_eval',user_id=self.owner,is_admin=True,
-                        run_id_override=run_id,options_override=json.loads(row['options_json'] or '{}'))
+                    if entry == 'worker':
+                        conn.commit()
+                        tasks._run_task(run_id, {'skill_id': self.sid, 'input_text': row['input_text'],
+                            'options': json.loads(row['options_json'] or '{}')}, self.version)
+                    else:
+                        tasks.run_skill_sync(conn,skill_id=self.sid,version=self.version,input_text=row['input_text'],
+                            lifecycle_enforcement='allow_non_active',run_purpose='studio_eval',user_id=self.owner,is_admin=True,
+                            run_id_override=run_id,options_override=json.loads(row['options_json'] or '{}'))
             if resume:
                 from types import SimpleNamespace
                 from app.services.patient_record_run_context import start_run_context
@@ -253,10 +258,10 @@ class FanoutEntriesPG(unittest.TestCase):
         with self.connection() as conn:
             row=conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(run_id,)).fetchone()
             ledger=[r for r in fanout.store.items(conn,run_id) if r['profile']==fanout.PROFILE]
-        if failure=='identity':
+        if failure in ('identity', 'preclaim'):
             self.assertEqual(row['status'],'failed',row['error_text'])
             self.assertIsNone(row['output_object_json'])
-            return
+            return run_id, None
         self.assertEqual(row['status'],'success',row['error_text'])
         report=json.loads(row['output_object_json'])
         c=report['completion']
@@ -291,6 +296,106 @@ class FanoutEntriesPG(unittest.TestCase):
         return run_id,report
 
     def test_three_objects_independent_same_version_and_12_pairs(self): self.exercise()
+
+    def test_draft_trial_children_execute_without_ready_status(self):
+        with self.connection() as conn:
+            conn.execute('UPDATE skill_versions SET runtime_status=NULL WHERE skill_version_id=%s', (self.version_id,))
+            self.version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (self.version_id,)).fetchone()
+        run_id, _ = self.exercise()
+        with self.connection() as conn:
+            children = conn.execute('SELECT * FROM general_runs WHERE parent_run_id=%s', (run_id,)).fetchall()
+        self.assertEqual(len(children), 3)
+        self.assertTrue(all(c['status'] == 'success' and c['run_purpose'] == 'studio_eval'
+                            and c['skill_version_id'] == self.version_id for c in children))
+
+    def test_formal_draft_still_rejected_before_execution(self):
+        from app.services.skill_runtime_policy import resolve_runtime_policy
+        with self.connection() as conn, patch.object(tasks, '_call_llm_with_tools') as model, \
+                patch.object(tasks, 'resolve_runtime_policy', side_effect=resolve_runtime_policy):
+            with self.assertRaisesRegex(ValueError, 'no_published_version'):
+                tasks.run_skill_sync(conn, skill_id=self.sid, version=self.version, input_text='test',
+                    lifecycle_enforcement='active_published', run_purpose='production_review',
+                    user_id=self.owner, is_admin=True)
+            model.assert_not_called()
+
+    def test_parent_failure_closes_queued_children_and_pending_items(self):
+        for entry in ('stream', 'sync', 'worker'):
+            with self.subTest(entry=entry), patch.object(fanout, 'execute_child', side_effect=ValueError('synthetic_preclaim_failure')):
+                # Sync reports the persisted failure by raising; retain its run ID.
+                try:
+                    run_id, _ = self.exercise('preclaim', entry=entry)
+                except Exception as exc:
+                    if entry != 'sync' or not getattr(exc, 'run_id', None):
+                        raise
+                    run_id = exc.run_id
+            with self.connection() as conn:
+                parent = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+                children = conn.execute('SELECT * FROM general_runs WHERE parent_run_id=%s', (run_id,)).fetchall()
+                ledger = fanout.store.items(conn, run_id)
+            self.assertEqual(parent['status'], 'failed')
+            self.assertEqual(len(children), 3)
+            self.assertEqual(len(ledger), 5)
+            self.assertTrue(all(c['status'] == 'cancelled' and c['ended_at'] and c['cancel_requested_at'] for c in children))
+            self.assertTrue(all(i['status'] == 'failed' and i['error_code'] for i in ledger))
+
+    def test_formal_published_not_ready_still_rejected(self):
+        from app.services.skill_runtime_policy import resolve_runtime_policy
+        with self.connection() as conn, patch.object(tasks, '_call_llm_with_tools') as model, \
+                patch.object(tasks, 'resolve_runtime_policy', side_effect=resolve_runtime_policy):
+            conn.execute('UPDATE skill_versions SET is_published=1,runtime_status=NULL WHERE skill_version_id=%s', (self.version_id,))
+            conn.commit()
+            with self.assertRaisesRegex(ValueError, 'runtime_not_ready'):
+                tasks.run_skill_sync(conn, skill_id=self.sid, version=self.version, input_text='test',
+                    lifecycle_enforcement='active_published', run_purpose='production_review',
+                    user_id=self.owner, is_admin=True)
+            model.assert_not_called()
+
+    def test_trial_child_rechecks_current_admin_permission(self):
+        run_id, _ = self.exercise()
+        with self.connection() as conn:
+            child = fanout.store.items(conn, run_id)[0]['child_run_id']
+            conn.execute("UPDATE general_runs SET status='queued' WHERE run_id=%s", (child,))
+            conn.execute("UPDATE users SET role='member' WHERE user_id=%s", (self.owner,))
+            conn.commit()
+        with patch.object(tasks, '_call_llm_with_tools') as model:
+            with self.assertRaisesRegex(ValueError, 'trial_admin_required|BATCH_ADMIN_TRIAL_REQUIRED'):
+                fanout.execute_child(child)
+            model.assert_not_called()
+
+    def test_terminal_preview_cancel_cleans_residue_and_preserves_live_writer(self):
+        from app.api.v1.skill_test import _cancel_saved_version_preview_run
+        run_id, _ = self.exercise()
+        with self.connection() as conn:
+            ledger = fanout.store.items(conn, run_id)
+            conn.execute("UPDATE general_runs SET status='failed',error_text='original_failure' WHERE run_id=%s", (run_id,))
+            for item, status in zip(ledger[:2], ('queued', 'running')):
+                conn.execute('UPDATE general_runs SET status=%s,ended_at=NULL WHERE run_id=%s', (status, item['child_run_id']))
+                conn.execute("UPDATE workflow_v2_iteration_items SET status='running' WHERE parent_run_id=%s AND item_index=%s", (run_id, item['item_index']))
+            fanout.store.insert_table(conn, run_id, 3, {'item_key': 'pending'}, profile=fanout.PROFILE, iteration_node_id=fanout.NODE)
+            conn.commit()
+            # A child may commit after the cascade's first descendant read.
+            with patch('app.services.general_run_lifecycle_service._collect_cancel_descendant_run_ids', return_value=[run_id]):
+                reply = _cancel_saved_version_preview_run(conn, run_id, user_id=self.owner, is_admin=False)
+            self.assertEqual(reply['status'], 'failed')
+            self.assertFalse(reply['cancelled'])
+            parent = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+            self.assertEqual(parent['error_text'], 'original_failure')
+            closed = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (ledger[0]['child_run_id'],)).fetchone()
+            live = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (ledger[1]['child_run_id'],)).fetchone()
+            self.assertEqual(closed['status'], 'cancelled')
+            self.assertEqual(live['status'], 'running')
+            self.assertIsNone(live['ended_at'])
+            self.assertIsNotNone(live['cancel_requested_at'])
+            latest = fanout.store.items(conn, run_id)
+            self.assertEqual([i['status'] for i in latest], ['failed', 'running', 'success', 'failed'])
+            self.assertEqual(latest[2]['result_json'], ledger[2]['result_json'])
+            # The real worker's terminal boundary, after observing durable stop.
+            conn.execute("UPDATE general_runs SET status='cancelled',ended_at=NOW() WHERE run_id=%s", (live['run_id'],))
+            conn.commit()
+            fanout.finish_terminal_run(conn, live['run_id'])
+            self.assertEqual(fanout.store.items(conn, run_id)[1]['status'], 'failed')
+            _cancel_saved_version_preview_run(conn, run_id, user_id=self.owner, is_admin=False)
+            self.assertEqual([i['status'] for i in fanout.store.items(conn, run_id)], ['failed', 'failed', 'success', 'failed'])
     def test_non_streamed_entry_uses_same_fanout(self): self.exercise(entry='sync')
     def test_one_object_failure_isolated_and_other_objects_complete(self): self.exercise('ordinary')
     def test_normative_conclusion_without_reference_stays_manual(self): self.exercise('missing_reference')

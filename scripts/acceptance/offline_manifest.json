@@ -107,7 +107,8 @@
     "tests.unit.test_check_items_streamed_run",
     "tests.unit.test_items_gate_submit_finalize"
   ],
-  "病历逐药独立调用与父级封存": [
-    "tests.unit.test_record_per_object_fanout"
+  "病历逐药独立调用、草稿试跑与父子收尾": [
+    "tests.unit.test_record_per_object_fanout.FanoutContracts",
+    "tests.unit.test_record_per_object_fanout.FanoutEntriesPG"
   ]
 }

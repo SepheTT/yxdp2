@@ -339,6 +339,10 @@ def request_cancel_cascade(
         except Exception:
             logger.debug("failed to append cancel_requested event for run_id=%s", rid, exc_info=True)
 
+    from app.services.record_per_object_fanout import cancel_items
+    for rid in run_ids:
+        cancel_items(conn, rid, reason=reason)
+
     docker_results = force_close_labeled_sandboxes(run_ids, reason=reason) if force_close else []
     append_sandbox_force_close_events(conn, docker_results, reason=reason)
 

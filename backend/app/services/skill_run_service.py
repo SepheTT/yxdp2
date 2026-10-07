@@ -1277,6 +1277,9 @@ def _update_run_success(
                 detail=error_text or "",
                 payload={"source": "stream_execution_finished"},
             )
+            if final_status in ('failed', 'cancelled'):
+                from app.services.record_per_object_fanout import finish_terminal_run
+                finish_terminal_run(conn, run_id)
     except Exception:
         logger.exception("Failed to finalize streamed run %s", run_id)
         raise
