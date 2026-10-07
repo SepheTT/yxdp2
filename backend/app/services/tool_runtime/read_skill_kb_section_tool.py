@@ -5,6 +5,7 @@ and active projection, and only served characters mint receipts/tokens.
 """
 import json
 import uuid
+from copy import deepcopy
 from dataclasses import asdict
 
 from app.core.database import fetch_all, fetch_one
@@ -13,6 +14,13 @@ from app.services.document_retrieval_gateway import (
 )
 from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult, ToolSpec, Realm
 from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids, redact_search_skill_kb_trace_payload
+
+
+def redact_result(payload):
+    if payload.get('source_kind') == 'record':
+        from app.services.tool_runtime.patient_record_tool_catalog import redact_result as redact_record
+        return redact_record(payload)
+    return redact_search_skill_kb_trace_payload(payload)
 
 NAME = 'read_skill_kb_section'
 MAX_CHARS = 12000
@@ -47,15 +55,66 @@ def ordered_children(conn, exact):
         (exact.doc_id, exact.active_parse_run_id, exact.active_projection_id))
 
 
-def build_read_skill_kb_section_tool(conn, *, receipt_minter):
+def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None):
     cursors = {}
+    schema = deepcopy(SCHEMA)
+    if record_reader is not None:
+        schema['function']['description'] += (' 本版本也读取运行绑定病历：source_kind=record；'
+            'operation=directory按level documents/sections/pages/units导航，cursor/page_size翻页；'
+            'record_document_id选文书，page_no为物理页，unit_id选单元。目录不能引用；'
+            '病历来源只作对象事实，不能作指南依据。continuation续读时只保留source_kind与max_chars。')
+        schema['function']['parameters']['properties'].update({
+            'source_kind': {'type':'string', 'enum':['record','reference']},
+            'operation': {'type':'string', 'enum':['read','directory']},
+            'level': {'type':'string', 'enum':['documents','sections','pages','units']},
+            'document_id': {'type':'string'}, 'record_document_id': {'type':'string'},
+            'unit_id': {'type':'string'}, 'cursor': {'type':'integer','minimum':0},
+            'page_size': {'type':'integer','minimum':1,'maximum':200},
+            'representation': {'type':'string','enum':['full_text','table_text']},
+        })
 
     def execute(args, run_ctx, dispatch):
+        if record_reader is not None and args.get('source_kind') == 'record':
+            # Identity failures propagate to the encounter loop as fatal errors.
+            payload = (record_reader.directory(args) if args.get('operation') == 'directory'
+                       else record_reader.read(args))
+            return ToolDispatchResult(payload)
         try:
             docs = _resolve_bound_doc_ids(conn, skill_id=dispatch.version_meta['skill_id'],
                 user_id=run_ctx.user_id, is_admin=run_ctx.is_admin, kb_scope=run_ctx.kb_scope)
             scope = resolve_retrieval_scope(conn, AuthorizationContext(kind='skill_run', actor_user_id=run_ctx.user_id,
                 persisted_run_id=run_ctx.run_id), RequestedScope(requested_doc_ids=tuple(docs)))
+            if record_reader is not None and args.get('operation') == 'directory':
+                level = args.get('level', 'documents')
+                items = []
+                matches = [e for e in scope.canonical_scopes if not args.get('document_id') or e.doc_id == args['document_id']]
+                if args.get('document_id') and len(matches) != 1:
+                    raise ValueError('section_document_ambiguous_or_unavailable')
+                if level != 'documents' and len(matches) != 1:
+                    raise ValueError('section_directory_document_required')
+                for exact in matches:
+                    metadata = fetch_one(conn, 'SELECT doc_title FROM kb_documents WHERE doc_id=%s', (exact.doc_id,))
+                    if level == 'documents':
+                        items.append(dict(document_id=exact.doc_id, document_name=metadata['doc_title'], source_role='reference'))
+                        continue
+                    units = ordered_children(conn, exact)
+                    if level == 'sections':
+                        paths = list(dict.fromkeys(tuple(_list(u['section_path_json'])) for u in units if _list(u['section_path_json'])))
+                        items.extend(dict(section_path=list(p)) for p in paths)
+                    elif level == 'pages':
+                        items.extend(dict(page_no=p) for p in dict.fromkeys(u['page_no'] for u in units))
+                    elif level == 'units' and args.get('page_no'):
+                        items.extend(dict(page_no=u['page_no'], source_chunk_id=u['kb_chunk_id'], unit_id=u['source_unit_id'])
+                            for u in units if u['page_no'] == args['page_no'])
+                    else:
+                        raise ValueError('section_directory_level_invalid')
+                cursor, limit = int(args.get('cursor', 0)), int(args.get('page_size', 50))
+                if cursor < 0 or cursor > len(items) or not 1 <= limit <= 200:
+                    raise ValueError('section_directory_cursor_invalid')
+                selected = items[cursor:cursor+limit]
+                next_cursor = cursor+len(selected) if cursor+len(selected) < len(items) else None
+                return ToolDispatchResult(dict(ok=True, source_kind='reference', source_role='reference', items=selected,
+                    total=len(items), next_cursor=next_cursor, complete=next_cursor is None, citation_eligible=False))
             token = args.get('continuation')
             state = cursors.get(token) if token else None
             if token and state is None:
@@ -82,7 +141,8 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter):
                 matches = []
                 for e in scope.canonical_scopes:
                     metadata = fetch_one(conn, 'SELECT doc_title FROM kb_documents WHERE doc_id=%s', (e.doc_id,))
-                    if (anchor and e.doc_id == anchor['doc_id']) or (not anchor and metadata and metadata['doc_title'] == args.get('document_name')):
+                    if (anchor and e.doc_id == anchor['doc_id']) or (not anchor and metadata and
+                            ((record_reader is not None and e.doc_id == args.get('document_id')) or metadata['doc_title'] == args.get('document_name'))):
                         matches.append(e)
                 if len(matches) != 1:
                     raise ValueError('section_document_ambiguous_or_unavailable')
@@ -189,6 +249,6 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter):
         except (ValueError, TypeError, KeyError) as exc:
             return ToolDispatchResult(dict(ok=False, error=str(exc)))
 
-    return ToolBuilder(schema=SCHEMA, build_executor=lambda run_ctx, dispatch: lambda args: execute(args,run_ctx,dispatch),
-        redact_result=redact_search_skill_kb_trace_payload,
+    return ToolBuilder(schema=schema, build_executor=lambda run_ctx, dispatch: lambda args: execute(args,run_ctx,dispatch),
+        redact_result=redact_result,
         display_projection=lambda *_: dict(display_title='读取资料章节', display_summary='按原文顺序读取绑定资料，必要时续读'))

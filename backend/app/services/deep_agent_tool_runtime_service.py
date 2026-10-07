@@ -2421,9 +2421,14 @@ def _build_tool_runtime_tool_set(
     host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
     enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
     from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled, READ_TOOLS
+    from app.services.tool_runtime.bound_record_reader import enabled as bound_record_enabled, BoundRecordReader
+    record_reader = None
     if run_ctx.encounter_context and record_skill_loop_enabled(dispatch_ctx.version_meta):
         # New encounter versions have default input readers, no user mode switch.
         enabled_tools.update(READ_TOOLS | {'search_skill_kb'})
+        if bound_record_enabled(dispatch_ctx.version_meta):
+            enabled_tools.add('read_skill_kb_section')
+            record_reader = BoundRecordReader(dispatch_ctx.host_conn, run_ctx)
     # S1 has no producer of encounter_context. S2 will load the host binding.
     if run_ctx.encounter_context:
         from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, tool_specs, tool_catalog
@@ -2523,6 +2528,47 @@ def _build_tool_runtime_tool_set(
                 SEARCH_SKILL_KB_SPEC
             )
             catalog["search_skill_kb"] = builder
+    if record_reader is not None and 'search_skill_kb' not in catalog:
+        # An object remains searchable without any bound reference document.
+        # Reference searches stay closed; never fall back to the public KB.
+        from app.services.tool_runtime.search_skill_kb_tool import SEARCH_SKILL_KB_SCHEMA
+        specs.append(SEARCH_SKILL_KB_SPEC)
+        catalog['search_skill_kb'] = ToolBuilder(schema=SEARCH_SKILL_KB_SCHEMA,
+            build_executor=lambda *_: lambda _args: ToolDispatchResult(
+                dict(ok=False, error='tool_runtime_search_skill_kb_no_readable_docs')))
+    if record_reader is not None and 'search_skill_kb' in catalog:
+        # Existing name, same reference executor. Only explicit object searches
+        # forward to the encounter navigator; these never mint KB evidence.
+        from copy import deepcopy
+        search_builder = catalog['search_skill_kb']
+        search_schema = deepcopy(search_builder.schema)
+        search_schema['function']['description'] += ' source_kind=record搜索本次绑定病历，只返回导航；用read_skill_kb_section读原文。默认仍搜索绑定规范资料。'
+        search_schema['function']['parameters']['properties']['source_kind'] = {'type':'string','enum':['record','reference']}
+        search_schema['function']['parameters']['properties'].update({
+            'cursor': {'type':'integer','minimum':0}, 'page_size': {'type':'integer','minimum':1,'maximum':100}})
+        def build_bound_search(ctx, dispatch):
+            reference_executor = search_builder.build_executor(ctx, dispatch)
+            def search_bound(args):
+                args = dict(args)
+                source_kind = args.pop('source_kind', 'reference')
+                if source_kind != 'record':
+                    args.pop('cursor', None)
+                    args.pop('page_size', None)
+                    return reference_executor(args)
+                record_reader.authorize()
+                from app.services.tool_runtime.patient_record_tool_catalog import execute_general_tool
+                payload = execute_general_tool(dispatch.host_conn, ctx.run_id, 'patient_record_search',
+                    {'keywords':[args['query']], 'cursor':args.get('cursor', 0),
+                     'page_size':args.get('page_size', min(int(args.get('top_k', 10)), 100))})
+                record_reader.authorize()
+                return ToolDispatchResult({**payload, 'ok':True, 'source_kind':'record',
+                    'source_role':'object', 'citation_eligible':False})
+            return search_bound
+        catalog['search_skill_kb'] = ToolBuilder(schema=search_schema, build_executor=build_bound_search,
+            redact_args=search_builder.redact_args, redact_result=lambda payload:
+                {k:payload[k] for k in ('ok','source_kind','total','next_cursor') if k in payload}
+                if payload.get('source_kind') == 'record' else search_builder.redact_result(payload),
+            display_projection=search_builder.display_projection)
     if 'read_skill_kb_section' in enabled_tools and not _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
         from app.services.tool_runtime.read_skill_kb_section_tool import SPEC, build_read_skill_kb_section_tool
         if dispatch_ctx.host_conn is None:
@@ -2532,7 +2578,8 @@ def _build_tool_runtime_tool_set(
                 scope=SCOPE_SKILL_KB, run_id=run_ctx.run_id)
         specs.append(SPEC)
         catalog[SPEC.name] = build_read_skill_kb_section_tool(dispatch_ctx.host_conn,
-            receipt_minter=_build_generic_kb_receipt_minter(dispatch_ctx.knowledge_receipt_registry, channel=SPEC.name))
+            receipt_minter=_build_generic_kb_receipt_minter(dispatch_ctx.knowledge_receipt_registry, channel=SPEC.name),
+            record_reader=record_reader)
     if READ_CASE_CONTEXT_TOOL_NAME in enabled_tools:
         case_context_enabled = bool(
             getattr(get_settings(), "tool_runtime_case_context_enabled", False)
