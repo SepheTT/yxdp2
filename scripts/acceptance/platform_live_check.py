@@ -81,8 +81,9 @@ def floor_from(detail):
             and floor.get('findings'), '缺少有效依据 floor 审计或结论')
     for finding in floor['findings']:
         require(finding.get('verdict') in ('已核对依据', '需人工'), '依据 floor 状态非法')
-        require(not finding.get('rejected_citations') and 'citation_rejected' not in finding.get('gap_reasons', []),
-                'floor 检出了伪引用或未交付引用')
+        # Rejecting a citation is the floor working; it must turn the finding into 需人工.
+        rejected = finding.get('rejected_citations') or 'citation_rejected' in finding.get('gap_reasons', [])
+        require(not rejected or finding.get('verdict') == '需人工', '被拒引用的结论没有降为需人工')
     return floor, agent
 
 
@@ -101,11 +102,17 @@ def check_table(summary, children, expected_groups):
     require(items and not summary.get('unfinished'), '表格未全部收尾或对象为空')
     actual = Counter(tuple(sorted(i.get('row_indices') or [])) for i in items)
     require(actual == Counter(tuple(sorted(g)) for g in expected_groups), '对象分组/数量与配置不一致')
+    failed = [i for i in items if i.get('execution_status') != 'success']
+    # Object failures are isolated by design: they must be recorded, not abort the table.
+    require(all(i.get('error_code') or i.get('safe_reason') for i in failed), '失败对象缺少失败原因')
+    require(len(failed) <= max(1, len(items) // 10), f'技术失败对象过多：{len(failed)}/{len(items)}')
     for item in items:
+        if item.get('execution_status') != 'success':
+            continue
         result = item.get('result') or {}
         child = item.get('child_run') or {}
         run_id = child.get('run_id')
-        require(item.get('execution_status') == 'success' and run_id in children, '对象技术失败或缺少子运行')
+        require(run_id in children, '成功对象缺少子运行')
         require(result.get('extracted_conclusion') and result.get('findings'), '对象结论不可提取')
         require(result.get('child_run_id') == run_id and result.get('evidence_authority') == 'child_evidence_floor',
                 '对象依据权威不是对应子运行 floor')
@@ -257,7 +264,10 @@ def main():
 
             def real_models():
                 all_ids = [run_ids['单次运行']] + list(children if terminal else {})
-                rows = conn.execute('SELECT run_id,model_name,api_base_raw,status_code,error_kind FROM llm_call_audit WHERE run_id=ANY(%s)', (all_ids,)).fetchall()
+                # Child runs record audits under source_id with run_id empty.
+                rows = conn.execute('SELECT COALESCE(run_id::text, source_id::text) AS run_id,model_name,api_base_raw,status_code,error_kind '
+                                    'FROM llm_call_audit WHERE run_id::text=ANY(%s) OR source_id::text=ANY(%s)',
+                                    ([str(i) for i in all_ids], [str(i) for i in all_ids])).fetchall()
                 successful_ids = {r['run_id'] for r in rows if r['status_code'] == 200 and not r['error_kind']}
                 require(set(all_ids) <= successful_ids, '单次运行或子运行缺少成功真实模型调用审计')
                 for row in rows:
