@@ -2011,6 +2011,16 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
 
             from app.services.general_task_service import run_skill_sync
 
+        if ctx.user_table_item is not None:
+            # Bind the exact child before dispatch; continuation can see an
+            # in-flight child even if the parent stops waiting for this node.
+            from app.services import workflow_v2_iteration_store as store
+            store.update_table(conn, ctx.user_table_item, status='running', result={
+                'child_run': dict(ctx.user_table_child), 'tool_calls': list(ctx.user_table_calls)})
+            ctx.check_budget()
+            if ctx.cancel_probe and ctx.cancel_probe():
+                raise RunCancelled()
+
         # The child run id is generated up front so the parent's cancellation can
         # be forwarded to that exact row while the child is still running.
         watchdog = _ChildCancelForwarder(ctx, child_run_id=child_run_id)

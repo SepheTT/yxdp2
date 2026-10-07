@@ -582,7 +582,7 @@ class TestIteration(unittest.TestCase):
                 run(harness, graph)
         self.assertEqual(error.exception.code, "workflow_iteration_limit_exceeded")
 
-    def test_one_failing_item_fails_the_parent_run(self) -> None:
+    def test_one_failing_item_preserves_other_items(self) -> None:
         from app.services.general_workflow_v2_runtime import WorkflowV2RunError
 
         hits = [
@@ -592,10 +592,12 @@ class TestIteration(unittest.TestCase):
         ]
         body = [template("body_tpl", "第 {{t}} 页", {"t": item_ref("item", ["page_no"])})]
         with workflow_v2_harness() as harness, _kb(_search_payload(*hits)):
-            with self.assertRaises(WorkflowV2RunError) as error:
-                run(harness, self._iteration_graph(concurrency=1, body=body))
+            result = run(harness, self._iteration_graph(concurrency=1, body=body))
             checkpoint = harness["record"].last_checkpoint
-        self.assertEqual(error.exception.code, "workflow_iteration_item_failed")
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(next(n for n in checkpoint['nodes'] if n['node_id'] == 'iter')['item_statuses'][1]['status'], 'failed')
+        self.assertEqual(result['output_object']['answer'], ['第 3 页', None])
+        self.assertIn('部分对象未完成，请按逐项状态查看失败范围', result['warnings'])
         # The completed item keeps its trace entry.
         body_entries = [
             item for item in checkpoint["nodes"]

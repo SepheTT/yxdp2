@@ -275,9 +275,9 @@ _SKILL_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
 
 
 def _v2_node_types() -> list[str]:
-    from app.services.general_workflow_v2_registry import NODE_SPECS
+    from app.services.general_workflow_v2_registry import AUTHORABLE_NODE_TYPES
 
-    return sorted(NODE_SPECS)
+    return sorted(AUTHORABLE_NODE_TYPES)
 
 
 def _v2_source_ports() -> list[str]:
@@ -303,7 +303,7 @@ def _v2_config_description() -> str:
 
     parts = [
         f"{node_type}: {'/'.join(sorted(NODE_SPECS[node_type].config_keys)) or '（无）'}"
-        for node_type in sorted(NODE_SPECS)
+        for node_type in _v2_node_types()
     ]
     return "config 的字段只能是该步骤类型在节点目录里声明的字段：" + "；".join(parts)
 

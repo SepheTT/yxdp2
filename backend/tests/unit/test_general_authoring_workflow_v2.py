@@ -214,11 +214,9 @@ def _rename(node_ref: str, label: str = "改名") -> list[dict]:
 MINIMAL_ROUNDS = [
     [
         _add("start_input", "s", {"fields": [{"key": "question", "label": "问题", "type": "text", "required": True}]}, "开始"),
-        _add("llm", "gen", {
-            "prompt_template": "回答 {{q}}",
+        _add("template_transform", "gen", {
+            "template": "回答 {{q}}",
             "inputs": {"q": _ref("s", "question")},
-            "output": {"mode": "text", "json_schema": None},
-            "generation": {"temperature": 0.2, "max_tokens": 1024},
         }, "生成"),
         _add("output", "o", {"fields": [{
             "key": "answer", "label": "回答", "value_ref": _ref("gen", "text"),
@@ -360,7 +358,8 @@ class TestSafeCatalogAndModelContext(unittest.TestCase):
         schemas = workflow_v2_tool_schemas()
         offered = schemas["add_workflow_node"]["properties"]["type"]["enum"]
         # One contract: the tool enum is the registry, not a second copy.
-        self.assertEqual(sorted(offered), sorted(NODE_SPECS))
+        from app.services.general_workflow_v2_registry import AUTHORABLE_NODE_TYPES
+        self.assertEqual(sorted(offered), sorted(AUTHORABLE_NODE_TYPES))
 
     def test_the_turn_context_only_carries_safe_projections(self) -> None:
         store = _store()
@@ -644,7 +643,7 @@ class TestCatalogOnlyReferences(unittest.TestCase):
             }
             resolver.return_value.resolve_model_route.return_value = {"task_name": "general_task"}
             blocking = self._validate(self._kb_graph("doc-1"), session_resources=[{"doc_id": "doc-1"}])
-        self.assertEqual(blocking, [])
+        self.assertTrue(any('workflow_legacy_node_read_only' in i for i in blocking))
 
     def test_an_unresolvable_document_blocks_the_candidate(self) -> None:
         from app.services.general_workflow_v2_service import DependencyUnavailable
@@ -732,7 +731,7 @@ class TestCatalogOnlyReferences(unittest.TestCase):
                 "config_revision": 1, "contract_snapshot": {"effect": "read", "request_fields": []},
             }
             blocking = self._validate(self._external_graph(), operation_catalog=self._catalog())
-        self.assertEqual(blocking, [])
+        self.assertTrue(any('workflow_legacy_node_read_only' in i for i in blocking))
 
 
 # -- 4. the M3 write-capable child boundary --------------------------------
@@ -972,8 +971,8 @@ class TestTurnAtomicity(unittest.TestCase):
         with _TurnHarness(MINIMAL_ROUNDS) as harness:
             first = _run_turn(store, harness)
         first_ids = [node["id"] for node in first["current"]["workflow_spec"]["workflow_definition"]["nodes"]]
-        self.assertEqual(first_ids, ["start_1", "gen_2", "out_3"])
-        with _TurnHarness([_rename("gen_2")]) as harness:
+        self.assertEqual(first_ids, ["start_1", "tpl_2", "out_3"])
+        with _TurnHarness([_rename("tpl_2")]) as harness:
             # The second turn's model context carries the host ids it must edit.
             second = _run_turn(store, harness, expected_revision=1, turn_id="t_v2_0002")
             self.assertEqual(
@@ -983,7 +982,7 @@ class TestTurnAtomicity(unittest.TestCase):
         second_nodes = second["current"]["workflow_spec"]["workflow_definition"]["nodes"]
         self.assertEqual(second["revision"], 2)
         self.assertEqual([node["id"] for node in second_nodes], first_ids)
-        self.assertEqual(next(n for n in second_nodes if n["id"] == "gen_2")["label"], "改名")
+        self.assertEqual(next(n for n in second_nodes if n["id"] == "tpl_2")["label"], "改名")
 
     def test_a_stale_client_handle_from_an_earlier_turn_does_not_resolve(self) -> None:
         store = _store()
@@ -995,7 +994,7 @@ class TestTurnAtomicity(unittest.TestCase):
         self.assertEqual(updated["revision"], 1)
         self.assertEqual(updated["active_turn"]["state"], "failed")
         nodes = updated["current"]["workflow_spec"]["workflow_definition"]["nodes"]
-        self.assertEqual(next(n for n in nodes if n["id"] == "gen_2")["label"], "生成")
+        self.assertEqual(next(n for n in nodes if n["id"] == "tpl_2")["label"], "生成")
 
     def test_a_cancelled_turn_cannot_be_committed_late(self) -> None:
         from app.services.general_authoring_draft_store import DraftConflict
@@ -1019,14 +1018,14 @@ class TestTurnAtomicity(unittest.TestCase):
         _session(store)
         with _TurnHarness(MINIMAL_ROUNDS) as harness:
             _run_turn(store, harness)
-        with _TurnHarness([_rename("gen_2")]) as harness:
+        with _TurnHarness([_rename("tpl_2")]) as harness:
             _run_turn(store, harness, expected_revision=1, turn_id="t_v2_0002")
         undone = undo_session(MagicMock(), session_id="gas_v2", expected_revision=2, user_id="u1", store=store)
         self.assertEqual(undone["revision"], 3)
         self.assertEqual(
             next(
                 node for node in undone["current"]["workflow_spec"]["workflow_definition"]["nodes"]
-                if node["id"] == "gen_2"
+                if node["id"] == "tpl_2"
             )["label"],
             "生成",
         )
@@ -1091,11 +1090,9 @@ class TestApply(unittest.TestCase):
         tools = WorkflowV2GraphTools({})
         tools.execute(*_call(_add("start_input", "s", {"fields": [
             {"key": "question", "label": "问题", "type": "text", "required": True}]})))
-        tools.execute(*_call(_add("llm", "gen", {
-            "prompt_template": "回答 {{q}}",
+        tools.execute(*_call(_add("template_transform", "gen", {
+            "template": "回答 {{q}}",
             "inputs": {"q": _ref("s", "question")},
-            "output": {"mode": "text", "json_schema": None},
-            "generation": {"temperature": 0.2, "max_tokens": 1024},
         })))
         tools.execute(*_call(_add("output", "o", {"fields": [{
             "key": "answer", "label": "回答", "value_ref": _ref("gen", "text"),
@@ -1249,10 +1246,10 @@ class TestTurnIsAllOrNothing(unittest.TestCase):
             first = _run_turn(store, harness)
         before = deepcopy(first["current"])
         rounds = [[
-            {"name": "update_workflow_node", "arguments": {"node_ref": "gen_2", "label": "不应提交的改名"}},
+            {"name": "update_workflow_node", "arguments": {"node_ref": "tpl_2", "label": "不应提交的改名"}},
             # New config points at a step that does not exist.
             {"name": "update_workflow_node", "arguments": {
-                "node_ref": "gen_2",
+                "node_ref": "tpl_2",
                 "config": {
                     "prompt_template": "x {{q}}",
                     "inputs": {"q": _ref("nope", "question")},
@@ -1475,7 +1472,7 @@ class TestKnowledgeCollections(unittest.TestCase):
                      "resources": [], "base": None},
             collections=[{"collection_id": "folder-1", "display_name": "指南库"}],
         )
-        self.assertEqual(blocking, [])
+        self.assertTrue(any('workflow_legacy_node_read_only' in i for i in blocking))
 
     def test_a_collection_outside_the_session_catalog_needs_configuration(self) -> None:
         blocking = self._validate(
@@ -1493,7 +1490,7 @@ class TestKnowledgeCollections(unittest.TestCase):
                      "resources": [], "base": {"skill_id": "sk-1"}},
             collections=[{"collection_id": "folder-1", "editable": False}],
         )
-        self.assertEqual(blocking, [])
+        self.assertTrue(any('workflow_legacy_node_read_only' in i for i in blocking))
 
     def test_a_revise_cannot_widen_the_scope_with_a_new_collection(self) -> None:
         blocking = self._validate(
@@ -1699,7 +1696,10 @@ class TestToolContractIsProjected(unittest.TestCase):
 
         schemas = workflow_v2_tool_schemas()
         described = schemas["add_workflow_node"]["properties"]["config"]["description"]
+        from app.services.general_workflow_v2_registry import AUTHORABLE_NODE_TYPES
         for node_type, spec in NODE_SPECS.items():
+            if node_type not in AUTHORABLE_NODE_TYPES:
+                continue
             self.assertIn(node_type, described)
             for key in spec.config_keys:
                 self.assertIn(key, described)
@@ -1707,11 +1707,9 @@ class TestToolContractIsProjected(unittest.TestCase):
         self.assertIn(CASE_PORT_PREFIX, port)
 
 
-LLM_FROM_START = _add("llm", "gen", {
-    "prompt_template": "回答 {{q}}",
+LLM_FROM_START = _add("template_transform", "gen", {
+    "template": "回答 {{q}}",
     "inputs": {"q": _ref("s", "question")},
-    "output": {"mode": "text", "json_schema": None},
-    "generation": {"temperature": 0.2, "max_tokens": 1024},
 }, "生成")
 
 
@@ -2130,7 +2128,7 @@ class TestWorkflowIdentity(unittest.TestCase):
         _session(store)
         with _TurnHarness([[_identity("旧名字", "旧说明"), *MINIMAL_ROUNDS[0]]]) as harness:
             _run_turn(store, harness)
-        with _TurnHarness([_rename("gen_2")]) as harness:
+        with _TurnHarness([_rename("tpl_2")]) as harness:
             _run_turn(store, harness, expected_revision=1, turn_id="t_v2_0002")
             self.assertEqual(harness.model.model_context["current_display_name"], "旧名字")
 
@@ -2177,31 +2175,21 @@ def _twelve_node_first_turn() -> list[dict]:
                 "output_ref": _ref("body_tpl", "text"),
             },
         }, "逐份处理"),
-        _add("knowledge_retrieval", "kb", {
-            "query_ref": _ref("s", "question"),
-            "scope_refs": [{"kind": "document", "id": "doc-1"}],
-        }, "检索指南"),
-        _add("llm", "gen", {
-            "prompt_template": "根据 {{ctx}} 给出风险判断",
-            "inputs": {"ctx": _ref("kb", "text")},
-            "output": {"mode": "text", "json_schema": None},
-            "generation": {"temperature": 0.2, "max_tokens": 1024},
-        }, "生成判断"),
+        _add("template_transform", "kb", {"template": "{{q}}", "inputs": {"q": _ref("s", "question")}}, "准备输入"),
+        _add("template_transform", "gen", {"template": "{{ctx}}", "inputs": {"ctx": _ref("kb", "text")}}, "组合内容"),
         _add("condition", "cond", {
             "left_ref": _ref("gen", "text"),
             "cases": [{"case_id": "high", "label": "高风险", "operator": "contains", "right": "高"}],
             "else_label": "其他",
         }, "风险分流"),
-        _add("external_action", "ext", {
-            "connection_id": "conn-1", "operation_id": "op-1", "effect": "read", "input_mapping": {},
-        }, "查询工单"),
+        _add("template_transform", "ext", {"template": "{{v}}", "inputs": {"v": _ref("gen", "text")}}, "高分支内容"),
         _add("template_transform", "tpl", {
             "template": "低风险：{{v}}", "inputs": {"v": _ref("gen", "text")},
         }, "低风险说明"),
         _add("merge", "mrg", {
             "mode": "first_active",
             "inputs": [
-                {"key": "high", "value_ref": _ref("ext", "status")},
+                {"key": "high", "value_ref": _ref("ext", "text")},
                 {"key": "low", "value_ref": _ref("tpl", "text")},
             ],
         }, "汇总分支"),
@@ -2385,21 +2373,20 @@ class TestValueRefContractIsConsumable(unittest.TestCase):
 
     def test_a_template_string_becomes_the_frozen_object_in_ref_slots(self) -> None:
         tools = self._tools()
-        tools.execute("add_workflow_node", {"type": "llm", "client_ref": "gen", "label": "生成", "config": {
-            "prompt_template": "答：{{q}}", "inputs": {"q": "{{s.q}}"},
-            "generation": {"temperature": 0.2, "max_tokens": 500}, "output": {"mode": "text"}}})
+        tools.execute("add_workflow_node", {"type": "template_transform", "client_ref": "gen", "label": "生成", "config": {
+            "template": "答：{{q}}", "inputs": {"q": "{{s.q}}"},}})
         tools.execute("add_workflow_node", {"type": "output", "client_ref": "out", "label": "输出", "config": {
             "fields": [{"key": "answer", "label": "回答", "primary": True, "nullable": False,
                         "value_ref": "{{gen.text}}"}]}})
         nodes = {node["type"]: node for node in tools.definition["nodes"]}
         # value_ref_map slot
-        self.assertEqual(nodes["llm"]["config"]["inputs"]["q"],
+        self.assertEqual(nodes["template_transform"]["config"]["inputs"]["q"],
                          {"scope": "node", "node_id": "start_1", "output_key": "q", "path": []})
         # value_ref slot inside a list's item_fields
         self.assertEqual(nodes["output"]["config"]["fields"][0]["value_ref"],
-                         {"scope": "node", "node_id": "gen_2", "output_key": "text", "path": []})
+                         {"scope": "node", "node_id": "tpl_2", "output_key": "text", "path": []})
         # The persisted shape is the frozen object and nothing else.
-        for ref in (nodes["llm"]["config"]["inputs"]["q"],
+        for ref in (nodes["template_transform"]["config"]["inputs"]["q"],
                     nodes["output"]["config"]["fields"][0]["value_ref"]):
             self.assertEqual(set(ref), {"scope", "node_id", "output_key", "path"})
 
@@ -2495,11 +2482,9 @@ class TestValueRefContractIsConsumable(unittest.TestCase):
               "arguments": {"display_name": "内部验证流程", "description": "接收问题、生成回答并输出"}}],
             [_add("start_input", "start_input_1", {"fields": [
                 {"key": "user_question", "label": "问题", "type": "text", "required": True, "description": ""}]})],
-            [_add("llm", "llm_1", {
-                "prompt_template": "请简洁回答：{{user_question}}",
-                "inputs": {"user_question": ref_string("start_input_1", "user_question")},
-                "generation": {"temperature": 0.7, "max_tokens": 500},
-                "output": {"mode": "text"}})],
+            [_add("template_transform", "llm_1", {
+                "template": "请简洁回答：{{user_question}}",
+                "inputs": {"user_question": ref_string("start_input_1", "user_question")},})],
             [_add("output", "output_1", {"fields": [
                 {"key": "answer", "label": "回答", "primary": True, "nullable": False,
                  "value_ref": ref_string("llm_1", "text")}]})],
@@ -2518,7 +2503,7 @@ class TestValueRefContractIsConsumable(unittest.TestCase):
         self.assertEqual(updated["validation"]["blocking"], [])
         definition = updated["current"]["workflow_spec"]["workflow_definition"]
         self.assertEqual([node["type"] for node in definition["nodes"]],
-                         ["start_input", "llm", "output"])
+                         ["start_input", "template_transform", "output"])
         output = next(node for node in definition["nodes"] if node["type"] == "output")
         stored = output["config"]["fields"][0]["value_ref"]
         self.assertEqual(set(stored), {"scope", "node_id", "output_key", "path"})
@@ -2571,9 +2556,7 @@ class TestV2NoToolCallProtocolCorrection(unittest.TestCase):
               "arguments": {"display_name": "内部验证流程", "description": "接收问题、生成回答并输出"}}],
             [_add("start_input", "s", {"fields": [
                 {"key": "q", "label": "问题", "type": "text", "required": True, "description": ""}]})],
-            [_add("llm", "gen", {"prompt_template": "答：{{q}}", "inputs": {"q": ref("s", "q")},
-                                  "generation": {"temperature": 0.2, "max_tokens": 500},
-                                  "output": {"mode": "text"}})],
+            [_add("template_transform", "gen", {"template": "答：{{q}}", "inputs": {"q": ref("s", "q")},})],
             [_add("output", "out", {"fields": [{"key": "answer", "label": "回答", "primary": True,
                                                  "nullable": False, "value_ref": ref("gen", "text")}]})],
             [_connect("s", "gen")],
@@ -2604,7 +2587,7 @@ class TestV2NoToolCallProtocolCorrection(unittest.TestCase):
         self.assertEqual(updated["revision"], 1)
         definition = updated["current"]["workflow_spec"]["workflow_definition"]
         self.assertEqual([node["type"] for node in definition["nodes"]],
-                         ["start_input", "llm", "output"])
+                         ["start_input", "template_transform", "output"])
 
     def test_the_correction_is_host_authored_and_never_parses_the_prose(self) -> None:
         from app.services.general_authoring_agent_service import (
@@ -2856,11 +2839,9 @@ class TestV2OneToolCallPerRound(unittest.TestCase):
              "arguments": {"display_name": "内部验证流程", "description": "接收问题、生成回答并输出"}},
             _add("start_input", "s", {"fields": [
                 {"key": "question", "label": "问题", "type": "text", "required": True, "description": ""}]}),
-            _add("llm", "gen", {
-                "prompt_template": "请简洁回答：{{question}}",
+            _add("template_transform", "gen", {
+                "template": "请简洁回答：{{question}}",
                 "inputs": {"question": self._ref("s", "question")},
-                "generation": {"temperature": 0.2, "max_tokens": 800},
-                "output": {"mode": "text"},
             }),
             _add("output", "out", {"fields": [answer]}),
             _connect("s", "gen"),
@@ -2894,13 +2875,13 @@ class TestV2OneToolCallPerRound(unittest.TestCase):
         self.assertEqual(updated["revision"], 1, "a real, appliable candidate")
         definition = updated["current"]["workflow_spec"]["workflow_definition"]
         self.assertEqual([node["type"] for node in definition["nodes"]],
-                         ["start_input", "llm", "output"])
+                         ["start_input", "template_transform", "output"])
         self.assertEqual(len(definition["edges"]), 2)
         self.assertEqual(updated["current"]["display_name"], "内部验证流程")
         # The repair really was needed: the first wiring was rejected by the host.
         output = next(node for node in definition["nodes"] if node["type"] == "output")
         self.assertEqual(output["config"]["fields"][0]["value_ref"]["node_id"],
-                         next(n["id"] for n in definition["nodes"] if n["type"] == "llm"))
+                         next(n["id"] for n in definition["nodes"] if n["type"] == "template_transform"))
         self.assertEqual(updated["validation"]["blocking"], [])
 
     def test_a_clean_minimal_flow_needs_no_repair(self) -> None:
@@ -3677,7 +3658,7 @@ class TestSuccessSummaryIsHostOwned(unittest.TestCase):
         _session(store)
         with _TurnHarness(self._rounds("首轮")) as harness:
             _run_turn(store, harness)
-        with _TurnHarness([_rename("gen_2")]) as harness:
+        with _TurnHarness([_rename("tpl_2")]) as harness:
             updated = _run_turn(store, harness, expected_revision=1, turn_id="t_v2_0002")
         summary = updated["conversation"][-1]["content"]
         self.assertIn("修改 1 个步骤", summary)
@@ -3694,7 +3675,7 @@ class TestSuccessSummaryIsHostOwned(unittest.TestCase):
         with _TurnHarness(rounds) as harness:
             updated = _run_turn(store, harness)
         summary = updated["conversation"][-1]["content"]
-        for fragment in (*_HOSTILE_FRAGMENTS, "start_1", "gen_2", "out_3"):
+        for fragment in (*_HOSTILE_FRAGMENTS, "start_1", "tpl_2", "out_3"):
             self.assertNotIn(fragment, summary)
 
     def test_the_tool_trace_stays_name_and_ok_only(self) -> None:

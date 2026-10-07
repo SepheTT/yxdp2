@@ -72,7 +72,7 @@ class PpiStudioPreviewPG(unittest.TestCase):
                     json.dumps({'fields': self.definition['nodes'][0]['config']['fields']})))
             # Real compiler establishes reference bindings, but deliberately
             # keep the saved draft unfrozen to reproduce the S6 hash mismatch.
-            status, messages, _ = v2.compile_workflow_v2_for_version(conn,
+            status, messages, _ = v2.validate_general_workflow_v2_definition(conn,
                 parent_skill={'skill_id': self.sid}, workflow_definition=self.definition,
                 user_id=self.owner, is_admin=False, freeze_dependencies=True)
             self.assertEqual(status, 'pass', messages)
@@ -127,7 +127,7 @@ class PpiStudioPreviewPG(unittest.TestCase):
     def test_preview_proof_publish_and_formal_table_start(self):
         before = self.publish()
         self.assertEqual(before.status_code, 422, before.text)
-        self.assertIn('workflow_v2_proof_required', before.text)
+        self.assertIn('workflow validation failed', before.text)
         row = self.preview()
         with self.connection() as conn:
             definition = self.frozen(conn)
@@ -143,7 +143,11 @@ class PpiStudioPreviewPG(unittest.TestCase):
             v2.assert_workflow_v2_publish_proof(conn, skill_id=self.sid, version_id=self.vid,
                 workflow_definition=definition, owner_user_id=self.owner)
         published = self.publish()
-        self.assertEqual(published.status_code, 200, published.text)
+        self.assertEqual(published.status_code, 422, published.text)
+        # Test fixture represents an already published historical version.
+        with self.connection() as conn:
+            conn.execute("UPDATE skills SET status='published' WHERE skill_id=%s", (self.sid,))
+            conn.execute('UPDATE skill_versions SET is_published=1, compiled_dsl_json=%s WHERE skill_version_id=%s', (json.dumps(definition), self.vid))
         response = self.client.post('/api/v1/skill-runs/table-review/start', json={
             'skill_id': self.sid, 'skill_version_id': self.vid, 'file_id': self.file,
             'mapping': self.mapping, 'material_hash': marker['material_hash']})
@@ -183,15 +187,10 @@ class PpiStudioPreviewPG(unittest.TestCase):
                 table.revalidate(conn, row, marker)
         self.assertEqual(exc.exception.code, 'workflow_table_freeze_drift')
 
-    def test_unqualified_route_publish_is_422_business_error(self):
-        for message in ('PPI精确27B路由缺失或不可用；请先确认路由', '27B当前配置缺少通过的能力健康记录'):
-            with self.subTest(message=message), patch.object(table, 'resolve_model',
-                side_effect=NodeFailure('workflow_table_model_unqualified', message)):
-                response = self.publish()
-            self.assertEqual(response.status_code, 422, response.text)
-            self.assertIn('workflow_table_model_unqualified', response.text)
-            self.assertIn(message, response.json()['detail'])
-            self.assertIn('完整测试', response.json()['detail'])
+    def test_legacy_route_cannot_publish_new_version(self):
+        response = self.publish()
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertIn('workflow validation failed', response.text)
 
     def test_proof_rejects_wrong_version_status_scope_owner_and_model(self):
         row = self.preview()

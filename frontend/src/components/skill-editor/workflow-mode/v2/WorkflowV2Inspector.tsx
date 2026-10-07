@@ -253,7 +253,7 @@ function NodeForm(props: Props) {
       return <p className="text-sm text-muted-foreground">运行时上传审核表，确认列对应和分组键；此步骤保留平台的文件与对象校验。</p>;
     case "table_review_result": {
       const fmt = config<typeof defaultTableResultFormat>(node, 'result_format', defaultTableResultFormat);
-      return <section className="space-y-3"><p className="text-sm text-muted-foreground">核验本对象真实返回的依据原文；缺依据、引用未核实的判断列为需人工。</p>
+      return <section className="space-y-3"><p className="text-sm text-muted-foreground">展示子能力已核验的结果与出处；子结果中的需人工项会原样保留。</p>
         {node.config.review_mode === 'call_skill' ? <>
           <Label>子能力输出的结论标题</Label><Input aria-label="结论标题" value={fmt.conclusion_label} disabled={readOnly}
             onChange={e=>set({result_format:{...fmt,conclusion_label:e.target.value}})} />
@@ -955,7 +955,7 @@ function NodeForm(props: Props) {
                   const selected=props.resources?.capabilities.find(c=>c.skill_id===e.target.value);
                   if(selected) onChange(callTableReviewer(node,selected));
                 }}>
-                <option value="" disabled>现有固定检索与判断（选择能力即可切换）</option>
+                <option value="" disabled>请选择已发布的单对象能力（旧链仅供存量运行）</option>
                 {(props.resources?.capabilities || []).filter(c=>tableReviewerInput(c)!==null).map(c=><option key={c.skill_id} value={c.skill_id}>{c.display_name}</option>)}
               </select>
               <p className="text-xs text-muted-foreground">调用能力：把同组全部行逐行传入已发布的单对象能力，由它自主查资料。结果节点可设置结论标题和词表。</p>

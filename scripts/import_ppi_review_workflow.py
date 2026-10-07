@@ -23,6 +23,9 @@ def import_draft(conn, *, user_id, doc_ids, skill_code, content_version='v7', ma
     elif fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_code=%s', (skill_code,)):
         raise ValueError('skill_code_exists_choose_another')
     definition = fixed_definition(doc_ids, content_version=content_version, max_concurrency=max_concurrency)
+    from app.services.general_workflow_v2_registry import authoring_node_issues
+    if authoring_node_issues(definition):
+        raise ValueError('workflow_legacy_node_read_only: fixed PPI import retired; call a published ordinary skill')
     resolver = DbDependencyResolver(conn, user_id=user_id, is_admin=True)
     for doc_id in doc_ids: resolver._readable_document(doc_id)
     sid = existing['skill_id'] if existing else create_skill(conn, {'skill_name': 'PPI处方表点评（模型初评）', 'skill_code': skill_code,

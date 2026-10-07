@@ -213,22 +213,10 @@ class ExportACLPGTests(unittest.TestCase):
             with patch.dict(os.environ, {'FEATURE_GENERAL_ENGINE': 'true', 'FEATURE_GENERAL_WORKFLOW_V2': 'true'}):
                 get_settings.cache_clear()
                 try:
-                    result = module.import_draft(conn, user_id=self.owner, doc_ids=[doc_id], skill_code='new-'+self.sid)
+                    with self.assertRaisesRegex(ValueError, 'workflow_legacy_node_read_only'):
+                        result = module.import_draft(conn, user_id=self.owner, doc_ids=[doc_id], skill_code='new-'+self.sid)
                 finally: get_settings.cache_clear()
-            skill = conn.execute('SELECT * FROM skills WHERE skill_id=%s', (result['skill_id'],)).fetchone()
-            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (result['skill_version_id'],)).fetchone()
-            self.assertEqual((skill['status'], skill['visibility_scope'], version['is_published']), ('draft', 'user', 0))
-            definition = json.loads(version['compiled_dsl_json'])
-            self.assertTrue(qualified_definition(definition))
-            from app.services.ppi_review_workflow import definition_content_version
-            self.assertEqual(definition_content_version(definition), 'v7')
-            self.assertEqual(version['version_label'], 'ppi-v7-20261005')
-            self.assertEqual(definition['nodes'][2]['config']['max_concurrency'], 6)
-            judge = definition['nodes'][2]['config']['body']['nodes'][2]
-            self.assertEqual(judge['config']['generation']['max_tokens'], 16384)
-            self.assertEqual(version['validation_result'], 'pass')
-            self.assertFalse(result['published'])
-            self.assertIn('/skill-studio/flow/', result['editor_url'])
+            self.assertIsNone(conn.execute('SELECT skill_id FROM skills WHERE skill_code=%s', ('new-'+self.sid,)).fetchone())
 
     def test_freeze_rejects_file_changed_after_confirmed_preview(self):
         from app.services.general_workflow_v2_executors import NodeFailure

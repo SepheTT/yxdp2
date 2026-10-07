@@ -169,11 +169,15 @@ def prepare(ctx, inputs):
         else:
             for index,obj in enumerate(material['objects']):
                 store.insert_table(conn,ctx.parent_run_id,index,obj,profile=PROFILE,iteration_node_id=ITERATION_ID)
+        if prior:
+            marker['started_at'] = old_marker.get('started_at')
+            marker['budget_seconds'] = old_marker['budget_seconds']
         marker['skills'] = deepcopy(ctx.manifest.get('skills', {}))
         execute(conn,'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
                 (dumps_json({**loads_json(original['inputs_json'],{}),'_table_review':marker}),ctx.parent_run_id))
         conn.commit()
-    ctx.deadline = time.monotonic()+marker['budget_seconds']
+    from app.services.workflow_item_dispatch import remaining_budget
+    ctx.deadline = time.monotonic() + remaining_budget(marker['budget_seconds'], marker.get('started_at'))
     return NodeResult(outputs={'items':RuntimeValue([{'object':o,'material':render_object(o),'query':' '.join(dict.fromkeys(k+':'+v for r in o['rows'] for k,v in r['fields'].items() if v))} for o in material['objects']]),
                                'preview':RuntimeValue(material['structure_preview'])},trace={'item_count':len(material['objects'])})
 
@@ -461,7 +465,8 @@ def result_node(ctx,node,resolver):
 def execute_items(ctx, callback, *, control_conn=None):
     from app.services import workflow_v2_iteration_store as store
     with ctx.conn_factory() as conn: rows=store.items(conn,ctx.parent_run_id)
-    def run_row(row):
+    contexts = {}
+    def run_row(row, stop):
         if row['status'] == 'success':
             return {'item_index': row['item_index'], 'status': 'success', **loads_json(row['result_json'], {})}
         if row['attempt'] >= 3:
@@ -476,7 +481,8 @@ def execute_items(ctx, callback, *, control_conn=None):
         item_ctx.user_table_passages=()
         item_ctx.user_table_deliveries=()
         item_ctx.user_table_child={}
-        item_ctx.user_table_stop=threading.Event()
+        item_ctx.user_table_stop=stop
+        contexts[row["item_index"]] = item_ctx
         def check_item():
             ctx.check_budget()
             if item_ctx.user_table_stop.is_set() or time.monotonic() >= item_ctx.table_item_deadline:
@@ -506,7 +512,10 @@ def execute_items(ctx, callback, *, control_conn=None):
             reason = str(exc)[:500] if isinstance(exc, NodeFailure) else f'{type(exc).__name__}: {str(exc)[:400]}'
             logger.warning('table object %s failed: %s', row['item_index'], reason)
             with ctx.conn_factory() as conn:
-                store.update_table(conn,row,status='failed',retry=row['status'] != 'running',
+                child = item_ctx.user_table_child or {}
+                live = fetch_one(conn, 'SELECT status FROM general_runs WHERE run_id=%s', (child['run_id'],)) if child.get('run_id') else None
+                unfinished = live and live['status'] in ('queued', 'running')
+                store.update_table(conn,row,status='pending' if unfinished else 'failed',retry=row['status'] != 'running',
                                    safe_reason=reason, error_code=getattr(exc,'code','workflow_table_item_failed'),
                                    result={'tool_calls':item_ctx.user_table_calls,'deliveries':[d.__dict__ for d in item_ctx.user_table_deliveries],
                                            'child_run':deepcopy(item_ctx.user_table_child),'safe_reason':reason})
@@ -514,36 +523,64 @@ def execute_items(ctx, callback, *, control_conn=None):
             # from the UPDATE above still stop the table rather than fake success.
             from app.services.general_workflow_v2_executors import RunCancelled
             if isinstance(exc, RunCancelled): raise
-            return {'item_index':row['item_index'],'status':'failed','error_code':getattr(exc,'code','workflow_table_item_failed'),'safe_reason':reason}
+            return {'item_index':row['item_index'],'status':'pending' if unfinished else 'failed','error_code':getattr(exc,'code','workflow_table_item_failed'),'safe_reason':reason}
         finally:
             item_ctx.user_table_stop.set()
     loop = next(n for n in ctx.user_table_definition['nodes'] if n['id'] == ITERATION_ID)
     concurrency = loop['config']['max_concurrency']
     values = []
-    queued = iter(rows)
-    with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        pending = set()
-        def dispatch():
-            while len(pending) < concurrency:
-                row = next(queued, None)
-                if row is None: break
-                ctx.check_budget()
-                pending.add(pool.submit(run_row, row))
-        dispatch()
-        last_heartbeat = 0.0
-        while pending:
-            done, pending = wait(pending, timeout=1, return_when=FIRST_COMPLETED)
-            # Only the table coordinator drains parent events and checkpoints.
-            if ctx.table_journal_drain is not None: ctx.table_journal_drain()
-            if time.monotonic() - last_heartbeat >= 5:
-                from app.services.batch_check_service import heartbeat
-                # The coordinator already owns a connection while children borrow
-                # theirs for the full run. Heartbeat must not contend for another.
-                with nullcontext(control_conn) if control_conn is not None else ctx.conn_factory() as conn:
-                    heartbeat(conn, ctx.parent_run_id)
-                last_heartbeat = time.monotonic()
-            values.extend(future.result() for future in done)
-            dispatch()
+    from app.services.workflow_item_dispatch import ItemTask, dispatch_items
+    from app.services.general_workflow_v2_executors import RunCancelled
+    last_heartbeat = 0.0
+    def check():
+        ctx.check_budget()
+        if ctx.cancel_probe and ctx.cancel_probe():
+            raise RunCancelled()
+
+    def start(row, pool):
+        # Durable successes never enter an executor or consume another attempt.
+        if row['status'] == 'success':
+            values.append({'item_index': row['item_index'], 'status': 'success', **loads_json(row['result_json'], {})})
+            return None
+        stop = threading.Event()
+        return ItemTask(row['item_index'], stop, pool.submit(run_row, row, stop))
+
+    def observe(task, stopping=False):
+        if not task.future.done():
+            return False
+        values.append(task.future.result())
+        return True
+
+    def cancel(task, timed_out):
+        task.data.set()
+        item_ctx = contexts.get(task.key)
+        child = (item_ctx.user_table_child or {}) if item_ctx else {}
+        if child.get('run_id'):
+            from app.services.batch_check_service import request_child_cancel
+            with ctx.conn_factory() as conn:
+                request_child_cancel(conn, child['run_id'])
+
+    def tick():
+        nonlocal last_heartbeat
+        if ctx.table_journal_drain is not None:
+            ctx.table_journal_drain()
+        if time.monotonic() - last_heartbeat >= 5:
+            from app.services.batch_check_service import heartbeat
+            with nullcontext(control_conn) if control_conn is not None else ctx.conn_factory() as conn:
+                heartbeat(conn, ctx.parent_run_id)
+            last_heartbeat = time.monotonic()
+
+    dispatch_items(rows, concurrency=concurrency, start=start, observe=observe, cancel=cancel,
+                   check=check, tick=tick, timeout_seconds=480)
+    # A child ignoring cancellation remains live in its durable ledger. Include
+    # its unfinished range instead of dropping it from the parent projection.
+    represented = {v["item_index"] for v in values}
+    if len(represented) < len(rows):
+        with ctx.conn_factory() as conn:
+            for row in store.items(conn,ctx.parent_run_id):
+                if row["item_index"] not in represented:
+                    values.append({"item_index":row["item_index"], "status":row["status"],
+                                   **loads_json(row["result_json"],{})})
     return sorted(values, key=lambda value: value['item_index'])
 
 
@@ -586,7 +623,7 @@ def continue_table(conn, run_id, *, user_id):
             child = (loads_json(item['result_json'], {}) or {}).get('child_run') or {}
             if child.get('run_id'):
                 current = fetch_one(conn, 'SELECT status FROM general_runs WHERE run_id=%s', (child['run_id'],))
-                if current and current['status'] in ('queued', 'running'):
+                if (current and current['status'] in ('queued', 'running')) or (not current and item['status'] == 'running'):
                     raise HTTPException(409, 'TABLE_REVIEW_CHILD_STILL_RUNNING')
         version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
         payload = {'skill_id': row['skill_id'], 'input_text': row['input_text'],

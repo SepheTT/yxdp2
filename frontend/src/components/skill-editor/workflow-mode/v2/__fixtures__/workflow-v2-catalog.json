@@ -108,6 +108,7 @@
       "output_resolution": "start_fields",
       "output_schema": [],
       "retryable_error_codes": [],
+      "selectable": true,
       "side_effect": "none",
       "side_effect_from_config": false,
       "supports_sample_test": true,
@@ -183,6 +184,7 @@
       "output_resolution": "extract_mode",
       "output_schema": [],
       "retryable_error_codes": [],
+      "selectable": true,
       "side_effect": "read",
       "side_effect_from_config": false,
       "supports_sample_test": true,
@@ -305,6 +307,7 @@
       "retryable_error_codes": [
         "workflow_grounded_extraction_unavailable"
       ],
+      "selectable": false,
       "side_effect": "read",
       "side_effect_from_config": false,
       "supports_sample_test": true,
@@ -411,6 +414,7 @@
       "retryable_error_codes": [
         "workflow_retrieval_unavailable"
       ],
+      "selectable": false,
       "side_effect": "read",
       "side_effect_from_config": false,
       "supports_sample_test": true,
@@ -524,6 +528,7 @@
       "retryable_error_codes": [
         "workflow_llm_failed"
       ],
+      "selectable": false,
       "side_effect": "none",
       "side_effect_from_config": false,
       "supports_sample_test": true,
@@ -601,6 +606,7 @@
         }
       ],
       "retryable_error_codes": [],
+      "selectable": true,
       "side_effect": "none",
       "side_effect_from_config": false,
       "supports_sample_test": true,
@@ -742,6 +748,7 @@
       "output_resolution": "list_element",
       "output_schema": [],
       "retryable_error_codes": [],
+      "selectable": true,
       "side_effect": "none",
       "side_effect_from_config": false,
       "supports_sample_test": true,
@@ -840,6 +847,7 @@
         }
       ],
       "retryable_error_codes": [],
+      "selectable": true,
       "side_effect": "read",
       "side_effect_from_config": false,
       "supports_sample_test": true,
@@ -955,6 +963,7 @@
         }
       ],
       "retryable_error_codes": [],
+      "selectable": true,
       "side_effect": "none",
       "side_effect_from_config": false,
       "supports_sample_test": true,
@@ -1039,6 +1048,7 @@
       "output_resolution": "merge_mode",
       "output_schema": [],
       "retryable_error_codes": [],
+      "selectable": true,
       "side_effect": "none",
       "side_effect_from_config": false,
       "supports_sample_test": true,
@@ -1134,6 +1144,7 @@
       "output_resolution": "iteration_element",
       "output_schema": [],
       "retryable_error_codes": [],
+      "selectable": true,
       "side_effect": "none",
       "side_effect_from_config": false,
       "supports_sample_test": true,
@@ -1228,6 +1239,7 @@
         }
       ],
       "retryable_error_codes": [],
+      "selectable": false,
       "side_effect": "write",
       "side_effect_from_config": true,
       "supports_sample_test": true,
@@ -1313,6 +1325,7 @@
       "output_resolution": "static",
       "output_schema": [],
       "retryable_error_codes": [],
+      "selectable": true,
       "side_effect": "none",
       "side_effect_from_config": false,
       "supports_sample_test": false,
@@ -1394,12 +1407,13 @@
         }
       ],
       "retryable_error_codes": [],
+      "selectable": true,
       "side_effect": "read",
       "side_effect_from_config": false,
       "supports_sample_test": true,
       "type": "table_prepare",
-      "user_description": "按列对应准备审核对象；通用模式使用用户指定的分组键。",
-      "user_label": "准备审核表"
+      "user_description": "读取用户表格，按确认的列对应和分组键准备对象。",
+      "user_label": "表格输入与分组"
     },
     {
       "category": "transform",
@@ -1477,12 +1491,13 @@
         }
       ],
       "retryable_error_codes": [],
+      "selectable": true,
       "side_effect": "none",
       "side_effect_from_config": false,
       "supports_sample_test": true,
       "type": "table_review_result",
-      "user_description": "核验本对象真实交付的依据原文；无依据的问题结论降为需人工。",
-      "user_label": "核验表格结论"
+      "user_description": "转换子 skill 已核验的结果供页面和导出展示。",
+      "user_label": "展示子结果"
     }
   ],
   "schema_version": 1,

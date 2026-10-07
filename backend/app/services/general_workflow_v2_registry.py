@@ -788,12 +788,12 @@ _NODE_SPECS += tuple(NodeSpec(
     error_codes=("workflow_table_input_invalid", "workflow_table_freeze_drift"),
     trace_projection=("item_count",),
 ) for kind, category, label, description, fields, outputs, effect in (
-    ("table_prepare", "material", "准备审核表", "按列对应准备审核对象；通用模式使用用户指定的分组键。",
+    ("table_prepare", "material", "表格输入与分组", "读取用户表格，按确认的列对应和分组键准备对象。",
      {"file_ref": {"kind": "value_ref", "required": True},
       "mapping_ref": {"kind": "value_ref", "required": True},
       "mode": {"kind": "string", "required": False}},
      (OutputField("items", "list<object>"), OutputField("preview", TYPE_OBJECT)), SIDE_EFFECT_READ),
-    ("table_review_result", "transform", "核验表格结论", "核验本对象真实交付的依据原文；无依据的问题结论降为需人工。",
+    ("table_review_result", "transform", "展示子结果", "转换子 skill 已核验的结果供页面和导出展示。",
      {"prescription_ref": {"kind": "value_ref", "required": True},
       "result_ref": {"kind": "value_ref", "required": True},
       "review_mode": {"kind": "string", "required": False},
@@ -846,6 +846,37 @@ def resolve_side_effect(node: dict[str, Any]) -> str:
     return spec.side_effect
 
 
+# Execution contracts remain available for immutable historical versions.
+AUTHORABLE_NODE_TYPES = frozenset({
+    'start_input', 'document_extract', 'skill', 'table_prepare', 'iteration',
+    'condition', 'list_operator', 'template_transform', 'merge',
+    'table_review_result', 'output',
+})
+
+
+def authoring_node_issues(definition):
+    """Recursive write-boundary gate; runtime validation remains compatible."""
+    issues = []
+    def visit(nodes):
+        for node in nodes if isinstance(nodes, list) else []:
+            if not isinstance(node, dict):
+                continue
+            kind, config = node.get('type'), node.get('config') or {}
+            reason = None
+            if kind not in AUTHORABLE_NODE_TYPES:
+                reason = '新流程仅组合已有 skill；判断、检索和外部操作请放入 skill。'
+            elif kind == 'table_prepare' and config.get('mode') != 'user_table_review/v1':
+                reason = '新流程请使用通用表格输入与分组。'
+            elif kind == 'table_review_result' and (config.get('mode') != 'user_table_review/v1' or config.get('review_mode') != 'call_skill'):
+                reason = '新表格流程仅展示子 skill 已核验的结果。'
+            if reason:
+                issues.append((str(node.get('id') or ''), reason))
+            if kind == 'iteration':
+                visit((config.get('body') or {}).get('nodes'))
+    visit((definition or {}).get('nodes'))
+    return issues
+
+
 def build_safe_node_catalog() -> dict[str, Any]:
     """Member-safe projection of the registry.
 
@@ -858,6 +889,7 @@ def build_safe_node_catalog() -> dict[str, Any]:
         nodes.append({
             "type": spec.type,
             "node_version": spec.node_version,
+            "selectable": spec.type in AUTHORABLE_NODE_TYPES,
             "category": spec.category,
             "user_label": spec.user_label,
             "user_description": spec.user_description,

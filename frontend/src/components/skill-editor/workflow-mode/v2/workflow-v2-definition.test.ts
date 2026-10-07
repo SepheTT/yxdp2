@@ -131,7 +131,7 @@ assert.equal(canConnectWorkflowV2(branchGraph, catalog, { source: "cond", source
 // Node limits.
 assert.equal(canAddNode(starter, catalog, "start_input").ok, false, "only one start step");
 assert.equal(canAddNode(starter, catalog, "output").ok, false, "only one output step");
-assert.equal(canAddNode(starter, catalog, "llm").ok, true);
+assert.equal(canAddNode(starter, catalog, "template_transform").ok, true);
 const full = graph(Array.from({ length: 20 }, (_, index) => node(`n${index}`, "llm")), []);
 assert.equal(canAddNode(full, catalog, "llm").ok, false);
 
@@ -301,7 +301,7 @@ assert.equal(subCatalog.byType.has("output"), false);
 assert.equal(subCatalog.raw.nodes.length, 11);
 assert.equal(canAddIterationBodyNode(body, catalog, "iteration").ok, false);
 assert.equal(canAddIterationBodyNode(body, catalog, "output").ok, false);
-assert.equal(canAddIterationBodyNode(body, catalog, "llm").ok, true);
+assert.equal(canAddIterationBodyNode(body, catalog, "template_transform").ok, true);
 assert.equal(
   canAddIterationBodyNode({ nodes: Array.from({ length: 10 }, (_, i) => node(`b${i}`, "llm")), edges: [], output_ref: null }, catalog, "llm").ok,
   false,

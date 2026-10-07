@@ -89,7 +89,7 @@ def options_from_catalog(catalog):
         available = bool(entry and entry.get("selectable"))
         note = "" if available else "当前账号没有可用的处理路径。"
         if key == "table":
-            available = available and all(any(n.get("selectable") and n.get("type")==kind for n in catalog.get("nodes",[])) for kind in ("start_input","table_prepare","iteration","llm","table_review_result","output"))
+            available = available and all(any(n.get("selectable") and n.get("type")==kind for n in catalog.get("nodes",[])) for kind in ("start_input","table_prepare","iteration","skill","table_review_result","output"))
             note = "上传CSV/XLSX，确认列对应和分组键，按你的说明逐对象审核并导出Excel。" if available else "当前账号的表格处理步骤尚未开放。"
         if key == "single":
             available = available and any(t.get("selectable") for t in catalog.get("templates", []) if t.get("id") == "check_one_record")
@@ -103,6 +103,7 @@ def options_from_catalog(catalog):
                 note = "当前账号暂时不能创建批量流程，请联系管理员检查批量输入和流程步骤是否已开放。" + note
         objects.append(dict(id=key, title=title, description=description, available=available, note=note))
     return dict(catalog_revision=catalog["catalog_revision"], objects=objects,
+                table_children=catalog.get("table_children", []),
                 batch_children=[dict({k: c[k] for k in ("skill_id", "skill_version_id", "display_name", "wrapper") if k in c},
                                      professional_requirements=inherited_text(c)) for c in catalog.get("batch_children", [])],
                 templates=[t for t in catalog.get("templates", []) if t.get("id") == "check_one_record"],
@@ -110,7 +111,7 @@ def options_from_catalog(catalog):
                                  label=c["display_name"] + " · " + o["display_name"])
                             for c in catalog.get("operations", {}).get("connections", [])
                             for o in c.get("operations", []) if o.get("effect") == "read" and o.get("selectable") is True],
-                workflow_available=any(n.get("selectable") and n.get("type") == "llm" for n in catalog.get("nodes", [])))
+                workflow_available=any(n.get("selectable") and n.get("type") == "skill" for n in catalog.get("nodes", [])))
 
 
 def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collections=None, original_text=None):
@@ -149,6 +150,11 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
             gaps.append(dict(point_ids=[],message="审核表格在运行时上传；判断依据可在下方绑定。"))
         if choices["result"] not in ("json","file"):
             gaps.append(dict(point_ids=[],message="表格审核提供结构化结果和Excel，请选择对应结果。"))
+        selected = choices.get('batch_child') or {}
+        child = next((c for c in catalog.get('table_children', []) if all(c.get(k) == selected.get(k)
+                     for k in ('skill_id', 'skill_version_id'))), None)
+        if not child:
+            gaps.append(dict(point_ids=[], message='请先选择已核对并发布的单对象 skill；表格批量将逐项调用同一精确版本。'))
     elif choices["source"] == "records":
         gaps.append(dict(point_ids=[], message="病历中心用于住院检查；表格和文档请使用独立资料。"))
     if choices["source"] == "undecided":
@@ -469,6 +475,7 @@ def add_batch_inventory(conn, catalog, *, user_id):
     from fastapi import HTTPException
     catalog = deepcopy(catalog)
     catalog["batch_children"] = []
+    catalog["table_children"] = []
     if conn is None:
         return catalog
     for row in fetch_all(conn, """SELECT sv.skill_id,sv.skill_version_id,s.skill_name AS display_name FROM skill_versions sv

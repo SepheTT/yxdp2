@@ -79,10 +79,10 @@ export type PaletteGroup = {
  */
 const BASIC_TYPES: WorkflowV2NodeType[] = [
   "start_input",
-  "knowledge_retrieval",
-  "llm",
-  "condition",
   "skill",
+  "table_prepare",
+  "iteration",
+  "merge",
   "output",
 ];
 
@@ -97,11 +97,11 @@ const MORE_TYPES: WorkflowV2NodeType[] = [
 ];
 
 export function paletteGroups(catalog: WorkflowV2Catalog): PaletteGroup[] {
-  const available = new Set(catalog.raw.nodes.map((node) => node.type));
+  const available = new Set(catalog.raw.nodes.filter(node => node.available !== false && node.selectable !== false).map((node) => node.type));
   const basic = BASIC_TYPES.filter((type) => available.has(type));
   const known = new Set<string>([...BASIC_TYPES, ...MORE_TYPES]);
   const more = [
-    ...MORE_TYPES.filter((type) => available.has(type)),
+    ...MORE_TYPES.filter((type) => available.has(type) && !basic.includes(type)),
     // Anything the catalog adds that this build already renders still shows up
     // instead of silently disappearing from the palette.
     ...([...available].filter((type) => !known.has(type) && INSPECTOR_SET.has(type)) as WorkflowV2NodeType[]),

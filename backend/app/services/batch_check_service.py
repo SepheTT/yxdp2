@@ -77,12 +77,8 @@ def batch_budget(count, *, child_seconds=None, concurrency=1):
 
 def remaining_parent_budget(conn, run_id, budget):
     row = fetch_one(conn, 'SELECT started_at FROM general_runs WHERE run_id=%s', (run_id,))
-    try:
-        started = datetime.fromisoformat(row['started_at'])
-        elapsed = max(0, (datetime.now(timezone.utc) - started).total_seconds())
-    except (ValueError, TypeError, KeyError):
-        elapsed = 0
-    return max(0, budget - elapsed)
+    from app.services.workflow_item_dispatch import remaining_budget
+    return remaining_budget(budget, (row or {}).get('started_at'))
 
 
 def safe_item_error(exc):
@@ -331,27 +327,20 @@ def execute_iteration(ctx, *, control_conn=None):
             raise NodeFailure('workflow_batch_executor_busy', '该批次已有执行者')
         heartbeat(conn, ctx.parent_run_id)
         items = store.items(conn, ctx.parent_run_id)
-        pending = iter(items)
-        active = {}
-        exhausted = False
+        from app.services.workflow_item_dispatch import ItemTask, dispatch_items
         parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (ctx.parent_run_id,))
         marker = loads_json((parent or {}).get('inputs_json'), {}).get('_batch_check') or {}
         limit = marker.get('concurrency', batch_concurrency())
         child_seconds = marker.get('child_wait_seconds', CHILD_SECONDS + CANCEL_GRACE_SECONDS)
-        # Admission is bounded by limit. A cancelled executor that refuses to
-        # stop must not occupy the only worker needed by the remaining records.
-        # Detached workers are bounded by the frozen list (at most 50), never
-        # rerun while live, and keep their original run/DB lock.
-        pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(items)), thread_name_prefix='encounter-batch')
-        cancel_deadlines = {}
         last_beat = time.monotonic()
 
         def run_child(identity):
             with ctx.conn_factory() as child_conn:
                 return launch.execute_child(child_conn, identity)
 
-        def observe(identity, entry):
-            item, future, _ = entry
+        def observe(task, stopping=False):
+            identity = task.key
+            item, future = task.data, task.future
             row = child_row(conn, identity)
             if future is not None and future.done():
                 try:
@@ -375,70 +364,45 @@ def execute_iteration(ctx, *, control_conn=None):
                     raise NodeFailure('workflow_batch_child_not_terminal', '子运行没有保存终态')
             if row['status'] in ('success', 'failed', 'cancelled') and (future is None or future.done()):
                 quota = finish_item(conn, item, row)
-                del active[identity]
-                return quota
+                if quota and not stopping:
+                    raise ProviderQuotaExhausted()
+                return True
             # Billing failure is enough to stop new admissions, even before
             # the executing thread has unwound its DB lock.
-            return row.get('error_stage') == QUOTA_CODE
+            if row.get('error_stage') == QUOTA_CODE and not stopping:
+                raise ProviderQuotaExhausted()
+            return False
 
-        try:
-            while active or not exhausted:
-                ctx.check_budget()
-                if ctx.cancel_probe and ctx.cancel_probe():
-                    from app.services.general_workflow_v2_executors import RunCancelled
-                    raise RunCancelled()
-                quota = False
-                for identity, entry in list(active.items()):
-                    quota = observe(identity, entry) or quota
-                if quota:
-                    raise ProviderQuotaExhausted()
-                now = time.monotonic()
-                if now - last_beat >= HEARTBEAT_SECONDS:
-                    heartbeat(conn, ctx.parent_run_id)
-                    last_beat = now
-                for identity, (item, future, started) in list(active.items()):
-                    if now - started >= max(0, child_seconds - CANCEL_GRACE_SECONDS):
-                        if identity not in cancel_deadlines:
-                            request_child_cancel(conn, identity)
-                            item = store.update(conn, item, status='pending', error_code=CHILD_TIMEOUT_CODE)
-                            active[identity] = (item, future, started)
-                            cancel_deadlines[identity] = now + CANCEL_GRACE_SECONDS
-                        if now >= cancel_deadlines[identity]:
-                            # The ledger says unfinished; the child's lifecycle
-                            # remains untouched until its own executor stops.
-                            del active[identity]
-                while len(active) < limit and not exhausted:
-                    ctx.check_budget()
-                    if ctx.cancel_probe and ctx.cancel_probe():
-                        from app.services.general_workflow_v2_executors import RunCancelled
-                        raise RunCancelled()
-                    item = next(pending, None)
-                    if item is None:
-                        exhausted = True
-                        break
-                    ready = prepare_item(conn, ctx, item)
-                    if ready:
-                        item, queued = ready
-                        future = pool.submit(run_child, item['child_run_id']) if queued else None
-                        active[item['child_run_id']] = (item, future, time.monotonic())
-                if active:
-                    time.sleep(0.05)
-            return store.index_projection(conn, ctx.parent_run_id)
-        except BaseException:
-            # Signal every in-flight child before waiting for any one of them.
-            # No speculative terminal assignment or retry of a live executor.
+        def check():
+            ctx.check_budget()
+            if ctx.cancel_probe and ctx.cancel_probe():
+                from app.services.general_workflow_v2_executors import RunCancelled
+                raise RunCancelled()
+
+        def tick():
+            nonlocal last_beat
+            if time.monotonic() - last_beat >= HEARTBEAT_SECONDS:
+                heartbeat(conn, ctx.parent_run_id)
+                last_beat = time.monotonic()
+
+        def start(item, pool):
+            ready = prepare_item(conn, ctx, item)
+            if not ready:
+                return None
+            item, queued = ready
+            future = pool.submit(run_child, item['child_run_id']) if queued else None
+            return ItemTask(item['child_run_id'], item, future)
+
+        def cancel(task, timed_out):
             conn.rollback()
-            for identity in active:
-                request_child_cancel(conn, identity)
-            grace = time.monotonic() + CANCEL_GRACE_SECONDS
-            while active and time.monotonic() < grace:
-                for identity, entry in list(active.items()):
-                    observe(identity, entry)
-                if active:
-                    time.sleep(0.05)
-            raise
-        finally:
-            pool.shutdown(wait=False, cancel_futures=True)
+            request_child_cancel(conn, task.key)
+            if timed_out:
+                task.data = store.update(conn, task.data, status='pending', error_code=CHILD_TIMEOUT_CODE)
+
+        dispatch_items(items, concurrency=limit, start=start, observe=observe, cancel=cancel,
+                       check=check, tick=tick, timeout_seconds=max(0, child_seconds - CANCEL_GRACE_SECONDS),
+                       grace_seconds=CANCEL_GRACE_SECONDS)
+        return store.index_projection(conn, ctx.parent_run_id)
 
 
 def require_saved_report(row):
@@ -513,6 +477,7 @@ def project_item(item, child, report, *, record_label=None):
                   report_url=None, issue_count=None, blocked_issue_count=None, not_checked_count=None, not_applicable_count=None, checked_ok_count=None,
                   class_confirmation_count=None, issues=[], summary_notes=[], analysis_completion=None, ledger_status=None, expected_complete=None,
                   record_evidence_status=None, basis_status=None, clinical_review_status=None,
+                  tool_calls=[], unfinished_scope=[],
                   error_code=item.get('error_code'), safe_reason=item.get('safe_reason'))
     if item.get('error_code') == CHILD_TIMEOUT_CODE:
         result['status'] = 'not_completed'
@@ -532,6 +497,9 @@ def project_item(item, child, report, *, record_label=None):
         result.update(status='failed', error_code='workflow_batch_report_identity_invalid', safe_reason='报告身份不一致')
         return result
     saved_trace = loads_json(child.get('trace_json'), {}) or {}
+    result['tool_calls'] = (saved_trace.get('agent_trace') or {}).get('tool_calls') or []
+    result['unfinished_scope'] = [e.get('reason') or e.get('entry_id') for e in report.get('ledger', []) if e.get('verdict') == 'not_checked']
+    result['unfinished_scope'] += [e.get('reason') or e.get('entry_id') for e in report.get('ledger_missing_entries', [])]
     if (saved_trace.get('agent_trace') or {}).get('result_submission'):
         from app.services.common_result_exit_service import verify_submission
         if not verify_submission({'output': child.get('output'), 'output_object': report,

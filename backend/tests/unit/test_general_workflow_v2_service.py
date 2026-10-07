@@ -1497,7 +1497,7 @@ class TestDbDependencyResolver(unittest.TestCase):
 # -- autosave CAS ----------------------------------------------------------
 class TestAutosaveCas(unittest.TestCase):
     def setUp(self) -> None:
-        self.definition = full_graph()
+        self.definition = linear_graph(node("format", "template_transform", {"template": "{{q}}", "inputs": {"q": ref("start", "question")}}), ref("format", "text"))
         self.row = {
             "skill_version_id": "ver-1",
             "skill_id": "skill-1",

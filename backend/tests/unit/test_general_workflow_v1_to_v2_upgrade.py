@@ -283,17 +283,12 @@ class LifecycleTests(unittest.TestCase):
                     "app.services.general_workflow_v2_service.compile_workflow_v2_for_version",
                     _compile,
                 ):
-            with self.assertRaises(_Stop):
+            with self.assertRaisesRegex(ValueError, "workflow_node_unavailable"):
                 projection.upgrade_workflow_v1_version_to_v2(
                     conn, skill_id="s1", source_version_id="v1", user_id="u1", is_admin=False,
                 )
 
-        self.assertEqual(len(compiled), 1, "the real V2 compiler was reached")
-        self.assertEqual(compiled[0]["format"], "general_workflow_v2")
-        self.assertIsNone(
-            compiled[0].get("frozen_dependencies"),
-            "an upgrade produces a draft, so it carries no frozen manifest and no test proof",
-        )
+        self.assertEqual(compiled, [], "legacy graph cannot create a new version; migration is S5")
 
     def test_a_non_owner_is_refused(self) -> None:
         from app.services import general_workflow_v2_studio_projection as projection

@@ -4548,6 +4548,7 @@ export type SkillBriefCoverage = {
   items: Array<{ point_id: string; status: "retained" | "missing" | "supported" | "unsupported" | "needs_confirmation" | "professional_change"; executable_targets: Array<{ path: string; quote: string; target_hash: string; skill_id?: string; skill_version_id?: string; content_hash?: string }> }>;
 };
 export type SkillBriefOptions = {
+  table_children?: Array<{ skill_id: string; skill_version_id: string; display_name: string; input_key: string }>;
   batch_children?: Array<{ skill_id: string; skill_version_id: string; display_name: string; professional_requirements: string; wrapper?: { skill_id: string; skill_version_id: string } }>;
   catalog_revision: string;
   objects: Array<{ id: SkillBriefChoices["object"]; title: string; description: string; available: boolean; note: string }>;

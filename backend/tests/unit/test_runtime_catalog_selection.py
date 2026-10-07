@@ -55,7 +55,7 @@ class CatalogSelectionRegression(unittest.TestCase):
         result = catalog.build_runtime_capability_catalog(role='member')
         self.assertEqual(catalog.validate_catalog_selection(_default_model_draft(), result), [])
         workflow = {'workflow_spec': {'workflow_definition': {'format':'general_workflow_v2',
-            'nodes':[{'type':kind,'node_version':1,'config':{}} for kind in ('start_input','llm','output')]}}}
+            'nodes':[{'type':kind,'node_version':1,'config':{}} for kind in ('start_input','template_transform','output')]}}}
         self.assertEqual(catalog.validate_catalog_selection(workflow, result), [])
         from app.services.general_workflow_v2_registry import NODE_SPECS
         self.assertEqual(len(result['nodes']), len(NODE_SPECS))
@@ -175,9 +175,9 @@ class CatalogSelectionRegression(unittest.TestCase):
         self.assertNotIn('resource.document.doc',{e['id'] for e in narrowed['entries']})
         self.assertEqual(narrowed['resources']['documents'],[])
         graph={'workflow_definition':{'format':'general_workflow_v2','nodes':[{'type':'external_action','config':{'connection_id':'hospital','operation_id':'read'}}]}}
-        self.assertEqual(catalog.validate_catalog_selection(graph,result),[])
+        self.assertEqual(catalog.validate_catalog_selection(graph,result),['workflow_node_unavailable:external_action'])
         result['entries']=[e for e in result['entries'] if e['id']!=operation['catalog_entry_ref']['id']]
-        self.assertEqual(catalog.validate_catalog_selection(graph,result),['external_operation_unavailable:read'])
+        self.assertEqual(catalog.validate_catalog_selection(graph,result),['workflow_node_unavailable:external_action', 'external_operation_unavailable:read'])
 
     def test_candidate_apply_and_version_save_reject_retired_tool_before_write(self):
         from app.services.general_authoring_service import apply_session_candidate

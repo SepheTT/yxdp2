@@ -142,7 +142,8 @@ class GenericTableTests(TestCase):
             catalog=build_runtime_capability_catalog(role='admin',include_resources=False)
         get_settings.cache_clear()
         self.assertTrue(next(o for o in options_from_catalog(catalog)['objects'] if o['id']=='table')['available'])
-        b=make_brief('核对价格',dict(object='table',source='runtime',result='json',multiple_steps=False),catalog)
+        catalog['table_children']=[dict(skill_id='reviewer',skill_version_id='v1',display_name='单对象核对')]
+        b=make_brief('核对价格',dict(object='table',source='runtime',result='json',multiple_steps=False,batch_child={'skill_id':'reviewer','skill_version_id':'v1'}),catalog)
         self.assertFalse(b['platform_gaps']); self.assertEqual(b['route']['object_type'],'workflow')
 
 
@@ -236,6 +237,37 @@ class GenericTablePG(TestCase):
             self.assertEqual(v['tool_calls'][0]['tool'],'search_skill_kb')
             self.assertEqual(len(v['deliveries']),1)
 
+    def test_timeout_releases_slot_but_preserves_live_item_for_recovery(self):
+        import threading
+        from app.services.workflow_item_dispatch import dispatch_items
+        table.prepare(self.ctx,self.inputs)
+        release=threading.Event()
+        self.addCleanup(release.set)
+        def callback(index,ctx):
+            release.wait(5)
+            raise RuntimeError('released test executor')
+        def short_dispatch(*args, **kwargs):
+            self.assertEqual(kwargs['timeout_seconds'],480)
+            kwargs.update(timeout_seconds=0,grace_seconds=0,poll_seconds=0)
+            return dispatch_items(*args,**kwargs)
+        try:
+            with patch('app.services.workflow_item_dispatch.dispatch_items',side_effect=short_dispatch):
+                values=table.execute_items(self.ctx,callback)
+            self.assertEqual(len(values),2)
+            self.assertTrue(all(v['status'] in ('pending','running') for v in values))
+            with self.connection() as conn:
+                projection=table.summary(conn,self.run_id,user_id=self.user)
+                self.assertTrue(projection['unfinished'])
+        finally:
+            release.set()
+            # Wait only for this fixture's executors to unwind before class DB cleanup.
+            deadline=time.monotonic()+5
+            while time.monotonic()<deadline:
+                with self.connection() as conn:
+                    rows=conn.execute('SELECT status FROM workflow_v2_iteration_items WHERE parent_run_id=%s',(self.run_id,)).fetchall()
+                if all(r['status']=='failed' for r in rows):break
+                time.sleep(.01)
+
     def test_authoring_confirm_compiles_and_preserves_original_without_model(self):
         from dataclasses import replace
         from unittest.mock import MagicMock
@@ -244,6 +276,8 @@ class GenericTablePG(TestCase):
         from app.services import general_authoring_session_service as authoring
         settings=replace(get_settings(),feature_general_engine=True,feature_general_workflow_v2=True)
         with self.connection() as conn:
+            from tests.support.s4_reviewer import seed_reviewer
+            reviewer=seed_reviewer(conn,self.user)
             conn.execute("UPDATE users SET role='admin' WHERE user_id=%s",(self.user,)); conn.commit()
             with patch('app.core.config.get_settings',return_value=settings),patch('app.services.runtime_capability_catalog_service.get_settings',return_value=settings),\
                  patch.object(authoring,'_resolve_route',return_value=MagicMock()),patch.object(authoring,'route_is_qualified',return_value=True),\
@@ -251,7 +285,7 @@ class GenericTablePG(TestCase):
                  patch.object(authoring,'_run_workflow_v2_turn',side_effect=AssertionError('no authoring model')):
                 store=_store(); requirements='每个订单核对价格，不确定需人工。\n输出核对项与差额；不得估算。'
                 session=authoring.create_session(conn,payload=dict(request_id='generic-table',object_type='workflow',operation='create',description=requirements,
-                    brief_choices=dict(object='table',source='runtime',result='json',multiple_steps=False),resources=[],collections=[]),user_id=self.user,is_admin=True,store=store)
+                    brief_choices=dict(object='table',source='runtime',result='json',multiple_steps=False,batch_child=reviewer),resources=[],collections=[]),user_id=self.user,is_admin=True,store=store)
                 self.assertFalse(session['brief']['platform_gaps'])
                 result=authoring.confirm_brief(conn,session_id=session['session_id'],payload=dict(expected_revision=0,expected_brief_revision=1,
                     content_hash=session['brief']['content_hash'],turn_id='table-turn'),user_id=self.user,is_admin=True,store=store)

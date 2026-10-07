@@ -30,5 +30,12 @@
     "tests.unit.test_platform_acceptance.BindingAcceptance",
     "tests.unit.test_kb_flex_binding",
     "tests.unit.test_general_workflow_v2_rag_wiring.TestPublishedBindingProtection.test_rebinding_an_existing_document_cannot_change_its_role"
+  ],
+  "统一逐项调度与新流程边界": [
+    "tests.unit.test_workflow_s4_convergence",
+    "tests.unit.test_user_table_review.GenericTablePG.test_timeout_releases_slot_but_preserves_live_item_for_recovery",
+    "tests.unit.test_batch_check_concurrency_pg",
+    "tests.unit.test_batch_check_s3s4_pg",
+    "tests.unit.test_batch_check_summary_pg"
   ]
 }
