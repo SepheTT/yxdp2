@@ -119,6 +119,22 @@ class NativeLoopTests(unittest.TestCase):
                 self.assertEqual(executor.call_count, 1)
                 self.assertEqual(len(seen), 2)
 
+    def test_finalization_raises_small_round_output_cap(self):
+        # Real case 2026-10-08: rounds used max_tokens=2000 and the 8-item final
+        # answer was truncated; the final call must allow a complete answer.
+        seen = []
+        def call(messages, tools, **kwargs):
+            seen.append(kwargs)
+            return {"content": "总体结论：合理", "finish_reason": "stop"}
+        budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=60000))
+        out = budget.finalize([{"role": "user", "content": "x"}], call_model=call,
+                              kwargs={"max_tokens": 2000, "temperature": 0}, reason="input_cap")
+        self.assertEqual(out["output"], "总体结论：合理")
+        self.assertGreaterEqual(seen[-1]["max_tokens"], 8192)
+        budget.finalize([{"role": "user", "content": "x"}], call_model=call,
+                        kwargs={"max_tokens": 16000}, reason="input_cap")
+        self.assertEqual(seen[-1]["max_tokens"], 16000)
+
     def test_normal_empty_answer_is_never_success(self):
         output, _, _ = self.run_native([{"content": "   "}])
         self.assertEqual(output["status"], "failed")
