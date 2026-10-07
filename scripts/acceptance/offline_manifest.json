@@ -46,6 +46,7 @@
   ],
   "病历默认材料与同一智能体补读": [
     "tests.unit.test_s3_record_budget_report",
+    "tests.unit.test_s3_record_index_partial",
     "tests.unit.test_s3_record_trial_json",
     "tests.unit.test_record_skill_input",
     "tests.unit.test_patient_record_tool_catalog",

@@ -152,7 +152,7 @@ def _literal_field(value, excerpt):
     return re.search(left + re.escape(value) + right, excerpt) is not None
 
 
-def _record_ref(conn, run_id, claim):
+def _record_ref(conn, run_id, claim, *, model_delivery=None):
     if not isinstance(claim, dict) or not isinstance(claim.get('source_ref'), str):
         return None, 'invalid_record_ref'
     claim = dict(claim)
@@ -186,9 +186,41 @@ def _record_ref(conn, run_id, claim):
                 'excerpt': record['excerpt'][start-record['start']:end-record['start']],
                 'receipt_content_hash': record['content_hash']}, None
     except HTTPException as exc:
+        if (exc.detail == 'PATIENT_RECORD_SOURCE_INVALID' and conn is not None
+                and getattr(model_delivery, 'skill_defined_scope', False)):
+            from app.core.database import fetch_one
+            # A real foreign receipt is an identity failure, unlike a made-up ID.
+            if fetch_one(conn, 'SELECT source_ref FROM patient_record_returned_sources WHERE source_ref=%s',
+                         (claim['source_ref'],)):
+                return None, 'frozen_identity_mismatch'
         return None, str(exc.detail)
     except (KeyError, TypeError, ValueError):
         return None, 'receipt_shape_invalid'
+
+
+def _visible_record_claims(conn, run_id, claim, delivery):
+    """An omitted range means the delivered windows, never the wider receipt.
+
+    Explicit coordinates are never repaired. Resolve the authoritative receipt
+    first so an identity/permission rejection cannot be hidden by navigation.
+    """
+    if (not getattr(delivery, 'skill_defined_scope', False) or
+            not isinstance(claim, dict) or set(claim) != {'source_ref'} or
+            str(claim['source_ref']).startswith('sup_')):
+        return [claim]
+    ref, reason = _record_ref(conn, run_id, claim, model_delivery=delivery)
+    if reason or not ref:
+        return [claim]
+    windows = []
+    for a, b in sorted(set(delivery.ranges.get(ref['source_ref'], []))):
+        if not ref['start'] <= a < b <= ref['end']:
+            continue
+        if windows and a <= windows[-1][1]:
+            windows[-1] = (windows[-1][0], max(b, windows[-1][1]))
+        else:
+            windows.append((a, b))
+    return [dict(source_ref=ref['source_ref'], subrange=dict(start=a, end=b))
+            for a, b in windows if ref['start'] <= a < b <= ref['end']] or [claim]
 
 
 def _basis_ref(registry, run_id, claim):
@@ -711,8 +743,8 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             raise ValueError('encounter_ref_mismatch')
         if not all(isinstance(draft[k], list) for k in ('facts', 'issues', 'gaps', *([k for k in ('ledger', 'notes') if k in draft]))):
             raise ValueError('report_arrays_required')
-        ids = []
-        for fact in draft['facts']:
+        ids, invalid_facts = [], set()
+        for index, fact in enumerate(draft['facts']):
             if (not isinstance(fact, dict) or not {'fact_id', 'dimension', 'record_refs'} <= set(fact)
                     or set(fact) - {'fact_id', 'dimension', 'record_refs', 'raw_fields', 'assertion'}
                     or not isinstance(fact['fact_id'], str) or not re.fullmatch(r'[\w-]+', fact['fact_id'])
@@ -722,17 +754,27 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                         or not all(re.fullmatch(r'[a-zA-Z_][a-zA-Z0-9_]*', k) and isinstance(v, str) and v
                                    for k, v in fact['raw_fields'].items())))
                     or not isinstance(fact['record_refs'], list)):
-                raise ValueError('fact_shape_invalid')
+                if not getattr(model_delivery, 'skill_defined_scope', False):
+                    raise ValueError('fact_shape_invalid')
+                reject(f'facts[{index}]', 'fact_shape_invalid')
+                invalid_facts.add(index)
+                report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
+                    detail=f'第 {index+1} 条事实格式不合格，已移除，需人工复核'))
+                continue
             ids.append(fact['fact_id'])
         for index, fact in enumerate(draft['facts']):
+            if index in invalid_facts:
+                continue
             path = f'facts[{index}]'
             refs, errors = [], []
-            for claim in fact['record_refs']:
+            claims = [visible for claim in fact['record_refs']
+                      for visible in _visible_record_claims(conn, run_id, claim, model_delivery)]
+            for claim in claims:
                 from app.services.material_blocks.supplements import resolve_ref
                 if isinstance(claim, dict) and str(claim.get('source_ref', '')).startswith('sup_'):
                     ref, reason = resolve_ref(conn,run_id,claim,'patient_data',model_delivery)
                 else:
-                    ref, reason = _record_ref(conn, run_id, claim)
+                    ref, reason = _record_ref(conn, run_id, claim, model_delivery=model_delivery)
                 if ref and model_delivery is not None and not model_delivery.allows(
                         ref['source_ref'], ref['start'], ref['end']):
                     ref, reason = None, 'ref_not_delivered_to_model'
@@ -748,6 +790,10 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             if supplied and refs and not model_text_valid:
                 audit['warnings'].append('patient_record_model_text_unverified')
             for reason in errors: reject(path, reason)
+            if errors and getattr(model_delivery, 'skill_defined_scope', False):
+                report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
+                    detail=f'事实 {fact["fact_id"]} 的病历原文引用未通过核对，已移除，需人工复核'))
+                continue
             # Blocked draft facts remain auditable, but never enter verified prose.
             report['facts'].append({**fact, 'record_refs': refs,
                 **({'source_type': 'supplemental_patient_data'} if source_types == {True} else {}),
@@ -765,13 +811,21 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                      _keys(issue, (*ISSUE_FIELDS, 'fact_ids', 'basis_refs', 'issue_id')))
                     or issue.get('issue_id', f'I{index+1}') != f'I{index+1}'
                     or not _strings(issue['fact_ids']) or not isinstance(issue['basis_refs'], list)):
-                raise ValueError('issue_shape_invalid')
+                if not getattr(model_delivery, 'skill_defined_scope', False):
+                    raise ValueError('issue_shape_invalid')
+                reject(f'issues[{index}]', 'issue_shape_invalid')
+                report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
+                    detail=f'问题 I{index+1} 格式不合格，已移除，需人工复核'))
+                continue
             path = f'issues[{index}]'
             claims = issue['basis_refs']
             refs, reasons = [], []
             for claim in claims:
                 ref, reason = _delivered_basis(conn, run_id, registry, claim, model_delivery)
-                if reason: reject(path + '.basis_refs', reason)
+                if reason:
+                    reject(path + '.basis_refs', reason)
+                    if getattr(model_delivery, 'skill_defined_scope', False):
+                        reasons.append(reason)
                 else: refs.append(ref)
             basis_ids = [c.get('source_ref') for c in claims if isinstance(c, dict)]
             if not issue['fact_ids'] or not set(issue['fact_ids']) <= verified:
@@ -779,6 +833,10 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             if not all(_issue_text(issue[k], issue['fact_ids'], basis_ids) for k in ISSUE_FIELDS):
                 reasons.append('issue_invalid_placeholder_or_text')
             for reason in reasons: reject(path, reason)
+            if reasons and getattr(model_delivery, 'skill_defined_scope', False):
+                report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
+                    detail=f'问题 I{index+1} 的事实或依据引用未通过核对，已移除，需人工复核'))
+                continue
             mentions, unmatched = ([], []) if reasons else _check_prose(issue,
                 [f for f in report['facts'] if f['fact_id'] in issue['fact_ids']], refs, matcher, names,
                 computed=getattr(model_delivery, 'computed_texts', ()))
@@ -866,8 +924,27 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
     failed = any(not r['path'].endswith('.basis_refs') for r in audit['rejections'])
     if model_delivery is not None and any(r['path'].endswith('.basis_refs') for r in audit['rejections']):
         failed = True
+    if getattr(model_delivery, 'skill_defined_scope', False):
+        # Item rejection is local; authority and report identity remain fatal.
+        local_reasons = {'ref_not_delivered', 'ref_not_delivered_to_model',
+            'PATIENT_RECORD_SOURCE_INVALID',
+            'invalid_record_ref', 'invalid_subrange', 'missing_receipt_or_excerpt',
+            'incorrect_explicit_range', 'excerpt_not_literal', 'ambiguous_excerpt',
+            'resolved_range_invalid', 'candidate_not_citable', 'receipt_shape_invalid',
+            'fact_shape_invalid', 'issue_shape_invalid',
+            'locator_or_quality_missing', 'record_evidence_missing',
+            'supplement_role_mixed_fact', 'supplement_ref_invalid',
+            'supplement_ref_not_delivered', 'supplement_range_not_delivered',
+            'issue_fact_not_verified', 'issue_invalid_placeholder_or_text',
+            'invalid_basis_ref', 'basis_not_returned_this_run', 'basis_not_delivered_to_model'}
+        failed = any(r['path'] == 'report' or r['reason'] not in local_reasons
+                     for r in audit['rejections'])
+        if audit['rejections'] and not failed:
+            audit['degraded_items_to_manual'] = True
+            audit['warnings'].append('patient_record_items_omitted_needs_manual')
     report['unreferenced_issue_count'] = sum(i['prose_check'] == 'unreferenced_mentions' for i in report['issues'])
     report['record_evidence_status'] = ('blocked' if failed else 'partial' if report['unreferenced_issue_count']
+                                        or audit.get('degraded_items_to_manual')
                                         or report['ledger_status'] == 'partial'
                                         or 'patient_record_model_text_unverified' in audit['warnings']
                                         else 'verified' if report['facts'] else 'not_found')

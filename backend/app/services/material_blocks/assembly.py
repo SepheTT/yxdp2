@@ -144,6 +144,14 @@ class DeliverySet:
             for text in [fact['text']]))
 
     def allows(self, ref, start, end):
+        if getattr(self, 'skill_defined_scope', False):
+            cursor = start
+            for a, b in sorted(set(self.ranges.get(ref, []))):
+                if a <= cursor < b:
+                    cursor = max(cursor, b)
+                if start < end <= cursor:
+                    return True
+            return False
         return any(a <= start < end <= b for a,b in self.ranges.get(ref, []))
 
 
@@ -166,6 +174,7 @@ class Preparation:
         # Navigation only, including rows omitted by the material block cap.
         # Used by the unified reader; never treated as model-delivered evidence.
         self.enumerated_objects = {}
+        self.navigation_pages = {}
         self.enumeration_complete = {}
 
     def call(self, name, params, *, prefetch=True):
@@ -389,6 +398,13 @@ def assemble(preparation, block, params, max_chars):
                     if doc.get('type') in params['document_types']:
                         locations.extend({'page_no':page} for page in range(doc['start_page'], doc['end_page']+1))
             if not locations: result['gaps'].append(gap('page_selection_missing'))
+            skill_loop = getattr(p.delivery, 'skill_defined_scope', False)
+            if skill_loop:
+                # Freeze all selected pages before bounded prefetch can stop.
+                for location in locations:
+                    identity = 'page_' + hashlib.sha256(encoded(location).encode()).hexdigest()[:20]
+                    p.navigation_pages[(block.id, identity)] = dict(block_id=block.id,
+                        object_id=identity, name='病历原文页', date='', locations=[dict(location)], record_refs=[])
             for location in locations:
                 originals, continuation = p.original(location, params.get('max_packages', 2))
                 for item in originals:
@@ -422,6 +438,11 @@ def assemble(preparation, block, params, max_chars):
                     block_id=block.id, object_id=identity, entry_id=row.get('entry_id'),
                     locations=[{k:s[k] for k in ('page_no','unit_id','start','end') if k in s}
                                for s in row.get('sources', [])], record_refs=[]))
+                if getattr(p.delivery, 'skill_defined_scope', False):
+                    fields = row.get('fields') or row
+                    p.enumerated_objects[(block.id, identity)].update(
+                        name=str(fields.get('name') or fields.get('name_raw') or ''),
+                        date=str(fields.get('date') or fields.get('start_time') or fields.get('sampling_time') or ''))
             def selected_rows():
                 if kind == 'medications' and p.medication_rows is not None:
                     for row, payload in p.medication_rows:
@@ -518,11 +539,11 @@ def assemble(preparation, block, params, max_chars):
                     if kind == 'procedures': result['gaps'].append(gap('exact_procedure_time_unverified', item_id=identity))
                     if kind == 'key_labs' and not fields.get('reference_range'): result['gaps'].append(gap('reference_range_missing', item_id=identity))
                 expected += 1
-                p.enumerated_objects[(block.id, identity)] = dict(
+                p.enumerated_objects[(block.id, identity)].update(dict(
                     block_id=block.id, object_id=identity, entry_id=row.get('entry_id'),
                     locations=[{k:s[k] for k in ('page_no', 'unit_id', 'start', 'end') if k in s}
                                for s in row.get('sources', [])],
-                    record_refs=[])
+                    record_refs=[]))
                 # Continue enumerating meds after the visible block fills, but
                 # never read discarded entries merely to mint receipts.
                 label = str(fields.get('name') or '')[:12] if kind == 'basics' else None
