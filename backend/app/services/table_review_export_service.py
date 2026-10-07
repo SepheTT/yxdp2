@@ -91,7 +91,8 @@ def structured_workbook_bytes(table):
         append_row(segments,['来源段','章节','页段','状态','行数','原因与缺口','子运行','尝试','修复原子运行','补读交付'])
         for segment in table['sections']:
             append_row(segments,[segment['item_key'],' / '.join(segment['section_path']),str(segment['pages']),
-                segment['status'],segment['row_count'],str(segment.get('reason') or '')+' '+','.join(segment['gaps']),
+                segment['status'],segment['row_count'],str(segment.get('reason') or '')+' '+','.join(segment['gaps'])
+                + ('；需人工核对单元：'+json.dumps(segment['gap_units'],ensure_ascii=False) if segment.get('gap_units') else ''),
                 segment.get('child_run_id'),segment.get('attempt'),(segment.get('repair_of') or {}).get('child_run_id'),
                 json.dumps(segment.get('supplemental_deliveries',[]),ensure_ascii=False)])
     if table.get('reading_progress'):

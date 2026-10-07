@@ -276,6 +276,39 @@ def _quote_parts(quote):
     return [part.strip() for part in re.split(r'…+|\.{3,}', quote) if part.strip()]
 
 
+def delivered_quote_offsets(quote, excerpt):
+    """Unique exact passage locations in original character coordinates.
+
+    Evidence matching accepts typography and ordered ellipses. Ownership must
+    use the same typography, but never guess a fuzzy or repeated location.
+    """
+    indexed = [(c, i) for i, c in enumerate(str(excerpt)) if not c.isspace()]
+    compact = ''.join(c for c, _ in indexed)
+    removed = set()
+    for match in re.finditer(r'(?:\^\{)?[\[［]\d+(?:[-,，]\d+)*[\]］](?:\})?', compact):
+        removed.update(range(match.start(), match.end()))
+    indexed = [v for i, v in enumerate(indexed) if i not in removed]
+    compact = ''.join(c for c, _ in indexed)
+    removed = set()
+    for match in re.finditer(r'[_^]\{([^{}]{1,12})\}', compact):
+        removed.update((match.start(), match.start()+1, match.end()-1))
+    indexed = [(c.translate(_SUPERSCRIPT).translate(_PUNCT), i)
+               for n, (c, i) in enumerate(indexed) if n not in removed]
+    normalized = ''.join(c for c, _ in indexed)
+    cursor, result = 0, []
+    for part in _quote_parts(quote):
+        needle = _passage_text(part.translate(_SUPERSCRIPT))
+        if not needle:
+            return []
+        start = normalized.find(needle, cursor)
+        if start < 0 or normalized.find(needle, start+1) >= 0:
+            return []
+        end = start + len(needle)
+        result.append((indexed[start][1], indexed[end-1][1]+1))
+        cursor = end
+    return result
+
+
 def delivered_quote_basis(quote, source, read_windows=()):
     """Only exact ordered text may cross units in one host-returned window.
 

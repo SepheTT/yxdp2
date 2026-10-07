@@ -228,10 +228,19 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                         supplemental_admitted.add(requested)
                     elif requested in supplemental_ids and (requested not in primary_ids or args.get('supplemental')):
                         ranges=deepcopy([p for p in supplemental if p['chunk_id']==requested])
+                    elif requested in primary_ids and args.get('supplemental'):
+                        ranges=deepcopy([p for p in primary if p['chunk_id']==requested])
                     elif args.get('supplemental') and not requested:
                         if not supplemental: raise ValueError('document_section_no_boundary_context')
                         ranges=deepcopy(supplemental)
                     else: ranges=deepcopy(section_item.get('repair_ranges') or primary)
+                    if args.get('supplemental'):
+                        policy=section_item['supplement_policy']
+                        admitted={p['chunk_id'] for p in ranges}
+                        if len(supplemental_admitted|admitted)>policy['max_chunks']:
+                            raise ValueError('document_section_supplement_budget_exhausted')
+                        for p in ranges: p['end']=min(p['end'],p['start']+policy['max_chars_per_chunk'])
+                        supplemental_admitted.update(admitted)
                     ids=[p['chunk_id'] for p in ranges]
                     index=0;offset=ranges[0]['start']
                     all_units=ordered_children(conn,exact)
@@ -277,7 +286,8 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
             continuation = None
             if index < len(ids):
                 continuation = uuid.uuid4().hex
-                cursors[continuation] = dict(exact=asdict(exact), ids=ids, index=index, offset=offset, units=units, start_page=start_page, section=section,ranges=ranges)
+                cursors[continuation] = dict(exact=asdict(exact), ids=ids, index=index, offset=offset, units=units, start_page=start_page, section=section,ranges=ranges,
+                    primary=state.get('primary') if state else not args.get('supplemental'))
             if token:
                 cursors.pop(token, None)
             last_page = results[-1]['page_no'] if results else start_page
@@ -293,7 +303,9 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
             # coverage from a later-page or named-section read.
             progress['scope'] = 'section' if section else 'document_tail'
             if section_item:
-                progress.update(scope='document_object',item_key=section_item['item_key'],primary=ranges==section_item['primary'] or ranges==section_item.get('repair_ranges'))
+                progress.update(scope='document_object',item_key=section_item['item_key'],
+                    primary=bool(state.get('primary') if state else not args.get('supplemental'))
+                    and (ranges==section_item['primary'] or ranges==section_item.get('repair_ranges')))
             dispatch.kb_read_progress[exact.doc_id + (':supplemental' if section_item and not progress['primary'] else '')] = progress
             dispatch.kb_search_audit.append(dict(status='success' if results else 'empty', tool=NAME,
                 results=[{'doc_title':r['doc_title'], 'page_no':r['page_no']} for r in results]))
@@ -307,7 +319,7 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 raise SectionIdentityError(str(exc)) from exc
             if 'section_item' in locals() and section_item and str(exc) in ('section_scope_changed','document_section_scope_mismatch','section_document_ambiguous_or_unavailable'):
                 raise SectionIdentityError(str(exc)) from exc
-            if 'section_item' in locals() and section_item and str(exc).startswith(('document_section_supplement','section_anchor_')):
+            if 'section_item' in locals() and section_item and (str(exc).startswith('document_section_supplement') or str(exc)=='document_section_no_boundary_context'):
                 doc_id=section_item['identity']['exact']['doc_id']
                 prior=dispatch.kb_read_progress.get(doc_id,{})
                 dispatch.kb_read_progress[doc_id+':supplemental_gap']=dict(
@@ -315,7 +327,12 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                     start_page_no=None,last_delivered_page_no=None,next_page_no=None,next_offset=None,scope='document_object',
                     item_key=section_item['item_key'],primary=False,complete=False,reason='boundary_pending',
                     notice='边界补读未完成：'+str(exc)+'；本段须继续或人工对照。')
-            return ToolDispatchResult(dict(ok=False, error=str(exc)))
+            payload=dict(ok=False,error=str(exc))
+            if 'section_item' in locals() and section_item:
+                fixes=dict(section_cursor_unknown='continuation须复制工具实际返回的非空编号；主范围已全部给出，没有续读编号请直接提交整理行。',
+                    section_anchor_not_bound='source_chunk_id须复制工具返回的source_chunk_id，不能填source_ref；补读相邻范围可仅传supplemental=true。')
+                if str(exc) in fixes: payload['notice']=fixes[str(exc)]
+            return ToolDispatchResult(payload)
 
     return ToolBuilder(schema=schema, build_executor=lambda run_ctx, dispatch: lambda args: execute(args,run_ctx,dispatch),
         redact_result=redact_result,
