@@ -62,6 +62,9 @@ class OrganizeStepsBasisPG(unittest.TestCase):
                 return ToolLoopBudget(settings, started=started, clock=lambda:now[0])
             def model(messages, tools, **kwargs):
                 seen.append(copy.deepcopy(messages))
+                if tools and {s['function']['name'] for s in tools} == {'append_table_rows'}:
+                    # Reserved closing is a result round, with no read schemas.
+                    tools = []
                 if len(seen) == 1:
                     return {'tool_calls':[_tool_call('search_skill_kb', dict(query='超说明书用药'))]}
                 if len(seen) == 2:
@@ -76,7 +79,9 @@ class OrganizeStepsBasisPG(unittest.TestCase):
                 reads = [json.loads(m['content']) for m in messages if m['role']=='tool' and 'reading_progress' in m['content']]
                 p = reads[-1]
                 self.assertTrue(p['ok'], p)
-                deliveries[:] = [r for read in reads for r in read['results']]
+                delivered_by_ref = {r['source_ref']:r for r in deliveries}
+                delivered_by_ref.update({r['source_ref']:r for read in reads for r in read['results'] if 'content' in r})
+                deliveries[:] = list(delivered_by_ref.values())
                 if tools and expire_after and len(deliveries) == expire_after:
                     now[0] += 781
                 if tools and p['continuation']:

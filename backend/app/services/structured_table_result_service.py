@@ -174,8 +174,7 @@ class TableRowAccumulator:
         # Same actual-request observer and history-compactor lifecycle as
         # RecordSkillInput (#735/#741). Full receipts stay host-owned.
         self.loop_budget, self.steps = budget, steps
-        budget.input_observer = self.input_sent
-        budget.message_compactor = self.compact_history
+        budget.bind_delivery(self)
 
     def input_sent(self, messages):
         self.sent_hashes.update(self._digest(m.get('content')) for m in messages
@@ -184,6 +183,8 @@ class TableRowAccumulator:
     def returned(self, name, payload):
         if not payload.get('ok'):
             return
+        if self.item_contract is not None and self.is_read(name) and not payload.get('results'):
+            self.reads_since_submit += 1
         if name in ('read_skill_kb_section', 'search_skill_kb') and payload.get('results'):
             self.reads_since_submit += 1
             self.active_read_refs = {r.get('source_ref') for r in payload['results'] if isinstance(r, dict)}
@@ -208,13 +209,15 @@ class TableRowAccumulator:
             self.reads_since_submit = 0
 
     def before_read(self, name, args):
-        if self.item_contract is not None:
-            return None
-        if name in ('read_skill_kb_section', 'search_skill_kb') and self.reads_since_submit >= 2:
+        if self.is_read(name) and self.reads_since_submit >= 2:
             return dict(ok=False, error='table_submit_required', reads_since_submit=self.reads_since_submit,
                 saved_rows=len(self.table['rows']) if self.table else 0,
                 notice='续读已暂停，原continuation仍有效。先用append_table_rows保存新行；'
                     '若已读范围没有相关条目，提交rows=[]与no_entries_reason说明原因，禁止编造行。')
+
+    def is_read(self, name):
+        return name in ('read_skill_kb_section', 'search_skill_kb') or (
+            self.item_contract is not None and name.startswith('patient_record_'))
 
     def compact_history(self, messages, tools, kwargs, force=False):
         from app.services.material_blocks.run_budget import estimate_tokens
@@ -233,7 +236,9 @@ class TableRowAccumulator:
                 continue
             changed = False
             for hit in payload['results']:
-                if not isinstance(hit, dict) or hit.get('source_ref') not in self.submitted_refs:
+                if (not isinstance(hit, dict) or not hit.get('source_ref') or
+                        (hit['source_ref'] not in self.submitted_refs
+                         and not getattr(self, 'submission_closing', False))):
                     continue
                 # Keep the latest read available for multiple submission batches.
                 # Advancing to another read closes that working section.
@@ -245,7 +250,7 @@ class TableRowAccumulator:
                 hit['previously_delivered_original'] = dict(source_ref=hit['source_ref'],
                     page_no=hit.get('page_no'), chars=len(text),
                     text_hash=hashlib.sha256(text.encode()).hexdigest(),
-                    notice='原文此前已实际交付并提交整理行，宿主保留完整依据；此处仅为回执，需原文时重新读取。')
+                    notice='原文此前已实际交付，宿主保留完整依据；此处仅为回执，不得据此猜测原文。')
                 for key in ('content', 'quote_text', 'text', 'excerpt', 'snippet', 'parent_context'):
                     hit.pop(key, None)
                 changed = True
@@ -257,7 +262,8 @@ class TableRowAccumulator:
             self.steps.append(dict(tool='table_context_compaction', messages=count,
                 input_tokens_before=before,
                 input_tokens_after=estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
-                evidence_policy='actually_sent_and_submitted_only; host_originals_unchanged'))
+                evidence_policy=('actually_sent_only; host_originals_unchanged' if getattr(self, 'submission_closing', False)
+                                 else 'actually_sent_and_submitted_only; host_originals_unchanged')))
         # One current reminder, updated in place, after complete tool pairs.
         pressure = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) >= self.loop_budget.max_input * .65
         returned_ids = {m.get('tool_call_id') for m in messages if m.get('role') == 'tool'}
@@ -437,6 +443,14 @@ class TableRowAccumulator:
                 or type(args.get('start_row')) is not int):
             return receipt(False, error='check_items_envelope_invalid')
         start, rows = args['start_row'], args['rows']
+        if rows == []:
+            reason = args.get('no_entries_reason')
+            if (start != saved or not self.reads_since_submit or not isinstance(reason, str)
+                    or not reason.strip() or len(reason) > 1000):
+                return receipt(False, error='check_items_no_entries_reason_required')
+            if hasattr(self, 'steps'):
+                self.steps.append(dict(tool='table_read_no_entries', reads=self.reads_since_submit, reason=reason))
+            return receipt(True, read_batch_closed=True, no_entries_reason=reason)
         batch_digest = digest(rows)
         if (start,batch_digest) in self.saved_batches:
             return receipt(True, already_saved=True, accepted_pairs=[], rejected_rows=[])
@@ -494,7 +508,7 @@ class TableRowAccumulator:
         # Keep legacy tool progress code usable without duplicating storage ownership.
         self.table = dict(columns=COLUMNS,rows=list(self.item_rows.values()))
         return receipt(True, accepted_pairs=accepted, rejected_rows=rejected, already_saved_pairs=already,
-            read_batch_closed=True, needs_manual=any(i['gap_reasons'] for i in self.item_rows.values()))
+            read_batch_closed=bool(accepted), needs_manual=any(i['gap_reasons'] for i in self.item_rows.values()))
 
     def _finish_items(self, output, *, reason=None):
         from app.services.check_items_contract import MARKER, SCHEMA, validate_snapshot
