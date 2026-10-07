@@ -31,17 +31,19 @@ def _list(value):
 
 
 def ordered_children(conn, exact):
-    # Global IR order belongs to blocks/tables, never page/hash/chunk id.
-    # Multiple windows of a unit retain their own deterministic window order.
+    # Blocks and tables have independent order_index sequences. Projection
+    # page_order_index locates both within the original page; windows then
+    # retain their deterministic order. Never sort by hash/id.
     return fetch_all(conn, '''SELECT c.kb_chunk_id,c.page_no,c.section_path_json,c.source_unit_id,
-          c.source_ref_json,COALESCE(b.order_index,t.order_index) AS ir_order,c.window_index
+          c.source_ref_json,COALESCE(b.order_index,t.order_index) AS ir_order,c.page_order_index,c.window_index
         FROM kb_chunks c
         LEFT JOIN document_blocks b ON b.parse_run_id=c.parse_run_id
           AND b.block_id=(c.source_ref_json::jsonb->>'block_id')
         LEFT JOIN document_tables t ON t.parse_run_id=c.parse_run_id
           AND t.table_id=(c.source_ref_json::jsonb->>'table_id')
         WHERE c.doc_id=%s AND c.parse_run_id=%s AND c.projection_id=%s
-        ORDER BY ir_order,c.window_index,c.chunk_order''',
+        ORDER BY c.page_no,COALESCE(c.page_order_index,b.order_index,t.order_index),
+          ir_order,c.window_index,c.chunk_order''',
         (exact.doc_id, exact.active_parse_run_id, exact.active_projection_id))
 
 
@@ -63,6 +65,9 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter):
                 if exact is None:
                     raise ValueError('section_scope_changed')
                 ids, index, offset = state['ids'], state['index'], state['offset']
+                units = state['units']
+                start_page = state['start_page']
+                section = state['section']
             else:
                 anchor = None
                 if args.get('source_chunk_id'):
@@ -126,6 +131,8 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter):
                     raise ValueError('section_order_unavailable')
                 chosen = [u['kb_chunk_id'] for u in selected]
                 ids, index, offset = chosen, 0, 0
+                units = selected
+                start_page = selected[0]['page_no']
             remaining = max(1, min(int(args.get('max_chars', MAX_CHARS)), MAX_CHARS))
             metadata = fetch_one(conn, 'SELECT doc_title FROM kb_documents WHERE doc_id=%s', (exact.doc_id,))
             results, pending_hits = [], []
@@ -159,13 +166,26 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter):
             continuation = None
             if index < len(ids):
                 continuation = uuid.uuid4().hex
-                cursors[continuation] = dict(exact=asdict(exact), ids=ids, index=index, offset=offset)
+                cursors[continuation] = dict(exact=asdict(exact), ids=ids, index=index, offset=offset, units=units, start_page=start_page, section=section)
             if token:
                 cursors.pop(token, None)
+            last_page = results[-1]['page_no'] if results else start_page
+            next_page = units[index]['page_no'] if index < len(ids) else None
+            complete = continuation is None
+            notice = '已读完本次范围' if complete else (
+                f'未读完：第{last_page}页之后（从第{next_page}页续读）' if next_page > last_page
+                else f'未读完：第{next_page}页内仍有未交付原文')
+            progress = dict(document_id=exact.doc_id, document_name=metadata['doc_title'],
+                start_page_no=start_page, last_delivered_page_no=last_page,
+                next_page_no=next_page, next_offset=offset, complete=complete, notice=notice)
+            # Only this cursor chain's scope is complete, never infer whole-book
+            # coverage from a later-page or named-section read.
+            progress['scope'] = 'section' if section else 'document_tail'
+            dispatch.kb_read_progress[exact.doc_id] = progress
             dispatch.kb_search_audit.append(dict(status='success' if results else 'empty', tool=NAME,
                 results=[{'doc_title':r['doc_title'], 'page_no':r['page_no']} for r in results]))
             return ToolDispatchResult(dict(ok=True, results=results, total=len(results), continuation=continuation,
-                complete=continuation is None, delivered_chars=sum(len(r['content']) for r in results)))
+                complete=complete, reading_progress=progress, delivered_chars=sum(len(r['content']) for r in results)))
         except (ValueError, TypeError, KeyError) as exc:
             return ToolDispatchResult(dict(ok=False, error=str(exc)))
 

@@ -92,7 +92,7 @@ export function AgentPolicyEditor({
           <Input
             inputMode="numeric"
             value={typeof policy.max_steps === "number" ? String(policy.max_steps) : ""}
-            placeholder="20"
+            placeholder="留空使用平台默认"
             onChange={(event) => updateNumber("max_steps", event.target.value)}
           />
         </label>
@@ -101,7 +101,7 @@ export function AgentPolicyEditor({
           <Input
             inputMode="numeric"
             value={typeof policy.timeout_seconds === "number" ? String(policy.timeout_seconds) : ""}
-            placeholder="300"
+            placeholder="留空使用平台默认"
             onChange={(event) => updateNumber("timeout_seconds", event.target.value)}
           />
         </label>

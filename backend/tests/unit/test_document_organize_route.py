@@ -62,7 +62,7 @@ class DocumentOrganizePG(unittest.TestCase):
         self.model.chat_tools_exact.assert_not_called()
         return fid, did, version
 
-    def assets(self, conn, fid, did, version):
+    def assets(self, conn, fid, did, version, *, texts=TEXTS, page_start=5):
         parse, projection, run = [uuid.uuid4().hex for _ in range(3)]
         conn.execute('''INSERT INTO document_parse_runs(parse_run_id,source_document_id,source_file_id,
             source_file_sha256,parse_strategy,parse_status,created_by,created_at,updated_at)
@@ -76,20 +76,20 @@ class DocumentOrganizePG(unittest.TestCase):
         conn.execute("UPDATE kb_documents SET active_parse_run_id=%s,active_retrieval_projection_id=%s,retrieval_tier='canonical' WHERE doc_id=%s", (parse,projection,did))
         ids = []
         # Hash/id and chunk-order deliberately disagree with IR order.
-        for i, text in enumerate(TEXTS):
+        for i, text in enumerate(texts):
             bid, chunk = uuid.uuid4().hex, uuid.uuid4().hex
             ids.append(chunk)
             ref = json.dumps({'unit_kind':'block','block_id':bid},ensure_ascii=False)
             conn.execute('''INSERT INTO document_blocks(document_block_id,parse_run_id,block_id,page_no,
                 order_index,block_kind,text_hash,block_hash) VALUES(%s,%s,%s,%s,%s,'paragraph','synthetic','synthetic')''',
-                (bid,parse,bid,i+5,i+1))
+                (bid,parse,bid,i+page_start,i+1))
             conn.execute('''INSERT INTO kb_chunks(kb_chunk_id,doc_id,chunk_order,page_no,paragraph_id,chunk_text,
                 evidence_text,created_at,parse_run_id,projection_id,source_ref_json,section_path_json,retrieval_tier)
                 VALUES(%s,%s,%s,%s,%s,%s,%s,'test',%s,%s,%s,%s,'canonical')''',
-                (chunk,did,10-i,i+5,bid,text,text,parse,projection,ref,json.dumps(['儿科'] if i<2 else ['其他'])))
+                (chunk,did,10-i,i+page_start,bid,text,text,parse,projection,ref,json.dumps(['儿科'] if i<2 else ['其他'])))
             conn.execute('''INSERT INTO retrieval_chunks(chunk_id,source_scope,doc_id,doc_title,file_id,page_no,
                 chunk_text,chunk_tsv,created_at,updated_at,source_ref_json) VALUES(%s,'kb',%s,%s,%s,%s,%s,to_tsvector('simple','synthetic'),now(),now(),%s)''',
-                (chunk,did,TITLE,fid,i+5,text,ref))
+                (chunk,did,TITLE,fid,i+page_start,text,ref))
         conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,
             status,options_json,created_at,run_purpose) VALUES(%s,%s,%s,%s,'','running',%s,'test','studio_eval')''',
             (run,version['skill_id'],version['skill_version_id'],self.user,json.dumps({'kb_scope':{'doc_ids':[did]}})))
@@ -227,8 +227,10 @@ class TableEvidenceAndExportTests(unittest.TestCase):
         self.assertEqual(runtime._append_generic_kb_marker_prompt('用户自定义要求', version_meta={},
             dispatch_ctx=dispatch, tool_schemas=[]), '用户自定义要求')
         table_version = {'output_schema': {'result_contract': {'kind':'json', 'export_formats':['xlsx']}}}
-        self.assertEqual(runtime._append_generic_kb_marker_prompt('JSON rows/basis', version_meta=table_version,
-            dispatch_ctx=dispatch, tool_schemas=[reader.SCHEMA]), 'JSON rows/basis')
+        table_prompt = runtime._append_generic_kb_marker_prompt('JSON rows/basis', version_meta=table_version,
+            dispatch_ctx=dispatch, tool_schemas=[reader.SCHEMA])
+        self.assertIn('逐字', table_prompt)
+        self.assertNotIn('[[source:', table_prompt)
 
     def test_export_contract_requires_existing_evidence_tool_runtime(self):
         from app.schemas.general_authoring import ResultContract

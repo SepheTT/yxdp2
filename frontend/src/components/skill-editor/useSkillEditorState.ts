@@ -70,8 +70,6 @@ const DEFAULT_AGENT_POLICY_TEMPLATE: AgentPolicy = {
   sandbox_image: "skill-runtime:latest",
   allow_code_execution: true,
   allowed_paths: ["/input", "/work", "/output"],
-  max_steps: 300,
-  timeout_seconds: 300,
 };
 
 const DEFAULT_AGENT_POLICY_TEXT = JSON.stringify(

@@ -311,7 +311,7 @@ _STUDIO_SYSTEM_PROMPT = (
     "- prompt_template 使用 {{field_name}} 表示变量\n"
     "- input_fields 中每个字段包含 name、label、type（text/textarea/select）、required\n"
     "- 如果技能需要代码执行、文件处理或沙箱操作，应使用 runtime_mode=deep_agent\n"
-    "- deep_agent 的 agent_policy 至少要包含 sandbox_image、allow_code_execution、max_steps\n"
+    "- deep_agent 的 agent_policy 至少要包含 sandbox_image、allow_code_execution；不填写 max_steps/timeout_seconds，继承宿主预算\n"
     "- 一次对话只创建一个技能\n"
     "- create_skill_from_chat 只生成临时草稿，不创建或发布 Skill\n\n"
 
@@ -370,7 +370,7 @@ _STUDIO_SYSTEM_PROMPT = (
     "### 5. agent_policy 标准配置\n"
     "```json\n"
     "{\"sandbox_image\": \"skill-runtime:latest\", \"allow_code_execution\": true, "
-    "\"allowed_paths\": [\"/input\", \"/work\", \"/output\"], \"max_steps\": 10, \"timeout_seconds\": 120}\n"
+    "\"allowed_paths\": [\"/input\", \"/work\", \"/output\"]}\n"
     "```\n"
 )
 
@@ -640,7 +640,7 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
                     },
                     "agent_policy": {
                         "type": "object",
-                        "description": "deep_agent 运行策略，至少包含 sandbox_image、allow_code_execution、max_steps",
+                        "description": "deep_agent 运行策略，至少包含 sandbox_image、allow_code_execution；不填写 max_steps/timeout_seconds，继承宿主预算",
                     },
                     "patterns": {
                         "type": "array",

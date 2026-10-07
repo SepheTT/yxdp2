@@ -3206,7 +3206,7 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
     if not policy_raw:
         errors.append("agent_policy_json is required for deep_agent mode")
     elif policy:
-        required_fields = {"max_steps", "sandbox_image"}
+        required_fields = {"sandbox_image"}
         if execution_protocol != "tool_runtime_v1":
             required_fields.add("allow_code_execution")
         missing = required_fields - set(policy.keys())
