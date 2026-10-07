@@ -83,7 +83,8 @@ def _item_marker(version):
 def submission_input(version, fallback, *, conn, run_id):
     """Item reports bind the full frozen input, not the model's display text."""
     from app.services.document_section_organize import section_version
-    if _item_marker(version) != 'bound_document_items_v1' and not section_version(version):
+    if (_item_marker(version) not in ('bound_document_items_v1', 'bound_document_items_per_object_v1')
+            and not section_version(version)):
         return fallback
     from contextlib import nullcontext
     from app.core.database import fetch_one, get_conn, loads_json
@@ -179,7 +180,7 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
     """
     result = deepcopy(result)
     from app.services.check_items_contract import declaration, SCHEMA, render, validate_saved
-    if (_item_marker(version) == 'bound_document_items_v1'
+    if (_item_marker(version) in ('bound_document_items_v1', 'bound_document_items_per_object_v1')
             and item_accumulator is None and terminal_status(result) == 'failed' and result.get('output_object') is None):
         # A fatal run still needs durable error/audit writeback, never a valid item report.
         trace=result.setdefault('trace',{})

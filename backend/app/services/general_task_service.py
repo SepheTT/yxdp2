@@ -1470,6 +1470,7 @@ def run_skill_sync(
     parent_run_id: str | None = None,
     transient_event_callback: Any | None = None,
     frozen_encounter_run_id: str | None = None,
+    frozen_record_object_run_id: str | None = None,
     execution_check: Any | None = None,
 ) -> dict:
     """Synchronous skill execution with mandatory audit record.
@@ -1483,9 +1484,13 @@ def run_skill_sync(
     """
     _ensure_skill_runs_create_accept()
     frozen_row = None
-    if frozen_encounter_run_id:
-        from app.services.encounter_skill_run_launch import load_frozen_child
-        frozen_row, version = load_frozen_child(conn, frozen_encounter_run_id)
+    if frozen_encounter_run_id or frozen_record_object_run_id:
+        if frozen_record_object_run_id:
+            from app.services.record_per_object_fanout import load_child
+            frozen_row, version = load_child(conn, frozen_record_object_run_id)
+        else:
+            from app.services.encounter_skill_run_launch import load_frozen_child
+            frozen_row, version = load_frozen_child(conn, frozen_encounter_run_id)
         from app.services.patient_record_run_context import load_user
         actor = load_user(conn, frozen_row['user_id'])
         inputs_snapshot = loads_json(frozen_row['inputs_json'], {}) or {}
@@ -1496,7 +1501,7 @@ def run_skill_sync(
         runtime_file_ids = loads_json(frozen_row.get('input_files_json'), []) or []
         run_id_override, parent_run_id = frozen_row['run_id'], frozen_row['parent_run_id']
         run_purpose = frozen_row['run_purpose']
-        lifecycle_enforcement = 'active_published'
+        lifecycle_enforcement = 'allow_non_active' if frozen_record_object_run_id and run_purpose == 'studio_eval' else 'active_published'
     effective_run_purpose = str(run_purpose or "").strip()
     if not effective_run_purpose:
         raise ValueError("run_purpose_required")

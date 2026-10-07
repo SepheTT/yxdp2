@@ -453,9 +453,20 @@ def with_general_run_heartbeat(fn):
             with run_heartbeat_sync(run_id):
                 check_general_run_control(run_id)
                 result = fn(*args, **kwargs)
+                # A cancelled item executor has already sealed its partial denominator.
+                # Keep that host result rather than discarding it at the heartbeat boundary.
+                if result.get('status') == 'cancelled' and isinstance(result.get('output_object'), dict) and result['output_object'].get('execution_mode') == 'record_per_object/v1':
+                    from app.services.common_result_exit_service import verify_submission
+                    if verify_submission(result, run_id=run_id):
+                        return result
                 check_general_run_control(run_id)
                 return result
         except GeneralRunCancelled:
+            if 'result' in locals() and isinstance(result.get('output_object'), dict) and result['output_object'].get('execution_mode') == 'record_per_object/v1':
+                from app.services.common_result_exit_service import verify_submission
+                if verify_submission(result, run_id=run_id):
+                    result['status'] = 'cancelled'
+                    return result
             return {'status': 'cancelled', 'output': '', 'artifacts': [],
                     'warnings': ['general_run_cancelled'], 'trace': {'cancelled': True}}
     return wrapped

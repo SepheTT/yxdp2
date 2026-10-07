@@ -113,7 +113,7 @@ def insert_table(conn, parent_run_id, index, prescription, *, profile='ppi_table
 
 
 def update_table(conn, item, *, status, retry=False, quota_pause=False, result=None, cost=None, error_code=None,
-                 rejection_diagnostics=None, safe_reason=None):
+                 rejection_diagnostics=None, safe_reason=None, commit=True):
     """Canonical result + terminal state share one commit; late attempt CAS fails."""
     # Model diagnostics can be saved by the provider thread while the scheduler
     # still holds its pre-call row. Read the locked current history so a terminal
@@ -149,7 +149,8 @@ def update_table(conn, item, *, status, retry=False, quota_pause=False, result=N
          item['parent_run_id'], item['iteration_node_id'], item['item_index'], item['attempt'], item['status']))
     if not row:
         raise RuntimeError('workflow_table_attempt_conflict')
-    conn.commit()
+    if commit:
+        conn.commit()
     return row
 
 

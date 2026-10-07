@@ -189,3 +189,34 @@ def bounded_list(result, args, *, material_sources=False):
             limitations=[{'code': v['code'], 'count': v['count']} for v in full['limitations']],
             citation_policy='仅供导航，必须按页读原文后引用；参考分区仅供参考，可能不全；partial 不证明完整。'),
         args.cursor, args.page_size)
+
+
+def complete_material_entries(context, entries):
+    """Opt-in host preparation: lossless occurrence/field locations, never evidence.
+
+    Reuse the exact cached projection and entry identity of bounded_list. The
+    model wire still uses the slim owner; only the new fanout host calls this.
+    """
+    from copy import deepcopy
+    result = material_list(context)
+    count = sum(len(result[k]) for k in ('items','unresolved_items','excluded_items'))
+    full = slim_list(result, MedicationInput().model_copy(update={'page_size':max(1,count)}))
+    by_entry = {e['entry_id']:e for e in full['items']}
+    by_occurrence = {i['item_id']:i for bucket in ('items','unresolved_items','excluded_items') for i in result[bucket]}
+    enriched = []
+    for bounded in entries:
+        full_entry = by_entry.get(bounded['entry_id'])
+        if full_entry is None or full_entry.get('name') != bounded.get('name'):
+            raise ValueError('record_object_navigation_identity_drift')
+        item = deepcopy(bounded)
+        sources, fields = [], {}
+        for occurrence in full_entry['occurrences']:
+            sources.extend(deepcopy(occurrence['sources']))
+            original = by_occurrence[occurrence['item_id']]
+            for field, locators in original.get('field_sources', {}).items():
+                fields.setdefault(field, []).extend(navigation(s) for s in locators)
+        item['sources'] = sources
+        item['field_sources'] = fields
+        item['source_locations_pending'] = 0
+        enriched.append(item)
+    return enriched
