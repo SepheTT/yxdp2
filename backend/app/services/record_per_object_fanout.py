@@ -6,6 +6,8 @@ parent adopts signed decisions; it neither lends receipts nor judges medicine.
 from copy import deepcopy
 import uuid
 
+import psycopg
+
 from app.core.database import execute, fetch_one, fetch_all, loads_json, dumps_json, get_conn, utc_now_iso
 from app.services.check_items_contract import (
     PER_OBJECT_MARKER, MARKER, digest, validate_snapshot, validate_saved, render, ItemIdentityError,
@@ -57,7 +59,7 @@ def child_scope(conn, run_id):
 
 def load_child(conn, run_id):
     scope = child_scope(conn, run_id)
-    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE', (run_id,))
     if row and row.get('cancel_requested_at'):
         from app.services.general_run_lifecycle_service import GeneralRunCancelled
         raise GeneralRunCancelled('record_object_child_cancelled')
@@ -72,8 +74,19 @@ def load_child(conn, run_id):
 
 
 def clone_child(conn, parent, item):
+    # Admission owns one transaction; partial child/binding/ledger writes must
+    # roll back together without poisoning subsequent object admissions.
+    conn.commit()
+    try:
+        return _clone_child(conn, parent, item)
+    except BaseException:
+        conn.rollback()
+        raise
+
+
+def _clone_child(conn, parent, item):
     """Clone the host freeze, including trial purpose, without rebinding live inputs."""
-    live = fetch_one(conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s FOR UPDATE',
+    live = fetch_one(conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE',
                      (parent['run_id'],))
     if not live or live['status'] in ('failed', 'cancelled') or live.get('cancel_requested_at'):
         raise InterruptedError('record_object_parent_stopped')
@@ -166,8 +179,22 @@ def execute_child(run_id):
             return run_skill_sync(conn, skill_id='', version={}, input_text='',
                 lifecycle_enforcement='allow_non_active', run_purpose='studio_eval',
                 frozen_record_object_run_id=run_id)
-        except GeneralRunCancelled:
-            return None  # preserve the queued/live child and its durable stop intent
+        except Exception as exc:
+            # run_skill_sync can fail before claim, or its own failure writer
+            # can fail on an aborted transaction. This executor is now exiting:
+            # unlike a live timed-out worker, it must leave a durable terminal.
+            conn.rollback()
+            status = 'cancelled' if isinstance(exc, GeneralRunCancelled) else 'failed'
+            stage = getattr(exc, 'error_stage', 'execution')
+            execute(conn, '''UPDATE general_runs SET status=%s,ended_at=%s,error_text=%s,error_stage=%s
+                WHERE run_id=%s AND status IN ('queued','running')''',
+                (status,utc_now_iso(),str(exc)[:500],stage,run_id))
+            conn.commit()
+            finish_terminal_run(conn,run_id)
+            conn.commit()
+            if isinstance(exc, GeneralRunCancelled):
+                return None
+            raise
 
 
 def adopt(conn, parent_snapshot, item):
@@ -371,7 +398,12 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
                     if not stopped:
                         gaps[item['item_key']] = 'object_child_still_running'
                         return None
-            item = clone_child(conn,parent,item)
+            try:
+                item = clone_child(conn,parent,item)
+            except psycopg.Error as exc:
+                gaps[item['item_key']] = 'object_admission_sql_failed: '+str(exc)[:400]
+                store.update_table(conn,item,status='failed',error_code=gaps[item['item_key']])
+                return None
             progress(event_type='record_object_started',status='running',label='正在逐药检查',payload=dict(object_id=item['item_key'],child_run_id=item['child_run_id']))
             return ItemTask(item['item_key'],item,pool.submit(execute_child,item['child_run_id']))
         def observe(task, stopping):
@@ -483,7 +515,7 @@ def continue_parent(conn, run_id, *, user_id):
         raise HTTPException(409,'RECORD_OBJECT_FREEZE_DRIFT')
     conn.commit()
     with store.executor_lock(conn,run_id) as free:
-        row = fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE',(run_id,))
+        row = fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE',(run_id,))
         if not free or row['status'] == 'queued' or (row['status']=='running' and recently_active(row)):
             conn.commit()
             return dict(run_id=run_id,status=row['status'],executor_active=True)

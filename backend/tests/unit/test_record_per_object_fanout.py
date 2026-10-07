@@ -275,10 +275,10 @@ class FanoutEntriesPG(unittest.TestCase):
         if resume == 'api':
             failure = None
         self.assertEqual(c['expected_pairs'],12)
-        self.assertEqual(c['model_submitted_pairs'],8 if failure=='ordinary' else 12)
-        self.assertEqual(c['host_missing_pairs'],4 if failure=='ordinary' else 0)
-        self.assertEqual(c['resolved_pairs'],0 if failure=='missing_reference' else 8 if failure=='ordinary' else 12)
-        self.assertEqual(report['object_execution']['called_objects'],3)
+        self.assertEqual(c['model_submitted_pairs'],8 if failure in ('ordinary','admission_sql') else 12)
+        self.assertEqual(c['host_missing_pairs'],4 if failure in ('ordinary','admission_sql') else 0)
+        self.assertEqual(c['resolved_pairs'],0 if failure=='missing_reference' else 8 if failure in ('ordinary','admission_sql') else 12)
+        self.assertEqual(report['object_execution']['called_objects'],2 if failure=='admission_sql' else 3)
         self.assertEqual([r['object_id'] for r in report['items']],['o0']*4+['o1']*4+['o2']*4)
         trace=json.loads(row['agent_trace_json'])
         self.assertTrue(verify_submission(dict(output=row['output'],output_object=report,trace=trace),run_id=run_id,
