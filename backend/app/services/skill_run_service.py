@@ -921,7 +921,7 @@ async def stream_skill_run(
             # Update audit record: success
             if runtime_mode != "deep_agent":
                 _update_run_success(run_id, streamed_result, runtime_mode=runtime_mode)
-            yield format_finish(finish_reason="stop")
+            yield format_finish(finish_reason="error" if streamed_result and streamed_result.get('status') == 'failed' else "stop")
         except AuthoringResultContractError as exc:
             # The model produced an answer that does not satisfy the version's own
             # declared output contract.  Nothing valid was streamed, so the run is a
@@ -1133,10 +1133,12 @@ def _format_result(result: dict) -> str:
 
 def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, execute_fn, *, conn=None) -> dict:
     """The executing thread owns persistence even when the HTTP waiter leaves."""
+    result = None
     try:
         result = execute_fn()
-        from app.services.common_result_exit_service import submit_result
-        result = submit_result(result, version=version, run_id=run_id)
+        from app.services.common_result_exit_service import submit_result, submission_input
+        result = submit_result(result, version=version, run_id=run_id,
+            original_input=submission_input(version, None, conn=conn, run_id=run_id))
         # Cancellation has no final answer to validate against a success contract.
         if result.get("status") != "cancelled":
             _assert_authoring_result_contract(version, result)
@@ -1156,11 +1158,13 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
             conn.rollback()
         quota_error = find_quota_error(exc)
         failure = dict(error_text=str(quota_error or exc)[:500],
-            error_stage=QUOTA_CODE if quota_error else "execution")
+            error_stage=QUOTA_CODE if quota_error else getattr(exc, 'error_stage', 'execution'))
         partial_trace = getattr(exc, 'partial_trace', None)
+        if partial_trace is None and isinstance(result, dict):
+            partial_trace = result.get('trace')
         if isinstance(partial_trace, dict):
             failure['partial_trace'] = partial_trace
-        _update_run_failed(run_id, **failure)
+        _update_run_failed(run_id, runtime_mode=runtime_mode, **failure)
         raise
 
 
@@ -1188,9 +1192,12 @@ def _update_run_success(
                 return
             from app.services.common_result_exit_service import submit_result
             if isinstance(result, dict) and not (result.get('trace') or {}).get('result_submission'):
+                version_snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+                from app.services.common_result_exit_service import submission_input
                 result = submit_result(result,
-                    version=loads_json(row.get('skill_version_snapshot_json'), {}) or {},
-                    original_input=(loads_json(row.get('inputs_json'), {}) or {}).get('input_text'),
+                    version=version_snapshot,
+                    original_input=submission_input(version_snapshot,
+                        (loads_json(row.get('inputs_json'), {}) or {}).get('input_text'), conn=conn, run_id=run_id),
                     run_id=run_id)
             from app.services.general_task_service import _runtime_result_terminal_status
             from app.services.general_run_event_service import append_general_run_event
@@ -1221,6 +1228,7 @@ def _update_run_success(
                     agent_trace=agent_trace,
                     workflow_trace=workflow_trace,
                     warnings=warnings,
+                    error_stage=error_stage,
                     knowledge_grounding=result.get("knowledge_grounding"),
                 )
                 report_active = (result.get("patient_record_report_active") is True
@@ -1280,12 +1288,16 @@ def _update_run_failed(
     error_text: str = "stream_error",
     error_stage: str | None = None,
     partial_trace: dict | None = None,
+    runtime_mode: str | None = None,
 ) -> None:
     try:
         result = {"status": "failed", "error": error_text, "error_stage": error_stage}
         if partial_trace is not None:
-            result['trace'] = partial_trace
-        _update_run_success(run_id, result)
+            from copy import deepcopy
+            result['trace'] = deepcopy(partial_trace)
+            # The failure is a new submission, not the runtime's prior answer.
+            result['trace'].pop('result_submission', None)
+        _update_run_success(run_id, result, runtime_mode=runtime_mode)
     except Exception:
         logger.exception("Failed to update run %s to failed", run_id)
 

@@ -94,6 +94,7 @@
     "tests.unit.test_platform_live_check.OptionalScenarios"
   ],
   "病历逐项合同与唯一依据出口": [
-    "tests.unit.test_check_items_contract"
+    "tests.unit.test_check_items_contract",
+    "tests.unit.test_check_items_streamed_run"
   ]
 }

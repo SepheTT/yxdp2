@@ -2054,8 +2054,9 @@ def run_skill_sync(
                 result.setdefault('trace', {}).setdefault('knowledge_grounding_audit', {})['served_sources'] = [
                     receipt.to_public() for receipt in grounding_registry.receipts]
 
-        from app.services.common_result_exit_service import submit_result
-        result = submit_result(result, version=version, original_input=input_text, run_id=run_id)
+        from app.services.common_result_exit_service import submit_result, submission_input
+        result = submit_result(result, version=version,
+            original_input=submission_input(version, input_text, conn=conn, run_id=run_id), run_id=run_id)
         if result.get('status') != 'cancelled':
             _validate_general_authoring_result_contract(version, result)
         duration_ms = int((time.monotonic() - start_ts) * 1000)
@@ -2085,12 +2086,13 @@ def run_skill_sync(
             result,
             cancel_requested=db_cancel_requested,
         )
+        result_error_stage = str(result.get('error_stage') or 'execution') if terminal_status == 'failed' else None
         unified_trace = build_general_run_trace_payload(
             runtime_mode=runtime_mode,
             agent_trace=result.get("trace"),
             workflow_trace=result.get("workflow_trace"),
             warnings=warnings if warnings else None,
-            error_stage="execution" if terminal_status == "failed" else None,
+            error_stage=result_error_stage,
             convergence_trace=result.get("convergence_trace") if ecl_active else None,
             # Persisted for success, controlled failure and cancellation alike:
             # this single payload feeds all three terminal writes below.
@@ -2110,7 +2112,8 @@ def run_skill_sync(
                 _persisted_result_output(result), error_text, ended_at, duration_ms,
                 dumps_json(result.get("artifacts")), dumps_json(warnings) if warnings else None,
                 workflow_trace_json, dumps_json(unified_trace) if unified_trace is not None else None,
-                PHASE1_TRACE_VERSION if unified_trace is not None else None, "execution",
+                PHASE1_TRACE_VERSION if unified_trace is not None else None, result_error_stage,
+                dumps_json(public_projection(result.get('trace'))),
             ]
             if structured_result_active:
                 _failed_params.append(dumps_json(result.get("output_object")))
@@ -2121,7 +2124,7 @@ def run_skill_sync(
                    SET status = 'failed', output = %s, error_text = %s, ended_at = %s,
                        duration_ms = %s, output_artifacts_json = %s,
                        warnings_json = %s, workflow_trace_json = %s, trace_json = %s,
-                       trace_version = %s, error_stage = %s{_report_set}
+                       trace_version = %s, error_stage = %s, agent_trace_json = %s{_report_set}
                    WHERE run_id = %s AND status = 'running'
                    RETURNING run_id""",
                 tuple(_failed_params),
@@ -2136,7 +2139,7 @@ def run_skill_sync(
                     label="执行失败",
                     detail=error_text,
                     payload={
-                        "error_stage": "execution",
+                        "error_stage": result_error_stage,
                         "code": str(result.get("error_code") or "")[:120],
                     },
                 )
@@ -2308,9 +2311,10 @@ def run_skill_sync(
         if quota_error is not None: exc = quota_error
         error_text = str(exc)[:500]
         partial_trace = getattr(exc, "partial_trace", None)
-        from app.services.common_result_exit_service import submit_result
-        partial_trace = submit_result({'status': 'failed', 'output': '',
-            'trace': partial_trace or {}}, version=version, original_input=input_text,
+        from app.services.common_result_exit_service import submit_result, submission_input
+        partial_trace = submit_result({'status': 'failed', 'output': None,
+            'trace': partial_trace or {}}, version=version,
+            original_input=submission_input(version, input_text, conn=conn, run_id=run_id),
             run_id=run_id)['trace']
         # A4.0: surface a typed error_stage consistently across all three sinks
         # (trace payload / DB column / event payload). Plain DeepAgentError has no
@@ -2742,6 +2746,11 @@ def _attach_workflow_child_grounding(
 
 def _validate_general_authoring_result_contract(version: dict[str, Any], result: dict[str, Any]) -> None:
     """Enforce only the narrow result contract written by general authoring."""
+    if result.get('status') == 'failed':
+        from app.services.check_items_contract import declaration
+        if declaration(version) is not None:
+            # Fatal item execution has no successful answer contract to validate.
+            return
     if result.get("patient_record_report_active") is True:
         # The encounter gate already validated the canonical JSON. Its rendered
         # output is prose and must not be parsed a second time as model JSON.
@@ -5610,8 +5619,9 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     receipt_registry=grounding_registry,
                 )
 
-            from app.services.common_result_exit_service import submit_result
-            result = submit_result(result, version=version, original_input=user_message, run_id=run_id)
+            from app.services.common_result_exit_service import submit_result, submission_input
+            result = submit_result(result, version=version,
+                original_input=submission_input(version, user_message, conn=conn, run_id=run_id), run_id=run_id)
             if result.get('status') != 'cancelled':
                 _validate_general_authoring_result_contract(version, result)
             duration_ms = int((time.monotonic() - start_ts) * 1000)
@@ -5624,6 +5634,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             final_status = _runtime_result_terminal_status(result)
             stop = fetch_one(conn, 'SELECT cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
             final_status = _runtime_result_terminal_status(result, cancel_requested=bool((stop or {}).get('cancel_requested_at')))
+            result_error_stage = str(result.get('error_stage') or 'execution') if final_status == 'failed' else None
             # A4b: ECL write-back gated on the runtime's explicit active flag.
             ecl_active = result.get("evidence_convergence_active") is True
             structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
@@ -5633,7 +5644,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 agent_trace=result.get("trace"),
                 workflow_trace=result.get("workflow_trace"),
                 warnings=warnings if warnings else None,
-                error_stage="execution" if final_status == "failed" else None,
+                error_stage=result_error_stage,
                 convergence_trace=result.get("convergence_trace") if ecl_active else None,
                 # Same payload for success / failed / cancelled: the single
                 # terminal UPDATE below writes whichever status won.
@@ -5655,7 +5666,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     if final_status != "cancelled"
                     else str(result.get("error") or "user_stop")[:500]
                 ),
-                "execution" if final_status == "failed" else None,
+                result_error_stage,
                 dumps_json(public_projection(result.get("trace"))),
                 dumps_json(result.get("artifacts")),
                 result.get("sandbox_session_id"),
@@ -5713,7 +5724,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         label="执行失败",
                         detail=str(result.get("error") or "")[:500],
                         payload={
-                            "error_stage": "execution",
+                            "error_stage": result_error_stage,
                             "code": str(result.get("error_code") or "")[:120],
                         },
                     )
@@ -5730,24 +5741,27 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             return
         logger.exception("General task %s failed", run_id)
         partial_trace = getattr(exc, "partial_trace", None)
-        from app.services.common_result_exit_service import submit_result
-        partial_trace = submit_result({'status': 'failed', 'output': '',
-            'trace': partial_trace or {}}, version=locals().get('version'),
-            original_input=locals().get('user_message'), run_id=run_id)['trace']
         # A4.0: typed error_stage consistent across trace payload / DB column / event
         # payload (mirrors run_skill_sync). Plain errors stay "execution".
         quota_error = find_quota_error(exc)
         if quota_error is not None: exc = quota_error
         error_stage = getattr(exc, "error_stage", "execution")
         try:
-            unified_trace = build_general_run_trace_payload(
-                runtime_mode=str((payload or {}).get("runtime_mode") or "default"),
-                agent_trace=partial_trace,
-                workflow_trace=getattr(exc, "workflow_trace", None),
-                error_stage=error_stage,
-            )
             from app.core.database import bounded_run_connection
             with bounded_run_connection(get_conn) as err_conn:
+                # The executing connection has already closed/rolled back.
+                from app.services.common_result_exit_service import submit_result, submission_input
+                partial_trace = submit_result({'status': 'failed', 'output': None,
+                    'trace': partial_trace or {}}, version=locals().get('version'),
+                    original_input=submission_input(locals().get('version'), locals().get('user_message'),
+                        conn=err_conn, run_id=run_id), run_id=run_id)['trace']
+                unified_trace = build_general_run_trace_payload(
+                    runtime_mode=str((locals().get('version') or {}).get('runtime_mode')
+                        or (payload or {}).get("runtime_mode") or "default"),
+                    agent_trace=partial_trace,
+                    workflow_trace=getattr(exc, "workflow_trace", None),
+                    error_stage=error_stage,
+                )
                 won = fetch_one(
                     err_conn,
                     """UPDATE general_runs

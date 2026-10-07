@@ -74,6 +74,25 @@ def verify_submission(result, *, run_id, version_id=None, original_input=None, c
         and receipt['floor_hash'] == _body(result, run_id, receipt['skill_version_id'], receipt['input_hash'])['floor_hash'])
 
 
+def _item_marker(version):
+    from app.services.material_blocks.skill_input import config
+    return (config(version or {}).get('record_reading_contract')
+            or ((version or {}).get('_material_plan_snapshot') or {}).get('record_reading_contract'))
+
+
+def submission_input(version, fallback, *, conn, run_id):
+    """Item reports bind the full frozen input, not the model's display text."""
+    if _item_marker(version) != 'bound_document_items_v1':
+        return fallback
+    from contextlib import nullcontext
+    from app.core.database import fetch_one, get_conn, loads_json
+    with nullcontext(conn) if conn is not None else get_conn() as host:
+        row = fetch_one(host, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+    if row is None:
+        raise ValueError('check_items_run_input_required')
+    return loads_json(row.get('inputs_json'), {})
+
+
 def _patient_floor(result, version):
     """Translate the existing identity gate's accepted facts/refs, never re-match."""
     report = result.get('output_object')
@@ -159,14 +178,14 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
     """
     result = deepcopy(result)
     from app.services.check_items_contract import declaration, SCHEMA, render, validate_saved
-    from app.services.material_blocks.skill_input import config
-    if (config(version or {}).get('record_reading_contract') == 'bound_document_items_v1'
+    if (_item_marker(version) == 'bound_document_items_v1'
             and item_accumulator is None and terminal_status(result) == 'failed' and result.get('output_object') is None):
         # A fatal run still needs durable error/audit writeback, never a valid item report.
         trace=result.setdefault('trace',{})
         if not isinstance(trace,dict):
             trace={'steps':trace};result['trace']=trace
         trace['evidence_floor']=dict(schema_version='evidence_floor/v1',findings=[],needs_manual=True)
+        result.setdefault('output', '')
         result.update(status='failed',patient_record_report_active=False,evidence_floor_active=False,verification_status='needs_manual')
         return seal_submission(result,run_id=run_id,version=version,original_input=original_input)
     contract = declaration(version)
@@ -174,7 +193,9 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
     if is_items:
         if item_accumulator is None:
             if not verify_submission(result,run_id=run_id,version_id=(version or {}).get('skill_version_id'),original_input=original_input,check_input=True):
-                raise ValueError('check_items_host_submission_required')
+                exc = ValueError('check_items_host_submission_required')
+                exc.partial_trace = deepcopy(result.get('trace') or {})
+                raise exc
             validate_saved(result['output_object'])
             return result
         report,floor = item_accumulator.finish(getattr(item_accumulator,'item_final_ack',result.get('output')),
