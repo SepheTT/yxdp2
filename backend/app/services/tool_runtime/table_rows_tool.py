@@ -25,6 +25,7 @@ def builder(item_contract=None, *, section=False):
     if section:
         schema['function']['description']='保存当前冻结段的整理行，原文已全部交付，直接提交。start_row从0开始；最后一批同时设置complete=true，无需另一次确认。已有行可rows=[]、complete=true确认完成。无条目须no_entries_reason与全部checked_ranges，验收后直接结束。每行basis须实际source_ref与逐字原文。'
         schema['function']['parameters']['properties']['complete']=dict(type='boolean',description='已提交本段全部条目时为true；最后一批可同时提交并结束，不再调用。')
+        schema['function']['parameters']['properties']['no_entries_reason']['description']='仅本段确无条目且尚未保存行时填写；已有保存行要结束请用rows=[]、complete=true，不必填写。结构缺口不等于无条目。'
     if item_contract is not None:
         from app.services.check_items_contract import COLUMNS, CODES
         properties=schema['function']['parameters']['properties']
