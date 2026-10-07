@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Optional, TYPE_CHECKING
 from zipfile import BadZipFile, ZipFile
+from fastapi import HTTPException
 
 from app.core.config import get_settings
 from app.core.database import utc_now_iso
@@ -2339,6 +2340,10 @@ def _build_tool_runtime_tool_set(
         catalog.update(build_rich_document_draft_tool_catalog())
     host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
     enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
+    from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled, READ_TOOLS
+    if run_ctx.encounter_context and record_skill_loop_enabled(dispatch_ctx.version_meta):
+        # New encounter versions have default input readers, no user mode switch.
+        enabled_tools.update(READ_TOOLS | {'search_skill_kb'})
     # S1 has no producer of encounter_context. S2 will load the host binding.
     if run_ctx.encounter_context:
         from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, tool_specs, tool_catalog
@@ -3592,6 +3597,9 @@ def run_tool_runtime_agent(
     ecl_active = False
     patient_report = None
     patient_report_bound = bool(run_tool_context and run_tool_context.encounter_context)
+    from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled
+    record_skill_loop = patient_report_bound and record_skill_loop_enabled(version_meta)
+    record_input = None
     evidence_token_summary: dict[str, Any] | None = None
     required_coverage_summary: dict[str, Any] | None = None
     warnings: list[str] = []
@@ -3841,7 +3849,7 @@ def run_tool_runtime_agent(
                 prompt,
                 dispatch_ctx.capability_decision_state.frozen_target,
             )
-            if patient_report_bound:
+            if patient_report_bound and not record_skill_loop:
                 from app.services.patient_record_result_contract import report_prompt
 
                 prompt += report_prompt(run_tool_context.encounter_context)
@@ -3860,11 +3868,28 @@ def run_tool_runtime_agent(
                 )
                 trace_steps.extend(material_steps)
 
+            if record_skill_loop:
+                from app.services.material_blocks.skill_input import RecordSkillInput, skill_report_prompt, READ_TOOLS
+                from app.services.evidence_floor_service import evidence_prompt
+                prompt += skill_report_prompt(run_tool_context.encounter_context)
+                # Only deterministic encounter inputs and bound-reference reads;
+                # no sandbox/file escape or model-based QA sub-agent for this input.
+                input_tools = READ_TOOLS | {'search_skill_kb'}
+                runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in input_tools]
+                runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in input_tools}
+                record_input = RecordSkillInput(conn=host_conn, run_id=run_id,
+                    context=run_tool_context.encounter_context, version=version_meta,
+                    tool_set=runtime_tool_set, registry=dispatch_ctx.knowledge_receipt_registry,
+                    loop_budget=loop_budget, prompt=prompt + evidence_prompt(version_meta), user_input=user_input,
+                    cancelled=lambda: _general_run_cancel_requested(host_conn, run_id))
+
             from app.services.evidence_floor_service import evidence_prompt
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": prompt + evidence_prompt(version_meta)},
                 {"role": "user", "content": user_input},
             ]
+            if record_input is not None:
+                messages.append(record_input.message())
             output_text = patient_report["output"] if patient_report else ""
             patient_medication_deliveries: list[dict[str, Any]] = []
             terminal_status = patient_report["status"] if patient_report else "success"
@@ -3971,6 +3996,14 @@ def run_tool_runtime_agent(
                 budget_shadow = _budget_shadow_snapshot(trace_steps, dispatch_ctx)
                 if budget_shadow is not None:
                     result["trace"]["execution_budget_shadow"] = budget_shadow
+                if record_input is not None:
+                    from app.services.material_blocks.runtime import no_judgement
+                    cancelled_report = record_input.finish(no_judgement(record_input.context, record_input.delivery), bounded=True)
+                    result.update(output=cancelled_report['output'], output_object=cancelled_report['output_object'],
+                        patient_record_report_active=True)
+                    result['trace']['steps'].extend(record_input.steps)
+                    from app.services.common_result_exit_service import submit_result
+                    result = submit_result(result, version=version_meta, original_input=original_input_records, run_id=run_id)
                 return result
 
             def _dispatch_synthetic_decision_tool(
@@ -4136,7 +4169,7 @@ def run_tool_runtime_agent(
                     source="requested_target",
                 )
 
-            for round_idx in range(0 if patient_report_bound else max_steps + 6):
+            for round_idx in range(0 if patient_report_bound and not record_skill_loop else max_steps + 6):
                 if _general_run_cancel_requested(host_conn, run_id):
                     return _cancelled_result()
                 if budget_shadow_enabled:
@@ -4249,12 +4282,16 @@ def run_tool_runtime_agent(
                     if budget_stop_reason:
                         break
                     with loop_budget.activate():
+                        before_attempts = loop_budget.attempts
                         response = _call_llm_with_tools(
                             messages,
                             round_tool_schemas,
                             source_context=llm_source_context,
                             **effective_llm_kwargs,
                         )
+                        if record_skill_loop and loop_budget.attempts == before_attempts:
+                            loop_budget.reserve_attempt(loop_budget.payload(messages, round_tool_schemas, effective_llm_kwargs))
+                        loop_budget.input_sent(messages)
                     # Reuse the same boundary for mocked/future callers that
                     # bypass the provider wrapper's validation marker.
                     response = validate_tool_call_response(response)
@@ -4427,6 +4464,17 @@ def run_tool_runtime_agent(
                     break
 
                 if not tool_calls:
+                    if record_input is not None:
+                        patient_report = record_input.finish(content)
+                        if patient_report['status'] != 'success' and round_idx < max_steps + 4:
+                            messages.append({'role':'user', 'content':json.dumps({
+                                'instruction':'报告未通过来源/格式核验。只用已交付来源，修正或补读后交严格报告JSON。',
+                                'errors':patient_report['audit']['rejections']}, ensure_ascii=False)})
+                            trace_steps.append(dict(tool='patient_record_report_repair', round=round_idx+1,
+                                rejections=patient_report['audit']['rejections']))
+                            continue
+                        output_text = patient_report['output']
+                        break
                     if (
                         decision_state.requested_target() is not None
                         and not decision_state.capability_executed
@@ -4889,7 +4937,9 @@ def run_tool_runtime_agent(
                     )
 
                     try:
-                        dispatch_result = runtime_tool_set.dispatch(tool_name, tool_args)
+                        with loop_budget.activate():
+                            dispatch_result = (record_input.dispatch(tool_name, tool_args) if record_input is not None
+                                               else runtime_tool_set.dispatch(tool_name, tool_args))
                         tool_payload = dispatch_result.payload
                         if (tool_name == "read_file" and str(tool_args.get("path") or "") in original_paths
                                 and tool_payload.get("ok") is True and tool_payload.get("content")):
@@ -4921,6 +4971,8 @@ def run_tool_runtime_agent(
                         )
                         raise
                     except Exception as exc:  # noqa: BLE001
+                        if record_input is not None and isinstance(exc, HTTPException):
+                            raise
                         tool_payload = {"ok": False, "error": str(exc)}
 
                     duration_ms = int((time.monotonic() - step_start) * 1000)
@@ -4966,6 +5018,8 @@ def run_tool_runtime_agent(
                             preview=result_preview,
                         )
                     tool_result = json.dumps(tool_payload, ensure_ascii=False)
+                    if record_input is not None:
+                        record_input.returned(tool_name, tool_payload, tool_args)
                     messages.append(
                         {
                             "role": "tool",
@@ -5177,10 +5231,10 @@ def run_tool_runtime_agent(
                                 partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                             )
             else:
-                if not patient_report_bound:
+                if not patient_report_bound or record_skill_loop:
                     budget_stop_reason = "max_rounds"
 
-            if budget_stop_reason and not patient_report_bound:
+            if budget_stop_reason and (not patient_report_bound or record_skill_loop):
                 closing = loop_budget.finalize(
                     messages, call_model=_call_llm_with_tools,
                     kwargs={**llm_kwargs, "source_context": llm_source_context},
@@ -5192,15 +5246,19 @@ def run_tool_runtime_agent(
                     terminal_error = closing["error"]
                 warnings.append(f"tool_loop_{budget_stop_reason}_reached")
                 trace_steps.append({"tool": "tool_loop_finalize", **closing["audit"]})
+                if record_input is not None and closing.get('status') != 'failed':
+                    patient_report = record_input.finish(output_text, bounded=True)
 
             if patient_report_bound:
                 from app.services.patient_record_result_contract import validate_report
 
                 if patient_report is None:
-                    patient_report = validate_report(
+                    patient_report = record_input.finish(output_text, bounded=bool(budget_stop_reason)) if record_input is not None else validate_report(
                         host_conn, run_id, output_text, dispatch_ctx.knowledge_receipt_registry,
                         medication_deliveries=patient_medication_deliveries,
                     )
+                if record_input is not None:
+                    trace_steps.extend(record_input.steps)
                 output_text = patient_report["output"]
                 warnings.extend(patient_report["warnings"])
                 trace_steps.append(patient_report["audit"])
@@ -5650,9 +5708,13 @@ def run_tool_runtime_agent(
                 )
 
     except DeepAgentError as exc:
+        if record_input is not None:
+            trace_steps.extend(s for s in record_input.steps if s not in trace_steps)
         _attach_runtime_snapshots_to_error(exc, dispatch_ctx, trace_steps)
         raise
     except Exception as exc:
+        if record_input is not None:
+            trace_steps.extend(s for s in record_input.steps if s not in trace_steps)
         if find_quota_error(exc):
             quota = find_quota_error(exc)
             quota.partial_trace = _build_partial_trace(trace_steps, dispatch_ctx)

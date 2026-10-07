@@ -1,0 +1,388 @@
+"""Deterministic encounter input adapter for the existing skill tool loop.
+
+No model calls, topic planning or professional decisions live here. Returned
+packets remain candidates until input_sent observes the actual model request.
+"""
+from copy import deepcopy
+import hashlib
+import json
+import math
+import re
+from datetime import datetime
+
+from jsonschema import Draft202012Validator
+from fastapi import HTTPException
+
+from app.core.database import loads_json
+from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials
+from app.services.material_blocks.run_budget import RunBudget
+from app.services.material_blocks.runtime import select_materials, item_names
+from app.services.material_blocks.transaction import material_connection_scope, validate_report
+from app.services.patient_record_output_budget import encoded, paginate
+from app.services.tool_runtime.registry import ToolSpec, ToolDispatchResult, Realm, BudgetClass
+
+CONTRACT = 'skill_loop_v1'
+READ_TOOLS = frozenset(('patient_record_overview', 'patient_record_list_records',
+    'patient_record_search', 'patient_record_read_original', 'patient_record_medication_list'))
+
+
+def config(version):
+    value = version.get('skill_config_json', version.get('skill_config'))
+    return value if isinstance(value, dict) else loads_json(value, {}) or {}
+
+
+def enabled(version):
+    return config(version).get('record_reading_contract') == CONTRACT
+
+
+def default_plan():
+    # Neutral navigation defaults. The skill decides which entries/checks apply.
+    from app.services.material_blocks.templates import declaration
+    return dict(schema_version='material_plan_v1', ledger_mode='medication_entries', blocks=[
+        declaration('medications', 'record.medications'), declaration('basics', 'record.basics'),
+        declaration('diagnoses', 'record.diagnoses'), declaration('procedures', 'record.procedures'),
+        declaration('labs', 'record.key_labs')])
+
+
+def skill_report_prompt(context):
+    from app.services.patient_record_result_contract import report_shape, MEDICATION_CHECKS
+    return '\n[病历输入与结果契约]\n' + encoded(report_shape(context)) + (
+        '\n最终交严格报告JSON：encounter_ref/facts/issues/notes/ledger/gaps。facts 使用已交付原文的 fact_id、dimension、record_refs；'
+        '只有原文来源核验通过才可作为患者事实。issues 的 fact_ids 引用全部患者事实，basis_refs 引用本次已交付的绑定资料。'
+        '台账中的完成、无问题及范围例外也须提供 fact_ids 与 basis_refs，接受共同依据核验；每个枚举用药对象保留一个 ledger 状态；未查写 not_checked 和原因。检查范围、例外和临床判断只按 skill 说明与绑定资料。'
+        '当前兼容报告的维度键为 ' + ','.join(MEDICATION_CHECKS) + '，未要求或未完成的维度明确写原因；'
+        '药物不适用必须说明 skill 的范围/例外依据。原文交付不等于已经完成检查；材料缺口、身份冲突和预算未完成须说明需人工。'
+        '导航对象不可引用；补读返回的 source_ref 和绝对 subrange 才可用于 record_refs。'
+        '等级、类别、剂量、日期照原文；不得把医嘱开始时间当实际给药时间。只做确定性工具返回的计算。')
+
+
+class RecordSkillInput:
+    def __init__(self, *, conn, run_id, context, version, tool_set, registry, loop_budget,
+                 prompt, user_input, cancelled=lambda: False):
+        from app.services.material_blocks.contracts import validate_plan
+        from app.services.material_blocks import supplements
+        self.conn, self.run_id, self.context = conn, run_id, deepcopy(context)
+        self.registry, self.loop_budget = registry, loop_budget
+        self.cancelled, self.steps = cancelled, []
+        self.delivery = DeliverySet(self.context)
+        self.delivery.skill_defined_scope = True
+        schema = version.get('input_schema') or loads_json(version.get('input_schema_json'), {})
+        self.plan = validate_plan(config(version).get('material_plan') or default_plan(), schema)
+        # The old arithmetic/scope consumer includes professional screening.
+        # New skills use explicit source-bound arithmetic below instead.
+        self.plan['blocks'] = [b for b in self.plan['blocks'] if b['block'] != 'compute.medication_math']
+        self.delivery.ledger_mode = self.plan['ledger_mode']
+        self.budget = RunBudget(self.plan['limits'], started=loop_budget.started, clock=loop_budget.clock)
+        loop_budget.max_input = min(loop_budget.max_input, self.budget.limits['max_prompt_tokens'])
+        loop_budget.max_seconds = min(loop_budget.max_seconds, self.budget.limits['max_run_seconds'])
+        loop_budget.reserve_seconds = min(loop_budget.reserve_seconds, loop_budget.max_seconds)
+        loop_budget.max_total_input = self.budget.limits['max_total_prompt_tokens']
+        loop_budget.max_attempts = self.budget.limits['max_outer_model_attempts']
+        self.preparation = Preparation(self.dispatch, self.budget, self.delivery,
+            profiles=self.plan.get('profiles'), available_tools=set(tool_set.executors), cancelled=cancelled)
+        self.tool_set = tool_set
+        inputs = version.get('material_inputs') or {}
+        with material_connection_scope(conn, cancelled):
+            self.materials = prepare_materials(self.plan, inputs, self.preparation)
+            self.materials.extend(supplements.prepare(conn, run_id, self.budget))
+            if conn is not None and self.delivery.expected:
+                from app.services.material_blocks.label_catalog import freeze
+                freeze(conn, run_id, context['user_id'], list(self.delivery.expected.values()))
+        self._install_tools()
+        self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget)
+        self.steps.append(dict(step='material_prefetch', execution_owner='python_skill_tool_loop',
+            resource_snapshot={k:context[k] for k in ('encounter_id', 'version_id', 'parse_run_id')},
+            declaration_hash=hashlib.sha256(encoded(self.plan).encode()).hexdigest(),
+            expected_entry_ids=list(self.delivery.expected), expected_complete=self.delivery.expected_complete,
+            blocks=[dict(block_id=m['block_id'], coverage=m['coverage'],
+                payload_hash=m['delivery']['payload_hash'], item_names=item_names(m)) for m in self.materials]))
+        self.steps.append(dict(step='material_object_snapshot',
+            resource_snapshot={k:context[k] for k in ('encounter_id','version_id','parse_run_id')},
+            objects=deepcopy(list(self.preparation.enumerated_objects.values()))))
+        self.sent_hashes = set()
+        self.pending = {}
+        self.enumeration_pages = {}
+        self._supplement_sources = []
+        loop_budget.input_observer = self.input_sent
+
+    def dispatch(self, name, args):
+        if self.cancelled():
+            raise HTTPException(409, 'PATIENT_RECORD_RUN_CANCELLED')
+        with material_connection_scope(self.conn, self.cancelled):
+            result = self.tool_set.dispatch(name, args)
+        payload = result.payload
+        if name in READ_TOOLS and payload.get('ok') is True:
+            if any(payload.get(k) != self.context[k] for k in
+                   ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')):
+                raise HTTPException(404, 'PATIENT_RECORD_SCOPE_INVALID')
+        if name in READ_TOOLS and payload.get('ok') is False:
+            # Source/authority failures are fatal, not model-repairable gaps.
+            raise HTTPException(409, str(payload.get('error_code') or payload.get('error') or 'PATIENT_RECORD_READ_REJECTED'))
+        if name == 'search_skill_kb' and self.conn is not None and self.registry is not None and payload.get('ok') is True:
+            from app.services.material_blocks.label_sections import LabelReader
+            # Semantic title/name matching cannot qualify a product label.
+            hits = payload.get('results', [])
+            payload['results'] = LabelReader(self.conn, self.run_id, self.context['user_id'], self.registry).general_references(hits)
+            if len(payload['results']) != len(hits):
+                payload['identity_gap'] = 'drug_label_requires_read_record_reference'
+        return result
+
+    def message(self):
+        return dict(role='user', content=encoded(dict(prepared_materials=self.materials,
+            instruction='默认材料是预取片段，不代表整份病历已读。缺原文用工具按页补读；检查项、范围、专业判断和例外来自本 skill 说明与绑定资料。')))
+
+    def _install_tools(self):
+        tools = [
+            ('prepare_record_materials', '读取冻结材料对象目录及未交付对象的位置；不产生判断，原文须补读。',
+             dict(cursor=dict(type='integer', minimum=0), page_size=dict(type='integer', minimum=1, maximum=100)), [], self.objects),
+            ('read_record_reference', '按本次已枚举药品的精确产品身份读取绑定说明书的指定章节；身份不一致返回缺口，不猜替代产品。',
+             dict(entry_id=dict(type='string'), sections=dict(type='array', minItems=1, maxItems=30, items=dict(type='string', minLength=1, maxLength=100))),
+             ['entry_id', 'sections'], self.reference),
+            ('calculate_record_values', '只做显式单位换算/乘除/日期差；每个输入必须含已交付原文范围、字面值和单位。返回公式、来源或缺口，不判断合理性。',
+             dict(operation=dict(type='string', enum=['convert_mass', 'multiply', 'divide', 'hours_between']),
+                  inputs=dict(type='array', minItems=1, maxItems=2, items=dict(type='object', additionalProperties=False,
+                      properties=dict(source_ref=dict(type='string'), subrange=dict(type='object', additionalProperties=False,
+                          properties=dict(start=dict(type='integer'), end=dict(type='integer')), required=['start','end']),
+                          value=dict(type=['string','number']), unit=dict(type='string')), required=['source_ref','subrange','value','unit'])),
+                  output_unit=dict(type='string')), ['operation','inputs','output_unit'], self.calculate),
+        ]
+        for name, description, properties, required, execute in tools:
+            schema = dict(type='object', properties=properties, required=required, additionalProperties=False)
+            def dispatch(args, execute=execute, schema=schema):
+                Draft202012Validator(schema).validate(args)
+                return ToolDispatchResult(execute(args))
+            self.tool_set.schemas.append(dict(type='function', function=dict(name=name, description=description, parameters=schema)))
+            self.tool_set.executors[name] = dispatch
+            self.tool_set.spec_table[name] = ToolSpec(name, Realm.HOST_CONTEXT, 'read', False, False, required_context=('encounter_context',))
+            self.tool_set.budget_class_table[name] = BudgetClass.WORK
+            self.tool_set.redact_args_table[name] = lambda args: dict(parameter_names=sorted(args))
+            self.tool_set.redact_result_table[name] = lambda result: {k:result[k] for k in ('ok','reason_codes','status') if k in result}
+
+    def objects(self, args):
+        rows = []
+        for obj in self.preparation.enumerated_objects.values():
+            obj = deepcopy(obj)
+            obj['delivery_status'] = 'delivered' if self._object_delivered(obj) else 'not_delivered'
+            rows.append(obj)
+        return dict(ok=True, **paginate('prepare_record_materials', rows,
+            {k:self.context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')},
+            args.get('cursor', 0), args.get('page_size', 50)))
+
+    def reference(self, args):
+        row = self.delivery.expected.get(args['entry_id'])
+        if row is None:
+            raise HTTPException(404, 'PATIENT_RECORD_OBJECT_NOT_FROZEN')
+        if self.conn is None or self.registry is None:
+            return dict(ok=True, results=[], reason_codes=['label_reader_unavailable'])
+        from app.services.material_blocks.label_sections import LabelReader
+        with material_connection_scope(self.conn, self.cancelled):
+            result = LabelReader(self.conn, self.run_id, self.context['user_id'], self.registry,
+                checkpoint=lambda: self.loop_budget.admit(self.loop_budget.payload([], [], {})))(row, sections=args['sections'])
+        if any(reason in ('label_access_denied', 'label_source_changed') for reason in result['reason_codes']):
+            raise HTTPException(409, 'PATIENT_RECORD_REFERENCE_SCOPE_CHANGED')
+        missing = set(args['sections']) - {r['section_name'] for r in result['results']}
+        result['reason_codes'] += ['label_section_missing:' + s for s in sorted(missing)]
+        return dict(ok=True, entry_id=args['entry_id'], **result)
+
+    def calculate(self, args):
+        from app.services.patient_record_result_contract import _record_ref, _literal_field
+        refs, gaps = [], []
+        for value in args['inputs']:
+            ref, reason = _record_ref(self.conn, self.run_id, {k:value[k] for k in ('source_ref','subrange')})
+            if not ref or not self.delivery.allows(value['source_ref'], **value['subrange']):
+                gaps.append(reason or 'input_not_delivered'); continue
+            raw, unit, text = str(value['value']), value['unit'], ref['excerpt']
+            present = (_literal_field(raw, text) and (not unit or unit == 'datetime' or _literal_field(unit, text)))
+            if unit and unit != 'datetime':
+                present |= _literal_field(raw + unit, text) or _literal_field(raw + ' ' + unit, text)
+            if not present:
+                gaps.append('input_value_or_unit_not_in_original'); continue
+            refs.append(ref)
+        result = dict(ok=True, algorithm_version='record_arithmetic/v1', operation=args['operation'],
+            inputs=deepcopy(args['inputs']), record_refs=refs, unit=args['output_unit'], missing=gaps)
+        if gaps:
+            return dict(result, status='missing')
+        try:
+            values = [v['value'] for v in args['inputs']]
+            units = [v['unit'] for v in args['inputs']]
+            op, unit = args['operation'], args['output_unit']
+            if op == 'convert_mass':
+                from app.services.material_blocks.compute import MASS_TO_MG
+                if len(values) != 1 or units[0] not in MASS_TO_MG or unit not in MASS_TO_MG: raise ValueError('unit_mismatch')
+                number = float(values[0]) * MASS_TO_MG[units[0]] / MASS_TO_MG[unit]
+                formula = f'{values[0]} {units[0]} * {MASS_TO_MG[units[0]]} / {MASS_TO_MG[unit]}'
+            elif op == 'hours_between':
+                if len(values) != 2 or unit != 'h' or any(u != 'datetime' for u in units): raise ValueError('unit_mismatch')
+                number = (datetime.fromisoformat(str(values[1])) - datetime.fromisoformat(str(values[0]))).total_seconds() / 3600
+                formula = f'({values[1]} - {values[0]}) / 3600 seconds'
+            else:
+                if len(values) != 2: raise ValueError('input_count')
+                wanted = '*'.join(units) if op == 'multiply' else '/'.join(units)
+                if unit != wanted: raise ValueError('unit_mismatch')
+                number = float(values[0]) * float(values[1]) if op == 'multiply' else float(values[0]) / float(values[1])
+                formula = f'{values[0]} {"*" if op == "multiply" else "/"} {values[1]}'
+            if not math.isfinite(number): raise ValueError('non_finite')
+            text = f'{formula} = {number:g} {unit}'
+            return dict(result, status='computed', formula=formula, result=number, text=text)
+        except (ValueError, TypeError, ZeroDivisionError) as exc:
+            return dict(result, status='missing', missing=[str(exc)])
+
+    def input_sent(self, messages):
+        # Parse exactly the request, including the finalizer's reduced results.
+        # No activation from dispatch, retrieval or the trace preview.
+        for message in messages:
+            if message.get('role') not in ('user', 'tool'): continue
+            try:
+                payload = json.loads(message.get('content') or '')
+            except (ValueError, TypeError):
+                continue
+            digest = hashlib.sha256(encoded(payload).encode()).hexdigest()
+            if digest in self.sent_hashes: continue
+            if isinstance(payload, dict) and 'prepared_materials' in payload:
+                packets = payload['prepared_materials']
+                if packets != self.materials: continue
+                self.delivery.activate(packets)
+                refs = [o['source'] for m in packets for o in m.get('originals', [])]
+                self.steps.append(dict(step='material_model_delivery', payload_hash=digest,
+                    blocks=[dict(block_id=m['block_id'], coverage=m['coverage']) for m in packets],
+                    record_ranges=[{k:r[k] for k in ('source_ref','start','end')} for r in refs],
+                    fact_ids=sorted(self.delivery.facts), basis_refs=list(self.delivery.kb_content)))
+            elif message.get('role') == 'tool' and digest in self.pending:
+                name = self.pending[digest]
+                self.delivery.receive('search_skill_kb' if name == 'read_record_reference' else name, payload)
+                if name == 'patient_record_read_original':
+                    self._supplement_sources.extend(deepcopy(i['source']) for i in payload.get('items', []) if i.get('source'))
+                if payload.get('status') == 'computed':
+                    self.delivery.computed_texts = [*self.delivery.computed_texts, payload['text']]
+                self.steps.append(dict(step='material_supplement_delivery', tool=name, payload_hash=digest,
+                    record_ranges=[dict(source_ref=ref,start=a,end=b) for ref,ranges in self.delivery.ranges.items() for a,b in set(ranges)],
+                    basis_refs=list(self.delivery.kb_content)))
+            else:
+                continue
+            self.sent_hashes.add(digest)
+
+    def returned(self, name, payload, args=None):
+        self.pending[hashlib.sha256(encoded(payload).encode()).hexdigest()] = name
+        frozen_objects = []
+        if name in ('patient_record_list_records', 'patient_record_medication_list'):
+            from app.services.material_blocks.assembly import CATEGORY, MED_FIELDS
+            kind = 'medications' if name == 'patient_record_medication_list' else next(
+                (k for k,v in CATEGORY.items() if v == (args or {}).get('category', payload.get('category'))), None)
+            if kind:
+                block = 'record.' + kind
+                for row in payload.get('items', []):
+                    key = row.get('entry_id') if kind == 'medications' else row.get('fact_id')
+                    if not key: continue  # Pagination fragments are not whole objects.
+                    identity = 'm_' + key if kind == 'medications' else kind + '_' + re.sub(r'[^\w-]', '-', key)
+                    obj = dict(
+                        block_id=block, object_id=identity, entry_id=row.get('entry_id'), record_refs=[],
+                        locations=[{k:s[k] for k in ('page_no','unit_id','start','end') if k in s}
+                                   for s in row.get('sources', [])])
+                    if (block, identity) not in self.preparation.enumerated_objects:
+                        self.preparation.enumerated_objects[(block, identity)] = obj
+                        frozen_objects.append(deepcopy(obj))
+                    if kind == 'medications' and row.get('classification') == 'drug' and row.get('source_role') in ('order','discharge_medication'):
+                        self.delivery.expected.setdefault(key, {k:row.get(k) for k in MED_FIELDS})
+                # Only a contiguous unfiltered enumeration from cursor zero can
+                # close the catalogue. A search/late page cannot prove coverage.
+                if not (args or {}).get('query'):
+                    pages = self.enumeration_pages.setdefault(block, {})
+                    pages[(args or {}).get('cursor', 0)] = payload.get('next_cursor') if payload.get('has_more') else None
+                    cursor, seen = 0, set()
+                    while cursor in pages and cursor not in seen:
+                        seen.add(cursor)
+                        cursor = pages[cursor]
+                        if cursor is None:
+                            self.preparation.enumeration_complete[block] = True
+                            if kind == 'medications': self.delivery.expected_complete = True
+                            break
+        if frozen_objects:
+            self.steps.append(dict(step='material_object_snapshot',
+                resource_snapshot={k:self.context[k] for k in ('encounter_id','version_id','parse_run_id')},
+                objects=frozen_objects))
+        self.steps.append(dict(step='material_tool_return', tool=name,
+            payload_hash=hashlib.sha256(encoded(payload).encode()).hexdigest(),
+            args={k:v for k,v in (args or {}).items() if k in ('page_no','unit_id','start_unit_id','end_unit_id','source_ref','continuation','cursor','page_size','entry_id','sections','operation')},
+            has_more=bool(payload.get('has_more')), continuation=payload.get('continuation')))
+
+    def _object_delivered(self, obj):
+        refs = obj.get('record_refs') or []
+        if refs and all(self.delivery.allows(r['source_ref'], **r['subrange']) for r in refs): return True
+        # Objects omitted before linking still have frozen source coordinates.
+        for loc in obj.get('locations', []):
+            if not loc.get('unit_id') or type(loc.get('page_no')) is not int:
+                return False
+            sources = [s for s in self.delivered_sources() if all(s.get(k) == loc.get(k)
+                for k in ('page_no','unit_id') if loc.get(k) is not None)]
+            end = loc.get('end') if type(loc.get('end')) is int else max((s.get('unit_length', 0) for s in sources), default=0)
+            cursor = loc.get('start') if type(loc.get('start')) is int else 0
+            for source in sorted(sources, key=lambda s:s['start']):
+                if source['start'] <= cursor < source['end']:
+                    cursor = source['end']
+            if not end or cursor < end: return False
+        return bool(obj.get('locations'))
+
+    def delivered_sources(self):
+        return [source for payload in self.source_coordinates for source in payload]
+
+    @property
+    def source_coordinates(self):
+        return [[o['source'] for m in self.materials for o in m.get('originals', [])
+                 if self.delivery.allows(o['source']['source_ref'], o['source']['start'], o['source']['end'])],
+                getattr(self, '_supplement_sources', [])]
+
+    def finish(self, raw, *, bounded=False):
+        with material_connection_scope(self.conn, self.cancelled):
+            checked = validate_report(self.conn, self.run_id, raw, self.registry,
+                medication_deliveries=self.delivery.medications, model_delivery=self.delivery)
+        failed = checked['status'] != 'success'
+        report = checked['output_object']
+        report['record_reading_contract'] = CONTRACT
+        rows = {r['entry_id']:r for r in report['ledger']}
+        for key, entry in self.delivery.expected.items():
+            row = rows.setdefault(key, dict(entry_id=key, name=entry.get('name') or key,
+                source_role=entry.get('source_role'), verdict='not_checked', reason='未完成判断'))
+            objects = [o for o in self.preparation.enumerated_objects.values() if o.get('entry_id') == key]
+            if failed or not objects or not any(self._object_delivered(o) for o in objects):
+                row.update(verdict='not_checked', reason='病历原文未交付，需补查')
+                row.pop('dimensions', None)
+        report['ledger'] = list(rows.values())
+        report['ledger_missing_entries'] = []
+        coverage = [dict(block_id=o['block_id'], object_id=o['object_id'], entry_id=o.get('entry_id'),
+            delivery_status='delivered' if self._object_delivered(o) else 'not_delivered',
+            check_status=rows.get(o.get('entry_id'), {}).get('verdict', 'not_checked'))
+            for o in self.preparation.enumerated_objects.values()]
+        expected_complete = self.delivery.expected_complete and all(self.preparation.enumeration_complete.values())
+        incomplete = failed or bounded or not expected_complete or any(c['delivery_status'] != 'delivered' for c in coverage)
+        incomplete |= any(r['verdict'] in ('not_checked', 'partial_checked', 'class_confirmation_required') for r in rows.values())
+        incomplete |= any(g['code'] in ('field_not_found', 'projection_partial', 'basis_retrieval_failed')
+            or g['code'].startswith('prefetch_') for m in self.materials for g in m['gaps'])
+        blocks = []
+        for material in self.materials:
+            objects = [o for o in coverage if o['block_id'] == material['block_id']]
+            actual = dict(material['coverage'])
+            if objects:
+                actual.update(expected_count=len(objects), delivered_count=sum(o['delivery_status'] == 'delivered' for o in objects),
+                              pending_count=sum(o['delivery_status'] != 'delivered' for o in objects))
+            blocks.append(dict(block_id=material['block_id'], coverage=actual,
+                               prefetch_coverage=material['coverage'], gaps=material['gaps']))
+        report['material_coverage'] = dict(expected_count=len(coverage),
+            delivered_count=sum(c['delivery_status'] == 'delivered' for c in coverage),
+            pending_count=sum(c['delivery_status'] != 'delivered' for c in coverage),
+            expected_complete=expected_complete, objects=coverage,
+            blocks=blocks)
+        report['ledger_status'] = 'partial' if incomplete else report['ledger_status']
+        report['analysis_completion'] = 'partial' if incomplete else 'completed'
+        if not report['issues'] and not any(r['verdict'] not in ('not_checked', 'class_confirmation_required') for r in rows.values()):
+            report['analysis_completion'] = 'not_completed'
+        if failed:
+            report['analysis_completion'] = 'not_completed'
+        if incomplete:
+            report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], detail='存在未交付原文、未完成检查或预算收尾，需人工复核'))
+        from app.services.patient_record_result_contract import render_report
+        from app.services.material_blocks import supplements
+        if supplements.frozen_inputs(self.conn, self.run_id):
+            checked[supplements.PRIVATE_KEY] = supplements.private_area(self.delivery, self.conn, self.run_id)
+        checked['output'] = render_report(report)
+        self.steps.append(dict(step='material_coverage', **report['material_coverage']))
+        return checked
