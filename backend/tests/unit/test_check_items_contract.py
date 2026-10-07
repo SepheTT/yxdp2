@@ -287,7 +287,8 @@ class CheckItemsTests(unittest.TestCase):
             source=self.registry.delivery_windows[self.guide_ref]['source']
             authorize_source(source,self.guide_ref,registry=self.registry,run_id='run',context=self.context,conn=None,delivery=self.delivery)
             scope.canonical_scopes=[CanonicalDocumentScope('d','p','replacement')]
-            with self.assertRaises(ItemIdentityError):authorize_source(source,self.guide_ref,registry=self.registry,run_id='run',context=self.context,conn=None,delivery=self.delivery)
+            self.assertEqual(authorize_source(source,self.guide_ref,registry=self.registry,run_id='run',context=self.context,conn=None,delivery=self.delivery),
+                'check_items_reference_access_or_content_changed')
 
     def test_new_trial_proof_partial_allowed_all_unchecked_and_forged_refused(self):
         from app.services import patient_record_publish_service as pub
