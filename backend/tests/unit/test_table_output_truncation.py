@@ -128,7 +128,7 @@ class TableOutputTruncationPG(unittest.TestCase):
                     finish_reason='length' if final=='truncated' else 'stop')
             def model(messages, tools, **kwargs):
                 seen.append(copy.deepcopy(messages))
-                if not tools:
+                if not tools or {s['function']['name'] for s in tools} == {'append_table_rows'}:
                     return final_response()
                 self.assertIn('append_table_rows', [s['function']['name'] for s in tools])
                 returned = [json.loads(m['content']) for m in messages if m['role']=='tool']
