@@ -55,7 +55,10 @@ class CheckItemsTests(unittest.TestCase):
         return dict(source_ref=ref,quote=self.registry.delivery_windows[ref]['text'])
 
     def row(self,o='o0',c='c0',code='issue',basis=None,**fields):
-        return dict(cells=dict(object_id=o,check_id=c,conclusion_code=code,conclusion='合成检查结论',reason='检查对象与规范',recommendation='请药师审核',**fields),
+        from app.services.check_items_contract import LABELS
+        reason=fields.pop('reason','检查对象与规范')
+        if reason: reason='【'+LABELS[code]+'】'+reason
+        return dict(cells=dict(object_id=o,check_id=c,conclusion_code=code,conclusion='合成检查结论',reason=reason,recommendation='请药师审核',**fields),
             basis=[self.claim(self.object_ref),self.claim(self.guide_ref)] if basis is None else basis)
 
     def append(self,rows,**args):
@@ -81,7 +84,7 @@ class CheckItemsTests(unittest.TestCase):
         first=self.row();self.append([first]);self.assertEqual(self.append([first])['saved_rows'],1)
         changed=deepcopy(first);changed['cells']['reason']='冲突原因'
         receipt=self.append([changed,self.row('invented')]);self.assertEqual([r['code'] for r in receipt['rejected_rows']],['duplicate_pair','unknown_object_or_check'])
-        item=self.finish()['output_object']['items'][0];self.assertEqual(item['reason'],'检查对象与规范');self.assertEqual(item['conclusion_code'],'manual_required')
+        item=self.finish()['output_object']['items'][0];self.assertEqual(item['reason'],'【问题提示】检查对象与规范');self.assertEqual(item['conclusion_code'],'manual_required')
         self.assertIn('result_conflict',item['gap_reasons'])
 
     def test_T04_bad_row_only_rejects_row_envelope_is_atomic(self):
@@ -373,7 +376,7 @@ class CheckItemsRuntimePG(unittest.TestCase):
                 elif len(results)==1:
                     src=results[0]['items'][0]
                     name,args='append_table_rows',dict(start_row=0,columns=COLUMNS,rows=[dict(cells=dict(object_id='o0',check_id='c0',
-                        conclusion_code='not_applicable',conclusion='本检查不适用',reason='合成对象不在本检查范围',recommendation=''),
+                        conclusion_code='not_applicable',conclusion='本检查不适用',reason='【不适用】合成对象不在本检查范围',recommendation=''),
                         basis=[dict(source_ref=src['source']['source_ref'],quote=src['text'])])])
                 else:
                     if final=='exception':raise RuntimeError('synthetic interruption')

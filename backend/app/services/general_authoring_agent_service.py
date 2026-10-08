@@ -205,7 +205,7 @@ _SKILL_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                                 "label":_STRING,"instruction":_STRING,"source_quote":_STRING,
                                 "assessed_basis_roles":{"type":"array","items":{"type":"string","enum":["object_original","reference_original"]}},
                                 "scope_basis_roles":{"type":"array","items":{"type":"string","enum":["object_original","reference_original"]}},
-                                "no_concern_basis_roles":{"type":"array","items":{"type":"string","enum":["object_original"]}},
+                                "no_concern_basis_roles":{"type":"array","items":{"type":"string","enum":["object_original","reference_original"]}},
                             },["check_id","label","instruction","assessed_basis_roles","scope_basis_roles"])},
                         },
                         ["kind", "description"],

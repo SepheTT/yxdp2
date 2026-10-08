@@ -4,7 +4,7 @@ from copy import deepcopy
 import unittest
 from unittest.mock import patch
 
-from app.services.check_items_contract import ItemIdentityError, authorize_source
+from app.services.check_items_contract import ItemIdentityError, authorize_source, LABELS
 from app.services.tool_runtime.table_rows_tool import builder
 from tests.unit import test_check_items_contract as items_fixture
 from tests.unit import test_patient_record_tool_catalog as catalog_fixture
@@ -24,7 +24,7 @@ class BasisIdentityTests(unittest.TestCase):
         reason = fields.pop('reason', None)
         result = items_fixture.CheckItemsTests.row(self, *args, **fields)
         if reason is not None:
-            result['cells']['reason'] = reason
+            result['cells']['reason'] = '【'+LABELS[result['cells']['conclusion_code']]+'】'+reason if reason else reason
         return result
     append = items_fixture.CheckItemsTests.append
     finish = items_fixture.CheckItemsTests.finish

@@ -4557,7 +4557,7 @@ export type SkillBrief = {
   raw_text_hash: string;
   content_hash: string;
   choices: SkillBriefChoices;
-  table_checks?: Array<{check_id: string; label: string; instruction: string; source_quote?: string}>;
+  table_checks?: Array<{check_id: string; label: string; instruction: string; source_quote?: string; no_concern_basis_roles?: Array<"object_original" | "reference_original">}>;
   inherited_requirements?: { text: string; skill_id: string; skill_version_id: string; display_name: string; content_hash: string; prompt_hash: string };
   points: Array<{ id: string; text: string; source_spans: Array<{ start: number; end: number; quote: string }>; origin?: "published_child" | "user"; assessment?: "inherited" | "supported" | "unsupported" | "needs_confirmation" | "professional_change"; message?: string; supported_fields?: string[] }>;
   notices: string[];
