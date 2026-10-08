@@ -815,7 +815,7 @@ def document_directory(version_id: str, parse_run_id: str | None = None,
     from app.services import patient_record_structure_storage as structures
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
     try:
-        result = structures.directory(conn, version, run)
+        result = structures.directory(conn, version, run, include_display=True)
     except (OSError,ValueError,KeyError,TypeError) as exc:
         raise HTTPException(409, 'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT' if version.get('source_kind')=='mda_medcase' else str(exc)) from exc
     return ok({'version_id':version_id, 'parse_run_id':run['parse_run_id'],

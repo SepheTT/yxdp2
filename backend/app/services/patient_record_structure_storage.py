@@ -268,12 +268,12 @@ def progress(conn,run):
             'phase':'types' if state.get('nodes') is not None else 'boundaries'}
 
 
-def directory(conn,version,run):
+def directory(conn,version,run,*,include_display=False):
     if version.get('source_kind')=='mda_medcase':
         from app.services.patient_record_snapshots import snapshot_directory
         if run['parse_status']!='success':
             return {'items':[],'total':0,'coverage':None,'document_structure':{'status':'waiting'}}
-        return snapshot_directory(conn,version)
+        return snapshot_directory(conn,version,include_display=include_display)
     row=current_row(conn,version['version_id'],run['parse_run_id'])
     if not row or row['status']!='complete':
         return {'items':[],'total':0,'coverage':None,'document_structure':progress(conn,run['parse_run_id'])}
@@ -286,7 +286,7 @@ def document_content(conn,version,run,document_id):
     if version.get('source_kind')=='mda_medcase':
         from app.services.patient_record_snapshots import load_snapshot,snapshot_directory
         from app.services.patient_record_reading import snapshot_reading_view
-        snap=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snap)
+        snap=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snap,include_display=True)
         node=next((n for n in directory['items'] if n['document_id']==document_id),None)
         if not node: raise LookupError('PATIENT_DOCUMENT_NOT_FOUND')
         lookup={u['unit_id']:u for u in snap['units']}

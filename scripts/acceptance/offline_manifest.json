@@ -206,7 +206,8 @@
   "院内快照字段与用药覆盖": [
     "tests.unit.test_his_snapshot_facts",
     "tests.unit.test_his_snapshot_medications",
-    "tests.unit.test_his_snapshot_facts_pg"
+    "tests.unit.test_his_snapshot_facts_pg",
+    "tests.unit.test_his_directory_display_fields"
   ],
   "院内快照绑定与引用闭环": [
     "tests.unit.test_his_snapshot_runtime",

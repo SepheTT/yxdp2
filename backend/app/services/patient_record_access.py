@@ -230,7 +230,7 @@ def scan_snapshot(conn,version,run,keywords,*,strict=False):
         return {'items':[],'completeness':{'source_kind':'mda_medcase','status':'empty' if count==0 else 'not_ready',
             'directory_complete':False,'unsearched_details':count,'empty_source':count==0,'failed_pages':0,'processing_pages':0}}
     try:
-        snap=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snap)
+        snap=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snap,include_display=True)
     except (OSError,ValueError,KeyError,TypeError) as exc:
         if strict: raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT') from exc
         return {'items':[],'completeness':{'source_kind':'mda_medcase','status':'partial','directory_complete':False,
