@@ -119,7 +119,7 @@ else:
             docker("network", "create", "--internal", prefix)
             network_created = True
             start("pg", "--network", prefix, "--network-alias", "pg", "--tmpfs", "/var/lib/postgresql/data",
-                  "-e", "POSTGRES_PASSWORD=test-only", "-e", "POSTGRES_DB=pharmacy_review", "postgres:16-alpine")
+                  "-e", "POSTGRES_PASSWORD=test-only", "-e", "POSTGRES_DB=agent_runtime_test", "postgres:16-alpine")
             ready("pg", ["pg_isready", "-U", "postgres"])
             python_common = ["--network", prefix, "-e", "PYTHONPATH=/app:/tmp/validation",
                 "-e", "AGENT_RUNTIME_PYTHON_GATEWAY_URL=http://backend:8000",
@@ -127,7 +127,7 @@ else:
                 "-e", f"AGENT_RUNTIME_NODE_SERVICE_TOKEN={node_token}", "-e", "JWT_SECRET=local-topology-test-only-secret",
                 "-e", "AGENT_RUNTIME_ENABLED=true", "-e", "LLM_MOCK_MODE=true",
                 "-e", "AGENT_RUNTIME_GRANT_DERIVATION_KEY=local-topology-test-derivation-key-12345",
-                "-e", "PG_DSN=postgresql://postgres:test-only@pg:5432/pharmacy_review"]
+                "-e", "PG_DSN=postgresql://postgres:test-only@pg:5432/agent_runtime_test"]
             # docker cp works with remote/VM daemons too; bind mounts can silently
             # point at empty guest paths when the worktree is in host /private/tmp.
             for role in ("backend", "worker"):
@@ -145,14 +145,14 @@ else:
                   "-e", f"AGENT_RUNTIME_SERVICE_TOKEN={node_token}",
                   "-e", "AGENT_RUNTIME_PYTHON_GATEWAY_URL=http://127.0.0.1:8000",
                   "-e", f"AGENT_RUNTIME_PYTHON_SERVICE_TOKEN={python_token}",
-                  "-e", "AGENT_RUNTIME_PG_DSN=postgresql://postgres:test-only@pg:5432/pharmacy_review",
+                  "-e", "AGENT_RUNTIME_PG_DSN=postgresql://postgres:test-only@pg:5432/agent_runtime_test",
                   args.node_image, "-e", "setInterval(()=>{}, 60000)")
             docker("cp", str(root / "agent-runtime" / "dist"), f"{names['node']}:/app/agent-runtime/")
             docker("cp", str((root / "agent-runtime" / "node_modules").resolve()) + "/.", f"{names['node']}:/app/agent-runtime/node_modules")
             docker("cp", str(root / "backend" / "app" / "contracts"), f"{names['node']}:/app/")
             docker("exec", names["node"], "node", "-e", "require('fs').mkdirSync('/tmp/validation', {recursive:true})")
             docker("cp", str(scratch) + "/.", f"{names['node']}:/tmp/validation")
-            docker("exec", "-e", "AGENT_RUNTIME_TEST_PG_DSN=postgresql://postgres:test-only@pg:5432/pharmacy_review",
+            docker("exec", "-e", "AGENT_RUNTIME_TEST_PG_DSN=postgresql://postgres:test-only@pg:5432/agent_runtime_test",
                    names["node"], "node", "/tmp/validation/seed.mjs")
             docker("cp", f"{names['node']}:/tmp/validation/fixture.json", str(scratch / "fixture.json"))
             for role in ("worker", "backend"):
