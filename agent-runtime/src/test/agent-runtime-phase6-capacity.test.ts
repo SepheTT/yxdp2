@@ -16,11 +16,10 @@ import { PostgresSessionRepository } from "../postgres/session-repo.js";
 import { AgentRuntimeService } from "../runtime/agent-runtime.js";
 import { YxdpRunProjection } from "../runtime/event-projector.js";
 import type { Phase2RunPrepareBody } from "../runtime/manual-drive-adapter.js";
-import { createPostgresTestDatabase } from "./postgres-test-utils.js";
+import { cleanupTestResources, createPostgresTestDatabase, getPostgresTestDsn } from "./postgres-test-utils.js";
 
 
-const PG_DSN = process.env.AGENT_RUNTIME_TEST_PG_DSN ?? process.env.PG_DSN ??
-  "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review";
+const PG_DSN = getPostgresTestDsn();
 const SERVICE_TOKEN = "python-service-token-at-least-32-characters";
 const GRANT_TOKEN = "G".repeat(43);
 let hostFinalizedReadTurns = 0;
@@ -69,18 +68,39 @@ async function capacityPythonGateway(): Promise<PythonGatewayHandle> {
   let lastError = "agent_runtime_capacity_python_unavailable";
   for (const executable of pythonCandidates()) {
     if (executable.includes("/") && !existsSync(executable)) continue;
+    const pythonSchema = capacitySchema("PHASE6_CAPACITY_PYTHON_SCHEMA", "agent_phase6_capacity_py");
+    const admin = new Pool({ connectionString: PG_DSN, max: 1 });
+    const existing = await admin.query("SELECT 1 FROM pg_namespace WHERE nspname=$1", [pythonSchema]);
+    if (existing.rowCount !== 0) {
+      await admin.end();
+      throw new Error("agent_runtime_capacity_python_schema_already_exists");
+    }
     const child = spawn(executable, [pythonFixture], {
       cwd: resolve(repositoryRoot, ".."),
       env: {
         ...process.env,
         PYTHONPATH: resolve(repositoryRoot, "../backend"),
-        PHASE6_CAPACITY_PG_DSN: PG_DSN,
+        AGENT_RUNTIME_TEST_PG_DSN: PG_DSN,
+        PHASE6_CAPACITY_PYTHON_SCHEMA: pythonSchema,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stderr = "";
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk: string) => { stderr += chunk; });
+    const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolveExit) => {
+      child.once("exit", (code, signal) => resolveExit({ code, signal }));
+    });
+    // The parent owns this exact name so startup timeout/SIGKILL can still be cleaned.
+    const close = (signal: NodeJS.Signals, requireSuccess: boolean) => cleanupTestResources(
+      async () => {
+        if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+        const result = await exited;
+        if (requireSuccess) assert.equal(result.code, 0, JSON.stringify({ ...result, stderr }));
+      },
+      () => admin.query(`DROP SCHEMA IF EXISTS "${pythonSchema}" CASCADE`),
+      () => admin.end(),
+    );
     const startup = await new Promise<string>((resolveStartup) => {
       let buffer = "";
       const timer = setTimeout(() => resolveStartup(""), 30_000);
@@ -103,21 +123,11 @@ async function capacityPythonGateway(): Promise<PythonGatewayHandle> {
       return {
         url: match[1],
         ownedProcess: child,
-        close: async () => {
-          if (child.exitCode !== null) {
-            assert.equal(child.exitCode, 0, stderr);
-            return;
-          }
-          child.kill("SIGTERM");
-          const result = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolveExit) => {
-            child.once("exit", (code, signal) => resolveExit({ code, signal }));
-          });
-          assert.equal(result.code, 0, JSON.stringify({ ...result, stderr }));
-        },
+        close: () => close("SIGTERM", true),
       };
     }
     lastError = stderr.trim() || `${executable}:capacity_gateway_start_failed`;
-    if (child.exitCode === null) child.kill("SIGKILL");
+    await close("SIGKILL", false);
   }
   throw new Error(lastError);
 }
@@ -445,10 +455,12 @@ test("twenty concurrent default-agent turns commit only host-finalized text", as
     hostFinalizedReadTurns = 20;
     lifecycleOperations = { cancelled: 8, rebuilt: 7, deleted: 7 };
   } finally {
-    await service.close();
-    await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    await admin.end();
-    await new Promise<void>((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error)));
+    await cleanupTestResources(
+      () => service.close(),
+      () => admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`),
+      () => admin.end(),
+      () => new Promise<void>((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error))),
+    );
   }
 });
 
@@ -810,16 +822,18 @@ async function productionWritesAndEvents(gateway: PythonGatewayHandle): Promise<
   }
 }
 
-test("Phase 6 isolated capacity gate stays bounded and leaves no durable owner active", async () => {
+test("Phase 6 isolated capacity gate stays bounded and leaves no durable owner active", async (context) => {
   const started = performance.now();
   const loadSchema = capacitySchema("PHASE6_CAPACITY_LOAD_SCHEMA", "agent_phase6_capacity_load");
   const database = await createPostgresTestDatabase({ poolMax: 10, schema: loadSchema });
+  context.after(() => database.cleanup());
   const timeoutFixtureHoldMs = Number(process.env.PHASE6_CAPACITY_TIMEOUT_FIXTURE_HOLD_MS ?? "0");
   if (timeoutFixtureHoldMs > 0) {
     process.stdout.write(`PHASE6_CAPACITY_LOAD_SCHEMA_READY=${loadSchema}\n`);
     await new Promise<void>((resolveHold) => setTimeout(resolveHold, timeoutFixtureHoldMs));
   }
   const pythonGateway = await capacityPythonGateway();
+  context.after(() => pythonGateway.close());
   const sessionIds = Array.from({ length: 20 }, (_, index) => `capacity-read-${index}`);
   const waitingSamples: number[] = [];
   const loopLagSamples: number[] = [];
@@ -933,7 +947,5 @@ test("Phase 6 isolated capacity gate stays bounded and leaves no durable owner a
     process.stdout.write(`PHASE6_CAPACITY_RESULT=${JSON.stringify(result)}\n`);
   } finally {
     clearInterval(sampler);
-    await database.cleanup();
-    await pythonGateway.close();
   }
 });

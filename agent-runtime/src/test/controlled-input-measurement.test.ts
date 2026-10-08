@@ -4,7 +4,7 @@ import { canonicalSha256 } from "../contracts.js";
 import { measureControlledNextInput, type InputMeasurementSnapshot } from "../runtime/controlled-input-measurement.js";
 import { compactActiveControlledToolHistory, projectControlledGeneratorRequest } from "../runtime/isolated-review-context.js";
 import { AgentRuntimeService } from "../runtime/agent-runtime.js";
-import { createPostgresTestDatabase } from "./postgres-test-utils.js";
+import { cleanupTestResources, createPostgresTestDatabase, getPostgresTestDsn } from "./postgres-test-utils.js";
 
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), "utf8");
 
@@ -94,14 +94,12 @@ test("wrong identity, stale model, result tampering, completed call and corrupt 
   assert.throws(() => measureControlledNextInput("run", fixture().input, undefined), /identity_mismatch/);
 });
 
-test("Postgres measurement reads a pending call without leases, writes or model dispatch", {
-  skip: process.env.AGENT_RUNTIME_TEST_PG_DSN === undefined,
-}, async () => {
+test("Postgres measurement reads a pending call without leases, writes or model dispatch", async () => {
   const db = await createPostgresTestDatabase();
   const service = new AgentRuntimeService({
     enabled: true, host: "127.0.0.1", port: 8091, serviceToken: undefined,
     pythonGatewayUrl: undefined, pythonServiceToken: undefined,
-    pgDsn: process.env.AGENT_RUNTIME_TEST_PG_DSN, pgDsnSource: "environment",
+    pgDsn: getPostgresTestDsn(), pgDsnSource: "environment",
     pgSchema: db.schema, pgPoolMax: 1, leaseTtlMs: 30_000, leaseHeartbeatMs: 10_000,
     testOnlyEffectProbeEnabled: false,
   });
@@ -129,7 +127,6 @@ test("Postgres measurement reads a pending call without leases, writes or model 
     await db.pool.query(`UPDATE ${schema}.agent_operation_index SET terminal_outcome='succeeded'`);
     await assert.rejects(service.measureNextInput("run", f.input), /identity_mismatch/);
   } finally {
-    await service.close();
-    await db.cleanup();
+    await cleanupTestResources(() => service.close(), () => db.cleanup());
   }
 });

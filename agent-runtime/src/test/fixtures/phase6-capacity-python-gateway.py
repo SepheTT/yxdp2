@@ -31,6 +31,8 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 import psycopg
 from psycopg import sql
 
+from postgres_test_utils import get_postgres_test_dsn
+
 
 SERVICE_TOKEN = "python-service-token-at-least-32-characters"
 DERIVATION_KEY = "phase6-capacity-derivation-key-at-least-32-bytes"
@@ -59,8 +61,10 @@ def _uuid7() -> str:
 
 
 class CapacityOwner:
-    def __init__(self, base_dsn: str) -> None:
+    def __init__(self) -> None:
+        base_dsn = get_postgres_test_dsn()
         self.base_dsn = base_dsn
+        self.schema_created = False
         self.schema = os.environ.get(
             "PHASE6_CAPACITY_PYTHON_SCHEMA",
             f"agent_phase6_capacity_py_{uuid.uuid4().hex}",
@@ -68,9 +72,17 @@ class CapacityOwner:
         if re.fullmatch(r"[a-z][a-z0-9_]{0,62}", self.schema) is None:
             raise RuntimeError("agent_runtime_capacity_python_schema_invalid")
         self.storage_root = Path(tempfile.mkdtemp(prefix="yxdp2-phase6-capacity-"))
-        with psycopg.connect(base_dsn, autocommit=True) as conn:
+        try:
+            self._initialize()
+        except BaseException:
+            self.cleanup()
+            raise
+
+    def _initialize(self) -> None:
+        with psycopg.connect(self.base_dsn, autocommit=True) as conn:
             conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
-        os.environ["PG_DSN"] = _schema_dsn(base_dsn, self.schema)
+            self.schema_created = True
+        os.environ["PG_DSN"] = _schema_dsn(self.base_dsn, self.schema)
         os.environ["AGENT_RUNTIME_PG_SCHEMA"] = self.schema
         os.environ["AGENT_RUNTIME_ENABLED"] = "true"
         os.environ["AGENT_RUNTIME_TEST_ONLY_EFFECT_PROBE_ENABLED"] = "true"
@@ -449,18 +461,24 @@ class CapacityOwner:
         }
 
     def cleanup(self) -> None:
-        from app.core.config import get_settings
-        from app.core.database import close_pool
-        from app.core.database_pg import get_engine
+        try:
+            try:
+                from app.core.config import get_settings
+                from app.core.database import close_pool
+                from app.core.database_pg import get_engine
 
-        close_pool()
-        get_settings.cache_clear()
-        if get_engine.cache_info().currsize:
-            get_engine().dispose()
-        get_engine.cache_clear()
-        with psycopg.connect(self.base_dsn, autocommit=True) as conn:
-            conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(self.schema)))
-        shutil.rmtree(self.storage_root, ignore_errors=True)
+                close_pool()
+                get_settings.cache_clear()
+                if get_engine.cache_info().currsize:
+                    get_engine().dispose()
+                get_engine.cache_clear()
+            finally:
+                if self.schema_created:
+                    with psycopg.connect(self.base_dsn, autocommit=True) as conn:
+                        conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(self.schema)))
+                    self.schema_created = False
+        finally:
+            shutil.rmtree(self.storage_root, ignore_errors=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -766,30 +784,30 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> int:
-    base_dsn = os.environ.get(
-        "PHASE6_CAPACITY_PG_DSN",
-        os.environ.get("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review"),
-    )
-    owner = CapacityOwner(base_dsn)
-    Handler.owner = owner
-    server = ThreadingHTTPServer(("0.0.0.0", 0), Handler)
-    stopping = threading.Event()
-
-    def stop(_signum: int, _frame: object) -> None:
-        if stopping.is_set():
-            return
-        stopping.set()
-        threading.Thread(target=server.shutdown, daemon=True).start()
-
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
-    port = int(server.server_address[1])
-    print(f"PHASE6_CAPACITY_GATEWAY=http://127.0.0.1:{port} SCHEMA={owner.schema}", flush=True)
+    owner = CapacityOwner()
+    server = None
     try:
+        Handler.owner = owner
+        server = ThreadingHTTPServer(("0.0.0.0", 0), Handler)
+        stopping = threading.Event()
+
+        def stop(_signum: int, _frame: object) -> None:
+            if stopping.is_set():
+                return
+            stopping.set()
+            threading.Thread(target=server.shutdown, daemon=True).start()
+
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
+        port = int(server.server_address[1])
+        print(f"PHASE6_CAPACITY_GATEWAY=http://127.0.0.1:{port} SCHEMA={owner.schema}", flush=True)
         server.serve_forever(poll_interval=0.1)
     finally:
-        server.server_close()
-        owner.cleanup()
+        try:
+            if server is not None:
+                server.server_close()
+        finally:
+            owner.cleanup()
     return 0
 
 

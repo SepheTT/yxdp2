@@ -1,14 +1,48 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { PostgresSessionRepository } from "../postgres/index.js";
-const DEFAULT_TEST_DSN = "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review";
+const TEST_DSN_HINT = "Set AGENT_RUNTIME_TEST_PG_DSN=postgresql://<user>:<password>@127.0.0.1:5432/agent_runtime_test (a dedicated *_test database); PG_DSN is never used.";
+export function getPostgresTestDsn(environment = process.env) {
+    const dsn = environment.AGENT_RUNTIME_TEST_PG_DSN;
+    if (dsn === undefined || dsn.trim() === "") {
+        throw new Error(`agent_runtime_test_pg_dsn_required: ${TEST_DSN_HINT}`);
+    }
+    try {
+        const parsed = new URL(dsn);
+        const database = decodeURIComponent(parsed.pathname.slice(1));
+        if (!["postgresql:", "postgres:"].includes(parsed.protocol) ||
+            parsed.hostname === "" || parsed.hash !== "" ||
+            !/^[^/]+_test$/.test(database) || /[\u0000-\u001f\u007f]/.test(database) ||
+            // pg/libpq query parameters must not override the validated path.
+            parsed.searchParams.has("database") || parsed.searchParams.has("dbname"))
+            throw new Error("invalid");
+    }
+    catch {
+        // Never echo a DSN containing credentials.
+        throw new Error(`agent_runtime_test_pg_dsn_invalid: ${TEST_DSN_HINT}`);
+    }
+    return dsn;
+}
+export async function cleanupTestResources(...steps) {
+    const errors = [];
+    for (const step of steps) {
+        try {
+            await step();
+        }
+        catch (error) {
+            errors.push(error);
+        }
+    }
+    if (errors.length > 0)
+        throw new AggregateError(errors, "agent_runtime_test_cleanup_failed");
+}
 export async function createPostgresTestDatabase(options = {}) {
     const schema = options.schema ?? `agent_runtime_test_${process.pid}_${randomUUID().replaceAll("-", "")}`;
     if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema)) {
         throw new Error("agent_runtime_test_schema_invalid");
     }
     const pool = new Pool({
-        connectionString: process.env.AGENT_RUNTIME_TEST_PG_DSN ?? process.env.PG_DSN ?? DEFAULT_TEST_DSN,
+        connectionString: getPostgresTestDsn(),
         max: options.poolMax ?? 4,
         application_name: "yxdp2-agent-runtime-phase1-test",
     });
@@ -22,20 +56,32 @@ export async function createPostgresTestDatabase(options = {}) {
             ? {}
             : { beforeLeaseHeartbeat: options.beforeLeaseHeartbeat }),
     });
-    await repository.migrate();
-    let cleaned = false;
-    return {
+    let schemaCreated = false;
+    let cleanupPromise;
+    const database = {
         pool,
         repository,
         schema,
         async cleanup() {
-            if (cleaned)
-                return;
-            cleaned = true;
-            await repository.close();
-            await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-            await pool.end();
+            cleanupPromise ??= cleanupTestResources(() => repository.close(), () => schemaCreated ? pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`) : undefined, () => pool.end());
+            await cleanupPromise;
         },
     };
+    try {
+        // Never reuse or drop somebody else's schema, including an explicit option.
+        await pool.query(`CREATE SCHEMA "${schema}"`);
+        schemaCreated = true;
+        await repository.migrate();
+        return database;
+    }
+    catch (error) {
+        try {
+            await database.cleanup();
+        }
+        catch (cleanupError) {
+            throw new AggregateError([error, cleanupError], "agent_runtime_test_setup_and_cleanup_failed");
+        }
+        throw error;
+    }
 }
 //# sourceMappingURL=postgres-test-utils.js.map
