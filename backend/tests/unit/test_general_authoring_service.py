@@ -178,6 +178,32 @@ class TestExactAuthoringRoute(unittest.TestCase):
         self.assertNotIn("workflow_spec", schema["properties"])
         self.assertEqual(schema["properties"]["object_type"]["const"], "skill")
 
+    @patch("app.llm.client.load_prompt", return_value="prompt")
+    def test_authoring_route_accepts_table_check_organizing_schema_only(self, _mock_prompt):
+        from pydantic import BaseModel
+        from app.services.llm_registry_service import ProviderNotConfigured
+        from app.llm.client import LLMClient
+        from app.schemas.general_authoring import TableChecksOrganizeOutput
+
+        client = LLMClient.__new__(LLMClient)
+        client.settings = SimpleNamespace(llm_max_tokens=2000, llm_deterministic_temperature=0.0, llm_deterministic_top_p=1.0, llm_deterministic_seed=1)
+        client._remote_response = MagicMock(return_value=({"turn_type": "checks", "checks": [
+            {"label": "重复用药", "instruction": "是否同时开了两种PPI", "source_quote": "是否同时开了两种PPI"}]}, [], []))
+        resolved = SimpleNamespace(task_name="general_capability_authoring_v1", model_name="m", model_id="model-1",
+                                   model_alias="m", provider_id="provider-1", config_version=3)
+        out, _ = client.call_structured_exact(task_name="general_capability_authoring_v1",
+            context={"object_type": "table_checks"}, output_model=TableChecksOrganizeOutput, resolved=resolved, deterministic=True)
+        self.assertEqual(out["checks"][0]["label"], "重复用药")
+        schema = client._remote_response.call_args.kwargs["response_json_schema"]
+        self.assertNotIn("$defs", schema)
+        self.assertEqual(schema["properties"]["turn_type"]["enum"], ["checks", "ask"])
+
+        class Other(BaseModel):
+            value: str
+        with self.assertRaises(ProviderNotConfigured):
+            client.call_structured_exact(task_name="general_capability_authoring_v1",
+                context={"object_type": "skill"}, output_model=Other, resolved=resolved, deterministic=True)
+
     def test_structured_authoring_refuses_legacy_workflow_contract(self):
         from app.llm.client import _general_authoring_tool_schema
         from app.schemas.general_authoring import GeneralAuthoringModelDraft
