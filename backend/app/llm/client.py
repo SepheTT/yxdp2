@@ -711,13 +711,20 @@ class LLMClient:
         response_json_schema = output_model.model_json_schema()
         structured_tool_name: str | None = None
         if task_name == "general_capability_authoring_v1":
-            from app.schemas.general_authoring import GeneralAuthoringModelDraft
+            from app.schemas.general_authoring import GeneralAuthoringModelDraft, TableChecksOrganizeOutput
 
-            if output_model is not GeneralAuthoringModelDraft:
+            if output_model is GeneralAuthoringModelDraft:
+                response_json_schema = _general_authoring_tool_schema(
+                    response_json_schema, object_type=str(context.get("object_type") or ""),
+                )
+            elif output_model is TableChecksOrganizeOutput:
+                # Check-list organizing on the same exact route: its own small
+                # schema (ids and basis roles are host-assigned afterwards).
+                definitions = response_json_schema.get("$defs") if isinstance(response_json_schema.get("$defs"), dict) else {}
+                response_json_schema = _expand_local_json_schema_refs(response_json_schema, definitions=definitions)
+                response_json_schema.pop("$defs", None)
+            else:
                 raise ProviderNotConfigured("unsupported_authoring_output_model")
-            response_json_schema = _general_authoring_tool_schema(
-                response_json_schema, object_type=str(context.get("object_type") or ""),
-            )
         prompt_bundle = {
             "system": system_prompt,
             "task": task_prompt,
