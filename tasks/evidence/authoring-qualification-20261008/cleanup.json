@@ -1,0 +1,6 @@
+{
+  "test_database_connections_before_drop": 0,
+  "test_database_exists_after_drop": false,
+  "agent_runtime_temporary_symlink_removed": true,
+  "main_agent_runtime_node_modules_preserved": true
+}

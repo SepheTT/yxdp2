@@ -1,4 +1,7 @@
 {
+  "创建助手资格题现行平台合法性与六项门禁": [
+    "tests.unit.test_authoring_qualification_current_platform"
+  ],
   "文字结果交付与内部错误隔离": [
     "tests.unit.test_text_skill_delivery"
   ],

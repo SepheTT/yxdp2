@@ -1,0 +1,26 @@
+{
+  "head": "3bb7e25cba5581d675a253d4508477e7be4ce58a",
+  "branch": "fix/authoring-qualification-current-platform",
+  "files": [
+    {
+      "path": "backend/app/services/general_authoring_session_service.py",
+      "sha256": "70fccc0e01c4ed9147c125e5489e905189dd95b926ff773f4aade700dc5a1dba"
+    },
+    {
+      "path": "scripts/validate_general_authoring_fixtures.py",
+      "sha256": "fd33668c5b728a0a45bdec793ecb894aba4af2fc69f290441872d5e0fcc40aad"
+    },
+    {
+      "path": "backend/tests/unit/test_authoring_qualification_current_platform.py",
+      "sha256": "c11538919a99e428e82d128ecbe5d5a7963ddc464a7ca3a768d6b1b2b946930b"
+    },
+    {
+      "path": "scripts/acceptance/offline_manifest.json",
+      "sha256": "cac31ee349756ac37b62762dc574eefbd79972dae5a127e69771d219a5a45e40"
+    },
+    {
+      "path": "tasks/platform-capability/prompts/authoring-qualification-current-platform.report.md",
+      "sha256": "7e5383e19d9a411fc3610e14429480002e8d7cfbe13734aa082fbae30034297e"
+    }
+  ]
+}

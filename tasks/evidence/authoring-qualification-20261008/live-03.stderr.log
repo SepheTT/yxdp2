@@ -1,0 +1,6 @@
+running qualification case: default_skill_tool_loop
+running qualification case: deep_agent_skill_tool_loop
+running qualification case: skill_partial_revise
+running qualification case: workflow_v2_build
+running qualification case: workflow_v2_revise
+running qualification case: illegal_request_rejected
