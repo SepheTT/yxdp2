@@ -35,12 +35,14 @@ const failedPage: PatientRecordPage = {
 let current = running;
 let retried: number[][] = [];
 let progressCalls = 0;
+let pageCalls=0;let snapshotRetries=0;
 const apiPath = require.resolve("@/lib/api");
 require.cache[apiPath] = {
   id: apiPath, filename: apiPath, loaded: true,
   exports: {
     getPatientRecordProgress: async () => { progressCalls++; return current; },
-    listPatientRecordPages: async () => ({ items: [failedPage], total: 1 }),
+    listPatientRecordPages: async () => { pageCalls++;return { items: [failedPage], total: 1 }; },
+    retryPatientRecordSnapshot: async () => {snapshotRetries++;current={...current,operation_status:"queued",recognition_status:"running"};return {status:"queued"};},
     retryPatientRecordPages: async (_id: string, numbers: number[]) => {
       retried.push(numbers); return { scheduled_pages: numbers };
     },
@@ -119,4 +121,28 @@ test("QA index keeps polling after other stages and displays success or failure"
     assert.equal(poll, null);
     cleanup();
   }
+});
+
+
+test("HIS progress counts details, polls and retries transcription without page APIs",async()=>{
+  const {render,screen,waitFor,fireEvent,cleanup,act}=await import("@testing-library/react");
+  const {RecordProgress}=await import("./RecordProgress");
+  current={...running,source_kind:"mda_medcase",total_pages:0,processed_pages:0,total_details:2,processed_details:0,
+    operation_status:"queued",operation_id:"op",read_at:"2026-10-08T12:00:00Z"};
+  const before=pageCalls;
+  render(<RecordProgress versionId="his" canRetry />);
+  await waitFor(()=>assert.match(screen.getByRole("status").textContent??"",/0\/2 条明细/));
+  assert.ok(poll);assert.equal(screen.queryByRole("button",{name:"展开"}),null);
+  current={...current,recognition_status:"complete",operation_status:"failed"};
+  await act(async()=>{poll?.();});
+  await waitFor(()=>assert.ok(screen.getByRole("button",{name:"重试转录"})));
+  fireEvent.click(screen.getByRole("button",{name:"重试转录"}));
+  await waitFor(()=>assert.equal(snapshotRetries,1));
+  await waitFor(()=>assert.ok(poll));
+  current={...current,recognition_status:"complete",operation_status:"succeeded",processed_details:2};
+  await act(async()=>{poll?.();});
+  await waitFor(()=>assert.match(screen.getByRole("status").textContent??"",/2\/2 条明细/));
+  assert.equal(poll,null);assert.equal(pageCalls,before);
+  assert.equal(screen.queryByText(/数据截至现在/),null);
+  cleanup();
 });

@@ -95,7 +95,10 @@ class FactReplayTests(unittest.TestCase):
         snapshot={**self.snapshots[3],'units':[u for u in self.snapshots[3]['units'] if u['page_no']==39]}
         work=f.build_work(snapshot)
         def recorded(task,context,*args): return (FIXED['lab_double'],META) if task==f.FACT_MAP_TASK else no_fact(context)
-        facts=[x for w in work for x in f.advance(w,{},'v',{},recorded)['facts']]
+        # The same lab page also yields basic-info facts (name/value). Only
+        # lab_result facts have the numeric result contract checked here.
+        facts=[x for w in work for x in f.advance(w,{},'v',{},recorded)['facts']
+               if x['dimension']=='lab_result']
         self.assertTrue(any(x['fields']['result']=='58.80' and x['fields']['unit']=='U/L' for x in facts))
         self.assertTrue(any(x['fields']['result']=='133.20' and x['fields'].get('abnormal_flag')=='↓' for x in facts))
 

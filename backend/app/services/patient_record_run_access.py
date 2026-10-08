@@ -1,6 +1,7 @@
 """Read ACL for attached reports, independent of the actor who ran the skill."""
 from fastapi import HTTPException
 from app.core.database import fetch_one
+from app.core.private_file_sources import patient_source_pair
 from app.services import patient_record_access as access, patient_record_versions as versions
 from app.services.patient_record_run_context import load_user
 
@@ -35,7 +36,7 @@ def bound_run_read_where(*, user_id, run_alias='gr'):
           AND u.is_active IS TRUE AND COALESCE(u.access_profile,'standard') <> 'chat_first'
           AND u.role IN ('viewer','member','admin')
           AND (u.role='admin' OR (e.uploaded_by=u.user_id AND v.uploaded_by=u.user_id))
-          AND d.owner_kind='encounter' AND f.source_channel='patient_record_upload'
+          AND d.owner_kind='encounter' AND {patient_source_pair()}
           AND EXISTS (WITH RECURSIVE roots(origin,eid) AS (
               SELECT 'binding',e.encounter_id UNION ALL SELECT 'version',v.encounter_id
               UNION SELECT r.origin,m.target_encounter_id FROM roots r

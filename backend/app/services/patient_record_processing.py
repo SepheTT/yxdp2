@@ -404,10 +404,13 @@ async def dispatch_batches(ctx):
 
 
 def bound_run(conn,version,requested=None):
+    if version.get("source_kind","pdf") not in {"pdf","mda_medcase"}:
+        raise ValueError("PATIENT_RECORD_SOURCE_UNSUPPORTED")
     run = fetch_one(conn,"""SELECT * FROM document_parse_runs WHERE parse_run_id=%s
         AND source_document_id=%s AND source_file_id=%s AND source_file_sha256=%s
-        AND parse_strategy='complete_transcription'""",
-        (version['parse_run_id'],version['document_id'],version['file_id'],version['file_sha256']))
+        AND parse_strategy=%s""",
+        (version['parse_run_id'],version['document_id'],version['file_id'],version['file_sha256'],
+         'snapshot_transcription/v1' if version.get('source_kind')=='mda_medcase' else 'complete_transcription'))
     if not run or (requested and requested!=run['parse_run_id']):
         raise ValueError('PATIENT_RECORD_PARSE_NOT_FOUND')
     return run
@@ -418,6 +421,9 @@ def page_rows(conn,run):
 
 
 def progress(conn,run):
+    if run.get('parse_strategy')=='snapshot_transcription/v1':
+        from app.services.patient_record_snapshots import progress as snapshot_progress
+        return snapshot_progress(conn,run)
     rows = page_rows(conn,run['parse_run_id'])
     success = sum(r['status'] in SUCCESS for r in rows)
     failed = sum(r['status']=='failed' for r in rows)

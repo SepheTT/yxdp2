@@ -500,3 +500,22 @@ def matching_encounters(conn, owner: str, values: list[IdentityValue], config: d
                                                 bool(m['warnings']), m['encounter_id'])):
         best.setdefault(match['encounter_id'], match)
     return list(best.values())
+
+
+def snapshot_candidates(payload, version_id, snapshot_hash):
+    """Source rows propose identity; visit_date is not a verified admission date."""
+    raw=payload.raw['info']; candidates=[]
+    mapping={'patient_name':'name','mc_code':'medical_record_no','instid':'source'}
+    if raw.get('visit_type') in (1,2):
+        mapping['visit_number']='inpatient_no' if raw['visit_type']==2 else 'outpatient_no'
+    for column,field in mapping.items():
+        value=raw.get(column)
+        if value is None or not str(value).strip(): continue
+        item={'field':field,'value':str(value),'snippet':str(value),'page_no':None,
+              'method':'snapshot_field','source':'mda_medcase',
+              'locator':{'kind':'snapshot_field','version_id':version_id,'snapshot_sha256':snapshot_hash,
+                         'json_pointer':'/info/'+column},'locations':[]}
+        item['candidate_id']=hashlib.sha256(json.dumps(item,sort_keys=True).encode()).hexdigest()[:24]
+        candidates.append(item)
+    return {'status':'found' if any(c['field'] in NUMBER_FIELDS for c in candidates) else 'not_found',
+            'candidates':candidates,'pages':[],'warnings':[],'model_audits':[]}

@@ -174,7 +174,9 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
         # arq registers jobs by name: a duplicate silently drops one dispatcher.
         names=[f.__name__ for f in worker.functions]+[c.name for c in worker.cron_jobs]
         self.assertEqual(len(names),len(set(names)),names)
-        self.assertEqual(len(worker.cron_jobs),2)
+        self.assertEqual({c.name for c in worker.cron_jobs}, {
+            'cron:dispatch_batches', 'cron:dispatch_structure', 'cron:dispatch_snapshots',
+        })
         for call in redis.enqueue_job.call_args_list:
             self.assertEqual(call.kwargs['_queue_name'], service.QUEUE)
 

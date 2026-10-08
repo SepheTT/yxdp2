@@ -33,6 +33,7 @@ import {
   type PatientRecordEncounter,
   type PatientRecordVersion,
 } from "@/lib/api";
+import { HisSourceList } from "@/components/patient-records/HisSourceList";
 import { useAuth } from "@/lib/auth-context";
 import {
   FIELD_LABEL,
@@ -92,6 +93,7 @@ export default function PatientRecordsPage() {
   const filters = useMemo(() => parseRecordFilters(search), [search]);
   const { user } = useAuth();
   const canWrite = canWritePatientRecords(user);
+  const [showHis,setShowHis]=useState(false);
   const isAdmin = user?.role === "admin";
   const [query, setQuery] = useState("");
   const [uploaderDraft, setUploaderDraft] = useState(filters.uploader);
@@ -227,6 +229,7 @@ export default function PatientRecordsPage() {
               查看自己上传的病历；管理员可以查看全部。
             </p>
           </div>
+          {canWrite ? <div className="flex gap-2"><Button variant="outline" onClick={()=>setShowHis(v=>!v)}>院内病案</Button></div> : null}
           {canWrite ? (
             <Button
               onClick={() =>
@@ -239,6 +242,7 @@ export default function PatientRecordsPage() {
             </Button>
           ) : null}
         </div>
+        {canWrite && showHis ? <HisSourceList /> : null}
         {canWrite ? <BatchRecordLaunch resources={batchResources} /> : null}
         <div className="flex flex-wrap gap-3 rounded-lg border border-border bg-card p-4">
           <label className="min-w-56 flex-1 text-sm">

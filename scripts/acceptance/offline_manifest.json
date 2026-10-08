@@ -144,5 +144,33 @@
   ],
   "流程目录投影与空工具名执行前纠正": [
     "tests.unit.test_authoring_empty_tool_name"
+  ],
+  "院内快照原件与读入": [
+    "tests.unit.test_his_snapshot_contract",
+    "tests.unit.test_his_snapshot_import_pg",
+    "tests.unit.test_his_snapshot_migration_pg"
+  ],
+  "旧 PDF 原件身份转录事实运行及来源隔离回归": [
+    "tests.unit.test_patient_record_api",
+    "tests.unit.test_patient_record_identity",
+    "tests.unit.test_patient_record_identity_fixb",
+    "tests.unit.test_patient_record_m5a",
+    "tests.unit.test_patient_record_attached_runs",
+    "tests.unit.test_patient_record_historical_report",
+    "tests.unit.test_patient_record_structure_storage",
+    "tests.unit.test_patient_record_scan_hint",
+    "tests.unit.test_patient_record_inline_images",
+    "tests.unit.test_patient_record_facts",
+    "tests.unit.test_patient_record_facts_storage",
+    "tests.unit.test_patient_record_facts_revalidate",
+    "tests.unit.test_patient_record_medication_service",
+    "tests.unit.test_patient_record_medication_tool",
+    "tests.unit.test_patient_record_p2m1_pg",
+    "tests.unit.test_patient_record_p2m2_pg",
+    "tests.unit.test_patient_record_run_context",
+    "tests.unit.test_patient_record_result_contract",
+    "tests.unit.test_patient_record_sourceqa_isolation",
+    "tests.unit.test_patient_record_sourceqa_auto_index",
+    "tests.unit.test_document_rag_reset_service"
   ]
 }
