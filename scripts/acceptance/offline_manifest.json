@@ -118,5 +118,8 @@
   ],
   "父调度统一失败隔离与病历工具参数修正": [
     "tests.unit.test_per_object_failure_isolation"
+  ],
+  "表格逐项合同冻结交付与封存投影": [
+    "tests.unit.test_table_check_items"
   ]
 }

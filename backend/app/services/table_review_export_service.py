@@ -139,13 +139,15 @@ def _manual_reasons(finding):
 def _basis_text(basis):
     return '\n'.join(
         f"第{b['row']}行 {b['column_name']}：{_readable_value(b.get('value'))}"
-        if b.get('kind') == 'record' else f"{_source_location(b)}：{b.get('quote') or ''}"
+        if b.get('kind') == 'record' else
+        f"{b.get('document_name','')} 第{b.get('row','?')}行：{b.get('quote') or ''}"
+        if b.get('kind') == 'table_object' else f"{_source_location(b)}：{b.get('quote') or ''}"
         for b in basis)
 
 
 def _basis_check(basis):
     # These are persisted provenance checks, not an endorsement of the judgement.
-    labels = ['已核对对象原文' if b.get('kind') == 'record' else '已核对资料原文' for b in basis]
+    labels = ['已核对对象原文' if b.get('kind') in ('record','table_object') else '已核对资料原文' for b in basis]
     return '\n'.join(dict.fromkeys(labels)) if labels else '无可核对依据'
 
 
@@ -188,7 +190,7 @@ def user_workbook_bytes(projection):
                          USER_STATUS_LABELS.get(item['status'], item['status']), result.get('verdict'), manual,
                          len(findings), item.get('error_code'), child.get('run_id'), child.get('skill_version_id'),
                          '\n'.join(n.get('text', '') for n in result.get('summary_notes', []))])
-        for finding in findings:
+        for finding in ([] if result.get('check_items_report') else findings):
             basis = finding.get('basis') or []
             append(details, [index, finding.get('check_label'), finding.get('verdict'), finding.get('reason'),
                              _basis_text(basis), _basis_check(basis), _manual_reasons(finding),
@@ -203,16 +205,21 @@ def user_workbook_bytes(projection):
     append(totals, ['状态', '数量'])
     for key, count in projection['counts'].items():
         append(totals, [USER_STATUS_LABELS.get(key, key), count])
+    for item in projection['items']:
+        report = (item.get('result') or {}).get('check_items_report')
+        if report:
+            append_check_items_sheets(book, report, prefix=str(item['item_index']+1)+'-',record_label=str(item.get('group_key') or item['item_key']))
     append_audit_scope(book, projection)
     return finish_workbook(book)
 
 
 def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     from app.services.check_items_contract import LABELS
+    table = report.get('table_review_contract') == 'frozen_table_items_v1'
     sheet = book.create_sheet(prefix+'逐项明细')
-    append_row(sheet,['就诊','药品 / 条目','分区','检查项','结论状态','结论','待核原判断','原因','建议动作','对象依据','规范依据','依据核对','缺口','药师审核'])
+    append_row(sheet,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','分区','检查项','结论状态','结论','待核原判断','原因','建议动作','对象依据','规范依据','依据核对','缺口','药师审核'])
     sources=book.create_sheet(prefix+'原文依据')
-    append_row(sources,['就诊','药品 / 条目','检查项','依据角色','文档','物理页','单元','起点','终点','原文','原页','识别质量'])
+    append_row(sources,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','检查项','依据角色','文档','物理页','单元','起点','终点','原文','原页','识别质量'])
     for item in report['items']:
         append_row(sheet,[record_label,item['object_name'],item.get('object_source_role'),item['check_label'],LABELS[item['conclusion_code']],
             item['conclusion'],item.get('proposed_conclusion'),item['reason'],item['recommendation'],
@@ -221,7 +228,7 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
         for source in item['basis']:
             for offset in range(0,max(1,len(source['quote'])),30000):
                 append_row(sources,[record_label,item['object_name'],item['check_label'],
-                    '病历对象原文' if source['role']=='object_original' else '规范资料原文',source.get('document_name'),source.get('page_no'),
+                    ('表格对象原文' if table else '病历对象原文') if source['role']=='object_original' else '规范资料原文',source.get('document_name'),source.get('page_no'),
                     source.get('unit_id'),source.get('start'),source.get('end'),source['quote'][offset:offset+30000],source.get('original_page_url'),
                     json.dumps({k:source.get(k) for k in ('quality','recognition','physical_spans','location') if source.get(k) is not None},ensure_ascii=False)])
     state=book.create_sheet(prefix+'检查状态')

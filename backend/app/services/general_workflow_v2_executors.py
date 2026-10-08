@@ -2056,7 +2056,9 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                     options_override={
                         "_source": "workflow_v2",
                         **({'_document_section': document_object} if ctx.document_section_definition is not None else {}),
-                        **({'_table_capture_tool_receipts': True} if ctx.user_table_item is not None else {}),
+                        **({'_table_capture_tool_receipts': True,
+                            '_table_object_binding':dict(parent_run_id=ctx.parent_run_id,item_key=ctx.user_table_item['item_key'])}
+                           if ctx.user_table_item is not None and ctx.document_section_definition is None else {}),
                         "workflow_parent_run_id": ctx.parent_run_id,
                         "workflow_node_id": node_id,
                         # The parent's host-resolved test mode reaches the child, so

@@ -203,6 +203,8 @@ class TableRowAccumulator:
                                 if m.get('role') == 'tool')
 
     def returned(self, name, payload):
+        if self.item_contract is not None and self.item_contract['object_collection'] == 'table_objects':
+            self.item_input.delivery.returned(name, payload)
         if not payload.get('ok'):
             return
         if self.item_contract is not None and self.is_read(name) and not payload.get('results'):
@@ -558,7 +560,7 @@ class TableRowAccumulator:
                         kwargs=dict(registry=self.registry, run_id=self.run_id,
                             context=self.item_input.context,conn=self.item_input.conn,delivery=self.item_input.delivery)
                         basis, bad = resolve_item_basis(row['basis'], **kwargs)
-                        if not any(b['role'] == 'object_original' for b in basis):
+                        if self.item_contract['object_collection'] != 'table_objects' and not any(b['role'] == 'object_original' for b in basis):
                             inferred = reason_object_claims(row['cells'],self.item_snapshot,self.registry)
                             recovered, failed = resolve_item_basis(inferred, **kwargs)
                             basis.extend(dict(b,derived_from='reason_delivered_quote') for b in recovered)
@@ -566,8 +568,15 @@ class TableRowAccumulator:
                     except ItemIdentityError as exc:
                         exc.details.update(object_id=key[0],check_id=key[1],row_index=index)
                         raise
-                    gaps = literal_gaps(row['cells'],basis)
+                    table_domain = self.item_contract['object_collection'] == 'table_objects'
+                    gaps = [] if table_domain else literal_gaps(row['cells'],basis)
                     scope_gaps = []
+                    if table_domain:
+                        if self.item_input.input_gaps:
+                            scope_gaps.append('input_gap')
+                        from app.services.check_items_contract import object_basis_present
+                        if any(b['role']=='object_original' for b in basis) and not object_basis_present(self.item_snapshot,key[0],basis,self.registry):
+                            scope_gaps.append('object_original_not_for_object')
                     if getattr(self.item_input, 'object_scope', None) is not None:
                         from app.services.check_items_contract import object_basis_present
                         if not object_basis_present(self.item_snapshot, key[0], basis, self.registry,
@@ -638,8 +647,12 @@ class TableRowAccumulator:
                     ('issue','no_concern','manual_required','not_checked','not_applicable','out_of_scope')},
             notice='无对象' if not items else '')
         floor=dict(schema_version='evidence_floor/v1',findings=findings,needs_manual=any(i['gap_reasons'] for i in items))
-        report=dict(schema_version=SCHEMA,record_reading_contract=MARKER,
-            encounter_ref=deepcopy(self.item_snapshot['encounter_ref']),coverage_snapshot=deepcopy(self.item_snapshot),
+        table_domain = self.item_contract['object_collection'] == 'table_objects'
+        from app.services.check_items_contract import TABLE_MARKER, table_item_verdict
+        report=dict(schema_version=SCHEMA,
+            **(dict(table_review_contract=TABLE_MARKER,table_ref=deepcopy(self.item_snapshot['table_ref']),overall_verdict=table_item_verdict(items)) if table_domain else
+               dict(record_reading_contract=MARKER,encounter_ref=deepcopy(self.item_snapshot['encounter_ref']))),
+            coverage_snapshot=deepcopy(self.item_snapshot),
             items=items,completion=completion,clinical_review_status='pending_pharmacist_review',evidence_floor=deepcopy(floor))
         if getattr(self.item_input, 'object_scope', None) is not None:
             report['execution_mode'] = 'record_per_object/v1'

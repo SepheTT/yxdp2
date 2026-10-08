@@ -293,7 +293,9 @@ def capture_child(ctx, conn, *, child_run_id, frozen):
                      *(agent.get('knowledge_grounding_audit') or {}).get('served_sources', [])]
         sources = {s['source_ref']: deepcopy(s) for s in inventory if isinstance(s, dict)
                    and s.get('source_ref') and s.get('origin_run_id') == child_run_id and s.get('excerpt')}
-        ctx.user_table_child.update(status=row['status'], evidence_floor=deepcopy(agent['evidence_floor']),
+        ctx.user_table_child.update(status=row['status'],
+            **({'check_items_report':deepcopy(adopted['output_object'])} if new_items else {}),
+            evidence_floor=deepcopy(agent['evidence_floor']),
             evidence_version=loads_json(row.get('skill_version_snapshot_json'), {}) or {},
             source_refs=list(sources.values()), rejected_citations=[], tool_calls=agent.get('tool_calls') or [],
             child_notes=[w for w in trace.get('warnings') or []
@@ -358,6 +360,8 @@ def _child_basis(text, sources, child_run_id):
 def extract_child_result(obj, text, child, fmt):
     from app.services.table_finding_evidence import record_basis
     validate_result_format(fmt)
+    if child.get('check_items_report') is not None:
+        return _extract_child_items(obj, child)
     if 'evidence_floor' in child:
         return _extract_child_floor(obj, text, child, fmt)
     sources = child.get('source_refs') or []
@@ -722,3 +726,33 @@ def continue_table(conn, run_id, *, user_id):
         conn.commit()
         raise
     return {'run_id': run_id, 'status': 'queued', 'executor_active': False}
+
+
+def _extract_child_items(obj, child):
+    from app.services.check_items_contract import TABLE_MARKER, validate_saved, table_item_verdict
+    report = deepcopy(child['check_items_report'])
+    validate_saved(report)
+    if (report.get('table_review_contract') != TABLE_MARKER
+            or report['table_ref']['item_key'] != obj['item_key']
+            or report['table_ref']['row_indices'] != obj['row_indices']):
+        raise ValueError('check_items_table_projection_identity_invalid')
+    items = report['items']
+    # A pure compatibility projection: no prose extraction or evidence recheck.
+    findings=[]
+    for item, floor in zip(items,report['evidence_floor']['findings']):
+        finding=deepcopy(floor)
+        finding.update(check_label=item['check_label'],check_id=item['check_id'],
+            conclusion=item['conclusion'],recommendation=item['recommendation'],
+            verdict=table_item_verdict([item]),floor_verdict=item['evidence_floor_verdict'],
+            basis_status=deepcopy(item['basis_status']))
+        findings.append(finding)
+    wrapper = child.get('evidence_floor') or {}
+    manual = child.get('status') != 'success' or bool(obj.get('gaps')) or any(
+        f.get('derived_from')=='parent_explicit_requirements' for f in wrapper.get('findings', []))
+    verdict = table_item_verdict(items)
+    if manual and verdict != '不合理':
+        verdict='需人工'
+    return dict(verdict=verdict,findings=findings,item_key=obj['item_key'],child_run_id=child['run_id'],
+        check_items_report=report,check_items=deepcopy(items),completion=deepcopy(report['completion']),
+        evidence_authority='sealed_check_items',pharmacist_review_status='pending',
+        composition_gaps=['input_gap' if obj.get('gaps') else 'child_run_failed'] if manual else [])

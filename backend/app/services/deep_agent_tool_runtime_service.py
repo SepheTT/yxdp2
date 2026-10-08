@@ -3718,6 +3718,7 @@ def run_tool_runtime_agent(
     host_conn: Any | None = None,
     external_write_test_mode: str = "real",
     evidence_input: Any = None,
+    table_object_binding: dict | None = None,
 ) -> dict:
     """Run imported bundle skills with structured tool-calling in the sandbox.
 
@@ -3774,7 +3775,10 @@ def run_tool_runtime_agent(
         original_input_records=submission_input(version_meta,user_input,conn=host_conn,run_id=run_id)
     if items_contract is not None:
         original_input_records = deepcopy(evidence_input if evidence_input is not None else user_input)
-    if items_contract is not None and not patient_report_bound:
+    table_items = items_contract is not None and items_contract['object_collection'] == 'table_objects'
+    if table_items and patient_report_bound:
+        raise ValueError('check_items_domain_binding_mismatch')
+    if items_contract is not None and not table_items and not patient_report_bound:
         raise ValueError('check_items_record_binding_required')
     record_input = None
     evidence_token_summary: dict[str, Any] | None = None
@@ -4165,11 +4169,28 @@ def run_tool_runtime_agent(
                     return result
                 llm_kwargs['max_tokens'] = max(int(llm_kwargs.get('max_tokens') or 0), loop_budget.final_output_tokens)
 
+            table_original_message = None
+            if table_items:
+                from app.services.check_items_contract import table_host_input, bind_table_input, item_prompt
+                obj = table_host_input(host_conn,run_id,user_input,table_object_binding)
+                table_rows.registry = dispatch_ctx.knowledge_receipt_registry
+                table_original_message = bind_table_input(table_rows,obj,conn=host_conn,
+                    user_id=run_tool_context.user_id,budget=loop_budget,steps=trace_steps,
+                    version_id=version_meta.get('skill_version_id'),
+                    revalidate=lambda:table_host_input(host_conn,run_id,user_input,table_object_binding))
+                dispatch_ctx.knowledge_receipt_registry = table_rows.registry
+                prompt += item_prompt(items_contract)
+                allowed = {'append_table_rows','search_skill_kb','read_skill_kb_section'}
+                runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in allowed]
+                runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in allowed}
+
             from app.services.evidence_floor_service import evidence_prompt
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": prompt + ('' if items_contract is not None else evidence_prompt(version_meta))},
                 {"role": "user", "content": user_input},
             ]
+            if table_original_message is not None:
+                messages.append(table_original_message)
             if record_input is not None:
                 if isinstance(record_input, BoundDocumentInput):
                     messages.extend(record_input.messages())
@@ -5737,7 +5758,8 @@ def run_tool_runtime_agent(
                 if items_contract is not None:
                     patient_report=dict(output=floor_result['output'],output_object=floor_result['output_object'],
                         warnings=floor_result['warnings'],status='success',audit=dict(step='check_items_contract',status='success'))
-                    trace_steps.extend(record_input.steps)
+                    if record_input is not None:
+                        trace_steps.extend(record_input.steps)
             if not patient_report_bound:
                 floor_result = submit_result(floor_result,
                     version=version_meta, original_input=original_input_records,

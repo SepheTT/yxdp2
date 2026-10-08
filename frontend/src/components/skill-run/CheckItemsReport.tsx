@@ -10,13 +10,14 @@ export type CheckItem = {
   object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
   conclusion_code: 'issue' | 'no_concern' | 'manual_required' | 'not_checked' | 'not_applicable' | 'out_of_scope';
   conclusion: string; proposed_conclusion?: string; proposed_conclusion_code?: string; reason: string; recommendation: string;
-  basis: (OriginalSource & { quote: string; role: 'object_original' | 'reference_original'; general_run_id?: string; channel?: string })[];
+  basis: (OriginalSource & { quote: string; role: 'object_original' | 'reference_original'; general_run_id?: string; channel?: string; row?: number })[];
   basis_status: { object_original: string; reference_original: string }; evidence_floor_verdict: string;
   gap_reasons: string[]; review_reasons?: string[]; rejected_citations?: { code: string }[]; clinical_review_status: string;
 };
 export type CheckItemsReportValue = {
-  schema_version: 'check_items/v1'; record_reading_contract: 'bound_document_items_v1';
-  encounter_ref: { encounter_id: string; version_id: string }; items: CheckItem[];
+  schema_version: 'check_items/v1'; record_reading_contract?: 'bound_document_items_v1';
+  table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
+  encounter_ref?: { encounter_id: string; version_id: string }; items: CheckItem[];
   record_identity?: { label: string };
   completion: { status: string; expected_pairs: number; addressed_pairs: number; resolved_pairs: number;
     model_submitted_pairs: number; host_missing_pairs: number; stop_reason: string | null; counts: Record<string, number> };
@@ -41,8 +42,10 @@ function Supplement({ source }: { source: CheckItem['basis'][number] }) {
 }
 export function CheckItemsReport({ report }: { report: CheckItemsReportValue }) {
   const c=report.completion;
+  const table = report.table_review_contract === 'frozen_table_items_v1';
   return <div className="space-y-4" data-testid="patient-record-report">
-    <p className="font-medium">{report.record_identity?.label || '病案号未确认'}</p>
+    <p className="font-medium">{table ? `表格对象 · ${report.table_ref?.sheet} · 原行 ${report.table_ref?.row_indices.join('、')}` : report.record_identity?.label || '病案号未确认'}</p>
+    {table && <p>总体结论：{report.overall_verdict}</p>}
     <p>临床：待药师审核</p>
     <p>检查{({ complete:'已完成',partial:'部分完成',not_completed:'未完成' }[c.status] || c.status)} · 已交代 {c.addressed_pairs}/{c.expected_pairs} 组合 · 已核对 {c.resolved_pairs} 组合 · 模型提交 {c.model_submitted_pairs} · 宿主补缺 {c.host_missing_pairs}</p>
     <p>{Object.entries(labels).map(([code,label])=>`${label} ${c.counts[code] || 0} 项`).join(' · ')}</p>
@@ -55,13 +58,13 @@ export function CheckItemsReport({ report }: { report: CheckItemsReportValue }) 
         <p className="whitespace-pre-wrap">结论：{item.conclusion}</p>
         {item.proposed_conclusion && <p className="whitespace-pre-wrap">待核原判断：{item.proposed_conclusion}</p>}
         <p className="whitespace-pre-wrap">原因：{item.reason}</p><p className="whitespace-pre-wrap">建议动作：{item.recommendation}</p>
-        <p>病历对象依据：{basisLabel(item.basis_status.object_original)} · 规范资料依据：{basisLabel(item.basis_status.reference_original)}</p>
+        <p>{table ? '表格对象依据' : '病历对象依据'}：{basisLabel(item.basis_status.object_original)} · 规范资料依据：{basisLabel(item.basis_status.reference_original)}</p>
         {item.gap_reasons.length>0 && <p>缺口：{(item.review_reasons || item.gap_reasons).join('；')}</p>}
         {item.rejected_citations?.map((r,i)=><p key={i}>引用未接受：{r.code}</p>)}
         {item.basis.map((b,i)=><div key={`${b.source_ref}:${i}`}>
-          <p>{b.role==='object_original'?'病历对象原文':'规范资料原文'} · {b.document_name} · 第{b.page_no}页</p>
+          <p>{b.role==='object_original'?(table ? '表格对象原文' : '病历对象原文'):'规范资料原文'} · {b.document_name} · {table && b.role==='object_original' ? `第${b.row}行` : `第${b.page_no}页`}</p>
           <blockquote className="whitespace-pre-wrap">{b.quote}</blockquote>
-          {b.channel?.startsWith('supplement') ? <Supplement source={b} /> : b.role==='object_original' ?
+          {b.channel?.startsWith('supplement') ? <Supplement source={b} /> : b.role==='object_original' && !table && report.encounter_ref ?
             <ReportSources sources={[{...b,excerpt:b.quote}]} encounterRef={report.encounter_ref} /> : null}
         </div>)}
       </article>)}
