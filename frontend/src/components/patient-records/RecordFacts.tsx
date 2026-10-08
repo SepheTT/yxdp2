@@ -262,7 +262,7 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
       <div>
         <h2 className="text-lg font-semibold">分类信息</h2>
         <p className="text-sm text-muted-foreground">按原文整理。待核对的内容请回到{summary?.source_kind === "mda_medcase" ? "原始明细" : "原页"}确认。</p>
-        {summary?.source_kind === "mda_medcase" ? <p className="text-sm">仅整理本次快照；医院资料完整性未建立。{summary.processing_mode === "readable_only" ? "叙述事实尚未抽取，用药与治疗按字段整理。" : ""}问答、技能与逐项检查尚未开放。</p> : null}
+        {summary?.source_kind === "mda_medcase" ? <p className="text-sm">仅整理本次快照；医院资料完整性未建立。{summary.processing_mode === "readable_only" ? "叙述事实尚未抽取，用药与治疗按字段整理。" : ""}</p> : null}
       </div>
       {!summary && !error ? <p role="status" className="text-sm">正在读取分类信息…</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">分类信息暂时无法读取：{error}

@@ -244,5 +244,8 @@ def scan_snapshot(conn,version,run,keywords,*,strict=False):
             locators=[{**loc,'record_document_id':documents[loc['unit_id']]['document_id'] if loc['unit_id'] in documents else None} for loc in match['locators']]
             items.append({**match,'source_kind':'mda_medcase','quality_grade':None,
                 'locator':{**unit['source']['locator'],'record_document_id':node['document_id'] if node else None},
-                'locators':locators,'document':node,'can_highlight':True})
+                'locators':locators,'document':node,'detail_title':(node.get('detail_labels',{}).get(unit['source']['locator']['detail_id'],{}).get('title') if node else None),
+                'detail_date':(node.get('detail_labels',{}).get(unit['source']['locator']['detail_id'],{}).get('date') if node else None),
+                'detail_ordinal':(node['detail_ids'].index(unit['source']['locator']['detail_id'])+1 if node else None),
+                'can_highlight':True})
     return {'items':items,'completeness':completeness([],directory['document_structure'],manifest=snap['manifest'])}

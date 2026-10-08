@@ -3009,7 +3009,7 @@ export type PatientRecordPdfDocument = {
 export type PatientRecordSnapshotDocument = {
   source_kind: "mda_medcase"; document_id: string; document_type: string;
   start_page: null; end_page: null; start_unit_id: string | null; end_unit_id: string | null;
-  unit_ids: string[]; detail_ids: string[]; source_code: string; group_kind: "category" | "detail";
+  unit_ids: string[]; detail_ids: string[]; detail_labels?: Record<string, {title: string; date: string | null}>; source_code: string; group_kind: "category" | "detail";
   date_raw: string | null; order_index: number; boundary_status: string; boundary_source: string; type_status: string;
 };
 export type PatientRecordDocument = PatientRecordPdfDocument | PatientRecordSnapshotDocument;
@@ -3028,10 +3028,10 @@ export type PatientRecordPdfSearchHit = {
 export type SnapshotLocator = {
   kind: "snapshot_detail"; version_id: string; parse_run_id: string; snapshot_sha256: string;
   manifest_sha256: string; record_document_id: string | null; detail_id: string; unit_id: string;
-  segment_index: number; field: "data_content"; start: number; end: number; detail_start: number; detail_end: number;
+  source_date?: string | null; segment_index: number; field: "data_content"; start: number; end: number; detail_start: number; detail_end: number;
 };
 export type PatientRecordSnapshotSearchHit = Omit<PatientRecordPdfSearchHit, "source_kind" | "page_no" | "document"> & {
-  source_kind: "mda_medcase"; page_no: null; locator: SnapshotLocator; locators?: SnapshotLocator[]; detail_match_start?: number; detail_match_end?: number; document: PatientRecordSnapshotDocument | null;
+  source_kind: "mda_medcase"; page_no: null; locator: SnapshotLocator; detail_title?: string; detail_date?: string|null; detail_ordinal?: number; locators?: SnapshotLocator[]; detail_match_start?: number; detail_match_end?: number; document: PatientRecordSnapshotDocument | null;
 };
 export type PatientRecordSearchHit = PatientRecordPdfSearchHit | PatientRecordSnapshotSearchHit;
 export type PatientRecordSearchResult = {

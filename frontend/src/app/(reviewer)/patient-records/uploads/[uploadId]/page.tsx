@@ -341,11 +341,11 @@ export default function PatientRecordUploadPage() {
       .join(" / ") || "尚未识别";
   return (
     <>
-      <Header breadcrumbs={[{ label: "病历", href: from }, { label: "上传与确认" }]} />
+      <Header breadcrumbs={[{ label: "病历", href: from }, { label: version?.source_kind === "mda_medcase" ? "读入与确认" : "上传与确认" }]} />
       <Main className="max-w-none space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold">上传与确认</h1>
+            <h1 className="text-2xl font-semibold">{version?.source_kind === "mda_medcase" ? "读入与确认" : "上传与确认"}</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               {version?.source_kind === "mda_medcase" ? "院内病案已读入。请核对原始字段并确认是哪次就诊。" : "一次就诊上传一份完整 PDF。确认号码后可随时查看全部原页。"}
             </p>
@@ -409,7 +409,7 @@ export default function PatientRecordUploadPage() {
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <p>
-                {version.original_name} · {version.source_kind === "mda_medcase" ? `读取时间：${patientRecordReadTime(version.read_at)}` : `${version.page_count ?? "?"} 页`} ·{" "}
+                {version.source_kind === "mda_medcase" ? "院内病案原件" : version.original_name} · {version.source_kind === "mda_medcase" ? `读取时间：${patientRecordReadTime(version.read_at)}` : `${version.page_count ?? "?"} 页`} ·{" "}
                 {version.status === "voided" ? "已作废" : "已接收"}
               </p>
               {canWrite && version.status === "active" ? (
@@ -420,7 +420,7 @@ export default function PatientRecordUploadPage() {
                     setVoidOpen(true);
                   }}
                 >
-                  作废这次上传
+                  {version.source_kind === "mda_medcase" ? "作废这次读入" : "作废这次上传"}
                 </Button>
               ) : canWrite && version.status === "voided" ? (
                 <Button
@@ -430,7 +430,7 @@ export default function PatientRecordUploadPage() {
                     setVoidOpen(true);
                   }}
                 >
-                  恢复这次上传
+                  {version.source_kind === "mda_medcase" ? "恢复这次读入" : "恢复这次上传"}
                 </Button>
               ) : null}
             </div>
@@ -764,11 +764,11 @@ export default function PatientRecordUploadPage() {
           open={voidOpen}
           onOpenChange={setVoidOpen}
           returnFocus={actionTrigger.current}
-          title={version.status === "active" ? "作废这次上传？" : "恢复这次上传？"}
+          title={version.status === "active" ? `作废这次${version.source_kind === "mda_medcase" ? "读入" : "上传"}？` : `恢复这次${version.source_kind === "mda_medcase" ? "读入" : "上传"}？`}
           description={
             version.status === "active"
-              ? "仅作废这次上传，原件会保留，可在已作废列表中恢复。"
-              : "仅恢复这次上传，之后仍需确认身份。"
+              ? `仅作废这次${version.source_kind === "mda_medcase" ? "读入" : "上传"}，原件会保留，可在已作废列表中恢复。`
+              : `仅恢复这次${version.source_kind === "mda_medcase" ? "读入" : "上传"}，之后仍需确认身份。`
           }
           action={version.status === "active" ? "确认作废" : "确认恢复"}
           onConfirm={async () => {

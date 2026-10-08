@@ -11,9 +11,11 @@ from app.services import patient_record_processing as processing
 from app.services.source_qa_contract import digest
 
 SCOPE = 'patient_record'
+from app.services.patient_record_runtime_source import metadata
+
 IDENTITY_KEYS = ('user_id','session_id','qa_run_id','binding_id','encounter_id','version_id',
-                 'revision','version_revision','document_id','parse_run_id','page_manifest','file_sha256')
-RUN_IDENTITY_KEYS = IDENTITY_KEYS + ('general_run_id','file_id','structure_id','generation_id','directory')
+                 'revision','version_revision','document_id','parse_run_id','page_manifest','file_sha256','source_kind','source_manifest','source_metadata')
+RUN_IDENTITY_KEYS = IDENTITY_KEYS + ('general_run_id','file_id','structure_id','generation_id','directory','manifest_ref','expected_detail_count')
 
 
 def load_user(conn, user_id):
@@ -52,7 +54,7 @@ def authorize(conn, auth, requested, *, lock=False):
 
 def projection(context):
     from app.services.patient_record_sourceqa_chunks import directory_identity
-    return 'pr-sourceqa-v4:' + digest({**{k:context[k] for k in
+    return ('pr-sourceqa-his-v1:' if context.get('source_kind')=='mda_medcase' else 'pr-sourceqa-v4:') + digest({**{k:context[k] for k in
         ('version_id','version_revision','document_id','parse_run_id','page_manifest','file_sha256')},
         'directory':directory_identity(context.get('directory',{}))})
 
@@ -67,7 +69,8 @@ def load_directory(conn, version, run):
 
 def index_context(conn, version):
     run = processing.bound_run(conn, version)
-    return dict(version_id=version['version_id'],version_revision=version['revision'],
+    from app.services.patient_record_runtime_source import source_context
+    return dict(**{k:v for k,v in source_context(conn,version).items() if k!='page_manifest'},version_id=version['version_id'],version_revision=version['revision'],
                 document_id=version['document_id'],parse_run_id=run['parse_run_id'],
                 page_manifest=chat.page_manifest(conn,run),file_sha256=version['file_sha256'],
                 directory=load_directory(conn,version,run)), run
@@ -77,16 +80,26 @@ def page_units(conn, context, version, run, page):
     """Same-document/page fragments, rebuilt from physical units on every read."""
     from app.services.patient_record_sourceqa_chunks import fragments
     from app.services.patient_record_scan_hint import page_handwriting_signal, page_handwriting_hint
-    content=access.page_content(conn,version,run,page,view='all')
     directory=context.get('directory')
     if directory is None:directory=load_directory(conn,version,run)
+    if version.get('source_kind')=='mda_medcase':
+        if page is not None: raise ValueError('SNAPSHOT_PAGE_INVALID')
+        from app.services.patient_record_runtime_source import snapshot_material
+        from app.services.patient_record_sourceqa_chunks import snapshot_fragments
+        snap,directory=snapshot_material(conn,version)
+        projected=snapshot_fragments(snap['units'],context.get('directory') or directory)
+        content={'page':{}}
+    else:
+        content=access.page_content(conn,version,run,page,view='all')
+        projected=fragments(content,directory,page)
     units=[]
-    for fragment in fragments(content,directory,page):
+    for fragment in projected:
         text=fragment['text'];search_text=fragment['search_text']
         identity=dict(doc_id=context['document_id'],parse_run_id=run['parse_run_id'],
             projection_id=projection(context),version_id=context['version_id'],
             record_document_id=fragment['record_document_id'],physical_spans=fragment['physical_spans'],
             annotation_hash=digest(fragment.get('system_annotations', [])))
+        if fragment.get('locators'): identity['locators']=fragment['locators']
         cid='prqa:'+digest(identity)
         units.append(dict(**fragment,chunk_id=cid,candidate_id=cid,
             doc_id=context['document_id'],parse_run_id=run['parse_run_id'],projection_id=projection(context),
@@ -134,9 +147,12 @@ def build_index(conn, version_id, user):
     version=access.version(conn,version_id,user,lock=True)
     if version['status']!='active':raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
     context,run=index_context(conn,version)
+    if version.get('source_kind')=='mda_medcase' and metadata(version).get('processing_mode')!='full':
+        raise ValueError('PATIENT_RECORD_SNAPSHOT_INDEX_REQUIRES_FULL')
     authorize_retrieval_transmission(conn)
     chunks=[]
-    for page in processing.page_rows(conn,run['parse_run_id']):
+    if version.get('source_kind')=='mda_medcase': chunks=page_units(conn,context,version,run,None)
+    for page in ([] if version.get('source_kind')=='mda_medcase' else processing.page_rows(conn,run['parse_run_id'])):
         if page['status'] in processing.SUCCESS and page.get('artifact_path'):
             chunks.extend(page_units(conn,context,version,run,page['page_no']))
     if not chunks:raise ValueError('PATIENT_RECORD_INDEX_EMPTY')
@@ -200,7 +216,12 @@ def index_notice(error):
 def require_index(conn, context):
     from app.core.config import get_settings
     if 'directory' in context:
-        current=load_directory(conn,{'version_id':context['version_id']},{'parse_run_id':context['parse_run_id']})
+        if context.get('source_kind')=='mda_medcase':
+            from app.services.patient_record_runtime_source import snapshot_material
+            version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s',(context['version_id'],))
+            _,current=snapshot_material(conn,version)
+        else:
+            current=load_directory(conn,{'version_id':context['version_id']},{'parse_run_id':context['parse_run_id']})
         if projection({**context,'directory':current})!=projection(context):
             raise ValueError('PATIENT_RECORD_INDEX_STRUCTURE_CHANGED')
     row=index_row(conn,context['version_id'])
@@ -223,7 +244,8 @@ def hydrate(conn, context, version, run, hits):
         page=hit['page_no']
         if page not in pages:pages[page]={u['chunk_id']:u for u in page_units(conn,context,version,run,page)}
         unit=pages[page].get(hit['chunk_id'])
-        if not unit or hit.get('evidence_text_hash')!=unit['evidence_text_hash']:
+        if not unit or hit.get('evidence_text_hash')!=unit['evidence_text_hash'] or any(
+                k in hit and hit[k]!=unit.get(k) for k in ('locators','physical_spans','source_identity','source_unit_id','record_document_id')):
             raise ValueError('PATIENT_RECORD_INDEX_CONTENT_MISMATCH')
         result.append({**unit,**{k:hit[k] for k in ('_lexical_score','_semantic_score','_rrf_score','retrieval_score') if k in hit}})
     return result

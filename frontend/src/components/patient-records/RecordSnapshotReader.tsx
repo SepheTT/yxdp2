@@ -80,8 +80,7 @@ export function RecordSnapshotReader({ versionId, detailId, unitId, highlightSta
       hit.detail_match_end ?? hit.locator.detail_start + hit.match_end, hit.unit_id);
   }
   return <section aria-label="院内病案阅读区" className="space-y-3">
-    <p>问答与技能尚未开放。读取时间只表示本系统读取来源的时间，不代表院内资料已齐。</p>
-    <p>逐项检查尚未开放。</p>
+
     <Button variant={facts ? "default" : "outline"} onClick={() => setFacts(v => !v)}>分类信息与用药来源</Button>
     {facts ? <RecordFacts versionId={versionId} onPage={() => {}} onLocate={source => {
       const loc = source.locator;
@@ -98,8 +97,8 @@ export function RecordSnapshotReader({ versionId, detailId, unitId, highlightSta
         {!loading && directory?.document_structure.status === "complete" && !directory.items.length ? <p>{EMPTY_HIS_MESSAGE}</p> : null}
         {document ? <>
           <h2>{document.document_type} · {locationLabel(document)}</h2>
-          <nav aria-label="明细列表" className="flex flex-wrap gap-2">{document.detail_ids.map((id, index) =>
-            <Button key={id} variant={selected === id ? "default" : "outline"} onClick={() => choose(id)}>明细 {index + 1}</Button>)}</nav>
+          <nav aria-label="明细列表" className="max-h-64 space-y-1 overflow-y-auto">{document.detail_ids.map((id, index) =>
+            <Button key={id} variant={selected === id ? "default" : "outline"} className="h-auto w-full justify-start whitespace-normal text-left" onClick={() => choose(id)}>明细 {index + 1} · {document.detail_labels?.[id]?.title ?? "原文"}{document.detail_labels?.[id]?.date ? ` · ${document.detail_labels[id].date}` : ""}</Button>)}</nav>
         </> : null}
         {selected && !detail && !error ? <p role="status">正在读取明细…</p> : null}
         {detail?.version_id === versionId && detail.detail_id === selected ? <>

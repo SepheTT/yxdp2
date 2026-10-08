@@ -80,7 +80,7 @@ DEFINITIONS = (
     Block('record.original_pages', '指定页原文', 16000, ('patient_record_read_original',),
         schema(dict(pages={'type':'array','items':{'type':'integer','minimum':1},'maxItems':30},
                     locations={'type':'array','maxItems':30,'items':schema(dict(page_no={'type':'integer','minimum':1},
-                        start_unit_id=STR,end_unit_id=STR,unit_id=STR))},
+                        start_unit_id=STR,end_unit_id=STR,unit_id=STR,record_document_id=STR))},
                     document_types=TERMS, max_packages={'type':'integer','minimum':1,'maximum':2})),
         '取指定页或同页单元范围，交实际区间和续读缺口。', '核对文书原文或关键歧义。',
         '不能默认通读全文。', '取第3页的手术记录。'),

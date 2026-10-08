@@ -49,13 +49,11 @@ def bind(conn, session_id, user, request):
         raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
     if version['status'] != 'active':
         raise HTTPException(409,'PATIENT_RECORD_VERSION_VOIDED')
-    if version.get('source_kind')=='mda_medcase':
-        raise HTTPException(409,'PATIENT_RECORD_NOT_READABLE')
     # Bind a readable transcription, not necessarily a published classification.
     try: run=processing.bound_run(conn,version)
     except ValueError as exc: raise HTTPException(409,str(exc)) from exc
-    if not any(p['status'] in processing.SUCCESS and p.get('artifact_path') for p in processing.page_rows(conn,run['parse_run_id'])):
-        raise HTTPException(409,'PATIENT_RECORD_NOT_READABLE')
+    from app.services.patient_record_runtime_source import require_readable
+    require_readable(conn,version,run)
     if current:
         execute(conn,'DELETE FROM patient_record_qa_runs WHERE binding_id=%s',(current['binding_id'],))
         execute(conn,'''UPDATE chat_patient_record_bindings SET encounter_id=%s,version_id=%s,bound_by=%s,
@@ -99,7 +97,8 @@ def binding_view(conn,session_id,user):
             for value in json.loads(confirmation['confirmed_values_json']):
                 if value['field'] in locations and not locations[value['field']]:
                     locations[value['field']]=value['value'].strip() or None
-    return {**row,'upload_sequence':version['upload_sequence'],'status':version['status'],
+    from app.services.patient_record_runtime_source import source_context
+    return {**source_context(conn,version),**row,'upload_sequence':version['upload_sequence'],'status':version['status'],
             'created_at':version['created_at'],'identifiers':identifiers,'encounter_time':encounter['encounter_time'],
             **locations,
             'latest_version_id':latest['version_id'],'latest_upload_sequence':latest['upload_sequence'],
@@ -107,6 +106,8 @@ def binding_view(conn,session_id,user):
 
 
 def page_manifest(conn,run):
+    if run.get("parser_backend") == "mda_snapshot_v1":
+        return json.loads(run["artifact_paths_json"])["manifest"]["sha256"]
     rows=processing.page_rows(conn,run['parse_run_id'])
     return digest(json.dumps([{k:r.get(k) for k in ('page_no','status','artifact_sha256','raw_response_sha256')}
                               for r in rows],sort_keys=True))
@@ -125,6 +126,10 @@ def start_context(conn,session_id,user,revision,qa_run_id=None,*,lock_version=Tr
             raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
         if context['parse_run_id'] != run['parse_run_id'] or context['page_manifest'] != page_manifest(conn,run) or context['version_revision'] != version['revision']:
             raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+        from app.services.patient_record_runtime_source import source_context
+        live=source_context(conn,version)
+        if any(context.get(k)!=v for k,v in live.items()):
+            raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
         return context,version,run
     try:
         directory=structures.directory(conn,version,run)
@@ -141,6 +146,8 @@ def start_context(conn,session_id,user,revision,qa_run_id=None,*,lock_version=Tr
     from app.services.patient_record_terminology import restore, LEGACY_REF
     vocabulary=restore(json.loads(generation.get('snapshot_json') or '{}').get('terminology_context')) if generation else None
     context['terminology_ref']=vocabulary.ref if vocabulary else dict(LEGACY_REF)
+    from app.services.patient_record_runtime_source import source_context
+    context.update(source_context(conn,version))
     execute(conn,'INSERT INTO patient_record_qa_runs(qa_run_id,binding_id,context_json,created_at) VALUES(%s,%s,%s,%s)',
             (context['qa_run_id'],bound['binding_id'],json.dumps(context,ensure_ascii=False),utc_now_iso()))
     return context,version,run

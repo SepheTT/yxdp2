@@ -59,7 +59,7 @@ def revalidate(conn,frozen,sources,*,lock=False):
     c,v,r=live(conn,frozen,lock=lock)
     for original,current in zip(sources.values(),index.hydrate(conn,c,v,r,list(sources.values()))):
         if any(original.get(k)!=current.get(k) for k in ('text','evidence_text','system_annotations','page_no','source_unit_id','source_identity','representation',
-            'physical_spans','doc_title','record_document_id','evidence_recognition','recognition','scan_origin','page_handwriting_signal','handwriting_notice','usage_restrictions')):
+            'physical_spans','locators','doc_title','record_document_id','evidence_recognition','recognition','scan_origin','page_handwriting_signal','handwriting_notice','usage_restrictions')):
             raise ValueError('PATIENT_RECORD_CITATION_CHANGED')
 
 
@@ -76,6 +76,8 @@ def read(conn,frozen,anchors,budget,check,*,pages=(),previously_read=()):
         return page_cache[no]
     verified=index.hydrate(conn,c,v,r,anchors)
     preferred=list(verified)
+    snapshot=c.get('source_kind')=='mda_medcase'
+    if snapshot and pages: raise ValueError('SNAPSHOT_PAGE_INVALID')
     for no in pages:preferred.extend(page(no))
     expansions=[]
     for seed in preferred:
@@ -83,7 +85,7 @@ def read(conn,frozen,anchors,budget,check,*,pages=(),previously_read=()):
         parent=next((n for n in directory if n['document_id']==parent_id),None)
         first=parent['start_page'] if parent else seed['page_no']
         last=parent['end_page'] if parent else seed['page_no']
-        siblings=[u for no in range(first,last+1) for u in page(no)
+        siblings=[u for no in ([None] if snapshot else range(first,last+1)) for u in page(no)
                   if u.get('record_document_id')==parent_id]
         pos=next(i for i,u in enumerate(siblings) if u['chunk_id']==seed['chunk_id'])
         expansions.extend(u for _,u in sorted(enumerate(siblings),key=lambda pair:(abs(pair[0]-pos),pair[0])))
@@ -113,7 +115,7 @@ def retrieve(frozen,query,budget,deadline,check,previously_read=(),progress=None
     with get_conn() as conn:
         c,v,r=live(conn,frozen)
         index.authorize_retrieval_transmission(conn)
-    pages=_explicit_source_pages(frozen['question'])
+    pages=[] if c.get('source_kind')=='mda_medcase' else _explicit_source_pages(frozen['question'])
     meta={'retrieval_status':'complete','status':'exact_location_no_embedding'}
     candidates=[]
     if not pages:

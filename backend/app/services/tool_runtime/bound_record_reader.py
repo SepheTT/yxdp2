@@ -75,6 +75,12 @@ class BoundRecordReader:
             items = [dict(record_document_id=s['document_id'], title=s.get('title'),
                 document_type=s.get('document_type'), start_page=s['start_page'], end_page=s['end_page'],
                 unit_count=len(s['unit_ids'])) for s in sections]
+        elif context.get('source_kind')=='mda_medcase' and level in ('pages','units'):
+            from app.services.patient_record_runtime_source import snapshot_material, replay_url
+            snap,_=snapshot_material(self.conn,version)
+            items=[] if level=='pages' else [dict(unit_id=u['unit_id'],page_no=None,order_index=u['order_index'],
+                locator=u['source']['locator'],original_source_url=replay_url(u['source']['locator']))
+                for u in snap['units'] if not section or u['unit_id'] in section['unit_ids']]
         elif level == 'pages':
             items = [dict(page_no=p['page_no'], status=p['status'],
                 page_url=self.page_url(context, p['page_no'])) for p in processing.page_rows(self.conn, run['parse_run_id'])
@@ -118,6 +124,16 @@ class BoundRecordReader:
 
     def selection(self, context, version, run, args):
         section = self.section(context, args)
+        if context.get('source_kind')=='mda_medcase':
+            if args.get('page_no') is not None: raise ValueError('record_snapshot_page_invalid')
+            if not section and not args.get('unit_id'): raise ValueError('record_unit_or_section_required')
+            from app.services.patient_record_runtime_source import snapshot_material
+            snap,_=snapshot_material(self.conn,version)
+            selected=[(None,u['unit_id']) for u in snap['units'] if
+                (not section or u['unit_id'] in section['unit_ids']) and
+                (not args.get('unit_id') or u['unit_id']==args['unit_id'])]
+            if not selected: raise HTTPException(404,'PATIENT_RECORD_SOURCE_INVALID')
+            return selected
         if not section and not args.get('page_no'):
             raise ValueError('record_page_or_section_required')
         pages = [p['page_no'] for p in processing.page_rows(self.conn, run['parse_run_id']) if
@@ -157,7 +173,10 @@ class BoundRecordReader:
         pending = []
         while index < len(selected) and budget and len(pending) < 8:
             number, uid = selected[index]
-            page = self.page(context, version, run, number)
+            if context.get('source_kind')=='mda_medcase':
+                content=access.unit_content(self.conn,version,run,uid)
+                page=dict(units=content['units'],page={'quality_grade':'snapshot_original'})
+            else: page = self.page(context, version, run, number)
             unit = next((u for u in page['units'] if u['unit_id'] == uid), None)
             if unit is None:
                 raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
@@ -199,12 +218,13 @@ class BoundRecordReader:
                 # this call; continuation retains the lossless physical text.
                 table_ref={k:v for k,v in (unit.get('table_ref') or {}).items()
                            if k in ('table_id', 'row_no', 'column_no', 'cell_index')},
-                page_url=self.page_url(context, number))
+                page_url=None if number is None else self.page_url(context, number))
             items.append(item)
             results.append(dict(content=item['text'], source_ref=source['source_ref'], unit_id=unit['unit_id'],
                 page_no=number, record_document_id=record_document_id,
                 delivered_start=lo, delivered_end=hi, source_role='object',
-                source_kind='record', page_url=item['page_url'], table_rows=item['table_rows']))
+                source_kind='record', page_url=item['page_url'], table_rows=item['table_rows'],
+                **{k:source[k] for k in ('locator','locators','original_source_url','original_source_urls') if k in source}))
         continuation = uuid.uuid4().hex if index < len(selected) else None
         response = dict(ok=True, source_kind='record', source_role='object', **self.identity(context),
             qa_run_id=qa['qa_run_id'], tool_call_id=call_id, items=items, results=results,

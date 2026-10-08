@@ -9,7 +9,7 @@ Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true });
 let calls: string[] = [];
 let empty = false;
 const node = { source_kind: "mda_medcase", document_id: "sid:0", document_type: "日常病程记录", source_code: "COURSE_RECORD",
-  group_kind: "detail", date_raw: "2026-01-01", order_index: 0, detail_ids: ["detail:1", "empty:2"], unit_ids: ["unit:1"],
+  group_kind: "detail", date_raw: "2026-01-01", order_index: 0, detail_ids: ["detail:1", "empty:2"], unit_ids: ["unit:1"], detail_labels:{"detail:1":{title:"甲药 · 1 mg",date:"2026-01-01"},"empty:2":{title:"空明细",date:null}},
   start_unit_id: "unit:1", end_unit_id: "unit:1", start_page: null, end_page: null, boundary_status: "确定", boundary_source: "source_rows" };
 const apiPath = require.resolve("@/lib/api");
 require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true, exports: {
@@ -39,7 +39,8 @@ test("snapshot workspace reads exact version text/raw JSON, highlights code poin
  const view = render(<RecordWorkspace {...props} />);
  await waitFor(() => assert.equal(screen.getByLabelText("冻结原文").textContent, "前😀目标\n后"));
  assert.equal(document.querySelector("mark")?.textContent, "目标");
- assert.match(document.body.textContent ?? "", /问答与技能尚未开放/);
+ assert.doesNotMatch(document.body.textContent ?? "", /尚未开放/);
+ assert.ok(screen.getByRole("button",{name:/明细 1 · 甲药 · 1 mg · 2026-01-01/}));
  assert.equal(screen.queryByText(/第 1 页/), null);
  assert.equal(document.querySelectorAll("img").length, 0);
  fireEvent.click(screen.getByRole("button", { name: "原始 JSON" }));
@@ -47,7 +48,7 @@ test("snapshot workspace reads exact version text/raw JSON, highlights code poin
  assert.equal(document.querySelector("mark"), null);
  fireEvent.click(screen.getByRole("button", { name: "下载 JSON 原件" }));
  await waitFor(() => assert.ok(calls.includes("download:old:v")));
- fireEvent.click(screen.getByRole("button", { name: "明细 2" }));
+ fireEvent.click(screen.getByRole("button", { name: /明细 2 · 空明细/ }));
  await waitFor(() => assert.ok(screen.getByText("这条明细原文为空，原始 JSON 仍可查看。")));
  view.rerender(<RecordWorkspace {...props} versionId="new:v" detailId={null} initialUnitId="unit:1" />);
  await waitFor(() => assert.ok(calls.includes("unit:new:v:unit:1")));

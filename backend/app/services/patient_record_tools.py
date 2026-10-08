@@ -39,10 +39,10 @@ def metadata(conn,ctx):
 
 def _patient_record_overview(conn,ctx,version,run,args,call_id):
     from app.services.patient_record_run_context import context_view
-    rows=processing.page_rows(conn,run['parse_run_id'])
+    rows=[] if version.get('source_kind')=='mda_medcase' else processing.page_rows(conn,run['parse_run_id'])
     scan_pages=[r['page_no'] for r in rows if page_scan_origin(r)]
     return {'encounter':context_view(conn,ctx,ctx.get('_user')),
-            'page_count':len(rows),'directory':ctx['directory'],**metadata(conn,ctx),
+            'page_count':None if version.get('source_kind')=='mda_medcase' else len(rows),'directory':ctx['directory'],**metadata(conn,ctx),
             'classification_batch_status':facts.progress(conn,run['parse_run_id']),
             'failed_pages':[r['page_no'] for r in rows if r['status']=='failed'],
             'unfinished_pages':[r['page_no'] for r in rows if r['status'] not in (*processing.SUCCESS,'failed')],
@@ -67,7 +67,7 @@ def _patient_record_list_records(conn,ctx,version,run,args,call_id):
         if not batch['items']: raise HTTPException(409,'PATIENT_RECORD_INCOMPLETE_CLASSIFICATION')
         page+=1
     selected=all_items[args.cursor:args.cursor+args.page_size]
-    annotate_fact_sources(conn,ctx['parse_run_id'],selected)
+    if version.get('source_kind')!='mda_medcase': annotate_fact_sources(conn,ctx['parse_run_id'],selected)
     items=[]
     for fact in selected:
         sources=[]
@@ -93,9 +93,11 @@ def _patient_record_search(conn,ctx,version,run,args,call_id):
     if not args.keywords or any(not word.strip() or len(word)>100 for word in args.keywords):
         raise HTTPException(422,'PATIENT_RECORD_KEYWORDS_INVALID')
     documents={uid:doc for doc in ctx['directory']['items'] for uid in doc['unit_ids']}
-    scanned=access.scan_search(conn,version,run,processing.page_rows(conn,run['parse_run_id']),
+    scanned=access.scan_search(conn,version,run,[] if version.get('source_kind')=='mda_medcase' else processing.page_rows(conn,run['parse_run_id']),
                                list(dict.fromkeys(args.keywords)),include_other_text=args.include_other_text,
                                document_by_unit=documents,physical=True,merge_windows=True)
+    if version.get('source_kind')=='mda_medcase':
+        scanned.update(unsearched_pages=[],match_count=len(scanned['items']))
     selected=scanned['items'][args.cursor:args.cursor+min(args.page_size,100)]
     items=[]
     for match in selected:
@@ -105,7 +107,7 @@ def _patient_record_search(conn,ctx,version,run,args,call_id):
             snippet=origin['snippet']; text=snippet['match']
             sources.append(evidence.register(conn,ctx,call_id,unit_id=origin['unit_id'],page_no=origin['page_no'],
                 representation=origin['representation'],start=origin['match_start'],end=origin['match_end'],
-                text=text,text_start=origin['match_start'],quality=origin['quality_grade'],
+                text=text,text_start=origin['match_start'],quality=origin['quality_grade'] or 'snapshot_original',
                 record_document_id=(origin.get('document') or {}).get('document_id'),
                 match_start=origin['match_start'],match_end=origin['match_end'],
                 **({'recognition':'ocr'} if origin.get('recognition') == 'ocr' else {}),
@@ -115,9 +117,9 @@ def _patient_record_search(conn,ctx,version,run,args,call_id):
         notice=_origin_notice(match.get('scan_origin'),match.get('page_handwriting_signal'))
         items.append({**public_match,'source':sources[0],'sources':sources,
                       **({'notice':notice} if notice else {})})
-    return {'status':'partial' if scanned['unsearched_pages'] else 'complete','items':items,
+    return {'status':'partial' if scanned['unsearched_pages'] or scanned.get('completeness',{}).get('status') not in (None,'complete') else 'complete','items':items,
             'total':len(scanned['items']),'match_count':scanned['match_count'],
-            'unsearched_pages':scanned['unsearched_pages'],
+            'unsearched_pages':scanned['unsearched_pages'], 'completeness':scanned.get('completeness'),
             'next_cursor':args.cursor+len(items) if args.cursor+len(items)<len(scanned['items']) else None,
             'notice':'在本版已查范围内未找到' if not scanned['items'] else None}
 
@@ -165,7 +167,54 @@ def physical_table_rows(unit, text, representation, start, end, header):
     return result
 
 
+def _snapshot_read_original(conn,ctx,version,run,args,call_id,*,byte_budget=8000,max_items=8):
+    from app.services.patient_record_runtime_source import snapshot_material
+    snap,directory=snapshot_material(conn,version)
+    units=snap['units']; by_id={u['unit_id']:u for u in units}
+    offset=0; window_end=None
+    if args.page_no is not None or args.representation!='full_text':
+        raise HTTPException(422,'PATIENT_RECORD_SOURCE_UNSUPPORTED')
+    if args.continuation or args.source_ref:
+        receipt=evidence.lookup(conn,ctx,args.continuation or args.source_ref)
+        if not receipt: raise HTTPException(404,'PATIENT_RECORD_SOURCE_INVALID')
+        if args.continuation:
+            state=receipt.get('snapshot_continuation')
+            if not state: raise HTTPException(422,'PATIENT_RECORD_CONTINUATION_INVALID')
+            selected,index,offset,window_end=state
+        else:
+            selected=[receipt['unit_id']];index=0
+        if args.unit_id and args.unit_id!=selected[index]: raise HTTPException(404,'PATIENT_RECORD_SOURCE_INVALID')
+        if args.match_context and not args.continuation:
+            # Multi-unit search navigation starts at the literal hit, not a fake page.
+            offset,window_end=evidence.match_window(by_id[selected[0]]['full_text'],receipt['match_start'],receipt['match_end'])
+    else:
+        selected=[u['unit_id'] for u in units if
+            (not args.unit_id or u['unit_id']==args.unit_id) and
+            (not args.record_document_id or any(n['document_id']==args.record_document_id and u['unit_id'] in n['unit_ids'] for n in directory['items']))]
+        if not args.unit_id and not args.record_document_id: raise HTTPException(422,'PATIENT_RECORD_LOCATION_REQUIRED')
+        index=0
+    if not selected or any(uid not in by_id for uid in selected): raise HTTPException(404,'PATIENT_RECORD_SOURCE_INVALID')
+    items=[];remaining=byte_budget;continuation=None
+    while index<len(selected) and remaining>3 and len(items)<max_items:
+        unit=by_id[selected[index]];text=unit['full_text']
+        end=chunk_end(text,offset,remaining)
+        if window_end is not None:end=min(end,window_end)
+        if end<=offset: break
+        next_index,next_offset=(index+1,0) if end==(window_end if window_end is not None else len(text)) else (index,end)
+        state=[selected,next_index,next_offset,window_end] if next_index<len(selected) else None
+        source=evidence.register(conn,ctx,call_id,unit_id=unit['unit_id'],page_no=None,
+            representation='full_text',start=offset,end=end,text=text,quality='snapshot_original',citation_eligible=True,
+            snapshot_continuation=state,unit_length=len(text))
+        visible={k:v for k,v in source.items() if k!='snapshot_continuation'}
+        items.append(dict(text=text[offset:end],source=visible,coordinates=None,quality='snapshot_original',
+            table_rows=[],table_header='',usage_restrictions=[],notice='静态院内快照；不证明院内资料完整。'))
+        continuation=source['source_ref'] if state else None
+        remaining-=len(text[offset:end].encode());index,offset=next_index,next_offset
+    return dict(status='complete',items=items,continuation=continuation)
+
+
 def _patient_record_read_original(conn,ctx,version,run,args,call_id):
+    if version.get('source_kind')=='mda_medcase': return _snapshot_read_original(conn,ctx,version,run,args,call_id)
     page,uid,representation,start=args.page_no,args.unit_id,args.representation,0
     provenance={}; page_mode=uid is None; window_source=None; window_end=None
     if args.source_ref or args.continuation:
@@ -273,7 +322,7 @@ def execute_tool(conn,session_id,user,args: ToolInput):
     # Recheck permission, lifecycle and immutable parse/page snapshot before publishing.
     chat.start_context(conn,session_id,user,args.binding_revision,ctx['qa_run_id'])
     evidence.mark_returned(conn,ctx,call_id,result)
-    return {**result,'tool':args.tool,'qa_run_id':ctx['qa_run_id'],'tool_call_id':call_id,
+    return {**{k:ctx[k] for k in ('source_kind','source_metadata') if k in ctx},**result,'tool':args.tool,'qa_run_id':ctx['qa_run_id'],'tool_call_id':call_id,
             'binding_id':ctx['binding_id'],'binding_revision':ctx['revision'],'request':args.model_dump(),
             'encounter_id':ctx['encounter_id'],'version_id':ctx['version_id'],'parse_run_id':ctx['parse_run_id']}
 

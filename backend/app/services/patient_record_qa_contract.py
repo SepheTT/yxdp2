@@ -20,6 +20,7 @@ class ToolInput(BaseModel):
     source_ref: str | None = None
     page_no: int | None = Field(None, ge=1)
     unit_id: str | None = None
+    record_document_id: str | None = None
     representation: Literal['full_text', 'table_text'] = 'full_text'
     continuation: str | None = None
     match_context: bool = False

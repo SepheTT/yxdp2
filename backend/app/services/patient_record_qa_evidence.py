@@ -31,7 +31,8 @@ def valid_subset(record, claim, *, qa_run_id, user_id, general_run_id=None):
     for key in ('source_ref','qa_run_id','general_run_id','tool_call_id','encounter_id','version_id','parse_run_id',
                 'page_no','unit_id','representation','row_no','cell_index','generation_id','occurrence_id','atom_id',
                 'upload_document_id','record_document_id','original_page_url','content_hash','returned_to',
-                'recognition','scan_origin','page_handwriting_signal'):
+                'recognition','scan_origin','page_handwriting_signal','source_kind','locator','locators',
+                'original_source_url','original_source_urls','physical_spans'):
         if key in claim and claim[key] != record.get(key):
             return False
     start, end = claim.get('start',record['start']), claim.get('end',record['end'])
@@ -86,12 +87,16 @@ def match_window(text, start, end):
 def register(conn, context, tool_call_id, *, unit_id, page_no, representation, start, end,
              text, quality, citation_eligible=False, text_start=0, **provenance):
     excerpt = text[start-text_start:end-text_start]
+    if context.get('source_kind') == 'mda_medcase':
+        if page_no is not None: raise ValueError('SNAPSHOT_PAGE_INVALID')
+        from app.services.patient_record_runtime_source import receipt_provenance
+        provenance.update(receipt_provenance(conn,context,unit_id,start,end,excerpt,representation,provenance,citable=citation_eligible))
     source = {**provenance, 'source_ref':str(uuid.uuid4()), 'qa_run_id':context['qa_run_id'],
               'tool_call_id':tool_call_id, 'encounter_id':context['encounter_id'],
               'version_id':context['version_id'], 'parse_run_id':context['parse_run_id'],
               'upload_document_id':context['document_id'], 'page_no':page_no, 'unit_id':unit_id,
               'representation':representation, 'start':start, 'end':end, 'excerpt':excerpt,
-              'quality':quality, 'original_page_url':f"/api/v1/patient-records/versions/{context['version_id']}/pages/{page_no}.png",
+              'quality':quality, 'original_page_url':None if context.get('source_kind')=='mda_medcase' else f"/api/v1/patient-records/versions/{context['version_id']}/pages/{page_no}.png",
               'returned_to':context['user_id'], 'content_hash':digest(excerpt),
               'citation_eligible':citation_eligible, 'returned':False, 'returned_at':utc_now_iso()}
     if context.get('general_run_id'):
@@ -120,6 +125,12 @@ def validate_citation(conn, context, claim, user=None):
     from app.services.patient_record_run_context import revalidate
     revalidate(conn,context,user,lock=True)
     record=lookup(conn,context,claim.get('source_ref'))
+    if context.get('source_kind')=='mda_medcase' and record:
+        from app.services.patient_record_runtime_source import receipt_provenance
+        try:
+            checked=receipt_provenance(conn,context,record['unit_id'],record['start'],record['end'],record['excerpt'],record['representation'],record,citable=True)
+            if any(record.get(k)!=v for k,v in checked.items()): return False
+        except (ValueError,KeyError,TypeError,OSError): return False
     return valid_subset(record,claim,qa_run_id=context['qa_run_id'],user_id=context['user_id'],
                         general_run_id=context.get('general_run_id'))
 

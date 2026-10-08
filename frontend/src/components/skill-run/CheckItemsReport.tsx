@@ -1,5 +1,6 @@
 "use client";
 
+import {citationLocationLabel} from '@/lib/patient-record-location';
 import { ReportSources } from './ReportSources';
 import type { OriginalSource } from './ReportSources';
 import { ReportNotes } from './ReportNotes';
@@ -62,7 +63,7 @@ export function CheckItemsReport({ report }: { report: CheckItemsReportValue }) 
         {item.gap_reasons.length>0 && <p>缺口：{(item.review_reasons || item.gap_reasons).join('；')}</p>}
         {item.rejected_citations?.map((r,i)=><p key={i}>引用未接受：{r.code}</p>)}
         {item.basis.map((b,i)=><div key={`${b.source_ref}:${i}`}>
-          <p>{b.role==='object_original'?(table ? '表格对象原文' : '病历对象原文'):'规范资料原文'} · {b.document_name} · {table && b.role==='object_original' ? `第${b.row}行` : `第${b.page_no}页`}</p>
+          <p>{b.role==='object_original'?(table ? '表格对象原文' : '病历对象原文'):'规范资料原文'} · {b.document_name} · {table && b.role==='object_original' ? `第${b.row}行` : citationLocationLabel(b)}</p>
           <blockquote className="whitespace-pre-wrap">{b.quote}</blockquote>
           {b.channel?.startsWith('supplement') ? <Supplement source={b} /> : b.role==='object_original' && !table && report.encounter_ref ?
             <ReportSources sources={[{...b,excerpt:b.quote}]} encounterRef={report.encounter_ref} /> : null}

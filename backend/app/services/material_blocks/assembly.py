@@ -306,7 +306,7 @@ def assemble(preparation, block, params, max_chars):
             result['gaps'].append(gap('source_locations_pending',item_id=identity,count=len(sources)-2))
         for source in sources[:2]:
             location = {k:source[k] for k in ('page_no','unit_id') if source.get(k) is not None}
-            if not location.get('page_no'):
+            if not location.get('page_no') and not (source.get('locator',{}).get('kind')=='snapshot_detail' and location.get('unit_id')):
                 result['gaps'].append(gap('source_location_missing', item_id=identity)); continue
             cache_key = encoded([location,source.get('start'),source.get('end'),source.get('char_start'),source.get('char_end')])
             if cache_key in used: continue
@@ -396,7 +396,8 @@ def assemble(preparation, block, params, max_chars):
             if params.get('document_types'):
                 for doc,_ in p.rows('patient_record_overview', {}):
                     if doc.get('type') in params['document_types']:
-                        locations.extend({'page_no':page} for page in range(doc['start_page'], doc['end_page']+1))
+                        if doc.get('source_kind')=='mda_medcase': locations.extend({'unit_id':uid} for uid in doc['unit_ids'])
+                        else: locations.extend({'page_no':page} for page in range(doc['start_page'], doc['end_page']+1))
             if not locations: result['gaps'].append(gap('page_selection_missing'))
             skill_loop = getattr(p.delivery, 'skill_defined_scope', False)
             if skill_loop:
@@ -404,7 +405,7 @@ def assemble(preparation, block, params, max_chars):
                 for location in locations:
                     identity = 'page_' + hashlib.sha256(encoded(location).encode()).hexdigest()[:20]
                     p.navigation_pages[(block.id, identity)] = dict(block_id=block.id,
-                        object_id=identity, name='病历原文页', date='', locations=[dict(location)], record_refs=[])
+                        object_id=identity, name='病历原文', date='', locations=[dict(location)], record_refs=[])
             for location in locations:
                 originals, continuation = p.original(location, params.get('max_packages', 2))
                 for item in originals:
@@ -412,7 +413,7 @@ def assemble(preparation, block, params, max_chars):
                     source = item['source']
                     identity = 'original_' + hashlib.sha256(encoded([source['source_ref'], source['start'], source['end']]).encode()).hexdigest()[:20]
                     p.enumerated_objects[(block.id, identity)] = dict(block_id=block.id, object_id=identity,
-                        locations=[{k:source[k] for k in ('page_no','unit_id','start','end') if k in source}],
+                        locations=[{k:source[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in source}],
                         record_refs=[dict(source_ref=source['source_ref'], subrange={k:source[k] for k in ('start','end')})])
                 for item in originals:
                     if not add(item): result['gaps'].append(gap('block_budget')); break
@@ -436,7 +437,7 @@ def assemble(preparation, block, params, max_chars):
                 identity = ('m_' + row['entry_id']) if kind == 'medications' else kind + '_' + re.sub(r'[^\w-]', '-', str(row.get('fact_id')))
                 p.enumerated_objects.setdefault((block.id, identity), dict(
                     block_id=block.id, object_id=identity, entry_id=row.get('entry_id'),
-                    locations=[{k:s[k] for k in ('page_no','unit_id','start','end') if k in s}
+                    locations=[{k:s[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in s}
                                for s in row.get('sources', [])], record_refs=[]))
                 if getattr(p.delivery, 'skill_defined_scope', False):
                     fields = row.get('fields') or row
@@ -541,7 +542,7 @@ def assemble(preparation, block, params, max_chars):
                 expected += 1
                 p.enumerated_objects[(block.id, identity)].update(dict(
                     block_id=block.id, object_id=identity, entry_id=row.get('entry_id'),
-                    locations=[{k:s[k] for k in ('page_no', 'unit_id', 'start', 'end') if k in s}
+                    locations=[{k:s[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in s}
                                for s in row.get('sources', [])],
                     record_refs=[]))
                 # Continue enumerating meds after the visible block fills, but

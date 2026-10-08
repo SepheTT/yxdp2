@@ -15,13 +15,17 @@ from app.services import patient_record_structure_storage as structures
 from app.services import patient_record_processing as parsing
 from app.services.patient_record_facts_storage import QUEUE
 
+from app.services.patient_record_runtime_source import metadata
+
 ATTEMPTS = 3
 
 
 def schedule_version(conn, version_id):
     # Same version lock as build_index/manual rebuild/void; never wait on external work.
     version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s FOR UPDATE SKIP LOCKED',(version_id,))
-    if not version or version['status']!='active' or version.get('source_kind')=='mda_medcase': return None
+    if not version or version['status']!='active': return None
+    if version.get('source_kind')=='mda_medcase':
+        if metadata(version).get('processing_mode')!='full': return None
     run=parsing.bound_run(conn,version)
     structure=structures.current_row(conn,version_id,run['parse_run_id'])
     if not structure or structure['status'] not in {'complete','failed'}: return None
@@ -106,6 +110,9 @@ def claim(version_id):
     with get_conn() as conn:
         v=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s FOR UPDATE SKIP LOCKED',(version_id,))
         if not v or v['status']!='active': return None
+        if v.get('source_kind')=='mda_medcase':
+            import json
+            if metadata(v).get('processing_mode')!='full': return None
         row=fetch_one(conn,"""UPDATE patient_record_sourceqa_indexes SET status='running',
             attempts=attempts+1,lease_token=%s,lease_until=%s,updated_at=now()
             WHERE version_id=%s AND status='pending' AND attempts<%s RETURNING *""",

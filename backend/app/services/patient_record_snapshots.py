@@ -525,6 +525,16 @@ def publish_directory(conn, version, snapshot):
          encode({'ruleset':DIRECTORY_RULESET,'complete':True}),encode(result),str(path),sha,now,now))
 
 
+def detail_label(detail):
+    fields=detail.get('data_json') or {}
+    fields=fields if isinstance(fields,dict) else {}
+    title=' · '.join(str(fields[k]) for k in ('drug_name','dose') if fields.get(k))
+    if not title:
+        title=next((line.strip().lstrip('- ').strip() for line in detail['data_content'].splitlines() if line.strip()),'空明细')
+    date=detail.get('visit_date') or fields.get('execution_date') or fields.get('order_start_date')
+    return dict(title=title[:80],date=str(date) if date else None)
+
+
 def snapshot_directory(conn, version, snapshot=None):
     from app.services.patient_record_structure_storage import read_artifact
     snapshot=snapshot or load_snapshot(conn,version)
@@ -537,7 +547,9 @@ def snapshot_directory(conn, version, snapshot=None):
     expected['directory']=result
     if artifact!=expected or json.loads(row['result_json'])!=result or json.loads(row['state_json']).get('ruleset')!=DIRECTORY_RULESET:
         raise ValueError('SNAPSHOT_DIRECTORY_CORRUPT')
-    return {**result,'total':len(result['items']),'document_structure':{'status':'complete',
+    labels={d['id']:detail_label(d) for d in snapshot['payload'].data}
+    items=[dict(n,detail_labels={did:labels[did] for did in n['detail_ids']}) for n in result['items']]
+    return {**result,'items':items,'total':len(result['items']),'document_structure':{'status':'complete',
             'label':'整理文书目录','completed_windows':1,'total_windows':1}}
 
 

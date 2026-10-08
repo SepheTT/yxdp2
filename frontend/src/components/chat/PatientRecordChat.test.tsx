@@ -39,3 +39,6 @@ const scanHtml=renderToStaticMarkup(<PatientRecordResultCard result={{...result,
   onRead={()=>{}} onPage={()=>{}} onNext={()=>{}} />);
 assert.match(scanHtml,/扫描识别，关键内容请看原件/);
 assert.equal((scanHtml.match(/扫描识别，关键内容请看原件/g)||[]).length>=1,true);
+
+const snapshotHtml=renderToStaticMarkup(<PatientRecordResultCard result={{...original,source_kind:'mda_medcase',items:[{text:'快照原文',source:{source_ref:'snapshot',version_id:'v',page_no:null,excerpt:'快照原文',locator:{kind:'snapshot_detail',version_id:'v',parse_run_id:'p',snapshot_sha256:'a',manifest_sha256:'b',record_document_id:'doc',detail_id:'d',unit_id:'u',segment_index:0,field:'data_content',start:0,end:4,detail_start:0,detail_end:4}}}]}} onRead={()=>{}} onPage={()=>{}} onNext={()=>{}}/>);
+assert.match(snapshotHtml,/院内明细/);assert.match(snapshotHtml,/看原文/);assert.doesNotMatch(snapshotHtml,/第.*(?:null|0).*页/);

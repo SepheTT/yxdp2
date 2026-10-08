@@ -476,7 +476,7 @@ class RecordSkillInput:
                         block_id=block, object_id=identity, entry_id=row.get('entry_id'), record_refs=[],
                         name=str((row.get('fields') or row).get('name') or ''),
                         date=str((row.get('fields') or row).get('date') or ''),
-                        locations=[{k:s[k] for k in ('page_no','unit_id','start','end') if k in s}
+                        locations=[{k:s[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in s}
                                    for s in row.get('sources', [])])
                     if (block, identity) not in self.preparation.enumerated_objects:
                         self.preparation.enumerated_objects[(block, identity)] = obj
@@ -515,10 +515,10 @@ class RecordSkillInput:
         if refs and all(self.delivery.allows(r['source_ref'], **r['subrange']) for r in refs): return True
         # Objects omitted before linking still have frozen source coordinates.
         for loc in obj.get('locations', []):
-            if not loc.get('unit_id') or type(loc.get('page_no')) is not int:
+            if not loc.get('unit_id') or (type(loc.get('page_no')) is not int and loc.get('locator',{}).get('kind')!='snapshot_detail'):
                 return False
             sources = [s for s in self.delivered_sources() if all(s.get(k) == loc.get(k)
-                for k in ('page_no','unit_id') if loc.get(k) is not None)]
+                for k in ('page_no','unit_id','version_id','parse_run_id','locator') if loc.get(k) is not None)]
             end = loc.get('end') if type(loc.get('end')) is int else max((s.get('unit_length', 0) for s in sources), default=0)
             cursor = loc.get('start') if type(loc.get('start')) is int else 0
             for source in sorted(sources, key=lambda s:s['start']):

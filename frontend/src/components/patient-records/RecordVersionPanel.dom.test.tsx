@@ -76,7 +76,7 @@ test("snapshot version labels read time and remains unavailable for analysis",as
   render(<RecordVersionPanel open onOpenChange={()=>{}} versions={[snapshot]} currentId="v1" recordId="e1"
     defaultId={null} canWrite={false} switchingId={null} onView={()=>{}} onAction={()=>{}} />);
   await waitFor(()=>assert.ok(screen.getByText(/读取时间：/)));
-  assert.ok(screen.getByText("可查阅 · 问答与技能尚未开放"));
+  assert.ok(screen.getByText("可查阅 · 可问答与检查"));
   assert.ok(screen.getByText(/读取时间：10月8日 20:00/));
   assert.equal(screen.queryByText("默认查看"),null);assert.equal(screen.queryByText("分析就绪"),null);
   cleanup();

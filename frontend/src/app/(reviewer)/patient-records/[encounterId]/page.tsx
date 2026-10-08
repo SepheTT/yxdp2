@@ -202,7 +202,7 @@ export default function PatientRecordDetailPage() {
                 {subtitle ? <p className="mt-1 break-words text-sm text-muted-foreground">{subtitle}</p> : null}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {version.source_kind !== "mda_medcase" ? <RecordRunEntry key={version.version_id}
+                {version.source_kind !== "mda_medcase" || version.is_readable ? <RecordRunEntry key={version.version_id}
                   encounterId={encounter.resolved_encounter_id || encounter.encounter_id}
                   versionId={version.version_id} disabled={!canWrite || version.status !== "active" || switching} /> : null}
                 <Button ref={versionTrigger} variant="outline" onClick={() => setPanelOpen(true)}>

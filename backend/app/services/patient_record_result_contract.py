@@ -5,6 +5,7 @@ import unicodedata
 from copy import deepcopy
 from functools import lru_cache
 from fastapi import HTTPException
+from app.services.patient_record_runtime_source import location_text
 from app.services import patient_record_qa_evidence as evidence
 from app.services import patient_record_run_context as contexts
 from app.services.knowledge_source_projection_service import SCOPE_SKILL_KB, extract_source_markers
@@ -174,8 +175,9 @@ def _record_ref(conn, run_id, claim, *, model_delivery=None):
         record = evidence.lookup(conn, context, claim['source_ref'])
         if record is None:
             return None, 'ref_not_delivered'
-        if (type(record.get('page_no')) is not int or record['page_no'] < 1
-                or not record.get('original_page_url') or not record.get('quality')):
+        snapshot = context.get('source_kind') == 'mda_medcase'
+        if not record.get('quality') or (not snapshot and (type(record.get('page_no')) is not int or record['page_no'] < 1
+                or not record.get('original_page_url'))):
             return None, 'locator_or_quality_missing'
         if not record.get('citation_eligible'):
             return None, 'candidate_not_citable'
@@ -188,7 +190,12 @@ def _record_ref(conn, run_id, claim, *, model_delivery=None):
         if resolved is None:
             return None, reason
         start, end = resolved['start'], resolved['end']
-        return {**record, 'start': start, 'end': end,
+        from app.services.patient_record_runtime_source import receipt_provenance, resolved_locations
+        if snapshot:
+            current=receipt_provenance(conn,context,record['unit_id'],record['start'],record['end'],record['excerpt'],
+                record['representation'],record,citable=True)
+            if any(record.get(k)!=v for k,v in current.items()): return None,'snapshot_locator_changed'
+        return {**record, **resolved_locations(record,start,end), 'start': start, 'end': end,
                 'excerpt': record['excerpt'][start-record['start']:end-record['start']],
                 'receipt_content_hash': record['content_hash']}, None
     except HTTPException as exc:
@@ -457,8 +464,8 @@ def render_report(report):
         lines.append(fact['assertion'])
         for ref in fact['record_refs']:
             locator = ref.get('location')
-            label = ('补充病人资料 ' + ref['document_name'] + ' ' + json.dumps(locator,ensure_ascii=False)) if locator else f"第{ref['page_no']}页"
-            lines.append(f"原文：{label} {ref['original_page_url']}\n引文：{ref['excerpt']}")
+            label = ('补充病人资料 ' + ref['document_name'] + ' ' + json.dumps(locator,ensure_ascii=False)) if locator else location_text(ref)
+            lines.append(f"原文：{label} {ref.get('original_source_url') or ref['original_page_url']}\n引文：{ref['excerpt']}")
             for key in ('quality', 'recognition', 'scan_origin', 'page_handwriting_signal'):
                 if ref.get(key) is not None:
                     lines.append(f"{key}：{ref[key]}")
@@ -481,7 +488,7 @@ def render_report(report):
         for key in ISSUE_FIELDS:
             lines.append(dict(zip(ISSUE_FIELDS, ('问题点', '触发条件', '推理链路', '建议动作')))[key] + '：' + presentation[key])
         for ref in presentation['original_sources']:
-            lines.append(f"原文出处：第{ref.get('page_no', '?')}页 {ref.get('original_page_url', '')}\n摘录：{ref.get('excerpt', '')}")
+            lines.append(f"原文出处：{location_text(ref)} {ref.get('original_source_url') or ref.get('original_page_url', '')}\n摘录：{ref.get('excerpt', '')}")
     blocked = sum(f['record_evidence_status'] == 'blocked' for f in report['facts'])
     blocked += sum(i['record_evidence_status'] == 'blocked' for i in report['issues'])
     if blocked:
