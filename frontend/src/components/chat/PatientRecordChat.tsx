@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {citationTargets,citationHref,citationLocationLabel} from '@/lib/patient-record-location';
-import { patientRecordPageImage } from '@/lib/api';
+import { patientRecordPageImage, refreshPatientRecordBeforeRun, type PatientRecordRefresh } from '@/lib/api';
+import { RecordRefreshNotice } from '@/components/patient-records/RecordRefreshNotice';
 import { getPatientRecordSource,getPatientRecordBinding,getPatientRecordMessages,sendPatientRecordOperation,newPatientRecordChat,
   nextPatientRecordOperation,unbindPatientRecord,type PatientRecordBinding,type PatientRecordMessage as PatientRecordMessageData,
   type PatientRecordOperation,type PatientRecordSource } from '@/lib/patient-record-chat';
@@ -16,6 +17,7 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
   const router=useRouter();const [binding,setBinding]=useState<PatientRecordBinding|null>(null);
   const [revision,setRevision]=useState(0);
   const [messages,setMessages]=useState<PatientRecordMessageData[]>([]);const [error,setError]=useState('');
+  const [refreshResults,setRefreshResults]=useState<PatientRecordRefresh[]>([]);
   const [progress,setProgress]=useState<PatientRecordProgress|null>(null);
   const [focus,setFocus]=useState('');
   const [busy,setBusy]=useState(false);const [picker,setPicker]=useState(false);
@@ -31,6 +33,8 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
       if(b.unbound){if(alive.current){setBinding(null);setRevision(b.revision);setMessages([]);setError('');}return;}
       const h=await getPatientRecordMessages(sessionId);
       if(alive.current){setBinding(b);setRevision(b.revision);setMessages(h.items);setError('');
+        const checked = h.items.at(-1)?.result?.source_refresh;
+        if (checked) setRefreshResults([checked]);
         const running=h.items.find(m=>m.result?.kind==='patient_record_qa'&&m.result.status==='running');
         if(running?.result)setProgress({qa_run_id:running.result.qa_run_id,message_id:running.message_id,step:0,label:'读取原运行进度',calls:0});}}
     catch(e){if(alive.current)setError(e instanceof Error?e.message:'读取失败');}
@@ -56,6 +60,11 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
       const pendingKey=`patient-record-pending:${sessionId}`;
       let saved:{identity:string;id:string}|null=null;
       try{saved=JSON.parse(sessionStorage.getItem(pendingKey)||'null');}catch{/* ignore corrupt local UI state */}
+      if (!operation && saved?.identity !== requestIdentity) {
+        const checked = await refreshPatientRecordBeforeRun(current.version_id);
+        if (alive.current) setRefreshResults([checked]);
+        if (checked.status === 'updated') return;
+      }
       const clientMessageId=saved?.identity===requestIdentity?saved.id:crypto.randomUUID();
       sessionStorage.setItem(pendingKey,JSON.stringify({identity:requestIdentity,id:clientMessageId}));
       await sendPatientRecordOperation(sessionId,label,operation,{revision:current.revision,focus:focus.split(/[，,\n]/).map(s=>s.trim()).filter(Boolean),clientMessageId,onProgress:p=>{if(alive.current)setProgress(p);}});
@@ -86,6 +95,7 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
     </header>
     {snapshotLinks.length ? <div aria-label="引用原明细" className="p-4">{snapshotLinks.map((link,i)=><a key={`${link.url}:${i}`} href={link.url} className="mr-3 underline">看原文 · {link.label} · 来源 {i+1}</a>)}<button onClick={()=>setSnapshotLinks([])}>关闭</button></div> : null}
     {error?<p className="p-4" role="alert">{error}</p>:null}
+    <RecordRefreshNotice results={refreshResults} />
     <div className="flex-1 space-y-4 overflow-auto p-4">
       {messages.map(message=><PatientRecordMessage key={message.message_id} message={message}
         onPage={s=>void openPage(s)}

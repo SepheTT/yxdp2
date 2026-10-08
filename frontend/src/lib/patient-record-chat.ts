@@ -15,6 +15,7 @@ export type PatientRecordSource = {
   page_handwriting_signal?:boolean;
 };
 export type PatientRecordResult = {
+  source_refresh?:import('./api').PatientRecordRefresh;
   kind?:'patient_record_qa'; source_kind?:string;source_metadata?:{read_at?:string;notice?:string}; upload_sequence?:number; uploaded_at?:string;
   model_name?:string; comparison?:boolean;
   engine?:'source_qa'; answer_body?:string;
@@ -53,7 +54,7 @@ export type PatientRecordBinding = {
 export type PatientRecordMessage = {message_id:string;role:string;content:string;result?:PatientRecordResult|null};
 async function api<T>(path:string, init?:RequestInit):Promise<T> {
   const response=await fetch(`${API_BASE}/chat/${path}`,{...init,headers:{'Content-Type':'application/json',...userHeaders()},cache:'no-store'});
-  if (!response.ok) { const body=await response.json().catch(()=>({})); throw new Error(String(body.detail||'病历操作失败')); }
+  if (!response.ok) { const body=await response.json().catch(()=>({})); throw new Error(String(body.detail?.message||body.detail||'病历操作失败')); }
   return response.json();
 }
 export const getPatientRecordSource=(session:string,source:string)=>api<PatientRecordSource>(`sessions/${session}/patient-record/sources/${encodeURIComponent(source)}`);
@@ -85,7 +86,7 @@ export async function sendPatientRecordOperation(session:string,content:string,o
     headers:{'Content-Type':'application/json',...userHeaders()},
     body:JSON.stringify({content,client_message_id:options?.clientMessageId||crypto.randomUUID(),patient_record_operation:operation,
       patient_record_binding_revision:options?.revision,patient_record_focus:options?.focus})});
-  if (!response.ok) {const body=await response.json().catch(()=>({}));throw new Error(String(body.detail||`服务器处理失败（HTTP ${response.status}）`));}
+  if (!response.ok) {const body=await response.json().catch(()=>({}));throw new Error(String(body.detail?.message||body.detail||`服务器处理失败（HTTP ${response.status}）`));}
   const reader=response.body?.getReader();if(!reader)throw new Error('连接中断，请刷新读取原运行');
   const decoder=new TextDecoder();let pending='';let result:ReturnType<typeof parsePatientRecordStream>|null=null;
   while(true){const {done,value}=await reader.read();pending+=decoder.decode(value,{stream:!done});

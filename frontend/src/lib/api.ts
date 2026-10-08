@@ -3095,6 +3095,13 @@ export function listPatientRecordVersions(status: RecordStatus, uploadedBy?: str
 export function getPatientRecordVersion(id: string) {
   return requestJson<PatientRecordVersion>(patientRecordPath(`versions/${recordId(id)}`));
 }
+export type PatientRecordRefresh = {
+  status: 'not_needed' | 'fresh' | 'refreshed' | 'updated' | 'failed';
+  version_id: string; read_at?: string; new_version_id?: string;
+};
+export function refreshPatientRecordBeforeRun(id: string) {
+  return requestJson<PatientRecordRefresh>(patientRecordPath(`versions/${recordId(id)}/prerun-refresh`), { method: 'POST' });
+}
 export function getPatientRecordProgress(id: string) {
   return requestJson<PatientRecordProgress>(patientRecordPath(`versions/${recordId(id)}/progress`));
 }

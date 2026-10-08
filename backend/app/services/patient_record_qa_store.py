@@ -45,12 +45,18 @@ def accept(session_id,user,request):
             answer=fetch_one(conn,"SELECT * FROM chat_messages WHERE session_id=%s AND tool_call_id=%s AND role='assistant'",(session_id,old['message_id']))
             if not answer:raise HTTPException(409,'PATIENT_RECORD_RESPONSE_MISSING')
             return json.loads(answer['tool_result_json'])['qa_run_id'],False,None
+        _, selected = chat.binding(conn, session_id, user, active=True,
+                                   revision=request.patient_record_binding_revision, lock_version=False)
+        from app.services.patient_record_prerun_refresh import before_launch
+        refresh_result = before_launch(selected, user)
         from app.services.patient_record_sourceqa_service import engine_choice
         engine=engine_choice()
         choice=({'model_name':'qwen3.8-27b','comparison':False,'engine':'source_qa'}
                 if engine=='source_qa' else qa_model_choice())
         context,version,_=chat.start_context(conn,session_id,user,request.patient_record_binding_revision)
         context.update(choice)
+        if selected.get('source_kind') == 'mda_medcase':
+            context['source_refresh'] = refresh_result
         execute(conn,'UPDATE patient_record_qa_runs SET context_json=%s WHERE qa_run_id=%s',
                 (encoded(context),context['qa_run_id']))
         # Small same-version context resolves pronouns only. Never registered as evidence.
@@ -61,7 +67,7 @@ def accept(session_id,user,request):
                 'version_id':context['version_id'],'binding_revision':context['revision']}
         assistant=append_message(conn,session_id,'assistant','正在查找并核对本版病历',
             tool_call_id=message['message_id'],tool_result_json=encoded(result),commit=False)
-        state={'status':'running',**choice,'client_message_id':request.client_message_id,'question':request.content,'focus':request.patient_record_focus,
+        state={'status':'running',**choice,**({'source_refresh': refresh_result} if selected.get('source_kind') == 'mda_medcase' else {}),'client_message_id':request.client_message_id,'question':request.content,'focus':request.patient_record_focus,
             'user_message_id':message['message_id'],'message_id':assistant['message_id'],
             'accepted_at':time.time(),'upload_sequence':version['upload_sequence'],'uploaded_at':version['created_at'],
             'progress':{'step':0,'label':'已接受','calls':0},'recent':list(reversed(recent))}
@@ -130,6 +136,8 @@ async def stream_states(session_id,user,run_id,*,interval=.5,initial=None):
 
 def write_terminal(conn,run_id,state):
     result=state['result']
+    if state.get('source_refresh'):
+        result['source_refresh'] = state['source_refresh']
     content={'complete':'已完成本次查找与逐条核对','partial_minor':'主要查找项已完成，部分次要范围未核实','partial':'部分完成，请先查看缺口',
              'insufficient':'在本版已查范围内未找到足够信息','failed':'本次问答失败','cancelled':'已取消'}[state['status']]
     if result.get('engine')=='source_qa' and result.get('answer_body'):

@@ -3,7 +3,7 @@ import React from 'react';
 // @ts-expect-error this workspace does not include react-dom/server declarations
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PatientRecordResultCard } from './PatientRecordResultCard';
-import { nextPatientRecordOperation, parsePatientRecordStream, type PatientRecordResult } from '../../lib/patient-record-chat';
+import { nextPatientRecordOperation, parsePatientRecordStream, sendPatientRecordOperation, type PatientRecordResult } from '../../lib/patient-record-chat';
 Object.assign(globalThis, { React });
 const result: PatientRecordResult = { tool:'patient_record_search', qa_run_id:'r', version_id:'v',
   binding_revision:1, total:601, match_count:700, next_cursor:100, status:'partial',
@@ -42,3 +42,13 @@ assert.equal((scanHtml.match(/扫描识别，关键内容请看原件/g)||[]).le
 
 const snapshotHtml=renderToStaticMarkup(<PatientRecordResultCard result={{...original,source_kind:'mda_medcase',items:[{text:'快照原文',source:{source_ref:'snapshot',version_id:'v',page_no:null,excerpt:'快照原文',locator:{kind:'snapshot_detail',version_id:'v',parse_run_id:'p',snapshot_sha256:'a',manifest_sha256:'b',record_document_id:'doc',detail_id:'d',unit_id:'u',segment_index:0,field:'data_content',start:0,end:4,detail_start:0,detail_end:4}}}]}} onRead={()=>{}} onPage={()=>{}} onNext={()=>{}}/>);
 assert.match(snapshotHtml,/院内明细/);assert.match(snapshotHtml,/看原文/);assert.doesNotMatch(snapshotHtml,/第.*(?:null|0).*页/);
+
+const savedFetch = globalThis.fetch;
+globalThis.fetch = async () => new Response(JSON.stringify({detail:{error:'HIS_SOURCE_UPDATED',
+  message:'院内数据有更新，新版本准备中，完成后再运行。'}}), {status:409});
+void assert.rejects(sendPatientRecordOperation('synthetic','合成问题',undefined,{
+  revision:1,focus:[],clientMessageId:'synthetic',onProgress:()=>{},
+}), /院内数据有更新，新版本准备中，完成后再运行/)
+  .then(()=>console.log('PatientRecordChat structured refresh gate error: passed'))
+  .catch(error=>{console.error(error);process.exitCode=1;})
+  .finally(()=>{globalThis.fetch=savedFetch;});

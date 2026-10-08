@@ -153,6 +153,8 @@
     "tests.unit.test_library_api.TestParsedContentRoutes"
   ],
   "院内快照原件与读入": [
+    "tests.unit.test_his_prerun_refresh",
+    "tests.unit.test_his_prerun_refresh_pg",
     "tests.unit.test_his_snapshot_contract",
     "tests.unit.test_his_snapshot_import_pg",
     "tests.unit.test_his_snapshot_migration_pg"
