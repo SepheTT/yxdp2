@@ -556,6 +556,7 @@ ITEM_REASONS = {
     'reference_original_basis_missing':'缺少本项规范资料原文依据',
     'citation_rejected':'部分引用未通过本次交付原文核对',
     'literal_claim_unverified':'本项部分数值、日期、时间或药名字面未核实',
+    'conclusion_reason_inconsistent':'结论与理由不一致：理由缺少对应结论标签或标签不匹配',
     'reason_missing':'模型未说明该项原因', 'recommendation_missing':'该项缺少核查或继续检查建议',
     'manual_required':'该项分析仍需人工核查', 'not_checked':'尚未形成该项检查结论',
     'result_conflict':'同一项收到冲突结果，保留首项并待人工核查',
@@ -568,7 +569,7 @@ ITEM_REASONS = {
 def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=()):
     """The sole explicit-item floor. No judgement words or report-wide matching."""
     from copy import deepcopy
-    from app.services.check_items_contract import ROLES
+    from app.services.check_items_contract import ROLES, LABELS
     item = deepcopy(draft)
     code = item['conclusion_code']
     required = (check['no_concern_basis_roles'] if code == 'no_concern' and 'no_concern_basis_roles' in check else
@@ -576,6 +577,8 @@ def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=(
                 check['assessed_basis_roles'] if code in ('issue','no_concern') else [])
     statuses = {}
     gaps = list(extra_gaps)
+    if not item['reason'].startswith('【'+LABELS[code]+'】'):
+        gaps.append('conclusion_reason_inconsistent')
     for role in ROLES:
         good = any(b['role'] == role for b in basis)
         bad = any(r.get('role') == role for r in rejected)
@@ -599,7 +602,8 @@ def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=(
     if code in ('manual_required','not_checked'):
         gaps.append('manual_required' if code == 'manual_required' else 'not_checked')
     gaps = list(dict.fromkeys(gaps))
-    if gaps and code not in ('manual_required','not_checked'):
+    if gaps and (code not in ('manual_required','not_checked') or
+                 code == 'not_checked' and 'conclusion_reason_inconsistent' in gaps):
         item.update(proposed_conclusion_code=code, proposed_conclusion=item['conclusion'],
             conclusion_code='manual_required', conclusion='需人工核查：'+item['conclusion'])
     item.update(basis=deepcopy(basis), basis_status=statuses, gap_reasons=gaps,

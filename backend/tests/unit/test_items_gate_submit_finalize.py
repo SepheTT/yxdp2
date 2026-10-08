@@ -261,7 +261,7 @@ class ItemClosingRuntimePG(unittest.TestCase):
                 self.assertEqual(sum(p.get('error') == 'read_batch_limit' for p in results), 4)
                 source = next(p['items'][0] for p in results if p.get('ok'))
                 return dict(tool_calls=[call('append_table_rows', dict(start_row=0,columns=items.COLUMNS,rows=[dict(
-                    cells=dict(object_id='o0',check_id='c0',conclusion_code='not_applicable',conclusion='不适用',reason='合成范围排除',recommendation=''),
+                    cells=dict(object_id='o0',check_id='c0',conclusion_code='not_applicable',conclusion='不适用',reason='【不适用】合成范围排除',recommendation=''),
                     basis=[dict(source_ref=source['source']['source_ref'],quote=source['text'][:30])])]))])
             with patch.object(runtime,'_build_tool_runtime_tool_set',side_effect=build), \
                  patch('app.services.tool_loop_budget.ToolLoopBudget', side_effect=budget_factory), \

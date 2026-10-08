@@ -53,10 +53,17 @@ class OrganizedTableCheck(BaseModel):
     label: str = Field(min_length=1)
     instruction: str = Field(min_length=1)
     source_quote: str = Field(min_length=1)
+    no_concern_basis_roles: list[Literal['object_original','reference_original']] = Field(default_factory=lambda: ['object_original'])
+
+    @model_validator(mode='after')
+    def validate_no_concern_roles(self):
+        if self.no_concern_basis_roles not in (['object_original'], ['object_original','reference_original']):
+            raise ValueError('check_items_table_roles_invalid')
+        return self
 
 
 class TableChecksOrganizeOutput(BaseModel):
-    """Organizing step output only; ids and basis roles are host-assigned."""
+    """Organizing step output only; ids and minimum basis roles are host-assigned."""
     model_config = {'extra':'forbid'}
     turn_type: Literal['checks','ask']
     assistant_text: str = ''
@@ -71,7 +78,7 @@ class CheckDeclaration(BaseModel):
     source_quote: str | None = None
     assessed_basis_roles: list[Literal['object_original','reference_original']]
     scope_basis_roles: list[Literal['object_original','reference_original']]
-    no_concern_basis_roles: list[Literal['object_original']] | None = None
+    no_concern_basis_roles: list[Literal['object_original','reference_original']] | None = None
 
     @model_serializer(mode='wrap')
     def serialize(self,handler):

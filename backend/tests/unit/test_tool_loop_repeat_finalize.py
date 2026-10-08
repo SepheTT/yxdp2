@@ -136,7 +136,7 @@ class RepeatRuntimeTests(unittest.TestCase):
                     original = json.loads(messages[2]['content'])['table_originals'][0]
                     snapshot = json.loads(messages[2]['content'])['coverage_snapshot']
                     row = dict(cells=dict(object_id=snapshot['object_ids'][0], check_id='c0', conclusion_code='no_concern',
-                        conclusion='未见可疑',reason='核对实际对象',recommendation=''),
+                        conclusion='未见可疑',reason='【未见可疑】核对实际对象',recommendation=''),
                         basis=[dict(source_ref=original['source']['source_ref'], quote=original['text'])])
                     return dict(tool_calls=[call('append_table_rows', dict(start_row=0, columns=COLUMNS, rows=[row]), str(len(seen)))]) if len(seen)==6 else dict(content='{"complete":true}')
                 if change_query and len(seen) == 5: return dict(content='{"complete":true}')

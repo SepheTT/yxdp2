@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 from openpyxl import load_workbook
 from app.services.check_items_contract import (
-    TABLE_MARKER, COLUMNS, declaration, bind_table_input, table_host_input, ItemIdentityError, validate_saved)
+    LABELS, TABLE_MARKER, COLUMNS, declaration, bind_table_input, table_host_input, ItemIdentityError, validate_saved)
 from app.services.structured_table_result_service import TableRowAccumulator
 from app.services.tool_loop_budget import ToolLoopBudget
 from app.services.skill_brief import table_check_declaration
@@ -30,8 +30,10 @@ def obj(key='one'):
 
 
 class TableItems(unittest.TestCase):
-    def setUp(self):
-        self.version=version();self.obj=obj();self.budget=ToolLoopBudget(SimpleNamespace());self.steps=[]
+    def setUp(self, strict=False):
+        self.version=version()
+        if strict: self.version['output_schema']['result_contract']['checks'][0]['no_concern_basis_roles']=['object_original','reference_original']
+        self.obj=obj();self.budget=ToolLoopBudget(SimpleNamespace());self.steps=[]
         self.acc=TableRowAccumulator(run_id='run',item_contract=declaration(self.version))
         self.message=bind_table_input(self.acc,self.obj,conn=None,user_id='actor',budget=self.budget,
             steps=self.steps,version_id='sv',revalidate=lambda:self.obj)
@@ -45,7 +47,7 @@ class TableItems(unittest.TestCase):
 
     def row(self,check='c0',code='no_concern',basis=None,**kw):
         return dict(cells=dict(object_id='one',check_id=check,conclusion_code=code,
-            conclusion='未发现重复',reason='按用户要点核对本对象',recommendation='请药师核对') | kw,
+            conclusion='未发现重复',reason='【'+LABELS[code]+'】按用户要点核对本对象',recommendation='请药师核对') | kw,
             basis=[self.claim()] if basis is None else basis)
 
     def append(self,rows):
@@ -90,7 +92,8 @@ class TableItems(unittest.TestCase):
         self.append([self.row()]);i=self.finish()['output_object']['items'][0]
         self.assertEqual(i['conclusion_code'],'manual_required');self.assertIn('citation_rejected',i['gap_reasons'])
 
-    def test_reference_is_shared_registry_and_actual_transport(self):
+    def reference_submission(self, code):
+        self.setUp(strict=code=='no_concern')
         ref='guide';text='合成指南重复用药的规范原文'
         self.registry.prepare_window(ref,start=0,end=len(text),text=text,source=dict(
             source_ref=ref,source_role='reference',source_kind='reference',origin_run_id='run',
@@ -102,9 +105,12 @@ class TableItems(unittest.TestCase):
         def auth(source,*args,**kwargs):
             return None if source['source_kind']=='reference' else real_authorize(source,*args,**kwargs)
         with patch('app.services.check_items_contract.authorize_source',side_effect=auth):
-            self.append([self.row(code='issue',basis=[self.claim(),self.claim(ref)])])
-            r=self.finish()['output_object'];self.assertEqual(r['items'][0]['conclusion_code'],'issue')
-            self.assertEqual(r['overall_verdict'],'不合理')
+            self.append([self.row(code=code,basis=[self.claim(),self.claim(ref)])])
+            r=self.finish()['output_object'];self.assertEqual(r['items'][0]['conclusion_code'],code)
+            self.assertEqual(r['overall_verdict'],'不合理' if code=='issue' else '需人工')
+
+    def test_reference_is_shared_registry_and_actual_transport(self):self.reference_submission('issue')
+    def test_strict_no_concern_passes_with_actually_delivered_reference(self):self.reference_submission('no_concern')
 
     def test_frozen_identity_drift_is_fatal(self):
         self.append([self.row()]);self.obj['rows'][0]['fields']['剂量']='999mg'
@@ -218,7 +224,7 @@ class TableItemsRuntimePG(unittest.TestCase):
     connection=pg_fixture.GenericTablePG.connection
     setUp=pg_fixture.GenericTablePG.setUp
 
-    def run_items(self, *, batch=False, omit=False, saved_input=None, check_history=False, finalize=False):
+    def run_items(self, *, batch=False, omit=False, saved_input=None, check_history=False, finalize=False, strict=False, label_mode=None):
         from dataclasses import replace
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -230,6 +236,8 @@ class TableItemsRuntimePG(unittest.TestCase):
         from app.core.database import dumps_json, loads_json
         v=version(2);v.update(skill_id=self.sid,skill_version_id=self.sid,
             tool_runtime_tools_json=json.dumps(dict(enabled_tools=['search_skill_kb','read_skill_kb_section'])))
+        if strict:
+            v['output_schema']['result_contract']['checks'][0]['no_concern_basis_roles']=['object_original','reference_original']
         if batch:
             table.prepare(self.ctx,self.inputs)
             with self.connection() as conn: entries=store.items(conn,self.run_id)
@@ -247,15 +255,26 @@ class TableItemsRuntimePG(unittest.TestCase):
                 if entry:entry=store.update_table(conn,entry,status='running',retry=True,result={'child_run':{'run_id':child_id}})
                 conn.commit()
                 calls=[]
+                submitted=[]
                 def model(messages,tools,**kwargs):
                     calls.append(deepcopy(messages))
-                    if any(m['role']=='tool' for m in messages):return dict(content='{"complete":true}')
+                    if any(m['role']=='tool' for m in messages):
+                        receipt=next(json.loads(m['content']) for m in reversed(messages) if m['role']=='tool')
+                        # Deliberately ack first in normal loop: host must reuse submit-only closing.
+                        if label_mode=='correct' and (finalize or len(calls)>2) and receipt.get('correction_rows'):
+                            fixed=deepcopy(submitted[0]);fixed['cells']['reason']='【未见可疑】纠正后的逐项理由'
+                            return dict(tool_calls=[dict(id='correct',type='function',function=dict(name='append_table_rows',
+                                arguments=json.dumps(dict(start_row=receipt['next_start_row'],columns=COLUMNS,rows=[fixed]))))])
+                        return dict(content='{"complete":true}')
                     packet=next(json.loads(m['content']) for m in messages if 'table_originals' in m.get('content',''))
                     self.assertIn('append_table_rows',[t['function']['name'] for t in tools])
                     original=packet['table_originals'][0];object_id=packet['coverage_snapshot']['object_ids'][0]
                     rows=[dict(cells=dict(object_id=object_id,check_id=f'c{i}',conclusion_code='no_concern',
-                        conclusion='未发现重复',reason='已按用户要点逐项检查',recommendation=''),
+                        conclusion='未发现重复',reason='【未见可疑】已按用户要点逐项检查',recommendation=''),
                         basis=[dict(source_ref=original['source']['source_ref'],quote=original['text'])]) for i in range(1 if omit else 2)]
+                    if label_mode:
+                        rows[0]['cells']['reason']='【问题提示】与代码不一致' if label_mode!='missing' else '缺少标签'
+                    submitted.extend(deepcopy(rows))
                     return dict(tool_calls=[dict(id='append',type='function',function=dict(name='append_table_rows',
                         arguments=json.dumps(dict(start_row=0,columns=COLUMNS,rows=rows))))])
                 cfg=replace(get_settings(),storage_root=Path(tmp),sandbox_staged_dir=Path(tmp))
@@ -274,11 +293,15 @@ class TableItemsRuntimePG(unittest.TestCase):
                 self.assertEqual(result['status'],'success',result)
                 self.assertTrue(verify_submission(result,run_id=child_id,version_id=self.sid,original_input=saved_input or {},check_input=True))
                 self.assertEqual(submit_result(result,version=v,original_input=saved_input or {},run_id=child_id),result)
-                r=result['output_object'];self.assertEqual(r['overall_verdict'],'需人工' if omit else '合理')
+                r=result['output_object'];degraded=strict or label_mode in ('missing','mismatch')
+                self.assertEqual(r['overall_verdict'],'需人工' if omit or degraded else '合理')
                 self.assertEqual(r['completion']['expected_pairs'],2)
-                self.assertEqual(r['items'][0]['conclusion_code'],'no_concern')
+                self.assertEqual(r['items'][0]['conclusion_code'],'manual_required' if degraded else 'no_concern')
+                if strict: self.assertIn('reference_original_basis_missing',r['items'][0]['gap_reasons'])
+                if label_mode in ('missing','mismatch'): self.assertIn('conclusion_reason_inconsistent',r['items'][0]['gap_reasons'])
+                if label_mode=='correct': self.assertEqual(r['items'][0]['reason_correction']['attempts'],1)
                 self.assertTrue(result['artifacts'])
-                self.assertEqual(len(calls),2)
+                self.assertEqual(len(calls),(4 if label_mode=='correct' else 3) if label_mode and not finalize else 2)
                 if check_history:
                     previous = next(call for message in calls[1] for call in message.get('tool_calls', [])
                                     if call['function']['name'] == 'append_table_rows')
@@ -312,6 +335,13 @@ class TableItemsRuntimePG(unittest.TestCase):
                 results.append(r)
         return results
 
+    def test_strict_no_concern_without_reference_seals_manual(self):self.run_items(strict=True)
+    def test_reason_missing_and_mismatch_seal_manual(self):
+        for mode in ('missing','mismatch'):
+            with self.subTest(mode=mode): self.run_items(label_mode=mode)
+    def test_reason_correction_reuses_submission_only_closing(self):self.run_items(label_mode='correct')
+    def test_reason_correction_passes_in_budget_closing(self):self.run_items(label_mode='correct',finalize=True)
+
     def test_single_real_tool_loop_seals_without_judgement_words(self):self.run_items()
     def test_single_seals_persisted_inputs_before_outer_submission(self):
         self.run_items(saved_input={'input_text':'input: 合成药：10mg','input_files':[], 'options':{}})
@@ -342,13 +372,13 @@ class TableItemsAuthoringPG(unittest.TestCase):
     def test_one_line_two_semantic_checks_review_edit_confirm_and_save(self):
         import uuid
         from app.services import general_authoring_session_service as sessions
-        raw='检查同类重复用药和剂量。\nExcel保留处方号、诊断、原文。'
+        raw='检查同类重复用药和剂量。判同类重复未发现问题时也须引用资料原文。\nExcel保留处方号、诊断、原文。'
         with self.connection() as conn:
             session=sessions.create_session(conn,payload=dict(request_id=uuid.uuid4().hex,object_type='skill',operation='create',
                 description=raw,brief_choices=dict(object='table',source='runtime',result='json',multiple_steps=False)),
                 user_id=self.user,is_admin=True,store=self.store)
             self.model.call_structured_exact.return_value=(dict(turn_type='checks',checks=[
-                dict(label='同类重复用药',instruction='检查同类重复用药',source_quote='检查同类重复用药和剂量。'),
+                dict(label='同类重复用药',instruction='检查同类重复用药',source_quote='检查同类重复用药和剂量。判同类重复未发现问题时也须引用资料原文。',no_concern_basis_roles=['object_original','reference_original']),
                 dict(label='剂量',instruction='检查剂量',source_quote='检查同类重复用药和剂量。')]),{})
             def confirm(s):
                 return sessions.confirm_brief(conn,session_id=s['session_id'],payload=dict(expected_revision=s['revision'],
@@ -358,9 +388,12 @@ class TableItemsAuthoringPG(unittest.TestCase):
             reviewed=confirm(session)
             self.assertEqual(reviewed['revision'],0);self.assertEqual(reviewed['brief_phase'],'review')
             self.assertEqual(len(reviewed['brief']['table_checks']),2)
+            self.assertEqual(reviewed['brief']['table_checks'][0]['no_concern_basis_roles'],['object_original','reference_original'])
+            self.assertEqual(reviewed['brief']['table_checks'][1]['no_concern_basis_roles'],['object_original'])
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM skills').fetchone()['n'],before)
             self.assertIsNone(reviewed['brief']['confirmation'])
             checks=deepcopy(reviewed['brief']['table_checks']);checks[1]['instruction']='按用户修改后的剂量口径检查'
+            checks[1]['no_concern_basis_roles']=['object_original','reference_original']
             edited=sessions.edit_brief(conn,session_id=reviewed['session_id'],payload=dict(expected_revision=0,
                 expected_brief_revision=reviewed['brief']['revision'],raw_text=raw,choices=reviewed['brief']['choices'],table_checks=checks),
                 user_id=self.user,is_admin=True,store=self.store)

@@ -598,6 +598,6 @@ def table_check_declaration(checks):
                 'assessed_basis_roles','scope_basis_roles','no_concern_basis_roles'}:
             raise ValueError('check_items_check_invalid')
         normalized.append(dict(check,assessed_basis_roles=['object_original','reference_original'],
-            scope_basis_roles=['object_original'],no_concern_basis_roles=['object_original']))
+            scope_basis_roles=['object_original'],no_concern_basis_roles=check.get('no_concern_basis_roles',['object_original'])))
     return validate_declaration(dict(kind='table_review_report',description='逐项审核结论和原文依据',
         schema_version=SCHEMA,object_collection='table_objects',checks=normalized,export_formats=['xlsx']))

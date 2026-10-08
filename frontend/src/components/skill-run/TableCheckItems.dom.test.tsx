@@ -41,9 +41,15 @@ let saved:SkillBrief['table_checks'];
 const card=render(<SkillBriefReview brief={brief} busy={false} onSave={async (_text:string,checks:SkillBrief['table_checks'])=>{saved=checks;}}
  onConfirm={()=>undefined} onChangePath={()=>undefined}/>);
 assert.equal(card.getAllByLabelText(/检查说明/).length,2);
+const toggles=card.getAllByLabelText('判“未发现问题”时也必须引用资料原文');
+assert.equal(toggles[0].checked,false);assert.equal(toggles[1].checked,false);
+fireEvent.click(toggles[1]);assert.equal(toggles[0].checked,false);assert.equal(toggles[1].checked,true);
 fireEvent.change(card.getByLabelText('检查项 1'),{target:{value:'重复用药核查'}});
 assert.equal(card.getByRole('button',{name:'确认这些要求并生成草稿'}).disabled,true);
 fireEvent.click(card.getByRole('button',{name:'保存清单，重新核对'}));
 assert.equal(saved?.[0].label,'重复用药核查');assert.equal(saved?.[0].check_id,'dup');
+assert.deepEqual(saved?.[1].no_concern_basis_roles,['object_original','reference_original']);
+fireEvent.click(toggles[1]);fireEvent.click(card.getByRole('button',{name:'保存清单，重新核对'}));
+assert.deepEqual(saved?.[1].no_concern_basis_roles,['object_original']);
 cleanup();
 console.log('table items page projection and editable requirement checklist passed');

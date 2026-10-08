@@ -304,7 +304,7 @@ def aggregate(snapshot, results, gaps, *, called_objects=0):
             for cid in snapshot['check_ids']:
                 code = gaps.get(oid, 'object_not_started')
                 draft = dict(object_id=oid, check_id=cid, conclusion_code='not_checked', conclusion='未检查',
-                    reason='该对象未形成封存结果：'+code, recommendation='核对缺口后重试该对象')
+                    reason='【未检查】该对象未形成封存结果：'+code, recommendation='核对缺口后重试该对象')
                 row, finding = qualify_item(draft, checks[cid], [], extra_gaps=[code])
                 row.update(origin='host_missing',object_name=obj.get('name') or oid,
                     object_source_role=obj.get('source_role'),check_label=checks[cid]['label'])

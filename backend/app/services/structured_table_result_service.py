@@ -160,6 +160,8 @@ class TableRowAccumulator:
         self.item_snapshot = None
         self.item_rows, self.item_findings, self.item_digests = {}, {}, {}
         self.item_rejections = []
+        self.item_reason_pending = set()
+        self.item_reason_corrected = set()
         self.item_revalidate = None
         self.table = None
         self.pending_rejection = False
@@ -343,7 +345,8 @@ class TableRowAccumulator:
                 remaining = len(self.item_snapshot['object_ids']) * len(self.item_snapshot['check_ids']) - len(self.item_rows)
                 self.reminder['content'] = (
                     f'[宿主逐项审核提醒] 已保存{len(self.item_rows)}项，尚余{remaining}项。'
-                    + ('全部检查项已保存，请停止读取和提交行，最后只输出{"complete":true}。' if remaining == 0 else
+                    + ('请按以下具体原因纠正一次标签失败项，start_row使用已保存项数；其他已保存项不可改写：'+json.dumps(self.item_correction_rows(),ensure_ascii=False) if self.item_reason_pending else
+                       '全部检查项已保存，请停止读取和提交行，最后只输出{"complete":true}。' if remaining == 0 else
                        '先取得待检查项所需原文，再用append_table_rows提交尚未保存的检查项；'
                        '不要因读取次数提前定稿，不得重复或改写已保存项。无法判定的项明确提交需人工及缺口。'))
                 return
@@ -530,6 +533,14 @@ class TableRowAccumulator:
             context=record_input.context, version_id=version_id)
         self.item_revalidate = lambda: revalidate(record_input.conn, record_input.context)
 
+    def item_correction_rows(self):
+        from app.services.check_items_contract import LABELS
+        return [dict(object_id=o, check_id=c, code='conclusion_reason_inconsistent',
+            expected_prefix='【'+LABELS[self.item_rows[o,c].get('proposed_conclusion_code',self.item_rows[o,c]['conclusion_code'])]+'】',
+            reason=self.item_rows[o,c]['reason'],
+            fix='结论与理由不一致：reason须以conclusion_code对应中文标签开头。仅可纠正一次，重新提交完整cells与basis；start_row使用next_start_row，其他已保存项不可改写。')
+            for o,c in sorted(self.item_reason_pending)]
+
     def _append_items(self, args):
         from app.services.check_items_contract import COLUMNS, CODES, digest, validate_snapshot, ItemIdentityError, resolve_item_basis, literal_gaps, reason_object_claims
         from app.services.evidence_floor_service import qualify_item
@@ -542,7 +553,8 @@ class TableRowAccumulator:
             count = len(self.item_rows)
             return dict(ok=ok, saved_rows=count, next_start_row=count, expected_columns=COLUMNS,
                 remaining_pairs=len(self.item_snapshot['object_ids'])*len(self.item_snapshot['check_ids'])-count,
-                notice=f'已保存{count}项；下一批start_row={count}。依据缺口的项已保留，勿重复提交。', **extra)
+                notice=f'已保存{count}项；下一批start_row={count}。依据缺口的项已保留，勿重复提交；仅correction_rows所列项允许一次纠正。',
+                correction_rows=self.item_correction_rows(), **extra)
         if (not isinstance(args, dict) or args.get('columns') != COLUMNS
                 or not isinstance(args.get('rows'),list) or len(args['rows']) > 100
                 or type(args.get('start_row')) is not int):
@@ -589,7 +601,9 @@ class TableRowAccumulator:
             else:
                 normalized = dict(cells=deepcopy(row['cells']),basis=deepcopy(row['basis']))
                 row_digest = digest(normalized)
-                if key in self.item_rows:
+                correcting = key in self.item_reason_pending
+                previous = deepcopy(self.item_rows.get(key)) if correcting else None
+                if key in self.item_rows and (not correcting or row_digest == self.item_digests[key]):
                     if row_digest == self.item_digests[key]:
                         already.append(dict(object_id=key[0],check_id=key[1]))
                         continue
@@ -633,6 +647,12 @@ class TableRowAccumulator:
                                 parent_snapshot=self.item_input.object_scope['snapshot']):
                             scope_gaps.append('object_original_not_for_object')
                     item,finding = qualify_item(row['cells'],checks[key[1]],basis,bad,gaps,scope_gaps)
+                    if correcting:
+                        self.item_reason_pending.remove(key)
+                        self.item_reason_corrected.add(key)
+                        item['reason_correction'] = dict(previous_submission=previous, attempts=1)
+                    elif 'conclusion_reason_inconsistent' in item['gap_reasons'] and key not in self.item_reason_corrected:
+                        self.item_reason_pending.add(key)
                     self.item_rows[key],self.item_findings[key],self.item_digests[key] = item,finding,row_digest
                     self.submitted_refs.update(b['source_ref'] for b in basis)
                     accepted.append(dict(object_id=key[0],check_id=key[1]))
@@ -683,7 +703,7 @@ class TableRowAccumulator:
                         budget_exhausted='预算停止前未提交该项', object_original_not_delivered='该对象原文未实际交付',
                         result_not_submitted='模型未提交该项结果')
                     draft=dict(object_id=o,check_id=c,conclusion_code='not_checked',conclusion='未检查',
-                        reason='本次未形成该项结果：'+labels[why],recommendation='继续读取并检查该项')
+                        reason='【未检查】本次未形成该项结果：'+labels[why],recommendation='继续读取并检查该项')
                     item,finding=qualify_item(draft,checks[c],[],extra_gaps=[why])
                     item['origin']='host_missing'
                 item.update(object_name=objects[o].get('name') or o,object_source_role=objects[o].get('source_role'),check_label=checks[c]['label'])
