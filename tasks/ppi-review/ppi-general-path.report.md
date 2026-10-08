@@ -1,6 +1,6 @@
 # PPI 普通技能与通用表格路线验收
 
-状态：**BLOCKED — #782 部署后首张逐项封存已通过；续跑发现版本改造丢失自动批量意图，新增通用修复待合并部署。** 当前技能未发布，尚无可交付批量版本或110张验收成绩。最新情况见末尾“续跑结果”；前文为上一轮记录。
+状态：**BLOCKED — #782/#783已部署，正式改造意图继承、单对象发布与自动批量草稿均已通过；第3轮发现表格逐项提交历史被改写为空行，通用修复及必需离线验收已完成，待用户合并部署后真实复跑。** 最新情况见末尾“第 3 轮结果”；前文保留历轮记录。
 
 ## 冻结目标与边界
 
@@ -231,3 +231,87 @@ Now：此通用修复的离线验收与部署交接。Later：部署后重新改
 独立测试库已删除；删除前连接数为0，删除后 `pg_database` 不存在且连接数为0。没有操作业务库。真实Studio试跑均已结束；登录token仅驻留已结束的脚本进程内，未写到文件。
 
 结束时工作区与主目录HEAD仍为 `3bb7e25cba5581d675a253d4508477e7be4ce58a`。交付改动仅为上述生产owner、测试模块、本报告与脱敏续跑证据JSON。未stage/commit/push、未改主目录/重启服务、未发布。原有 `.codex-out/` 保留。**停止于通用修复部署交接；本轮临床整表验收仍为BLOCKED。**
+
+
+## 第 3 轮结果（2026-10-08，#782/#783部署后）
+
+### 当前判断与边界
+
+**BLOCKED，停止于新的通用修复部署交接。** 新50和旧60整表均未运行，不能报告110张成绩；未生成110张对比Excel。当前不发布批量草稿，不以技术未完成的“需人工”充当专业验收通过。真实模型修复后复跑尚待部署。
+
+工作区分支 `feat/ppi-general-path-3`，起始HEAD与origin/main均为 `6f0a0e317cca928f75c245d3a21d9d02c94103b1`；现场主目录HEAD亦相同。仅本工作区修改通用生产owner/测试/本报告/脱敏JSON；未直接修改主目录代码或.env，未重启服务，未直接写数据库业务行，未stage/commit/push/SSH。通过正式API创建、试跑与发布；诊断时只读查询了父子run的状态、合同和轨迹。`~/.yxdp2/ppi-general/`写权限已实际使用，处方文字、表格、完整运行证据和临时脚本全部留在那里，不放仓库。
+
+重新读取创建协议与能力来源索引，查询products、method-types、capabilities、skills、packages、KB documents/bindings、rule collections、general-authoring readiness/brief-options；普通table入口可用，authoring route为`qwen3.8-27b`，8份启用reference均索引成功。沿用用户已明确授权的接线：普通deep_agent/tool_runtime_v1＋frozen_table_items_v1/check_items/v1，自动草稿使用user_table_review/v1并冻结精确单对象版本；不新增PPI代码，不选择旧固定流程。临床case preset为N/A，因为本轮采用表格/文字对象。
+
+### 正式改造、发布与自动批量回读
+
+1. 用正式revise会话只读投影原v2完整candidate，再从仍带意图的原v1 `fcfa29f5-04a0-4143-ae27-d7d131c21779` 发起正式改造；没有直接补修旧v2数据库行。投影用会话已discard。
+2. 改造会话 `gas_7cb4801978244587a208a74345c6cbf2`，candidate静态blocking为空，创建新单对象版本 `40797e09-fd05-4ac0-aebd-f1d1ac49b827`。逐项检查仍为前文8项，业务文字复用原v2，包括先保存可判项、targeted search/top_k=3等要求。
+3. 回读新版本意图 `draft_id=gas_7cb4801978244587a208a74345c6cbf2_table`。8份绑定完整保留；未复制旧batch_entry。
+4. Studio复跑旧60第8张：`f40cbee7-89d6-4a18-a522-4ff5dc9f9f19`，77161毫秒，success、8/8模型保存、resolved=8、host_missing=0、completion=complete，合理，逐项封存通过。随后正式publish单对象返回published、warnings=[]。
+5. 平台自动生成批量skill `baeffaff-5b40-46ec-97fd-a3b3eb475274`，未发布版本 `17ae1cf6-788a-4d05-9847-def2082c0db5`。API回读其judge节点及frozen_dependencies，精确指向单对象 `40797e09…`；仍为通用V2表格草稿，不是可交付批量入口。
+6. 3张不同类型处方通过正式上传→inspect→preview，按样本序号分成3个对象；Studio批量试跑父run `0a331013-3118-4522-983f-d76054cc46ec`，92484毫秒，父运行封存与全部节点success。必须另看子结果：只有1张完成8项，另外2张均为0项模型保存、8项host not_checked。未发布此批量版本。
+
+| 旧60索引 | 批量子run | completion / 模型提交 | 平台展示 | 验收解释 |
+|---|---|---|---|---|
+| 1 | `12cf4a12-4613-44bb-b208-6ae404b4df3d` | not_completed / 0 of 8；tool_call_repeated | 需人工 | 反复检索同一内容；8个not_checked，技术未完成 |
+| 8 | `9e4343d6-fa83-4453-9145-1a2a72720780` | complete / 8 of 8 | 合理 | resolved=8，与暂定标签一致 |
+| 26 | `9184f384-35bb-458d-8b39-351d20b293bd` | not_completed / 0 of 8；input_cap | 需人工 | 收尾提交check_items_envelope_invalid；8个not_checked，技术未完成 |
+
+新50原始XLSX预览：header_rows=[2,3]，按处方号分组，50对象、162行、missing_group_keys=0，ready=true；未附预期答案。旧60以原rx-texts-old60.json完整处方文字生成CSV，60对象、60行、missing_group_keys=0，ready=true。预览只证明列对应/分组，不代表50/60张已执行。
+
+### 本轮仅文字迭代与再现
+
+仅修改查证和保存顺序，保持8项和本院专业口径：澄清“必须先查资料”是当前需规范支持的项目，而非通读所有项目；先保存对象原文即可支持的重复用药等项目；按实际异常触发查证，同项两次针对性检索仍有缺口就据实保存需人工，不连续同义检索。没有使用新50逐张预期调优，也没有放宽证据要求。
+
+改造会话 `gas_ced2a03c1ddd4efaa353bd5793f5dba3`，新草稿 `2cecbb74-5902-4cfb-868d-3d0fe2755876`，静态blocking为空，带新intent，**未发布**，没有对应新批量入口。它只是本轮文字试验版本，不是最终推荐版本。
+
+| 索引 | Studio run | duration_ms | 实际结果 |
+|---|---|---:|---|
+| 1 | `05360fce-14e6-4ed2-9fa7-56844f5339ad` | 45874 | success，但只保存check_2/6/7共3项；余5项host not_checked；tool_call_repeated；不是完整点评 |
+| 8 | `47549c8f-d67c-4cd3-9cd3-b9b496eb875e` | 37441 | success，但只保存check_2/6/7共3项；余5项host not_checked；tool_call_repeated；不是完整点评 |
+| 26 | `e982e450-f9f1-41a3-9bf0-6bf422aba24a` | 104563 | 模型保存8/8，6项resolved、2项专业manual_required；check_3为issue，总体不合理；与暂定“不合理”一致；input_cap后完成提交，不能冒称8项均已解决 |
+
+第1/8张按新顺序先保存了3个项目；第一次KB检索后开始连续空rows提交，其中一次以“占位确认，待保存项在下一批提交”作为no_entries_reason。最终循环保护停止，宿主正确保留5个not_checked。此时没有继续叠加技能提示来掩盖平台原因。
+
+### 新通用缺陷、因果证据与最小修复
+
+已确认机制：`deep_agent_tool_runtime_service.py` 在每次成功append之后，为压缩历史把真实assistant工具参数改成`{start_row,columns,rows:[],saved_rows}`；`tool_loop_budget.py:_finalize_submissions`亦做同样改写。下一次模型调用看到的历史并非实际提交：非空检查项变成空行，且saved_rows是当前additionalProperties=false schema不允许的输入字段。成功回执属于tool结果，不应伪装成一条原本没有发生的assistant空提交。
+
+现场症状为成功保存3项后连续空行/非法envelope并停止。两项离线回归分别实际走完整宿主工具循环和submit-only收尾，截取下一次模型真正收到的messages，均确认原行丢失、额外saved_rows存在。**历史失真已证实；它对真实模型循环的贡献与现场序列一致，但修复能否消除全部检索/预算问题仍需部署后复跑，不能宣称专业指标已修好。**
+
+最小修复只对`object_collection=table_objects`的有限逐项合同保留成功工具调用的真实参数；正常循环与submit-only收尾都覆盖。host保存/回执、签封、原文交付、逐项证据校验、重复冲突与现有输入/时间/调用预算继续生效；其他文档摘录和临床runtime保留原行为。保留真实参数会占用实际输入预算，预算门继续计数和拒绝超限，不以扩大预算解决。
+
+| 文件 | 本轮改动 |
+|---|---|
+| `backend/app/services/deep_agent_tool_runtime_service.py` | 表格逐项成功提交不再改写历史参数；收尾传入同一范围标记 |
+| `backend/app/services/tool_loop_budget.py` | 收尾可保留真实提交参数，默认行为不变 |
+| `backend/tests/unit/test_table_check_items.py` | 新增2项完整PG宿主工具回归，验证下一轮历史行、逐字quote、schema有效性和最终签封；覆盖普通循环及预算收尾 |
+
+修复前2项回归均失败：历史含saved_rows，2 tests / 2 failures / 0.996秒。修复后相关50项通过，0失败/错误/跳过，6.143秒。首次相关模块运行漏传前端依赖变量导致tsx不存在，50项中1 error；补用用户指定依赖后通过。补传依赖不属于生产修复。
+
+### 必需离线验收与清理
+
+两套必需脚本均在本分支执行并退出0：
+
+| 检查 | 实测结果 | 日志SHA256 |
+|---|---|---|
+| `scripts/acceptance/run_platform_acceptance.sh` | 899项全部通过；0失败/错误/跳过；测试181.667秒 | `cd25eaa75093f6d791a3292fb6e0e4a416451077bffe92818bdcfb425fbc0ebb` |
+| `scripts/test-all.sh` unittest | 13,626项；0失败/错误，114跳过；测试690.836秒 | `08d27bb7ee5a81697b10e49bbc8815603c376bf80edcc0be6a23d59ca1e55287` |
+| 同一总测试脚本代理pytest | 3项全部通过；0.12秒 | 同上 |
+
+114项跳过来自脚本既有的PG显式开关、私有历史夹具、宿主进程元数据、真实sandbox等条件和已退役合同；逐项原因计数写入本轮续跑JSON。本修复新增2项PG回归均实际执行，未跳过。总脚本中的旧流程合成回归只证明离线兼容性，本任务的真实试跑仍走普通技能和通用批量。
+
+独立数据库 `ppi_general_round3_20261008_test`，mock模型和网络/DB测试隔离；前端依赖使用指定`FRONTEND_TEST_NODE_MODULES`。agent-runtime测试依赖临时链接主目录已有node_modules，两边lockfile SHA256均为`c7ec0936bccf1c9ad6e2a5d37909b9ad86f9cbc01b003a81478d470c6340d2de`，未改主目录或依赖文件。全部测试完成后确认测试库连接数0并删除；回查pg_database不存在、连接数0，临时依赖链接已移除。
+
+交付仅为上表3个代码/测试文件、本报告与脱敏续跑JSON。结束时本分支和主目录HEAD均仍为`6f0a0e317cca928f75c245d3a21d9d02c94103b1`，主目录对应3个文件无工作区diff；索引为空，`git diff --check`通过，原有`.codex-out/`保留。未commit/push、未重启服务；**离线验收READY，110张真实验收BLOCKED，待合并部署本轮修复。**
+
+### 导出导入准备与部署后续跑
+
+8份原PDF已通过正式download API保存到 `~/.yxdp2/ppi-general/round3/transfer-preparation/references/`，每份大小及SHA256均匹配references.json。原v1需求卡也已保存；上述两个本轮版本的SKILL.md导出均HTTP 200，portable-package均仍返回HTTP 422 `missing required portable package field: section_schema`。这里只是资料/authoring准备文件，尚无最终单对象和批量闭包，不能称可部署交付包。
+
+迁移沿用前文正式API重建方案：目标上传8份资料、核identity映射，以原需求卡确认8项table清单、提交最终完整candidate、apply、真实试跑、发布，再让平台自动产生冻结目标精确版本的批量草稿。须部署#782/#783及本轮通用修复；不要复制源batch_entry或旧冻结UUID，不伪造临床portable section_schema，不连接中间机。
+
+部署后从本轮未发布文字草稿`2cecbb74…`复跑旧60第1/8/26张，确认真实调用历史不含空行伪回执、8/8均由模型提交、无host_missing。与已发布`40797e09…`内容对比后选择通过的精确版本；若改造仍走正式revise/apply并核对新intent。通过单对象试跑后发布，回读新自动批量草稿，再跑上述3对象；批量专业覆盖通过后才发布。随后新50→旧60，分别统计技术未完成、专业需人工、漏判/误判和一致数，Excel写到指定私有目录。整表90分钟、单张20分钟上限继续有效。
+
+Now：本轮通用修复、离线验收、交接部署。Later：真实复跑、最终版本选择、批量发布、110张及对比Excel/迁移闭包。Not needed：新PPI平台代码、全局模型/预算变化、旧固定流程、直接数据库修补。
