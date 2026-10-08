@@ -1,0 +1,4 @@
+
+> @yxdp2/agent-runtime@0.0.0-phase6 lint
+> tsc -p tsconfig.json --noEmit
+

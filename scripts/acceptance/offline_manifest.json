@@ -128,6 +128,9 @@
   "表格逐项合同冻结交付与封存投影": [
     "tests.unit.test_table_check_items"
   ],
+  "中间机复测范围冻结、核查政策、自包含合同与合格路由": [
+    "tests.unit.test_middle_retest_defects"
+  ],
   "病历医嘱覆盖冲突与一次具体纠正": [
     "tests.unit.test_patient_record_facts_coverage"
   ],

@@ -15,11 +15,12 @@ import hashlib, json
 from types import SimpleNamespace
 from unittest.mock import patch
 from app.services.agent_default_tool_spec_service import COMPOSABLE_QFO_EXECUTOR_SCHEMA
+from app.services.agent_controlled_excerpt_contract_service import DOCTOR_TEST_CONTRACT_VERSION
 from app.services.agent_controlled_excerpt_tool_service import composable_completion_preflight_context
 candidate = "Already prepared source result"
 with patch("app.services.agent_controlled_excerpt_tool_service.get_settings", return_value=SimpleNamespace(jwt_secret="fixed-evidence-only-not-a-runtime-secret")):
     preflight = composable_completion_preflight_context(
-        run_id="f-run", attempt_id="f-attempt", frozen_target={"composable_qfo_contract": {"chat_session_id": "f-session", "actor_user_id": "f-user"}, "current_user_message": "Read the source"},
+        run_id="f-run", attempt_id="f-attempt", frozen_target={"composable_qfo_contract": {"chat_session_id": "f-session", "actor_user_id": "f-user", "contract_version": DOCTOR_TEST_CONTRACT_VERSION}, "current_user_message": "Read the source"},
         candidate_text=candidate, candidate_text_hash=hashlib.sha256(candidate.encode()).hexdigest(), current_round=4, tool_rows=[])
 print(json.dumps({"tool": COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"], "preflight": preflight["review_context"]}))
 `], { cwd: root, env: { ...process.env, PYTHONPATH: `${root}backend`, PYTHONDONTWRITEBYTECODE: "1" }, encoding: "utf8" }));

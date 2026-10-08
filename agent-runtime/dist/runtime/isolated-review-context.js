@@ -1049,7 +1049,9 @@ export function isolateControlledReviewRequest(payload) {
         }
         if (joinedReading)
             validateJoinedReadingUnits(evidence, modelView);
-        const policyRequired = evidence.units.some((unit) => Object.hasOwn(unit, "structural_ref") && Object.hasOwn(unit, "evidence_recognition"));
+        // Recognition limitations apply to parsed paragraphs/headings as well as
+        // tables/figures. Match the Python producer's recognition_policy predicate.
+        const policyRequired = evidence.units.some((unit) => Object.hasOwn(unit, "evidence_recognition"));
         if (!Array.isArray(modelView.units) || modelView.units.some((unit) => Object.hasOwn(record(unit, "agent_review_model_view_invalid"), "recognition_policy"))) {
             throw new Error("agent_review_model_view_policy_invalid");
         }

@@ -2046,6 +2046,45 @@ def _ensure_review_case(
     return case_id, 1
 
 
+def _freeze_review_kb_scope(conn: Any, runtime_options: dict[str, Any], readable_doc_ids: list[str]) -> None:
+    """Freeze one effective review scope, after intersecting request and ACL.
+
+    An omitted selector means all currently readable documents; an explicitly
+    supplied empty selector means none. Request selectors are consumed here,
+    never persisted as a second frozen scope. `_accessible_kb_doc_ids` remains
+    the review runtime's canonical snapshot (including an intentional []).
+    """
+    context = runtime_options.get("skill_run_context")
+    context = dict(context) if isinstance(context, dict) else {}
+    scope = context.get("kb_scope", {})
+    if not isinstance(scope, dict):
+        raise ValueError("review_kb_scope_malformed")
+    def ids(key: str) -> list[str]:
+        value = scope.get(key, [])
+        if not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value):
+            raise ValueError("review_kb_scope_malformed")
+        return list(dict.fromkeys(item.strip() for item in value))
+    docs, collections = ids("doc_ids"), ids("collection_ids")
+    readable = list(dict.fromkeys(readable_doc_ids))
+    if docs:
+        requested = set(docs)
+    elif collections:
+        rows = fetch_all(conn, """SELECT DISTINCT d.doc_id FROM kb_documents d
+            JOIN files f ON f.file_id=d.source_file_id WHERE f.folder_id=ANY(%s)""", (collections,))
+        requested = {row["doc_id"] for row in rows}
+    elif "doc_ids" in scope or "collection_ids" in scope:
+        requested = set()
+    else:
+        requested = set(readable)
+    runtime_options["_accessible_kb_doc_ids"] = [doc_id for doc_id in readable if doc_id in requested]
+    context.pop("kb_scope", None)
+    if "skill_run_context" in runtime_options:
+        runtime_options["skill_run_context"] = context
+    # Review RuntimeOptions does not expose a top-level selector. Never retain
+    # a caller-supplied competing snapshot in the persisted run.
+    runtime_options.pop("kb_scope", None)
+
+
 def create_review(
     conn: Any,
     payload: CreateReviewRequest,
@@ -2080,11 +2119,11 @@ def create_review(
         _u = get_user_by_id(conn, user_id)
         if _u:
             _user_role = _u.get("role", "admin")
-    runtime_options["_accessible_kb_doc_ids"] = resolve_readable_doc_ids(
+    _freeze_review_kb_scope(conn, runtime_options, resolve_readable_doc_ids(
         conn,
         user_id=user_id,
         is_admin=(_user_role == "admin"),
-    )
+    ))
 
     # Freeze PDF parse strategy (consistent with queued review creation path)
     from app.services.system_settings_service import get_kb_default_pdf_parse_strategy as _get_ps
@@ -2235,11 +2274,11 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
         _u = get_user_by_id(conn, user_id)
         if _u:
             _user_role = _u.get("role", "admin")
-    runtime_options["_accessible_kb_doc_ids"] = resolve_readable_doc_ids(
+    _freeze_review_kb_scope(conn, runtime_options, resolve_readable_doc_ids(
         conn,
         user_id=user_id,
         is_admin=(_user_role == "admin"),
-    )
+    ))
 
     # Freeze PDF parse strategy (consistent with queued review creation path)
     from app.services.system_settings_service import get_kb_default_pdf_parse_strategy as _get_ps2
@@ -2383,11 +2422,11 @@ async def create_review_queued(
         if _u:
             _user_role = _u.get("role", "admin")
 
-    runtime_options["_accessible_kb_doc_ids"] = resolve_readable_doc_ids(
+    _freeze_review_kb_scope(conn, runtime_options, resolve_readable_doc_ids(
         conn,
         user_id=user_id,
         is_admin=(_user_role == "admin"),
-    )
+    ))
     runtime_options["_parse_strategy"] = get_kb_default_pdf_parse_strategy(conn)
 
     _assert_kb_bindings_ready(
@@ -2680,7 +2719,7 @@ async def submit_external_review(
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
     runtime_options["_user_id"] = facade_user_id
-    runtime_options["_accessible_kb_doc_ids"] = allowed_doc_ids
+    _freeze_review_kb_scope(conn, runtime_options, allowed_doc_ids)
     runtime_options["_parse_strategy"] = get_kb_default_pdf_parse_strategy(conn)
     runtime_options["version_id_for_run"] = skill_version_id
     runtime_options = _sanitize_debug_override_runtime(runtime_options)
@@ -2851,7 +2890,7 @@ async def submit_external_prescription_json_review(
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
     runtime_options["_user_id"] = facade_user_id
-    runtime_options["_accessible_kb_doc_ids"] = allowed_doc_ids
+    _freeze_review_kb_scope(conn, runtime_options, allowed_doc_ids)
     runtime_options["_parse_strategy"] = get_kb_default_pdf_parse_strategy(conn)
     runtime_options["version_id_for_run"] = skill_version_id
     runtime_options["skill_run_context"] = {

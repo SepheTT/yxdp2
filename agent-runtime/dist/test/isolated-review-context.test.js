@@ -560,62 +560,86 @@ for (const version of ["v19", "v20"])
         seal();
         assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_missing/);
     });
-test("deduplicated review binds the single global policy without losing recognition status", () => {
-    const make = () => {
-        const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v19");
-        const item = original.context.messages[2].content[0];
-        const result = JSON.parse(item.text);
-        const reviewer = result.reviewer_context;
-        const policy = "程序识别关系尚未人工核验；保留限定，不补造缺失内容。";
-        reviewer.system_prompt = `Independent review only.\n\n${policy}`;
-        reviewer.evidence.units[0].structural_ref = { table_context_binding: { display: { target_row: "完整内容" } } };
-        reviewer.evidence.units[0].evidence_recognition = { human_review: "unknown", matrix_status: "untrusted" };
-        reviewer.evidence_hash = `sha256:${canonicalSha256(reviewer.evidence)}`;
-        reviewer.review_contract.evidence_hash = reviewer.evidence_hash;
-        reviewer.evidence_model_view = structuredClone(reviewer.evidence);
-        const mapping = reviewer.evidence.units.map((unit) => ({
-            unit_ref: unit.unit_ref, authority_unit_hash: `sha256:${canonicalSha256(unit)}`,
-        }));
-        reviewer.evidence_model_view_binding = {
-            schema_version: "complete-evidence-model-view/v2",
-            authority_hash: reviewer.evidence_hash,
-            model_view_hash: `sha256:${canonicalSha256(reviewer.evidence_model_view)}`,
-            ref_mapping_hash: `sha256:${canonicalSha256(mapping)}`, ref_mapping: mapping,
-            global_policy_hash: `sha256:${canonicalSha256(policy)}`,
-            global_policy_location: "system_prompt_suffix", global_policy_utf8_bytes: Buffer.byteLength(policy, "utf8"),
+for (const sourceType of ["table_row", "paragraph", "heading"])
+    test(`deduplicated ${sourceType} review binds the single global policy without losing recognition status`, () => {
+        const make = () => {
+            const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v19");
+            const item = original.context.messages[2].content[0];
+            const result = JSON.parse(item.text);
+            const reviewer = result.reviewer_context;
+            const policy = "程序识别关系尚未人工核验；保留限定，不补造缺失内容。";
+            reviewer.system_prompt = `Independent review only.\n\n${policy}`;
+            reviewer.evidence.units[0].source_type = sourceType;
+            if (sourceType === "table_row") {
+                reviewer.evidence.units[0].structural_ref = { table_context_binding: { display: { target_row: "完整内容" } } };
+            }
+            else {
+                delete reviewer.evidence.units[0].structural_ref;
+            }
+            reviewer.evidence.units[0].evidence_recognition = { human_review: "unknown", matrix_status: "untrusted" };
+            reviewer.evidence_hash = `sha256:${canonicalSha256(reviewer.evidence)}`;
+            reviewer.review_contract.evidence_hash = reviewer.evidence_hash;
+            reviewer.evidence_model_view = structuredClone(reviewer.evidence);
+            const mapping = reviewer.evidence.units.map((unit) => ({
+                unit_ref: unit.unit_ref, authority_unit_hash: `sha256:${canonicalSha256(unit)}`,
+            }));
+            reviewer.evidence_model_view_binding = {
+                schema_version: "complete-evidence-model-view/v2",
+                authority_hash: reviewer.evidence_hash,
+                model_view_hash: `sha256:${canonicalSha256(reviewer.evidence_model_view)}`,
+                ref_mapping_hash: `sha256:${canonicalSha256(mapping)}`, ref_mapping: mapping,
+                global_policy_hash: `sha256:${canonicalSha256(policy)}`,
+                global_policy_location: "system_prompt_suffix", global_policy_utf8_bytes: Buffer.byteLength(policy, "utf8"),
+            };
+            const seal = () => {
+                reviewer.evidence_model_view_binding.model_view_hash = `sha256:${canonicalSha256(reviewer.evidence_model_view)}`;
+                reviewer.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(Object.entries(reviewer).filter(([key]) => key !== "review_context_hash")))}`;
+                item.text = JSON.stringify(result);
+            };
+            seal();
+            return { original, reviewer, policy, seal };
         };
-        const seal = () => {
-            reviewer.evidence_model_view_binding.model_view_hash = `sha256:${canonicalSha256(reviewer.evidence_model_view)}`;
-            reviewer.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(Object.entries(reviewer).filter(([key]) => key !== "review_context_hash")))}`;
-            item.text = JSON.stringify(result);
-        };
-        seal();
-        return { original, reviewer, policy, seal };
-    };
-    const fixture = make();
-    const projected = isolateControlledReviewRequest(fixture.original);
-    assert.equal(projected.context.systemPrompt.split(fixture.policy).length, 2);
-    const evidence = JSON.parse(projected.context.messages[0].content).evidence;
-    assert.deepEqual(evidence, fixture.reviewer.evidence_model_view);
-    assert.equal(evidence.units[0].evidence_recognition.human_review, "unknown");
-    for (const kind of ["missing", "duplicate", "hash", "location", "size", "unit-policy"]) {
-        const { original, reviewer, policy, seal } = make();
-        if (kind === "missing")
-            reviewer.system_prompt = "Independent review only.";
-        if (kind === "duplicate")
-            reviewer.system_prompt += `\n\n${policy}`;
-        if (kind === "hash")
-            reviewer.evidence_model_view_binding.global_policy_hash = `sha256:${"0".repeat(64)}`;
-        if (kind === "location")
-            reviewer.evidence_model_view_binding.global_policy_location = "user";
-        if (kind === "size")
-            reviewer.evidence_model_view_binding.global_policy_utf8_bytes -= 1;
-        if (kind === "unit-policy")
-            reviewer.evidence_model_view.units[0].recognition_policy = policy;
-        seal();
-        assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_policy_invalid/, kind);
-    }
-});
+        const fixture = make();
+        const projected = isolateControlledReviewRequest(fixture.original);
+        assert.equal(projected.context.systemPrompt.split(fixture.policy).length, 2);
+        const evidence = JSON.parse(projected.context.messages[0].content).evidence;
+        assert.deepEqual(evidence, fixture.reviewer.evidence_model_view);
+        assert.equal(evidence.units[0].evidence_recognition.human_review, "unknown");
+        for (const kind of ["missing", "duplicate", "hash", "location", "size", "unit-policy", "absent-binding", "no-recognition"]) {
+            const { original, reviewer, policy, seal } = make();
+            if (kind === "missing")
+                reviewer.system_prompt = "Independent review only.";
+            if (kind === "duplicate")
+                reviewer.system_prompt += `\n\n${policy}`;
+            if (kind === "hash")
+                reviewer.evidence_model_view_binding.global_policy_hash = `sha256:${"0".repeat(64)}`;
+            if (kind === "location")
+                reviewer.evidence_model_view_binding.global_policy_location = "user";
+            if (kind === "size")
+                reviewer.evidence_model_view_binding.global_policy_utf8_bytes -= 1;
+            if (kind === "unit-policy")
+                reviewer.evidence_model_view.units[0].recognition_policy = policy;
+            if (kind === "absent-binding") {
+                reviewer.evidence_model_view_binding.global_policy_hash = null;
+                reviewer.evidence_model_view_binding.global_policy_location = null;
+                reviewer.evidence_model_view_binding.global_policy_utf8_bytes = 0;
+            }
+            if (kind === "no-recognition") {
+                delete reviewer.evidence.units[0].evidence_recognition;
+                delete reviewer.evidence_model_view.units[0].evidence_recognition;
+                reviewer.evidence_hash = `sha256:${canonicalSha256(reviewer.evidence)}`;
+                reviewer.review_contract.evidence_hash = reviewer.evidence_hash;
+                const mapping = reviewer.evidence.units.map((unit) => ({
+                    unit_ref: unit.unit_ref, authority_unit_hash: `sha256:${canonicalSha256(unit)}`,
+                }));
+                reviewer.evidence_model_view_binding.authority_hash = reviewer.evidence_hash;
+                reviewer.evidence_model_view_binding.ref_mapping = mapping;
+                reviewer.evidence_model_view_binding.ref_mapping_hash = `sha256:${canonicalSha256(mapping)}`;
+            }
+            seal();
+            assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_policy_invalid/, kind);
+        }
+    });
 test("v2 reviewer rejects a unit/document or cited-usage mismatch", () => {
     for (const mutate of [
         (evidence) => {

@@ -1,0 +1,16 @@
+{
+  "backend/app/services/review_service.py": "523c0190075321f1df2496e081e982e4a87a204e748207a7a4bc2ccde9dc76b7",
+  "backend/app/services/skill_run_router_service.py": "8ee3d1185152dd0be272bffb869b7cbd3844f96444d68d2e9ac346d2134285fe",
+  "backend/app/services/case_runner_resource_service.py": "919431736fed900268c23f9ab4bebd676829357a49c70373fd67daf098b48235",
+  "backend/app/services/llm_registry_service.py": "463329cbe7e46e21034d2ad5392dcf5554c8b40adc6bbed1ddc4e00302ceed73",
+  "backend/app/services/general_authoring_session_service.py": "89b4f0251caa1375e6a20d770530810a62382b6071a843adf29df483a1b29012",
+  "backend/app/services/source_qa_contract.py": "6098d2b93d4c06222654e53c5a48b78ee16fe8be3ec3ca241b4972809f4e12e6",
+  "backend/app/services/skill_normalizer/dryrun_service.py": "3306ca6e50673ccd89b8ad4468e7f5b879dbea4ab73579a2c505fd97822b136b",
+  "backend/app/services/table_batch_authoring_readiness_service.py": "ed6b805780fb991cdbfe539cb4402154c93853c2b5e6f0c3a1ef54a5f5feb7ca",
+  "agent-runtime/src/runtime/isolated-review-context.ts": "22e8848a04d8ef6e5dd180f9baf4cccecb42494851651f7739a4d03162219380",
+  "agent-runtime/src/test/isolated-review-context.test.ts": "9c978fb81a1d223bef43df74fbe86b8bb631e2f0938d72c2e98c8002b349da02",
+  "agent-runtime/src/test/composable-boundary-contract.test.ts": "4d650c29422fc3fed7d2cdcbc36e1f947f1c69396ff1ed907a44255647aadb18",
+  "backend/tests/unit/test_middle_retest_defects.py": "0d0fab6bdc2f90fcf2dd9560cd57310523ecb8b4411dba544b9b7ff3fe498304",
+  "backend/tests/unit/test_middle_test_defects.py": "183cf895784654685580d3ec54c2b32e95dcb7dc1b466d11402075388163ac6b",
+  "scripts/acceptance/offline_manifest.json": "1121eee4d495d54cf733b080a51a1951e052fc43436286d390840c3f1f838341"
+}
