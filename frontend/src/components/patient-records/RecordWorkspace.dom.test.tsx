@@ -284,3 +284,15 @@ test("comparison and transcription both show the scan origin of a selected text 
     content1.units[0].scan_origin = prior;
   }
 });
+
+
+test("snapshot workspace never mounts PDF page hooks or reader", async () => {
+ const { render, screen, waitFor, cleanup } = await import("@testing-library/react");
+ const { RecordWorkspace } = await import("./RecordWorkspace");
+ render(<RecordWorkspace sourceKind="mda_medcase" versionId="snapshot" page={1} pageCount={0}
+  filter="all" onFilter={()=>{}} onPage={()=>{}} canRetry={false} />);
+ await waitFor(()=>assert.ok(screen.getByLabelText("院内病案阅读区")));
+ assert.equal(screen.queryByLabelText("页面列表"),null);
+ assert.equal(screen.queryByRole("group",{name:"阅读方式"}),null);
+ cleanup();
+});

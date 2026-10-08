@@ -7,10 +7,10 @@ for(const name of ["window","document","navigator","HTMLElement","Element","Node
   Object.defineProperty(globalThis,name,{value:name==="window"?dom.window:(dom.window as unknown as Record<string,unknown>)[name],configurable:true});
 }
 Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true,React});
-const calls:unknown[][]=[];const routes:string[]=[];let failed=true;let readKeys:string[]=[];
+const calls:unknown[][]=[];const routes:string[]=[];let failed=true;let readKeys:string[]=[];let emptyRow=false;
 const apiPath=require.resolve("@/lib/api");
 require.cache[apiPath]={id:apiPath,filename:apiPath,loaded:true,exports:{
-  listHisSourceRecords:async(...args:unknown[])=>{calls.push(args);return {total:1,items:[{source_record_id:"s",mc_code:"synthetic",visit_type:2,visit_date:"2026-01-01",detail_count:7,last_read_at:null}]};},
+  listHisSourceRecords:async(...args:unknown[])=>{calls.push(args);return {total:1,items:[{source_record_id:"s",mc_code:"synthetic",visit_type:2,visit_date:"2026-01-01",detail_count:emptyRow?0:7,last_read_at:emptyRow?"2026-10-08T16:19:25.366059+00:00":null}]};},
   readHisSourceRecord:async(_id:string,key:string)=>{readKeys.push(key);if(failed){failed=false;throw new Error("temporary");}return {version:{version_id:"frozen"}};},
 }} as never;
 const navPath=require.resolve("next/navigation");
@@ -37,4 +37,15 @@ test("HIS list filters minimum metadata; read retry preserves key and navigates 
   await waitFor(()=>assert.deepEqual(routes,["/patient-records/uploads/frozen"]));
   assert.equal(readKeys.length,2);assert.equal(readKeys[0],readKeys[1]);
   cleanup();
+});
+
+
+test("zero-detail source explains why it cannot be read and retains read button", async () => {
+ const { render, screen, waitFor, cleanup } = await import("@testing-library/react");
+ const { HisSourceList } = await import("./HisSourceList");
+ emptyRow=true;render(<HisSourceList />);
+ await waitFor(()=>assert.ok(screen.getByText(/这个病案没有明细内容/)));
+ assert.ok(screen.getByText("10月9日 00:19"));
+ assert.equal(screen.getByRole("button",{name:"读入"}).hasAttribute("disabled"),false);
+ cleanup();emptyRow=false;
 });

@@ -19,6 +19,15 @@ LEASE_SECONDS=parsing.LEASE_SECONDS
 
 
 def manifest(conn,run):
+    source=fetch_one(conn,"SELECT v.*,f.stored_path,f.storage_backend,f.storage_key FROM encounter_versions v JOIN files f ON f.file_id=v.file_id WHERE v.parse_run_id=%s AND v.source_kind='mda_medcase'",(run,))
+    if source:
+        from app.services.patient_record_snapshots import load_snapshot
+        try:
+            snap=load_snapshot(conn,source)
+            return True,snap['input_hash'],snap['manifest']['units']
+        except ValueError as exc:
+            if str(exc)=='SNAPSHOT_NOT_READY': return False,None,[]
+            raise
     rows=parsing.page_rows(conn,run)
     ready=bool(rows) and all(r['status'] in parsing.TERMINAL for r in rows)
     payload=[{k:r[k] for k in ('page_no','status','artifact_sha256')} for r in rows]
@@ -27,7 +36,19 @@ def manifest(conn,run):
 
 
 def schedule(conn,version):
-    if version.get('source_kind') == 'mda_medcase': return None
+    if version.get('source_kind') == 'mda_medcase':
+        from app.services.patient_record_snapshots import load_snapshot, publish_directory
+        try: snapshot=load_snapshot(conn,version)
+        except ValueError as exc:
+            if str(exc)=='SNAPSHOT_NOT_READY': return None
+            raise
+        existing=current_row(conn,version["version_id"],version["parse_run_id"])
+        if existing and existing["status"]=="complete": return existing["structure_id"]
+        publish_directory(conn,version,snapshot)
+        if version['encounter_id']:
+            from app.services.patient_record_versions import refresh_local
+            refresh_local(conn,version['encounter_id'])
+        return current_row(conn,version['version_id'],version['parse_run_id'])['structure_id']
     try:
         run=parsing.bound_run(conn,version)
     except ValueError:
@@ -55,6 +76,17 @@ def schedule_run(conn,run):
 
 def pending():
     with get_conn() as conn:
+        snapshots=fetch_all(conn,"""SELECT v.*,f.stored_path,f.storage_backend,f.storage_key FROM encounter_versions v
+            JOIN files f ON f.file_id=v.file_id JOIN document_parse_runs r ON r.parse_run_id=v.parse_run_id
+            WHERE v.source_kind='mda_medcase' AND v.status='active' AND r.parse_status='success'
+            AND NOT EXISTS (SELECT 1 FROM patient_record_structures s WHERE s.version_id=v.version_id) LIMIT 10""")
+        for v in snapshots:
+            fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(v['parse_run_id'],))
+            try: schedule(conn,v)
+            except (OSError,ValueError,KeyError):
+                # Corrupt frozen materials stay unreadable; never enqueue a model.
+                import logging
+                logging.getLogger(__name__).warning('SNAPSHOT_DIRECTORY_INPUT_CORRUPT')
         # Catch previously completed M2 uploads after deployment. No model work here.
         versions=fetch_all(conn,"""SELECT v.* FROM encounter_versions v JOIN document_parse_runs r ON r.parse_run_id=v.parse_run_id
             WHERE v.source_kind='pdf' AND r.parse_status IN ('success','partial','failed') AND NOT EXISTS
@@ -82,6 +114,9 @@ def claim(sid):
 
 
 def load_input(conn,version):
+    if version.get('source_kind')=='mda_medcase':
+        from app.services.patient_record_snapshots import load_snapshot
+        return load_snapshot(conn,version)
     run=parsing.bound_run(conn,version)
     ready,digest,rows=manifest(conn,run['parse_run_id'])
     if not ready: raise ValueError('STRUCTURE_INPUT_NOT_READY')
@@ -170,6 +205,9 @@ def process_step(sid):
         with get_conn() as conn:
             v=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s',(job['version_id'],))
             parsing.bound_run(conn,v,job['parse_run_id'])
+            if v.get('source_kind')=='mda_medcase':
+                # Defensive guard: snapshot directories never use advance/call_model.
+                raise ValueError('SNAPSHOT_STRUCTURE_JOB_UNSUPPORTED')
             ready,digest,_=manifest(conn,job['parse_run_id'])
             if not ready or digest!=job['input_hash']:
                 schedule(conn,v)
@@ -231,6 +269,11 @@ def progress(conn,run):
 
 
 def directory(conn,version,run):
+    if version.get('source_kind')=='mda_medcase':
+        from app.services.patient_record_snapshots import snapshot_directory
+        if run['parse_status']!='success':
+            return {'items':[],'total':0,'coverage':None,'document_structure':{'status':'waiting'}}
+        return snapshot_directory(conn,version)
     row=current_row(conn,version['version_id'],run['parse_run_id'])
     if not row or row['status']!='complete':
         return {'items':[],'total':0,'coverage':None,'document_structure':progress(conn,run['parse_run_id'])}
@@ -240,6 +283,14 @@ def directory(conn,version,run):
 
 
 def document_content(conn,version,run,document_id):
+    if version.get('source_kind')=='mda_medcase':
+        from app.services.patient_record_snapshots import load_snapshot,snapshot_directory
+        from app.services.patient_record_reading import snapshot_reading_view
+        snap=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snap)
+        node=next((n for n in directory['items'] if n['document_id']==document_id),None)
+        if not node: raise LookupError('PATIENT_DOCUMENT_NOT_FOUND')
+        lookup={u['unit_id']:u for u in snap['units']}
+        return snapshot_reading_view(version,snap,[lookup[uid] for uid in node['unit_ids']],node)
     sid,sep,index=document_id.partition(':')
     row=fetch_one(conn,"""SELECT * FROM patient_record_structures WHERE structure_id=%s AND version_id=%s
         AND parse_run_id=%s AND status='complete'""",(sid,version['version_id'],run['parse_run_id']))

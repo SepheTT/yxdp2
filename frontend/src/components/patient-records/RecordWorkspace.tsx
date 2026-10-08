@@ -10,6 +10,7 @@ import {
 } from "@/lib/api";
 import { patientRecordError } from "@/lib/patient-records";
 import type { PageFilter, ReadMode } from "@/lib/patient-record-reading";
+import { RecordSnapshotReader } from "./RecordSnapshotReader";
 import { RecordReader } from "./RecordReader";
 import { RecordTranscript } from "./RecordTranscript";
 import { RecordDirectory } from "./RecordDirectory";
@@ -87,7 +88,7 @@ function PageList({ pages, allPages, total, filter, page, offset, onPage, onMore
   );
 }
 
-export function RecordWorkspace({ versionId, page, pageCount, filter, onFilter, onPage, canRetry, refreshKey = 0,
+function PdfRecordWorkspace({ versionId, page, pageCount, filter, onFilter, onPage, canRetry, refreshKey = 0,
   originalRequest = 0, initialUnitId, onLocateUnit, onRetry }: {
   versionId: string; page: number; pageCount: number; filter: PageFilter;
   onFilter: (filter: PageFilter) => void; onPage: (page: number) => void;
@@ -200,9 +201,11 @@ export function RecordWorkspace({ versionId, page, pageCount, filter, onFilter, 
     }
   }
   function locateDocument(document: PatientRecordDocument) {
+    if (document.source_kind === "mda_medcase") return;
     locate(document.start_page, document.start_unit_id, true);
   }
   function locateHit(hit: PatientRecordSearchHit) {
+    if (hit.source_kind === "mda_medcase") return;
     locate(hit.page_no, hit.unit_id);
   }
   function locateFact(source: PatientRecordFactSource) {
@@ -312,4 +315,14 @@ export function RecordWorkspace({ versionId, page, pageCount, filter, onFilter, 
       }} /> : null}
     </section>
   );
+}
+
+
+export function RecordWorkspace(props: React.ComponentProps<typeof PdfRecordWorkspace> & {
+  sourceKind?: "pdf" | "mda_medcase"; detailId?: string | null; highlightStart?: number; highlightEnd?: number;
+  onSnapshotLocation?: (detailId: string, unitId?: string, start?: number, end?: number) => void;
+}) {
+  return props.sourceKind === "mda_medcase" ? <RecordSnapshotReader versionId={props.versionId}
+    detailId={props.detailId} unitId={props.initialUnitId} highlightStart={props.highlightStart} highlightEnd={props.highlightEnd}
+    refreshKey={props.refreshKey} onLocation={props.onSnapshotLocation} /> : <PdfRecordWorkspace {...props} />;
 }

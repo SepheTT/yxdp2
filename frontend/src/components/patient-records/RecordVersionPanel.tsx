@@ -4,7 +4,7 @@ import React from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { PatientRecordVersion } from "@/lib/api";
-import { versionStatusLabel } from "@/lib/patient-records";
+import { versionStatusLabel, patientRecordReadTime } from "@/lib/patient-records";
 
 function uploadTime(value: string): string {
   const date = new Date(value);
@@ -47,7 +47,7 @@ export function RecordVersionPanel({ open, onOpenChange, versions, currentId, de
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <strong>第 {item.upload_sequence} 版</strong>
                 <time dateTime={item.created_at} className="text-xs text-muted-foreground">
-                  {item.source_kind === "mda_medcase" ? `读取时间：${uploadTime(item.read_at ?? item.created_at)}` : `${uploadTime(item.created_at)} 上传`}
+                  {item.source_kind === "mda_medcase" ? `读取时间：${patientRecordReadTime(item.read_at ?? item.created_at)}` : `${uploadTime(item.created_at)} 上传`}
                 </time>
               </div>
               {origin ? <p className="text-xs text-muted-foreground">{origin}</p> : null}

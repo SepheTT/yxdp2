@@ -49,6 +49,8 @@ def bind(conn, session_id, user, request):
         raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
     if version['status'] != 'active':
         raise HTTPException(409,'PATIENT_RECORD_VERSION_VOIDED')
+    if version.get('source_kind')=='mda_medcase':
+        raise HTTPException(409,'PATIENT_RECORD_NOT_READABLE')
     # Bind a readable transcription, not necessarily a published classification.
     try: run=processing.bound_run(conn,version)
     except ValueError as exc: raise HTTPException(409,str(exc)) from exc

@@ -179,5 +179,9 @@
     "tests.unit.test_patient_record_sourceqa_isolation",
     "tests.unit.test_patient_record_sourceqa_auto_index",
     "tests.unit.test_document_rag_reset_service"
+  ],
+  "院内快照查阅与扫描": [
+    "tests.unit.test_his_snapshot_reading",
+    "tests.unit.test_his_snapshot_reading_pg"
   ]
 }

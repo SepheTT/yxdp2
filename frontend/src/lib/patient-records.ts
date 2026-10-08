@@ -160,9 +160,11 @@ export function voidVersionDescription(versionNo: number, activeVersionCount: nu
 export function versionStatusLabel(version: PatientRecordVersion): string {
   if (version.status === "voided") return "已作废";
   if (version.source_kind === "mda_medcase") {
+    if (version.processing?.recognition?.total_details === 0) return EMPTY_HIS_MESSAGE;
     if (!version.encounter_id) return "待确认身份";
     const status = version.processing?.recognition?.status ?? version.processing_status;
-    return status === "success" ? "转录已完成，查阅待开放" : status === "failed" ? "转录失败" : "等待转录";
+    if (version.is_readable) return "可查阅 · 问答与技能尚未开放";
+    return status === "success" ? "转录已完成，目录整理中" : status === "failed" ? "转录失败" : "等待转录";
   }
   const recognition = version.processing?.recognition?.status ?? version.processing_status;
   if (recognition === "failed" || recognition === "missing") return "识别未完成";
@@ -328,4 +330,16 @@ export function patientRecordError(error: unknown): string {
     return "请选择有效的 PDF 文件";
   if (status === 422) return "填写的信息无法保存，请核对号码和修改依据后重试";
   return "操作没有完成，请稍后重试";
+}
+
+
+export const EMPTY_HIS_MESSAGE = "这个病案没有明细内容，暂不能查阅；院内数据补齐后可再次读入";
+export function patientRecordReadTime(value: string | null | undefined): string {
+  if (!value) return "未提供";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "未提供";
+  const parts = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric",
+    day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date);
+  const get = (key: string) => parts.find(p => p.type === key)?.value ?? "";
+  return `${get("month")}月${get("day")}日 ${get("hour")}:${get("minute")}`;
 }

@@ -1,6 +1,6 @@
 """Read colleague-owned rows; freeze private versions and fenced transcription jobs.
 
-No PDF/OCR, model, KB, structure, fact or index work is scheduled in batch 1.
+Deterministic transcription and directory only; no PDF/OCR, model, fact or index work.
 """
 from __future__ import annotations
 import asyncio
@@ -244,9 +244,18 @@ def segments(text, limit=4000):
         start=end
 
 
+DIRECTORY_RULESET = "mda-directory/v1"
+SOURCE_TYPES = {"ADMISSION_RECORD":"入院记录", "CASE_COVER":"病案首页",
+                "COURSE_RECORD":"日常病程记录", "LONGTERM_ORDER":"医嘱单（长期）",
+                "TEMPORARY_ORDER":"医嘱单（临时）"}
+CATEGORY_SOURCES = {"ADMISSION_RECORD", "LONGTERM_ORDER", "TEMPORARY_ORDER"}
+
+
 def build_units(payload, version):
     units=[]
-    for detail in payload.data:
+    codes = list(dict.fromkeys(d["data_source"] for d in payload.data))
+    ordered = sorted(payload.data, key=lambda d: (codes.index(d["data_source"]), d["source_order"]))
+    for detail in ordered:
         safe_id=base64.urlsafe_b64encode(detail['id'].encode()).decode().rstrip('=')
         for index,(start,end,text) in enumerate(segments(detail['data_content'])):
             uid=f'detail:{safe_id}:{index}'
@@ -325,11 +334,16 @@ def process_snapshot(conn, job, version, payload):
     paths={'normalized':{'path':str(normalized),'sha256':normalized_hash},'manifest':{'path':str(manifest_path),'sha256':manifest_hash}}
     execute(conn,"""UPDATE document_parse_runs SET parse_status='success',artifact_paths_json=%s,updated_at=%s
         WHERE parse_run_id=%s""", (encode(paths),utc_now_iso(),version['parse_run_id']))
+    publish_directory(conn, {**version, **live}, load_snapshot(conn, {**version, **live}))
+    if live['encounter_id']:
+        from app.services.patient_record_versions import refresh_local
+        refresh_local(conn, live['encounter_id'])
     published=fetch_one(conn,"""UPDATE patient_record_snapshot_imports SET status='succeeded',completed_at=%s,lease_token=NULL,error_code=NULL
         WHERE operation_id=%s AND lease_token=%s AND status='running' AND lease_until>%s RETURNING operation_id""",
         (utc_now_iso(),job['operation_id'],job['lease_token'],time.time()))
     if not published:
         raise ValueError('SNAPSHOT_LEASE_EXPIRED')
+
     return True
 
 
@@ -397,6 +411,9 @@ def progress(conn,run):
     else:
         info=fetch_one(conn,'SELECT f.* ,v.* FROM encounter_versions v JOIN files f ON f.file_id=v.file_id WHERE v.parse_run_id=%s',(run['parse_run_id'],))
         count=len(read_original(info).data)
+    info=fetch_one(conn,'SELECT v.*,f.stored_path,f.storage_backend,f.storage_key FROM encounter_versions v JOIN files f ON f.file_id=v.file_id WHERE v.parse_run_id=%s',(run['parse_run_id'],))
+    directory=snapshot_directory(conn,info)['document_structure'] if complete else {'status':'waiting'}
+    readable=snapshot_readiness(conn,info) if complete else False
     return {'source_kind':'mda_medcase','parse_run_id':run['parse_run_id'],'total_details':count,
             'processed_details':count if complete else 0,'unit_count':manifest['unit_count'] if complete else 0,
             'total_pages':0,'processed_pages':0,'success_pages':0,'failed_pages':0,'pending_pages':0,
@@ -404,5 +421,153 @@ def progress(conn,run):
             'operation_id':op['operation_id'],'operation_status':op['status'],'error_code':op['error_code'],
             'read_at':version['source_metadata_json']['source']['source_read_completed_at'],
             'recognition_status':'complete' if complete or run['parse_status']=='failed' else 'running',
-            'stage':'transcribed' if complete else 'failed' if run['parse_status']=='failed' else 'received',
-            'updated_at':run['updated_at'],'is_readable':False}
+            'document_structure':directory,'empty_source':count==0,
+            'stage':'empty' if count==0 else 'readable' if readable else 'transcribed' if complete else 'failed' if run['parse_status']=='failed' else 'received',
+            'updated_at':run['updated_at'],'is_readable':readable}
+
+
+def build_directory(payload, version, units, structure_id):
+    """Category groups are navigation, never a claim of a signed document instance.
+
+    Legacy batch-1 units retain their frozen order: separated runs of a category
+    stay separate. New transcriptions group sources before assigning order_index.
+    """
+    from app.services.patient_record_structure import validate_coverage
+    by_detail = {d['id']:d for d in payload.data}
+    ordered_ids = list(dict.fromkeys(u['source']['locator']['detail_id'] for u in units))
+    ordered_ids += [d['id'] for d in payload.data if d['id'] not in ordered_ids]
+    nodes=[]
+    for did in ordered_ids:
+        detail=by_detail[did]; code=detail['data_source']
+        selected=[u for u in units if u['source']['locator']['detail_id']==did]
+        ids=[u['unit_id'] for u in selected]
+        if nodes and code in CATEGORY_SOURCES and nodes[-1]['source_code']==code:
+            node=nodes[-1]; node['unit_ids']+=ids; node['detail_ids'].append(did)
+            node['end_unit_id']=node['unit_ids'][-1] if node['unit_ids'] else None
+        else:
+            node={'document_id':structure_id+':'+str(len(nodes)), 'source_kind':'mda_medcase',
+                  'document_type':SOURCE_TYPES.get(code,'未识别'), 'source_code':code,
+                  'group_kind':'category' if code in CATEGORY_SOURCES else 'detail',
+                  'date_raw':None if code in CATEGORY_SOURCES else detail['visit_date'],
+                  'order_index':len(nodes), 'detail_ids':[did], 'unit_ids':ids,
+                  'start_unit_id':ids[0] if ids else None,'end_unit_id':ids[-1] if ids else None,
+                  'start_page':None,'end_page':None,'boundary_status':'确定','boundary_source':'source_rows',
+                  'type_status':'确定' if code in SOURCE_TYPES else '待核对'}
+            nodes.append(node)
+    coverage=validate_coverage(units,{},nodes,source_kind='mda_medcase')
+    actual=[did for n in nodes for did in n['detail_ids']]
+    if len(actual)!=len(by_detail) or set(actual)!=set(by_detail):
+        raise ValueError('SNAPSHOT_DIRECTORY_COVERAGE_INVALID')
+    coverage.update(detail_count=len(actual),empty_count=sum(not d['data_content'] for d in payload.data))
+    return {'items':nodes,'coverage':coverage,'failed_pages':[], 'roles':{}}
+
+
+def load_snapshot(conn, version):
+    """Recompute against original bytes and compare every stored unit and artifact.
+
+    No count-only or DB-status-only readiness; a missing unit rejects the read.
+    Batch-1 manifests are verified in their own frozen reading order.
+    """
+    from app.services.patient_record_processing import bound_run
+    run=bound_run(conn,version)
+    if not version.get('stored_path') and not version.get('storage_key'):
+        asset=fetch_one(conn,'SELECT stored_path,storage_backend,storage_key FROM files WHERE file_id=%s',(version['file_id'],))
+        if not asset: raise ValueError('SNAPSHOT_ORIGINAL_CORRUPT')
+        version={**version,**asset}
+    if run['parse_status']!='success': raise ValueError('SNAPSHOT_NOT_READY')
+    payload=read_original(version)
+    paths=json.loads(run['artifact_paths_json'] or '{}')
+    artifacts={}
+    for name in ('normalized','manifest'):
+        item=paths[name]; path=Path(item['path'])
+        if file_hash(path)!=item['sha256']: raise ValueError('SNAPSHOT_ARTIFACT_CORRUPT')
+        artifacts[name]=json.loads(path.read_text())
+    if artifacts['normalized']!=payload.model_dump(): raise ValueError('SNAPSHOT_NORMALIZED_CORRUPT')
+    rows=fetch_all(conn,'SELECT * FROM document_content_units WHERE parse_run_id=%s ORDER BY order_index,unit_id',(run['parse_run_id'],))
+    expected={u['unit_id']:u for u in build_units(payload,version)}
+    units=[]
+    for index,row in enumerate(rows):
+        item={k:row[k] for k in ('unit_id','order_index','unit_type','full_text','page_no')}
+        item.update({k:json.loads(row[k+'_json']) if row[k+'_json'] is not None else None
+                     for k in ('source','content','coordinates','table_ref')})
+        original=expected.pop(item['unit_id'],None)
+        if original is None or item['order_index']!=index: raise ValueError('SNAPSHOT_UNIT_CORRUPT')
+        original['order_index']=index
+        original['source']['locator']=SourceLocator.model_validate({**original['source']['locator'],
+                                            'manifest_sha256':paths['manifest']['sha256']}).model_dump()
+        if item!=original: raise ValueError('SNAPSHOT_UNIT_CORRUPT')
+        units.append(item)
+    if expected: raise ValueError('SNAPSHOT_UNIT_MISSING')
+    rebuilt=build_manifest(payload,version,[{**u,'source':{'method':'snapshot_text','locator':{
+        k:v for k,v in u['source']['locator'].items() if k not in ('manifest_sha256','record_document_id','json_pointer')}}} for u in units])
+    if rebuilt!=artifacts['manifest']: raise ValueError('SNAPSHOT_MANIFEST_CORRUPT')
+    input_hash=digest({'snapshot':version['file_sha256'],'manifest':paths['manifest']['sha256'],
+                       'ruleset':DIRECTORY_RULESET,'mapping':MAPPING_VERSION,'segments':SEGMENT_VERSION})
+    return {'version_id':version['version_id'],'parse_run_id':run['parse_run_id'],
+            'input_hash':input_hash,'units':units,'manifest':artifacts['manifest'],'payload':payload}
+
+
+def publish_directory(conn, version, snapshot):
+    """Same transaction as transcription; artifacts immutable and lease-specific."""
+    sid=uuid.uuid4().hex
+    result=build_directory(snapshot['payload'],version,snapshot['units'],sid)
+    artifact={k:v for k,v in snapshot.items() if k!='payload'}
+    artifact['directory']=result
+    root=get_settings().storage_root/'patient_record_snapshots'/version['version_id']/'directories'/sid
+    path=root/'directory.json'; sha=atomic_json(path,artifact)
+    now=utc_now_iso()
+    execute(conn,"""INSERT INTO patient_record_structures(structure_id,version_id,parse_run_id,input_hash,status,
+        state_json,result_json,artifact_path,artifact_sha256,created_at,updated_at)
+        VALUES(%s,%s,%s,%s,'complete',%s,%s,%s,%s,%s,%s)
+        ON CONFLICT(version_id,parse_run_id,input_hash) DO NOTHING""",
+        (sid,version['version_id'],version['parse_run_id'],snapshot['input_hash'],
+         encode({'ruleset':DIRECTORY_RULESET,'complete':True}),encode(result),str(path),sha,now,now))
+
+
+def snapshot_directory(conn, version, snapshot=None):
+    from app.services.patient_record_structure_storage import read_artifact
+    snapshot=snapshot or load_snapshot(conn,version)
+    row=fetch_one(conn,"""SELECT * FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s
+        AND input_hash=%s AND status='complete'""",(version['version_id'],version['parse_run_id'],snapshot['input_hash']))
+    if not row: return {'items':[],'total':0,'coverage':None,'document_structure':{'status':'waiting'}}
+    artifact=read_artifact(row)
+    expected={k:v for k,v in snapshot.items() if k!='payload'}
+    result=build_directory(snapshot['payload'],version,snapshot['units'],row['structure_id'])
+    expected['directory']=result
+    if artifact!=expected or json.loads(row['result_json'])!=result or json.loads(row['state_json']).get('ruleset')!=DIRECTORY_RULESET:
+        raise ValueError('SNAPSHOT_DIRECTORY_CORRUPT')
+    return {**result,'total':len(result['items']),'document_structure':{'status':'complete',
+            'label':'整理文书目录','completed_windows':1,'total_windows':1}}
+
+
+def snapshot_readiness(conn, version):
+    if version.get('source_kind')!='mda_medcase': return False
+    try:
+        snap=load_snapshot(conn,version)
+        return bool(snap['units']) and snapshot_directory(conn,version,snap)['document_structure']['status']=='complete'
+    except (OSError,ValueError,KeyError,TypeError):
+        return False
+
+
+def unit_content(conn, version, unit_id):
+    snapshot=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snapshot)
+    unit=next((u for u in snapshot['units'] if u['unit_id']==unit_id),None)
+    if not unit: raise LookupError('SNAPSHOT_UNIT_NOT_FOUND')
+    node=next((n for n in directory['items'] if unit_id in n['unit_ids']),None)
+    if not node: raise ValueError('SNAPSHOT_DIRECTORY_NOT_READY')
+    from app.services.patient_record_reading import snapshot_reading_view
+    return snapshot_reading_view(version, snapshot, [unit], node)
+
+
+def detail_original(conn, version, detail_id):
+    snapshot=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snapshot)
+    detail=next((d for d in snapshot['payload'].data if d['id']==detail_id),None)
+    if not detail: raise LookupError('SNAPSHOT_DETAIL_NOT_FOUND')
+    node=next((n for n in directory['items'] if detail_id in n['detail_ids']),None)
+    if not node: raise ValueError('SNAPSHOT_DIRECTORY_NOT_READY')
+    from app.services.patient_record_reading import snapshot_reading_view
+    units=[u for u in snapshot['units'] if u['source']['locator']['detail_id']==detail_id]
+    return {**snapshot_reading_view(version,snapshot,units,node), 'detail_id':detail_id,
+            'data_content':detail['data_content'], 'data_json':detail['data_json'],
+            'decode_status':detail['decode_status'], 'raw':snapshot['payload'].raw['data'][detail['source_order']],
+            'status':'transcribed' if units else 'empty'}

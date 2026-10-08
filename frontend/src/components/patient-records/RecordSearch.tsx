@@ -5,10 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogPortal } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { searchPatientRecord, type PatientRecordSearchHit, type PatientRecordSearchResult } from "@/lib/api";
+import { locationLabel } from "@/lib/patient-record-location";
 import { patientRecordError } from "@/lib/patient-records";
 
-export function RecordSearch({ versionId, onLocate }: {
-  versionId: string; onLocate: (hit: PatientRecordSearchHit) => void;
+export function RecordSearch({ versionId, onLocate, sourceKind = "pdf" }: {
+  versionId: string; sourceKind?: "pdf" | "mda_medcase"; onLocate: (hit: PatientRecordSearchHit) => void;
 }) {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
@@ -27,6 +28,8 @@ export function RecordSearch({ versionId, onLocate }: {
     update(); window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
   }, []);
+
+  useEffect(() => { serial.current++; setResult(null); setSubmitted(""); setOpen(false); }, [versionId]);
 
   function show() {
     opener.current = document.activeElement as HTMLElement;
@@ -78,8 +81,8 @@ export function RecordSearch({ versionId, onLocate }: {
     if (!group || group.key !== key) {
       const document = hit.document;
       group = { key, label: document
-        ? `${document.document_type} · 第 ${document.start_page}${document.end_page === document.start_page ? "" : `–${document.end_page}`} 页`
-        : `尚未归入文书 · 第 ${hit.page_no} 页`, hits: [] };
+        ? `${document.document_type} · ${hit.source_kind === "mda_medcase" ? locationLabel(hit) : `第 ${document.start_page}${document.end_page === document.start_page ? "" : `–${document.end_page}`} 页`}`
+        : `尚未归入文书 · ${locationLabel(hit)}`, hits: [] };
       groups.push(group);
     }
     group.hits.push(hit);
@@ -110,13 +113,13 @@ export function RecordSearch({ versionId, onLocate }: {
             placeholder="输入原文中的字" />
           <Button size="sm" type="submit" disabled={!query.trim()}>查找</Button>
         </form>
-        <label className="mb-3 flex items-center gap-2 text-sm">
+        {sourceKind === "pdf" ? <label className="mb-3 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={includeOther} onChange={(event) => {
             setIncludeOther(event.target.checked);
             if (submitted) void load(submitted, 1, event.target.checked);
           }} />
           包含页面上的其他文字（如水印）
-        </label>
+        </label> : null}
         {loading ? <p role="status">正在查找…</p> : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         {!loading && !error && result ? (
@@ -125,8 +128,11 @@ export function RecordSearch({ versionId, onLocate }: {
             {missing > 0 ? <p className="mb-2 text-sm text-amber-700 dark:text-amber-300">
               另有 {missing} 页尚未识别，结果可能不完整。未识别页面中的内容可能无法搜到。
             </p> : null}
-            {!completeness?.directory_complete ? <p className="mb-2 text-sm">正在整理文书目录，部分结果暂按页面显示。</p> : null}
-            {result.total === 0 ? <p>没有找到匹配文字</p> : null}
+            {sourceKind === "pdf" && !completeness?.directory_complete ? <p className="mb-2 text-sm">正在整理文书目录，部分结果暂按页面显示。</p> : null}
+            {sourceKind === "mda_medcase" && completeness?.status === "not_ready" ? <p>转录或目录尚未完成，暂不能搜索。</p> : null}
+            {sourceKind === "mda_medcase" && completeness?.status === "partial" ? <p>目录或部分明细尚未就绪，结果不完整。</p> : null}
+            {sourceKind === "mda_medcase" && completeness?.empty_details ? <p>{completeness.empty_details} 条明细原文为空。</p> : null}
+            {result.total === 0 ? <p>{completeness?.empty_source ? "这个病案没有明细内容，暂不能查阅；院内数据补齐后可再次读入" : completeness?.status === "not_ready" || completeness?.status === "partial" ? "尚不能确认是否有匹配文字" : "没有找到匹配文字"}</p> : null}
             <ol className="space-y-4">
               {groups.map((group) => <li key={group.key}>
                 <h3 className="mb-1 text-sm font-medium">{group.label}</h3>
@@ -134,9 +140,9 @@ export function RecordSearch({ versionId, onLocate }: {
                   <button type="button" onClick={() => onLocate(hit)}
                     className="w-full rounded border border-border p-2 text-left text-sm hover:bg-muted
                       focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-                    <span className="block text-xs text-muted-foreground">第 {hit.page_no} 页
+                    <span className="block text-xs text-muted-foreground">{locationLabel(hit)}
                       {hit.quality_grade && hit.quality_grade !== "较可靠" ? ` · ${hit.quality_grade}` : ""}
-                      {!hit.can_highlight ? " · 只能定位到页" : ""}
+                      {hit.source_kind !== "mda_medcase" && !hit.can_highlight ? " · 只能定位到页" : ""}
                     </span>
                     {hit.scan_origin ? <span className="block text-amber-700 dark:text-amber-300">扫描识别，关键内容请看原件</span> : null}
                     {hit.page_handwriting_signal ? <span className="block text-amber-700 dark:text-amber-300">本页疑似手写，关键内容请看原件</span> : null}

@@ -6,10 +6,11 @@ import {
   getPatientRecordProgress, listPatientRecordPages, retryPatientRecordPages, resumePatientRecordFacts, retryPatientRecordSnapshot,
   type PatientRecordPage, type PatientRecordProgress as Progress,
 } from "@/lib/api";
-import { patientRecordError } from "@/lib/patient-records";
+import { patientRecordError, patientRecordReadTime, EMPTY_HIS_MESSAGE } from "@/lib/patient-records";
 import type { PageFilter } from "@/lib/patient-record-reading";
 
 export function progressText(progress: Progress): string {
+  if (progress.source_kind === "mda_medcase" && progress.total_details === 0) return EMPTY_HIS_MESSAGE;
   if (progress.source_kind === "mda_medcase") return `院内病案转录 ${progress.processed_details ?? 0}/${progress.total_details ?? 0} 条明细 · ${progress.operation_status === "failed" ? "转录失败" : progress.recognition_status === "complete" ? "已完成" : "等待处理"}`;
   const lead = progress.recognition_status === "complete" ? "逐页识别已结束" : "正在识别";
   return `${lead} ${progress.processed_pages}/${progress.total_pages} 页：` +
@@ -49,7 +50,7 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
   }, [versionId, refresh, refreshKey]);
 
   useEffect(() => {
-    if (!progress || (progress.source_kind === "mda_medcase" && progress.recognition_status === "complete") || (progress.recognition_status === "complete" &&
+    if (!progress || (progress.source_kind === "mda_medcase" && (progress.total_details === 0 || (progress.recognition_status === "complete" && ["complete", "failed"].includes(progress.document_structure?.status ?? "complete")))) || (progress.recognition_status === "complete" &&
         ["complete", "failed"].includes(progress.document_structure?.status ?? "complete") &&
         (progress.document_structure?.status === "failed" || !progress.facts ||
           ["published", "failed"].includes(progress.facts.status)) &&
@@ -126,8 +127,9 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
 
   if (progress?.source_kind === "mda_medcase") return <section aria-label="处理进度" className="rounded-lg border p-3 text-sm space-y-2">
     <strong role="status">{progressText(progress)}</strong>
-    <p>读取时间：{progress.read_at}</p>
-    <p>原件和版本已冻结。原文查阅、问答与技能尚未开放。</p>
+    <p>读取时间：{patientRecordReadTime(progress.read_at)}</p>
+    {progress.total_details !== 0 ? <p>{progress.document_structure?.status === "complete" ? "文书目录已完成，可查阅原文。" : "正在整理文书目录，完成后可查阅原文。"}</p> : null}
+    <p>原件和版本已冻结。问答与技能尚未开放。</p>
     {progress.operation_status === "failed" && canRetry && progress.operation_id ? <Button onClick={() => {
       void retryPatientRecordSnapshot(progress.operation_id!).then(() => { setRefresh(v => v + 1); onRetry?.(); })
         .catch(reason => setError(patientRecordError(reason)));

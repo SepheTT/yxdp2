@@ -72,11 +72,12 @@ test("merged versions retain their original numbering and show their origin", as
 test("snapshot version labels read time and remains unavailable for analysis",async()=>{
   const {render,screen,waitFor,cleanup}=await import("@testing-library/react");
   const {RecordVersionPanel}=await import("./RecordVersionPanel");
-  const snapshot={...base,source_kind:"mda_medcase" as const,status:"active" as const,read_at:"2026-10-08T12:00:00Z"};
+  const snapshot={...base,source_kind:"mda_medcase" as const,status:"active" as const,is_readable:true,read_at:"2026-10-08T12:00:00Z"};
   render(<RecordVersionPanel open onOpenChange={()=>{}} versions={[snapshot]} currentId="v1" recordId="e1"
     defaultId={null} canWrite={false} switchingId={null} onView={()=>{}} onAction={()=>{}} />);
   await waitFor(()=>assert.ok(screen.getByText(/读取时间：/)));
-  assert.ok(screen.getByText("转录已完成，查阅待开放"));
+  assert.ok(screen.getByText("可查阅 · 问答与技能尚未开放"));
+  assert.ok(screen.getByText(/读取时间：10月8日 20:00/));
   assert.equal(screen.queryByText("默认查看"),null);assert.equal(screen.queryByText("分析就绪"),null);
   cleanup();
 });

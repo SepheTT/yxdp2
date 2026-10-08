@@ -1,5 +1,6 @@
 "use client";
 
+import { locationLabel } from "@/lib/patient-record-location";
 import { useState } from "react";
 import type { PatientRecordDirectory, PatientRecordDocument } from "@/lib/api";
 
@@ -35,8 +36,7 @@ export function RecordDirectory({ directory, loading, error, onLocate }: {
           <button type="button" onClick={() => onLocate(item)}
             className="w-full rounded px-2 py-2 text-left text-sm hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
             <span className="block font-medium">{item.document_type}</span>
-            <span className="text-muted-foreground">第 {item.start_page}
-              {item.end_page === item.start_page ? "" : `–${item.end_page}`} 页</span>
+            <span className="text-muted-foreground">{locationLabel(item)}</span>
             {item.boundary_status !== "确定" ? <span className="block text-amber-700 dark:text-amber-300">边界待核对</span> : null}
             {item.type_status === "待核对" ? <span className="block text-amber-700 dark:text-amber-300">类型待核对</span> : null}
           </button>

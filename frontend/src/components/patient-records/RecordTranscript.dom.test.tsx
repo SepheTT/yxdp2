@@ -160,3 +160,13 @@ test("inline image markers are styled annotations and preserve table presentatio
   assert.ok(view.container.querySelector('[data-system-annotation="inline-image"]'));
   cleanup();
 });
+
+
+test("snapshot raw text preserves whitespace and renders literal markup", async () => {
+ const { render, screen, cleanup } = await import("@testing-library/react");
+ const { SnapshotText } = await import("./RecordSnapshotReader");
+ const text="  <script>literal</script>\n😀  ";
+ render(<SnapshotText text={text} start={999} end={1000} />);
+ assert.equal(screen.getByLabelText("冻结原文").textContent,text);
+ assert.equal(document.querySelector("script"),null);assert.equal(document.querySelector("mark"),null);cleanup();
+});

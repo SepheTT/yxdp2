@@ -8,7 +8,6 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { SnapshotIdentityOriginal } from "@/components/patient-records/SnapshotIdentityOriginal";
 import { RecordWorkspace } from "@/components/patient-records/RecordWorkspace";
 import { RecordProgress } from "@/components/patient-records/RecordProgress";
 import { RecordStatusBanner } from "@/components/patient-records/RecordStatusBanner";
@@ -265,9 +264,14 @@ export default function PatientRecordDetailPage() {
               onRetry={() => setReadingRefresh((value) => value + 1)}
               refreshKey={readingRefresh}
             />
-            {version.source_kind === "mda_medcase" ? <SnapshotIdentityOriginal versionId={version.version_id} /> : <RecordWorkspace
+            <RecordWorkspace
               key={version.version_id}
               versionId={version.version_id}
+              sourceKind={version.source_kind}
+              detailId={params.get("detail")}
+              highlightStart={Number(params.get("start"))}
+              highlightEnd={Number(params.get("end"))}
+              onSnapshotLocation={(detail, unitId, start, end) => setQuery({version: version.version_id, detail, unit: unitId ?? null, start: start === undefined ? null : String(start), end: end === undefined ? null : String(end)})}
               page={page}
               initialUnitId={unit}
               pageCount={version.page_count ?? 1}
@@ -279,7 +283,7 @@ export default function PatientRecordDetailPage() {
               refreshKey={`${readingRefresh}:${progressStamp}`}
               originalRequest={originalRequest}
               onRetry={() => setReadingRefresh((value) => value + 1)}
-            />}
+            />
             <RecordRunResults key={encounter.resolved_encounter_id || encounter.encounter_id}
               encounterId={encounter.resolved_encounter_id || encounter.encounter_id} />
           </>
@@ -291,7 +295,7 @@ export default function PatientRecordDetailPage() {
           currentId={version.version_id} defaultId={encounter.default_readable_version_id}
           recordId={encounter.resolved_encounter_id || encounter.encounter_id}
           canWrite={canWrite && !redirectId} switchingId={switchingId}
-          onView={(id) => { setPanelOpen(false); setQuery({ version: id, page: "1", unit: null }); }}
+          onView={(id) => { setPanelOpen(false); setQuery({ version: id, page: "1", unit: null, detail: null, start: null, end: null }); }}
           onAction={(kind, versionId) => { actionTrigger.current = versionTrigger.current; setAction({ kind, versionId }); }}
           returnFocus={versionTrigger.current}
         />
