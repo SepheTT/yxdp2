@@ -255,7 +255,7 @@ test("HIS identity confirmation replays JSON fields without a PDF reader or fake
     render(<Page />);
     await waitFor(()=>assert.ok(screen.getByText("1217263")));
     assert.equal(screen.queryByText(/第 1 页/),null);
-    assert.ok(screen.getByText(/读取时间：2026-10-08/));
+    assert.ok(screen.getByText(/读取时间：10月8日 20:00/));
     fireEvent.click(screen.getByRole("button",{name:"查看原始字段"}));
     await waitFor(()=>assert.ok(screen.getByText(/\/info\/mc_code/)));
     assert.ok(screen.getByRole("button",{name:"下载 JSON 原件"}));

@@ -41,3 +41,13 @@ test("original renders dashed display-coordinate regions, survives zoom, clears 
   assert.equal(screen.queryByLabelText("可能未识别的区域"), null);
   cleanup();
 });
+
+
+test("snapshot text highlighter uses code points including emoji and newlines", async () => {
+ const { render, screen, cleanup } = await import("@testing-library/react");
+ const { SnapshotText } = await import("./RecordSnapshotReader");
+ render(<SnapshotText text={"甲😀\n目标"} start={1} end={3} />);
+ assert.equal(document.querySelector("mark")?.textContent,"😀\n");
+ assert.equal(screen.getByLabelText("冻结原文").textContent,"甲😀\n目标");
+ assert.equal(document.querySelectorAll("img").length,0);cleanup();
+});

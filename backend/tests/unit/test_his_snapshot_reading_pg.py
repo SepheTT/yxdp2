@@ -1,0 +1,184 @@
+"""Real isolated PG writes/reads. No clinical fixtures or model calls."""
+from tests.support import test_env  # noqa: F401
+import json
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+from tests.support.his_snapshot import SnapshotPGBase
+from app.core.database import fetch_one
+from app.services import patient_record_snapshots as s
+from app.services import patient_record_structure_storage as structures
+from app.services.patient_record_processing import file_hash
+
+
+class SnapshotReadingPGTests(SnapshotPGBase):
+    def read(self,source):
+        r=self.client().post('/api/v1/patient-records/his-records/read',json={'source_record_id':source},headers={'Idempotency-Key':uuid.uuid4().hex})
+        self.assertEqual(r.status_code,200,r.text);return r.json()['data']
+
+    def freeze(self,result):
+        with self.connection() as conn:
+            job=s.claim(conn,result['operation_id']);conn.commit()
+            version=fetch_one(conn,'SELECT v.*,f.stored_path,f.storage_backend,f.storage_key FROM encounter_versions v JOIN files f ON f.file_id=v.file_id WHERE v.version_id=%s',(result['version_id'],))
+            p=s.read_original(version);conn.commit()
+            with patch.object(structures,'call_model',side_effect=AssertionError('model forbidden')):
+                self.assertTrue(s.process_snapshot(conn,job,version,p));conn.commit()
+            return version
+
+    def confirm(self,v):
+        base='/api/v1/patient-records/versions/'+v
+        c=next(c for c in self.client().get(base+'/identity-candidates').json()['data']['candidates'] if c['field']=='medical_record_no')
+        r=self.client().post(base+'/identity-confirmation',json={'revision':1,'action':'new','values':[{'field':c['field'],'value':c['value'],'candidate_id':c['candidate_id']}]})
+        self.assertEqual(r.status_code,200,r.text);return r.json()['data']['encounter_id']
+
+    def test_ready_only_after_directory_complete_before_and_after_identity(self):
+        source=self.seed();r=self.read(source);eid=self.confirm(r['version_id'])
+        base='/api/v1/patient-records/versions/'+r['version_id']
+        self.assertFalse(self.client().get(base).json()['data']['is_readable'])
+        v=self.freeze(r)
+        self.assertTrue(self.client().get(base+'/progress').json()['data']['is_readable'])
+        enc=self.client().get('/api/v1/patient-records/encounters/'+eid).json()['data']
+        self.assertEqual(enc['default_readable_version_id'],v['version_id'])
+        with self.connection() as conn:
+            conn.execute('DELETE FROM patient_record_structures WHERE version_id=%s',(v['version_id'],))
+        self.assertFalse(self.client().get(base).json()['data']['is_readable'])
+        result=self.client().get(base+'/search',params={'q':'原文'}).json()['data']
+        self.assertEqual(result['completeness']['status'],'partial')
+        with self.connection() as conn:
+            structures.schedule(conn,v)
+        self.assertTrue(self.client().get(base).json()['data']['is_readable'])
+
+    def test_200_details_pagination_exact_original_unknown_empty_and_acl(self):
+        source=self.seed(empty=True)
+        with self.connection() as conn:
+            for i in range(200):
+                conn.execute("INSERT INTO mda_medcase_data(id,mcid,data_source,data_type,visit_date,data_content,data_json) VALUES(%s,%s,%s,'TEXT','2026-01-01',%s,%s::jsonb)",
+                    (f'{i:04d}',source,'COURSE_RECORD' if i<2 else 'UNKNOWN' if i==4 else 'LONGTERM_ORDER',
+                     '' if i==3 else '前😀\n目标'+('长\n'*4500+'末目标' if i==100 else ''),'"bad"' if i==4 else '{}'))
+        r=self.read(source);v=self.freeze(r);base='/api/v1/patient-records/versions/'+v['version_id']
+        directory=self.client().get(base+'/documents').json()['data']
+        self.assertEqual(directory['coverage']['detail_count'],200)
+        self.assertEqual(sum(len(n['detail_ids']) for n in directory['items']),200)
+        self.assertEqual(len([n for n in directory['items'] if n['source_code']=='COURSE_RECORD']),2)
+        hits=[]
+        for page in range(1,12):
+            result=self.client().get(base+'/search',params={'q':'目标','page':page}).json()['data']
+            self.assertEqual(result['completeness']['status'],'complete');hits+=result['items']
+            if page*20>=result['total']:break
+        self.assertEqual(len(hits),200) # one empty detail, long detail has two hits
+        self.assertTrue({'0000','0100','0199'}<={h['locator']['detail_id'] for h in hits})
+        for h in hits:
+            self.assertEqual(h['locator']['version_id'],v['version_id']);self.assertIsNone(h['page_no'])
+            self.assertNotIn('source_ref',h)
+        hit=next(h for h in hits if h['locator']['detail_id']=='0100' and h['locator']['segment_index']>0)
+        detail=self.client().get(base+'/snapshot/details/0100').json()['data']
+        text=detail['data_content'];loc=hit['locator'];a=loc['detail_start']+hit['match_start'];b=loc['detail_start']+hit['match_end']
+        self.assertEqual(text[a:b],'目标');self.assertEqual(detail['raw']['data_content'],text)
+        unit=self.client().get(base+'/units/'+hit['unit_id']+'/content').json()['data']
+        self.assertEqual(unit['units'][0]['source']['locator'],loc)
+        empty=self.client().get(base+'/snapshot/details/0003').json()['data'];self.assertEqual(empty['status'],'empty')
+        unknown=self.client().get(base+'/snapshot/details/0004').json()['data'];self.assertEqual(unknown['document']['document_type'],'未识别')
+        for suffix in ('/documents','/snapshot/details/0100','/units/'+hit['unit_id']+'/content','/search?q=目标'):
+            self.assertEqual(self.client(self.other).get(base+suffix).status_code,404)
+            self.assertEqual(self.client('admin',role='admin').get(base+suffix).status_code,200)
+            self.assertEqual(self.client(profile='chat_first').get(base+suffix).status_code,403)
+        self.assertEqual(self.client().get(base+'/search',params={'q':''}).status_code,422)
+        self.assertEqual(self.client().get(base+'/snapshot/details/absent').status_code,404)
+        self.assertEqual(self.client().get(base+'/documents',params={'parse_run_id':'another'}).status_code,404)
+        self.assertEqual(self.client().get(base+'/pages/1.png').status_code,422)
+        self.assertEqual(self.client().get(base+'/pages/1/crop.png',params={'unit_id':hit['unit_id']}).status_code,422)
+
+    def test_corrupt_missing_unit_and_original_or_directory_hash_fail_closed(self):
+        r=self.read(self.seed());v=self.freeze(r);base='/api/v1/patient-records/versions/'+v['version_id']
+        with self.connection() as conn:
+            u=conn.execute('SELECT * FROM document_content_units WHERE parse_run_id=%s',(v['parse_run_id'],)).fetchone()
+            conn.execute("UPDATE document_content_units SET full_text='错错错错' WHERE parse_run_id=%s",(v['parse_run_id'],))
+        self.assertEqual(self.client().get(base+'/search',params={'q':'错'}).status_code,409)
+        self.assertEqual(self.client().get(base+'/documents').status_code,409)
+        with self.connection() as conn:conn.execute('UPDATE document_content_units SET full_text=%s WHERE parse_run_id=%s',(u['full_text'],v['parse_run_id']))
+        with self.connection() as conn:
+            row=conn.execute('SELECT * FROM patient_record_structures WHERE version_id=%s',(v['version_id'],)).fetchone()
+        path=Path(row['artifact_path']);saved=path.read_bytes();path.write_text('{}')
+        self.assertEqual(self.client().get(base+'/snapshot/details/'+s.read_original(v).data[0]['id']).status_code,409)
+        path.write_bytes(saved)
+        original=Path(v['stored_path']);saved=original.read_bytes();original.write_text('{}')
+        self.assertEqual(self.client().get(base+'/documents').status_code,409);original.write_bytes(saved)
+        with self.connection() as conn:conn.execute('DELETE FROM document_content_units WHERE parse_run_id=%s',(v['parse_run_id'],))
+        self.assertEqual(self.client().get(base+'/search',params={'q':'原文'}).status_code,409)
+        with self.connection() as conn:self.assertFalse(s.snapshot_readiness(conn,v))
+
+    def test_new_source_read_does_not_move_old_document_detail_or_voided_history(self):
+        source=self.seed();a=self.read(source);v=self.freeze(a);base='/api/v1/patient-records/versions/'+v['version_id']
+        doc=self.client().get(base+'/documents').json()['data']['items'][0]
+        did=s.read_original(v).data[0]['id']
+        with self.connection() as conn:conn.execute("UPDATE mda_medcase_data SET data_content='新版' WHERE mcid=%s",(source,))
+        b=self.read(source);self.freeze(b);self.assertNotEqual(a['version_id'],b['version_id'])
+        self.assertEqual(self.client().get(base+'/snapshot/details/'+did).json()['data']['data_content'],'原文\n😀')
+        self.assertEqual(self.client().get(base+'/documents/'+doc['document_id']).json()['data']['units'][0]['full_text'],'原文\n😀')
+        new='/api/v1/patient-records/versions/'+b['version_id']
+        self.assertEqual(self.client().get(new+'/documents/'+doc['document_id']).status_code,404)
+        self.assertEqual(self.client().post(base+'/void',json={'revision':1}).status_code,200)
+        self.assertTrue(self.client().get(base+'/snapshot/details/'+did).json()['data']['voided'])
+
+    def test_empty_source_keeps_original_not_readable_and_expired_final_lease_rolls_back(self):
+        r=self.read(self.seed(empty=True));v=self.freeze(r);base='/api/v1/patient-records/versions/'+v['version_id']
+        self.assertEqual(self.client().get(base+'/original').status_code,200)
+        self.assertEqual(self.client().get(base+'/progress').json()['data']['stage'],'empty')
+        self.assertFalse(self.client().get(base).json()['data']['is_readable'])
+        self.assertEqual(self.client().get(base+'/search',params={'q':'anything'}).json()['data']['completeness']['status'],'empty')
+        r=self.read(self.seed());real=s.publish_directory
+        def expire(conn,version,snapshot):
+            real(conn,version,snapshot)
+            conn.execute('UPDATE patient_record_snapshot_imports SET lease_until=0 WHERE operation_id=%s',(r['operation_id'],))
+        with patch.object(s,'publish_directory',side_effect=expire):
+            with self.assertRaises(ValueError): self.freeze(r)
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM patient_record_structures WHERE version_id=%s',(r['version_id'],)).fetchone()['n'],0)
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM document_content_units WHERE parse_run_id=(SELECT parse_run_id FROM encounter_versions WHERE version_id=%s)',(r['version_id'],)).fetchone()['n'],0)
+
+    def test_readable_snapshot_still_rejects_chat_and_skill_before_pdf_page_checks(self):
+        from types import SimpleNamespace
+        from fastapi import HTTPException
+        from app.schemas.auth import CurrentUser
+        from app.services import patient_record_chat as chat
+        from app.services import patient_record_processing as parsing
+        from app.services.patient_record_run_context import authorized_version
+        r=self.read(self.seed());v=self.freeze(r);eid=self.confirm(v['version_id'])
+        user=CurrentUser(self.owner,'member','synthetic','synthetic','standard')
+        with self.connection() as conn, patch.object(parsing,'page_rows',side_effect=AssertionError('snapshot must not check PDF pages')):
+            with self.assertRaises(HTTPException) as e:authorized_version(conn,eid,v['version_id'],user)
+            self.assertEqual(e.exception.detail,'PATIENT_RECORD_NOT_READABLE')
+            with patch.object(chat,'session_owner',return_value={'session_type':'chat'}),patch.object(chat,'fetch_one',return_value=None):
+                with self.assertRaises(HTTPException) as e:chat.bind(conn,'synthetic',user,SimpleNamespace(revision=0,encounter_id=eid,version_id=v['version_id']))
+                self.assertEqual(e.exception.detail,'PATIENT_RECORD_NOT_READABLE')
+
+    def test_legacy_batch1_order_backfilled_by_dispatch_without_models_or_retranscription(self):
+        source=self.seed(empty=True)
+        with self.connection() as conn:
+            for i,code in enumerate(('LONGTERM_ORDER','COURSE_RECORD','LONGTERM_ORDER')):
+                conn.execute("INSERT INTO mda_medcase_data(id,mcid,data_source,data_type,data_content) VALUES(%s,%s,%s,'TEXT',%s)",(str(i),source,code,'原文'+str(i)))
+        r=self.read(source);build=s.build_units
+        def legacy(p,v):
+            units=sorted(build(p,v),key=lambda u:u['content']['source_order'])
+            for i,u in enumerate(units):u['order_index']=i
+            return units
+        with patch.object(s,'build_units',side_effect=legacy):v=self.freeze(r)
+        with self.connection() as conn:
+            before=conn.execute('SELECT * FROM document_content_units WHERE parse_run_id=%s ORDER BY order_index',(v['parse_run_id'],)).fetchall()
+            conn.execute('DELETE FROM patient_record_structures WHERE version_id=%s',(v['version_id'],))
+        with patch.object(structures,'call_model',side_effect=AssertionError('model forbidden')), patch.object(structures,'get_conn',self.connection):
+            structures.pending()
+        with self.connection() as conn:
+            after=conn.execute('SELECT * FROM document_content_units WHERE parse_run_id=%s ORDER BY order_index',(v['parse_run_id'],)).fetchall()
+            self.assertEqual(before,after)
+            self.assertTrue(s.snapshot_readiness(conn,v))
+            self.assertEqual(s.snapshot_directory(conn,v)['coverage']['detail_count'],3)
+
+    def test_detail_path_encoding_is_navigation_only_not_a_storage_path(self):
+        from urllib.parse import quote
+        source=self.seed(empty=True);did='合成/明细?%'
+        with self.connection() as conn:conn.execute("INSERT INTO mda_medcase_data(id,mcid,data_source,data_type,data_content) VALUES(%s,%s,'UNKNOWN','TEXT','原文')",(did,source))
+        v=self.freeze(self.read(source));base='/api/v1/patient-records/versions/'+v['version_id']
+        r=self.client().get(base+'/snapshot/details/'+quote(did,safe=''))
+        self.assertEqual(r.status_code,200,r.text);self.assertEqual(r.json()['data']['detail_id'],did)
+        self.assertEqual(self.client().get(base+'/snapshot/details/'+quote('../../not-an-asset',safe='')).status_code,404)

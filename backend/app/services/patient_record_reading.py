@@ -206,3 +206,11 @@ def page_reading_view(transcript, units, *, view='reading', include_inline_image
             'other_text':other,
             'other_text_description':'页面上的其他文字（可能是水印或页眉）',
             'other_text_collapsed_by_default':True}
+
+
+def snapshot_reading_view(version, snapshot, units, document):
+    """Raw text and code-point locations; no PDF projection or citation receipt."""
+    return {'source_kind':'mda_medcase','version_id':version['version_id'],
+            'parse_run_id':version['parse_run_id'],'voided':version['status']=='voided',
+            'document':document,'units':[{**u,'source':{**u['source'],'locator':{
+                **u['source']['locator'],'record_document_id':document['document_id']}}} for u in units]}

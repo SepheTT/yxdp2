@@ -1,4 +1,5 @@
 "use client";
+import { patientRecordReadTime } from "@/lib/patient-records";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -408,7 +409,7 @@ export default function PatientRecordUploadPage() {
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <p>
-                {version.original_name} · {version.source_kind === "mda_medcase" ? `读取时间：${version.read_at}` : `${version.page_count ?? "?"} 页`} ·{" "}
+                {version.original_name} · {version.source_kind === "mda_medcase" ? `读取时间：${patientRecordReadTime(version.read_at)}` : `${version.page_count ?? "?"} 页`} ·{" "}
                 {version.status === "voided" ? "已作废" : "已接收"}
               </p>
               {canWrite && version.status === "active" ? (

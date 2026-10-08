@@ -52,14 +52,14 @@ class SnapshotImportTests(SnapshotPGBase):
         self.assertEqual(self.client().get(base+'/pages/1.png').status_code,422)
         self.assertEqual(self.client().get(base+'/pages').status_code,422)
         self.assertEqual(self.client().post(base+'/retry',json={'page_numbers':[1]}).status_code,422)
-        self.assertEqual(self.client().get(base+'/search',params={'q':'原文'}).status_code,422)
+        self.assertEqual(self.client().get(base+'/search',params={'q':'原文'}).json()['data']['completeness']['status'],'not_ready')
 
-    def test_transcription_manifest_identity_confirmation_not_readable(self):
+    def test_transcription_manifest_identity_confirmation_readable(self):
         source=self.seed('x'*9000+'\n😀');result=self.read(source).json()['data'];version=self.freeze(result)
         base='/api/v1/patient-records/versions/'+result['version_id']
         progress=self.client().get(base+'/progress').json()['data']
         self.assertEqual(progress['processed_details'],1);self.assertEqual(progress['unit_count'],3)
-        self.assertFalse(progress['is_readable']);self.assertEqual(progress['total_pages'],0)
+        self.assertTrue(progress['is_readable']);self.assertEqual(progress['total_pages'],0)
         identity=self.client().get(base+'/identity-candidates').json()['data']
         candidate=next(c for c in identity['candidates'] if c['field']=='medical_record_no')
         self.assertIsNone(candidate['page_no'])
@@ -67,7 +67,7 @@ class SnapshotImportTests(SnapshotPGBase):
         confirmed=self.client().post(base+'/identity-confirmation',json={'revision':1,'action':'new','values':[{'field':candidate['field'],'value':candidate['value'],'candidate_id':candidate['candidate_id']}]})
         self.assertEqual(confirmed.status_code,200,confirmed.text)
         encounter=self.client().get('/api/v1/patient-records/encounters/'+confirmed.json()['data']['encounter_id']).json()['data']
-        self.assertIsNone(encounter['default_readable_version_id'])
+        self.assertEqual(encounter['default_readable_version_id'],version['version_id'])
         self.assertEqual(encounter['latest_active_version_id'],version['version_id'])
         with self.connection() as conn:
             units=conn.execute('SELECT * FROM document_content_units WHERE parse_run_id=%s ORDER BY order_index',(version['parse_run_id'],)).fetchall()

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { listHisSourceRecords, readHisSourceRecord, type HisSourceRecord } from "@/lib/api";
-import { patientRecordError } from "@/lib/patient-records";
+import { patientRecordError, patientRecordReadTime, EMPTY_HIS_MESSAGE } from "@/lib/patient-records";
 
 export function HisSourceList() {
   const router=useRouter();
@@ -44,7 +44,7 @@ export function HisSourceList() {
       <th>病案号</th><th>就诊类型</th><th>就诊日期</th><th>明细条数</th><th>最近读入时间</th><th>操作</th>
     </tr></thead><tbody>{rows.map(row=><tr key={row.source_record_id}>
       <td>{row.mc_code ?? "未提供"}</td><td>{row.visit_type===2 ? "住院" : row.visit_type===1 ? "门诊" : "未知"}</td>
-      <td>{row.visit_date ?? "未提供"}</td><td>{row.detail_count}</td><td>{row.last_read_at ?? "尚未读入"}</td>
+      <td>{row.visit_date ?? "未提供"}</td><td>{row.detail_count}{row.detail_count === 0 ? <p>{EMPTY_HIS_MESSAGE}</p> : null}</td><td>{row.last_read_at ? patientRecordReadTime(row.last_read_at) : "尚未读入"}</td>
       <td><Button disabled={Boolean(busy)} onClick={()=>void read(row.source_record_id)}>{busy===row.source_record_id ? "正在读入…" : "读入"}</Button></td>
     </tr>)}</tbody></table> : null}
     <div className="flex items-center gap-2"><Button disabled={loading || filters.offset===0} onClick={()=>setFilters(v=>({...v,offset:Math.max(0,v.offset-50)}))}>上一页</Button>

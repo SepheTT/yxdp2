@@ -40,7 +40,7 @@ def members(conn, eid):
 
 def versions(conn, eid, owner, *, aggregate=True):
     ids = members(conn, eid) if aggregate else [eid]
-    return fetch_all(conn, f"""SELECT v.*,f.original_name,f.file_size_bytes,
+    rows = fetch_all(conn, f"""SELECT v.*,f.original_name,f.file_size_bytes,f.stored_path,f.storage_backend,f.storage_key,
         r.parse_status,
         (r.parse_status IN ('success','partial') AND r.source_document_id=v.document_id
          AND r.source_file_id=v.file_id AND r.source_file_sha256=v.file_sha256
@@ -55,6 +55,10 @@ def versions(conn, eid, owner, *, aggregate=True):
         WHERE v.encounter_id=ANY(%s) AND v.uploaded_by=%s
           AND d.owner_kind='encounter' AND {patient_source_pair()}
         ORDER BY v.created_at,v.encounter_id,v.upload_sequence,v.version_id""", (ids, owner))
+    from app.services.patient_record_snapshots import snapshot_readiness
+    for row in rows:
+        if row.get("source_kind")=="mda_medcase": row["layer2_readable"]=snapshot_readiness(conn,row)
+    return rows
 
 
 def selection(rows):
@@ -88,7 +92,7 @@ def processing_view(conn, row):
         raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT')
     if row.get('source_kind') == 'mda_medcase':
         return {'recognition': {'status':run['parse_status'], **progress},
-                'directory':{'status':'unavailable'},'classification':{'status':'unavailable'}}
+                'directory':progress['document_structure'],'classification':{'status':'unavailable'}}
     return {'recognition': {'status': run['parse_status'], **{k: progress[k] for k in
                 ('total_pages', 'processed_pages', 'success_pages', 'failed_pages', 'pending_pages')}},
             'directory': progress['document_structure'], 'classification': progress['facts']}

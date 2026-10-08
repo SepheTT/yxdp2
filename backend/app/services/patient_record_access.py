@@ -105,6 +105,8 @@ def scan_search(conn, version, run, rows, keywords, *, include_other_text=False,
                 strict=False, reader=None, document_by_unit=None, physical=False,
                 merge_windows=False):
     """Scan ALL pages once for a keyword batch. Old API uses strict errors."""
+    if version.get('source_kind')=='mda_medcase':
+        return scan_snapshot(conn,version,run,keywords,strict=strict)
     from app.services import patient_record_search as search
     from app.services.patient_record_scan_hint import unit_recognition, unit_scan_origin, page_handwriting_signal
     reader = reader or page_content
@@ -202,3 +204,45 @@ def scan_search(conn, version, run, rows, keywords, *, include_other_text=False,
                         'page_handwriting_signal'):
                 duplicate[key]=match[key]
     return {'items':coalesced,'match_count':hit_count,'unsearched_pages':unsearched}
+
+
+def unit_content(conn, version, run, unit_id):
+    if version.get('source_kind')=='mda_medcase':
+        from app.services.patient_record_snapshots import unit_content as read
+        try: return read(conn,version,unit_id)
+        except LookupError as exc: raise HTTPException(404,'SNAPSHOT_UNIT_NOT_FOUND') from exc
+        except (OSError,ValueError,KeyError,TypeError) as exc: raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT') from exc
+    row=fetch_one(conn,'SELECT page_no FROM document_content_units WHERE parse_run_id=%s AND unit_id=%s',(run['parse_run_id'],unit_id))
+    if not row: raise HTTPException(404,'UNIT_NOT_FOUND')
+    content=page_content(conn,version,run,row['page_no'],view='all')
+    content['units']=[u for u in content['units'] if u['unit_id']==unit_id]
+    return content
+
+
+def scan_snapshot(conn,version,run,keywords,*,strict=False):
+    from app.services.patient_record_snapshots import load_snapshot,snapshot_directory,read_original
+    from app.services.patient_record_search import find_snapshot_matches,completeness
+    if run['parse_status']!='success':
+        try: count=len(read_original(version).data)
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            if strict: raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT') from exc
+            count=None
+        return {'items':[],'completeness':{'source_kind':'mda_medcase','status':'empty' if count==0 else 'not_ready',
+            'directory_complete':False,'unsearched_details':count,'empty_source':count==0,'failed_pages':0,'processing_pages':0}}
+    try:
+        snap=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snap)
+    except (OSError,ValueError,KeyError,TypeError) as exc:
+        if strict: raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT') from exc
+        return {'items':[],'completeness':{'source_kind':'mda_medcase','status':'partial','directory_complete':False,
+            'unsearched_details':None,'empty_source':False,'failed_pages':0,'processing_pages':0}}
+    documents={uid:n for n in directory['items'] for uid in n['unit_ids']}
+    items=[]
+    lookup={u['unit_id']:u for u in snap['units']}
+    for keyword in keywords:
+        for match in find_snapshot_matches(snap['units'],keyword):
+            unit=lookup[match['unit_id']];node=documents.get(unit['unit_id'])
+            locators=[{**loc,'record_document_id':documents[loc['unit_id']]['document_id'] if loc['unit_id'] in documents else None} for loc in match['locators']]
+            items.append({**match,'source_kind':'mda_medcase','quality_grade':None,
+                'locator':{**unit['source']['locator'],'record_document_id':node['document_id'] if node else None},
+                'locators':locators,'document':node,'can_highlight':True})
+    return {'items':items,'completeness':completeness([],directory['document_structure'],manifest=snap['manifest'])}

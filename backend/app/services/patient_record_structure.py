@@ -354,15 +354,22 @@ def rule_type(units):
     return None
 
 
-def validate_coverage(units,roles,nodes):
-    if units!=sorted(units,key=lambda u:(u['page_no'],u['order_index'],u['unit_id'])):
-        raise ValueError('STRUCTURE_ORDER_INVALID')
+def validate_coverage(units,roles,nodes, *, source_kind="pdf"):
+    if source_kind=="mda_medcase":
+        if any(u["page_no"] is not None for u in units) or units!=sorted(units,key=lambda u:(u["order_index"],u["unit_id"])):
+            raise ValueError("STRUCTURE_ORDER_INVALID")
+    elif units!=sorted(units,key=lambda u:(u["page_no"],u["order_index"],u["unit_id"])):
+        raise ValueError("STRUCTURE_ORDER_INVALID")
     expected=[u['unit_id'] for u in units]
     actual=[uid for node in nodes for uid in node['unit_ids']]
     if actual!=expected or len(set(expected))!=len(expected): raise ValueError('STRUCTURE_COVERAGE_INVALID')
     lookup={u['unit_id']:u for u in units}
     for node in nodes:
         ids=node['unit_ids']
+        if source_kind=='mda_medcase' and not ids:
+            if node['start_unit_id'] is not None or node['end_unit_id'] is not None or node['start_page'] is not None or node['end_page'] is not None:
+                raise ValueError('STRUCTURE_RANGE_INVALID')
+            continue
         if not ids or node['start_unit_id']!=ids[0] or node['end_unit_id']!=ids[-1]: raise ValueError('STRUCTURE_RANGE_INVALID')
         if node['start_page']!=lookup[ids[0]]['page_no'] or node['end_page']!=lookup[ids[-1]]['page_no']: raise ValueError('STRUCTURE_PAGE_INVALID')
     for uid,role in roles.items():

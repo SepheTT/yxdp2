@@ -2907,7 +2907,7 @@ export type PatientRecordVersion = {
   revision: number; processing_status: string; voided?: boolean; is_valid?: boolean; is_readable?: boolean;
   is_default?: boolean; resolved_encounter_id?: string;
   processing?: {
-    recognition?: { status: string; total_pages?: number; processed_pages?: number };
+    recognition?: { status: string; total_pages?: number; processed_pages?: number; total_details?: number; empty_source?: boolean };
     directory?: { status: string };
     classification?: { status: string };
   };
@@ -2939,7 +2939,7 @@ export type PatientRecordConfirmation = {
 };
 export type PatientRecordProgress = {
   source_kind?: "pdf" | "mda_medcase"; total_details?: number; processed_details?: number; unit_count?: number;
-  read_at?: string; operation_id?: string; operation_status?: string; error_code?: string | null;
+  is_readable?: boolean; empty_source?: boolean; read_at?: string; operation_id?: string; operation_status?: string; error_code?: string | null;
   version_id: string; parse_run_id: string; voided: boolean; total_pages: number;
   processed_pages: number; success_pages: number; failed_pages: number; pending_pages: number;
   low_confidence_pages: number; needs_review_pages: number; suspected_blank_pages: number;
@@ -2983,27 +2983,47 @@ export type PatientRecordDocumentStructure = {
   label: string; completed_windows: number; total_windows: number;
   typed_documents?: number; total_documents?: number; phase?: string; error_code?: string | null;
 };
-export type PatientRecordDocument = {
+export type PatientRecordPdfDocument = {
+  source_kind?: "pdf";
   document_id: string; document_type: string; start_page: number; end_page: number;
   start_unit_id: string; end_unit_id: string; unit_ids: string[];
   boundary_status: string; boundary_source: string;
   type_status?: string;
 };
+export type PatientRecordSnapshotDocument = {
+  source_kind: "mda_medcase"; document_id: string; document_type: string;
+  start_page: null; end_page: null; start_unit_id: string | null; end_unit_id: string | null;
+  unit_ids: string[]; detail_ids: string[]; source_code: string; group_kind: "category" | "detail";
+  date_raw: string | null; order_index: number; boundary_status: string; boundary_source: string; type_status: string;
+};
+export type PatientRecordDocument = PatientRecordPdfDocument | PatientRecordSnapshotDocument;
 export type PatientRecordDirectory = {
   version_id: string; parse_run_id: string; items: PatientRecordDocument[];
   total: number; document_structure: PatientRecordDocumentStructure;
 };
-export type PatientRecordSearchHit = {
+export type PatientRecordPdfSearchHit = {
+  source_kind?: "pdf";
   unit_id: string; page_no: number; match_start: number; match_end: number;
   snippet: { before: string; match: string; after: string };
   can_highlight: boolean; quality_grade: string | null; recognition?: "ocr"; scan_origin?: boolean;
   page_handwriting_signal?: boolean;
-  document: Pick<PatientRecordDocument, "document_id" | "document_type" | "start_page" | "end_page"> | null;
+  document: Pick<PatientRecordPdfDocument, "document_id" | "document_type" | "start_page" | "end_page"> | null;
 };
+export type SnapshotLocator = {
+  kind: "snapshot_detail"; version_id: string; parse_run_id: string; snapshot_sha256: string;
+  manifest_sha256: string; record_document_id: string | null; detail_id: string; unit_id: string;
+  segment_index: number; field: "data_content"; start: number; end: number; detail_start: number; detail_end: number;
+};
+export type PatientRecordSnapshotSearchHit = Omit<PatientRecordPdfSearchHit, "source_kind" | "page_no" | "document"> & {
+  source_kind: "mda_medcase"; page_no: null; locator: SnapshotLocator; locators?: SnapshotLocator[]; detail_match_start?: number; detail_match_end?: number; document: PatientRecordSnapshotDocument | null;
+};
+export type PatientRecordSearchHit = PatientRecordPdfSearchHit | PatientRecordSnapshotSearchHit;
 export type PatientRecordSearchResult = {
   version_id: string; query: string; page: number; page_size: number; total: number;
   items: PatientRecordSearchHit[];
-  completeness: { failed_pages: number; processing_pages: number; directory_complete: boolean };
+  completeness: { failed_pages: number; processing_pages: number; directory_complete: boolean;
+    source_kind?: "mda_medcase"; status?: "complete" | "partial" | "empty" | "not_ready";
+    empty_source?: boolean; empty_details?: number; unreadable_details?: number; unsearched_details?: number | null };
 };
 export type PatientRecordQualitySignal = {
   code: string; triggered: boolean; reason?: string; affects_grade?: boolean;
@@ -13546,4 +13566,27 @@ export async function downloadPatientRecordOriginal(versionId: string) {
   const url=URL.createObjectURL(await response.blob());
   const link=document.createElement("a"); link.href=url; link.download="hospital-record.json"; link.click();
   URL.revokeObjectURL(url);
+}
+
+
+export type SnapshotUnit = {
+  unit_id: string; page_no: null; order_index: number; unit_type: "text"; full_text: string;
+  coordinates: null; table_ref: null; source: { method: "snapshot_text"; locator: SnapshotLocator };
+};
+export type SnapshotReading = {
+  source_kind: "mda_medcase"; version_id: string; parse_run_id: string; voided: boolean;
+  document: PatientRecordSnapshotDocument; units: SnapshotUnit[];
+};
+export type PatientRecordSnapshotDetail = SnapshotReading & {
+  detail_id: string; data_content: string; data_json: Record<string, unknown> | null;
+  raw: Record<string, unknown>; decode_status: string; status: "empty" | "transcribed";
+};
+export function getPatientRecordDocument(id: string, documentId: string) {
+  return requestJson<SnapshotReading>(patientRecordPath(`versions/${recordId(id)}/documents/${recordId(documentId)}`));
+}
+export function getPatientRecordSnapshotDetail(id: string, detailId: string) {
+  return requestJson<PatientRecordSnapshotDetail>(patientRecordPath(`versions/${recordId(id)}/snapshot/details/${recordId(detailId)}`));
+}
+export function getPatientRecordUnitContent(id: string, unitId: string) {
+  return requestJson<SnapshotReading>(patientRecordPath(`versions/${recordId(id)}/units/${recordId(unitId)}/content`));
 }

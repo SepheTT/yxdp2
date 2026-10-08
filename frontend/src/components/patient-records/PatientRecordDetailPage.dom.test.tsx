@@ -167,7 +167,7 @@ async function run() {
 test("missing records render a clean state and version guidance needs multiple versions", run);
 
 
-test("confirmed HIS version exposes progress and original download with no PDF workspace or skill entry",async()=>{
+test("confirmed HIS version uses snapshot workspace with no skill entry",async()=>{
   const {render,screen,waitFor,cleanup}=await import("@testing-library/react");
   const {default:Page}=await import("../../app/(reviewer)/patient-records/[encounterId]/page");
   const old={...version};scenario="single";user.role="member";
@@ -175,8 +175,8 @@ test("confirmed HIS version exposes progress and original download with no PDF w
   try {
     const before=workspaceRenders;
     render(<Page />);
-    await waitFor(()=>assert.ok(screen.getByRole("button",{name:"下载 JSON 原件"})));
-    assert.equal(workspaceRenders,before);
+    await waitFor(()=>assert.ok(workspaceRenders>before));
+    assert.ok(workspaceRenders>before);
     assert.equal(document.querySelectorAll("img").length,0);
     assert.equal(screen.queryByRole("button",{name:"运行能力"}),null);
   } finally {cleanup();Object.assign(version,old);delete version.source_kind;user.role="viewer";}

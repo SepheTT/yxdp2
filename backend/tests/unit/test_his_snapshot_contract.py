@@ -100,11 +100,15 @@ class SnapshotContractTests(unittest.TestCase):
         for change in ({'end':0},{'detail_end':4},{'snapshot_sha256':'short'},{'page_no':1},{'version_id':''},{'end':3}):
             with self.subTest(change=change),self.assertRaises(ValueError):SourceLocator.model_validate({**loc,**change})
 
-    def test_model_schedulers_reject_snapshot_without_work(self):
+    def test_snapshot_directory_waits_for_verified_input_and_model_scheduler_stays_closed(self):
         from app.services import patient_record_structure_storage as structures, patient_record_facts_storage as facts
-        with patch.object(structures.parsing,'bound_run',side_effect=AssertionError('must not invoke PDF')):
-            self.assertIsNone(structures.schedule(None,{'source_kind':'mda_medcase'}))
-            self.assertIsNone(facts.schedule(None,{'source_kind':'mda_medcase'}))
+        version={'source_kind':'mda_medcase'}
+        with patch.object(structures.parsing,'bound_run',side_effect=AssertionError('must not invoke PDF')), patch.object(
+                structures,'call_model',side_effect=AssertionError('model forbidden')), patch.object(
+                service,'load_snapshot',side_effect=ValueError('SNAPSHOT_NOT_READY')) as verified:
+            self.assertIsNone(structures.schedule(None,version))
+            verified.assert_called_once_with(None,version)
+            self.assertIsNone(facts.schedule(None,version))
 
     def test_loader_only_accepts_literal_inserts(self):
         from scripts.import_his_sample import normalize_sample,TOKEN

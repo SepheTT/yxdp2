@@ -89,6 +89,8 @@ def _version_view(row: dict, *, page_count: int | None = None, conn=None, defaul
         result['is_valid'] = row['status'] == 'active'
         result['processing'] = versioning.processing_view(conn, row)
         result['processing_status'] = result['processing']['recognition']['status']
+        if row.get('source_kind')=='mda_medcase':
+            result['is_readable']=result['processing']['recognition']['is_readable']
         if row["encounter_id"]:
             result["identifier_summary"] = identity.identifier_summary(conn, version_id=row["version_id"])
         else:
@@ -717,6 +719,13 @@ def search_version(version_id: str, q: str = Query(..., min_length=1, max_length
     from app.services import patient_record_structure_storage as structures
     from app.services import patient_record_search as search
     version, run = _parse_binding(conn, version_id, user)
+    if version.get('source_kind')=='mda_medcase':
+        from app.services.patient_record_access import scan_search
+        result=scan_search(conn,version,run,[],[q],strict=True)
+        size=20
+        return ok({'source_kind':'mda_medcase','version_id':version_id,'query':q,'page':page,'page_size':size,
+                   'total':len(result['items']),'items':result['items'][(page-1)*size:page*size],
+                   'completeness':result['completeness']})
     _require_pdf(version)
     rows = processing.page_rows(conn, run['parse_run_id'])
     try:
@@ -797,11 +806,10 @@ def document_directory(version_id: str, parse_run_id: str | None = None,
                        user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     from app.services import patient_record_structure_storage as structures
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
-    _require_pdf(version)
     try:
         result = structures.directory(conn, version, run)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
+    except (OSError,ValueError,KeyError,TypeError) as exc:
+        raise HTTPException(409, 'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT' if version.get('source_kind')=='mda_medcase' else str(exc)) from exc
     return ok({'version_id':version_id, 'parse_run_id':run['parse_run_id'],
                'voided':version['status']=='voided', **result})
 
@@ -811,13 +819,12 @@ def read_patient_document(version_id: str, document_id: str, parse_run_id: str |
                           user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     from app.services import patient_record_structure_storage as structures
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
-    _require_pdf(version)
     try:
         result = structures.document_content(conn, version, run, document_id)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
+    except (OSError,ValueError,KeyError,TypeError) as exc:
+        raise HTTPException(409, 'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT' if version.get('source_kind')=='mda_medcase' else str(exc)) from exc
     return ok({'version_id':version_id, 'parse_run_id':run['parse_run_id'],
                'voided':version['status']=='voided', **result})
 
@@ -927,3 +934,22 @@ def snapshot_identity_source(version_id: str,candidate_id: str,
         raise HTTPException(409,'SNAPSHOT_ORIGINAL_CORRUPT')
     return ok({'version_id':version_id,'json_pointer':candidate['locator']['json_pointer'],'value':value,
                'snapshot_sha256':row['file_sha256'],'voided':row['status']=='voided'})
+
+
+@router.get('/versions/{version_id}/snapshot/details/{detail_id:path}')
+def snapshot_detail(version_id: str, detail_id: str, parse_run_id: str | None = None,
+                    user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
+    from app.services.patient_record_snapshots import detail_original
+    version,run=_parse_binding(conn,version_id,user,parse_run_id)
+    if version.get('source_kind')!='mda_medcase': raise HTTPException(422,'PATIENT_RECORD_SOURCE_UNSUPPORTED')
+    try: return ok(detail_original(conn,version,detail_id))
+    except LookupError as exc: raise HTTPException(404,'SNAPSHOT_DETAIL_NOT_FOUND') from exc
+    except (OSError,ValueError,KeyError,TypeError) as exc: raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT') from exc
+
+
+@router.get('/versions/{version_id}/units/{unit_id}/content')
+def unit_content(version_id: str, unit_id: str, parse_run_id: str | None = None,
+                 user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
+    from app.services.patient_record_access import unit_content as read_unit
+    version,run=_parse_binding(conn,version_id,user,parse_run_id)
+    return ok(read_unit(conn,version,run,unit_id))

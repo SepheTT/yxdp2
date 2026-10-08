@@ -135,7 +135,43 @@ def find_matches(units, query, *, physical=False):
     return matches
 
 
-def completeness(rows, structure):
+def completeness(rows, structure, *, manifest=None):
+    if manifest is not None:
+        return {"source_kind":"mda_medcase","status":"empty" if not manifest["detail_count"] else
+                "complete" if structure.get("status")=="complete" and not manifest["unreadable_count"] else "partial",
+                "directory_complete":structure.get("status")=="complete",
+                "detail_count":manifest["detail_count"],"searched_units":manifest["unit_count"],
+                "empty_details":manifest["empty_count"],"unreadable_details":manifest["unreadable_count"],
+                "unsearched_details":0,"empty_source":not manifest["detail_count"],"failed_pages":0,"processing_pages":0}
     return {'failed_pages':sum(r['status']=='failed' for r in rows),
             'processing_pages':sum(r['status'] in {'pending', 'running', 'retry_pending'} for r in rows),
             'directory_complete':structure.get('status')=='complete'}
+
+
+def find_snapshot_matches(units, query):
+    """Search a complete detail, so a segmentation boundary cannot hide a hit.
+
+    The primary locator covers only its real unit intersection. Additional
+    intersections and the full-detail range are navigation, never source_refs.
+    """
+    if not query: return []
+    details={}
+    for unit in units:
+        details.setdefault(unit['source']['locator']['detail_id'],[]).append(unit)
+    matches=[]
+    for selected in details.values():
+        text=''.join(u['full_text'] for u in selected)
+        start=0
+        while (position:=text.find(query,start))>=0:
+            end=position+len(query); locators=[]
+            for u in selected:
+                loc=u['source']['locator'];a=max(position,loc['detail_start']);b=min(end,loc['detail_end'])
+                if a<b: locators.append({**loc,'start':a-loc['detail_start'],'end':b-loc['detail_start']})
+            first=locators[0]
+            matches.append({'unit_id':first['unit_id'],'page_no':None,
+                'match_start':first['start'],'match_end':first['end'],
+                'detail_match_start':position,'detail_match_end':end,'locators':locators,
+                'snippet':{'before':text[max(0,position-35):position],'match':text[position:end],'after':text[end:end+35]},
+                'can_highlight':True})
+            start=position+1
+    return matches

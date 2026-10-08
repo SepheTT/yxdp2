@@ -180,6 +180,10 @@
     "tests.unit.test_patient_record_sourceqa_auto_index",
     "tests.unit.test_document_rag_reset_service"
   ],
+  "院内快照查阅与扫描": [
+    "tests.unit.test_his_snapshot_reading",
+    "tests.unit.test_his_snapshot_reading_pg"
+  ],
   "逐项未见问题依据选择与结论理由标签校验": [
     "tests.unit.test_check_items_reason_consistency"
   ]
