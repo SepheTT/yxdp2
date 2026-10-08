@@ -1,0 +1,30 @@
+[
+  {
+    "run": "live-03",
+    "case": "workflow_v2_build",
+    "final_branch_assertions": "pass",
+    "graph_tool_calls": 14,
+    "node_count": 7
+  },
+  {
+    "run": "live-03",
+    "case": "workflow_v2_revise",
+    "final_branch_assertions": "pass",
+    "graph_tool_calls": 12,
+    "node_count": 7
+  },
+  {
+    "run": "live-04",
+    "case": "workflow_v2_build",
+    "final_branch_assertions": "pass",
+    "graph_tool_calls": 14,
+    "node_count": 7
+  },
+  {
+    "run": "live-04",
+    "case": "workflow_v2_revise",
+    "final_branch_assertions": "pass",
+    "graph_tool_calls": 12,
+    "node_count": 7
+  }
+]
