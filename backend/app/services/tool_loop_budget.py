@@ -204,7 +204,7 @@ class ToolLoopBudget:
                 '请立即提交此前实际读到且能下结论的项/行；重复历史可能压缩，宿主保留完整交付记录。'
                 '只能引用此前实际交付的逐字原文，不能据回执猜测。不得继续读取。'
                 '尚无可提交项时提交rows=[]及no_entries_reason明确说明；未完成部分由宿主补缺，禁止编造。'
-                '已提交部分无需重发，完成提交后只输出{"complete":true}。')))
+                '已提交部分无需重发；仅工具回执correction_rows列出的标签失败项允许一次纠正，按next_start_row提交完整cells与basis。完成提交后只输出{"complete":true}。')))
             # Unsent results must retain exact prefixes, never become receipts
             # that claim prior delivery. The transport observer grants only the
             # prefix actually sent in this reserved request.
@@ -251,7 +251,7 @@ class ToolLoopBudget:
                     else:
                         payload = submit_tool(args)
                         audit['submitted_batches'] += int(bool(payload.get('ok')))
-                        rejected = rejected or not payload.get('ok') or bool(payload.get('rejected_rows'))
+                        rejected = rejected or not payload.get('ok') or bool(payload.get('rejected_rows')) or bool(payload.get('correction_rows'))
                         if payload.get('ok') and not preserve_submission_arguments:
                             call['function']['arguments'] = json.dumps(dict(start_row=args['start_row'],
                                 columns=args['columns'], rows=[], saved_rows=payload['saved_rows']))
@@ -262,7 +262,7 @@ class ToolLoopBudget:
                     final_messages.append(dict(role='system', content=(
                         '[宿主提交纠正] 提交合同拒绝了上批全部或部分项。仅剩一次收尾机会；'
                         '按工具回执中的error、issues、rejected_rows、expected_columns与next_start_row纠正，'
-                        '只重交未保存项，禁止检索、编造依据或改写已保存项。')))
+                        '只重交未保存项或correction_rows明确列出的标签失败项，禁止检索、编造依据或改写其他已保存项。')))
             return dict(output=content, audit=audit)
         except (ItemIdentityError, HTTPException):
             raise

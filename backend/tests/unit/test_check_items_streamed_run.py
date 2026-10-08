@@ -65,7 +65,7 @@ class CheckItemsEntriesPG(unittest.TestCase):
                 name, args = 'append_table_rows', dict(start_row=0, columns=COLUMNS, rows=[dict(
                     cells=dict(object_id='o0', check_id=f'c{i}', conclusion_code='not_applicable',
                                conclusion='合成检查不适用',
-                               reason=f'对象原文“{source["text"]}”，本项范围外。' if outcome == 'reason_original' else '合成对象在范围外',
+                               reason=f'【不适用】对象原文“{source["text"]}”，本项范围外。' if outcome == 'reason_original' else '【不适用】合成对象在范围外',
                                recommendation=''),
                     basis=[] if outcome == 'reason_original' else
                           [dict(source_ref=source['source']['source_ref'], quote=source['text'])])

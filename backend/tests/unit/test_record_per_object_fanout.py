@@ -237,7 +237,7 @@ class FanoutEntriesPG(unittest.TestCase):
                 original=results[0]['items'][0]
                 name,args='append_table_rows',dict(start_row=0,columns=COLUMNS,rows=[dict(cells=dict(
                     object_id=oid,check_id=f'c{i}',conclusion_code='no_concern' if failure=='missing_reference' or reference_trial else 'not_applicable',
-                    conclusion='未见可疑' if failure=='missing_reference' or reference_trial else '本检查不适用',reason='合成对象在检查范围外',recommendation=''),
+                    conclusion='未见可疑' if failure=='missing_reference' or reference_trial else '本检查不适用',reason=('【未见可疑】' if failure=='missing_reference' or reference_trial else '【不适用】')+'合成对象在检查范围外',recommendation=''),
                     basis=[dict(source_ref=original['source']['source_ref'],quote=original['text'])]+
                         ([dict(source_ref=results[1]['results'][0]['source_ref'],quote='合成规范原文')] if reference_trial else [])) for i in range(4)])
             else:

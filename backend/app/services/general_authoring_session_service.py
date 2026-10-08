@@ -2841,12 +2841,13 @@ def _organize_table_checks(conn, session, *, user_id, llm_client=None):
             instruction='只整理用户明确写出的业务检查要点，语义归并成检查清单，不机械按换行切分。'
                 '不要把输出字段、资料来源、展示要求当作检查项，不新增专业标准或阈值。'
                 '返回turn_type=checks及checks列表：每项含简短label、instruction（检查什么、怎么判断，只用用户写的内容）'
-                '和从需求原文逐字复制的source_quote。用户没写出任何可检查的要点时返回turn_type=ask并在assistant_text说明需要补写什么。'))
+                '和从需求原文逐字复制的source_quote。no_concern_basis_roles默认为[object_original]；用户要求该项判未发现问题也必须引用资料原文时，填[object_original,reference_original]，不得省略对象原文。用户没写出任何可检查的要点时返回turn_type=ask并在assistant_text说明需要补写什么。'))
     except ValidationError as exc:
         raise AuthoringError('candidate_invalid', '检查清单整理结果格式不完整，请重试；仍失败请把检查要点逐条写明。') from exc
     if draft.get('turn_type') != 'checks' or not draft.get('checks'):
         raise AuthoringError('candidate_invalid', draft.get('assistant_text') or '请写明业务检查要点。')
-    checks = [dict(check_id=f'check_{i}', label=c['label'], instruction=c['instruction'], source_quote=c['source_quote'])
+    checks = [dict(check_id=f'check_{i}', label=c['label'], instruction=c['instruction'], source_quote=c['source_quote'],
+                   no_concern_basis_roles=c.get('no_concern_basis_roles',['object_original']))
               for i, c in enumerate(draft['checks'], 1)]
     contract = table_check_declaration(checks)
     if any(not isinstance(c.get('source_quote'),str) or not c['source_quote'].strip() or c['source_quote'] not in raw

@@ -42,6 +42,7 @@ export function SkillBriefReview({ brief, coverage, busy, onDirtyChange, onSave,
         {!checks.length ? <p className="text-sm">点击整理检查清单，模型将按你写出的业务检查要点归并，不按换行切分；整理后请核对并确认。</p> : checks.map((check, index) => <div key={check.check_id} className="space-y-2 rounded border p-3">
           <Label htmlFor={`check-label-${index}`}>检查项 {index+1}</Label><Textarea id={`check-label-${index}`} rows={1} value={check.label} disabled={busy} onChange={e=>setChecks(checks.map((c,i)=>i===index?{...c,label:e.target.value}:c))} />
           <Label htmlFor={`check-instruction-${index}`}>检查说明</Label><Textarea id={`check-instruction-${index}`} rows={3} value={check.instruction} disabled={busy} onChange={e=>setChecks(checks.map((c,i)=>i===index?{...c,instruction:e.target.value}:c))} />
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={busy} checked={check.no_concern_basis_roles?.includes('reference_original') ?? false} onChange={e=>setChecks(checks.map((c,i)=>i===index?{...c,no_concern_basis_roles:e.target.checked?['object_original','reference_original']:['object_original']}:c))} />判“未发现问题”时也必须引用资料原文</label>
           {check.source_quote && <p className="text-xs whitespace-pre-wrap">对应需求原文：{check.source_quote}</p>}
           <Button variant="ghost" disabled={busy} onClick={()=>setChecks(checks.filter((_,i)=>i!==index))}>删除此项</Button>
         </div>)}
