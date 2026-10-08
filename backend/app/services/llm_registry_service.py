@@ -769,28 +769,42 @@ def ensure_document_rag_answer_task_route(conn) -> dict[str, Any]:
 
 
 def ensure_general_authoring_task_route(conn) -> dict[str, Any]:
-    """Startup-only seed using the active default; preserve explicit configuration.
+    """Seed only a missing route, preferring an unchanged qualified chat model.
 
-    A seed is not model qualification. The existing authoring readiness gate
-    still rejects unqualified targets; no health record is manufactured here.
+    Reuse the complete latest-suite gate; never manufacture qualification.
+    Preserve existing routes, even when their readiness gate rejects them.
     """
     existing = fetch_one(conn, "SELECT model_id FROM llm_task_routing WHERE task_name = %s",
                          (GENERAL_CAPABILITY_AUTHORING_ROUTE,))
     if existing:
         _assert_registry_model_allowed(conn, existing["model_id"], where="authoring_existing_route")
         return {"changed": False, "model_id": existing["model_id"]}
-    target = fetch_one(conn, """SELECT m.model_id, m.capabilities FROM llm_model_registry m
+    from app.services.authoring_model_governance import authoring_model_is_qualified
+    candidates = fetch_all(conn, """SELECT m.model_id FROM llm_model_registry m
         JOIN llm_provider p ON p.provider_id=m.provider_id
-        WHERE m.is_default_chat=true AND m.status='enabled' AND p.status='enabled'""")
-    if not target or "chat" not in _capability_json(target.get("capabilities")):
-        raise ProviderNotConfigured("general_authoring_default_chat_unavailable")
+        WHERE m.status='enabled' AND p.status='enabled' AND m.capabilities @> '["chat"]'::jsonb
+        ORDER BY m.is_default_chat DESC, m.sort_order ASC, m.created_at ASC, m.model_id ASC""")
+    target = next((row for row in candidates if authoring_model_is_qualified(conn, row["model_id"])), None)
+    qualified = target is not None
+    if target is None:
+        target = fetch_one(conn, """SELECT m.model_id, m.capabilities FROM llm_model_registry m
+            JOIN llm_provider p ON p.provider_id=m.provider_id
+            WHERE m.is_default_chat=true AND m.status='enabled' AND p.status='enabled'""")
+        if not target or "chat" not in _capability_json(target.get("capabilities")):
+            raise ProviderNotConfigured("general_authoring_default_chat_unavailable")
+    description = ("Startup seed from qualified authoring model" if qualified else
+                   "Startup seed from active default chat model; 需先完成资格评测 (general_authoring_v1)")
     _require_active_model(conn, target["model_id"], capability="chat", where="authoring_startup_seed")
     inserted = fetch_one(conn, """INSERT INTO llm_task_routing
         (task_name, capability, model_id, description, is_bootstrap, created_at, updated_at)
         VALUES (%s, 'chat', %s, %s, true, now(), now())
         ON CONFLICT (task_name) DO NOTHING RETURNING model_id""",
-        (GENERAL_CAPABILITY_AUTHORING_ROUTE, target["model_id"], "Startup seed from active default chat model"))
+        (GENERAL_CAPABILITY_AUTHORING_ROUTE, target["model_id"], description))
     if inserted:
+        if qualified:
+            logger.info("Authoring startup route seeded with qualified model %s", target["model_id"])
+        else:
+            logger.warning("Authoring startup route %s: 需先完成资格评测 (general_authoring_v1)", target["model_id"])
         version = _bump_config_version(conn)
         _after_config_write(conn, version)
     return {"changed": bool(inserted), "model_id": target["model_id"]}

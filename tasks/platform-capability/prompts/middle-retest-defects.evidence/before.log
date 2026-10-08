@@ -1,0 +1,135 @@
+test_fallback_logs_need_for_qualification_without_fabricating_it (tests.unit.test_middle_retest_defects.QualifiedRouteSeedTests.test_fallback_logs_need_for_qualification_without_fabricating_it) ... FAIL
+test_missing_route_prefers_qualified_model_over_unqualified_default (tests.unit.test_middle_retest_defects.QualifiedRouteSeedTests.test_missing_route_prefers_qualified_model_over_unqualified_default) ... ERROR
+test_unqualified_readiness_explains_required_action (tests.unit.test_middle_retest_defects.QualifiedRouteSeedTests.test_unqualified_readiness_explains_required_action) ... ERROR
+test_plain_text_recognition_binds_exact_global_policy (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_plain_text_recognition_binds_exact_global_policy) ... ok
+test_plain_text_requires_exact_once_suffix (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_plain_text_requires_exact_once_suffix) ... ok
+test_without_recognition_has_no_policy_binding (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_without_recognition_has_no_policy_binding) ... ok
+test_collection_is_resolved_at_creation_and_acl_intersected (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_collection_is_resolved_at_creation_and_acl_intersected) ... ERROR
+test_existing_persisted_conflict_still_fails_closed (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_existing_persisted_conflict_still_fails_closed) ... ok
+test_explicit_empty_is_empty_and_resource_consumer_does_not_expand (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_explicit_empty_is_empty_and_resource_consumer_does_not_expand) ... ERROR
+test_no_readable_documents_stays_empty (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_no_readable_documents_stays_empty) ... ERROR
+test_omitted_scope_freezes_readable_ids_once (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_omitted_scope_freezes_readable_ids_once) ... ERROR
+test_requested_docs_are_intersected_not_granted (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_requested_docs_are_intersected_not_granted) ... ERROR
+test_document_answer_still_requires_completeness_and_citations (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_document_answer_still_requires_completeness_and_citations) ... ok
+test_original_followup_without_completeness_is_host_completed (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_original_followup_without_completeness_is_host_completed) ... ERROR
+test_original_shape_remains_policy_and_transport_gated (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_original_shape_remains_policy_and_transport_gated) ... ok
+test_self_contained_cannot_smuggle_citation_fields_or_invalid_completeness (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_self_contained_cannot_smuggle_citation_fields_or_invalid_completeness) ... ok
+
+======================================================================
+ERROR: test_missing_route_prefers_qualified_model_over_unqualified_default (tests.unit.test_middle_retest_defects.QualifiedRouteSeedTests.test_missing_route_prefers_qualified_model_over_unqualified_default)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 129, in test_missing_route_prefers_qualified_model_over_unqualified_default
+    result = registry.ensure_general_authoring_task_route(MagicMock())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/app/services/llm_registry_service.py", line 788, in ensure_general_authoring_task_route
+    inserted = fetch_one(conn, """INSERT INTO llm_task_routing
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1185, in _execute_mock_call
+    result = next(effect)
+             ^^^^^^^^^^^^
+StopIteration
+
+======================================================================
+ERROR: test_unqualified_readiness_explains_required_action (tests.unit.test_middle_retest_defects.QualifiedRouteSeedTests.test_unqualified_readiness_explains_required_action)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 150, in test_unqualified_readiness_explains_required_action
+    self.assertIn('需先完成资格评测', result['message'])
+                                      ~~~~~~^^^^^^^^^^^
+KeyError: 'message'
+
+======================================================================
+ERROR: test_collection_is_resolved_at_creation_and_acl_intersected (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_collection_is_resolved_at_creation_and_acl_intersected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 50, in test_collection_is_resolved_at_creation_and_acl_intersected
+    result = self.freeze({'kb_scope': {'collection_ids':['folder']}})
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 22, in freeze
+    review_service._freeze_review_kb_scope(MagicMock(), options, list(readable))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'app.services.review_service' has no attribute '_freeze_review_kb_scope'
+
+======================================================================
+ERROR: test_explicit_empty_is_empty_and_resource_consumer_does_not_expand (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_explicit_empty_is_empty_and_resource_consumer_does_not_expand)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 39, in test_explicit_empty_is_empty_and_resource_consumer_does_not_expand
+    options = self.freeze({'kb_scope': {'doc_ids': []}})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 22, in freeze
+    review_service._freeze_review_kb_scope(MagicMock(), options, list(readable))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'app.services.review_service' has no attribute '_freeze_review_kb_scope'
+
+======================================================================
+ERROR: test_no_readable_documents_stays_empty (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_no_readable_documents_stays_empty)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 55, in test_no_readable_documents_stays_empty
+    self.assertEqual(self.freeze({}, readable=())['_accessible_kb_doc_ids'], [])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 22, in freeze
+    review_service._freeze_review_kb_scope(MagicMock(), options, list(readable))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'app.services.review_service' has no attribute '_freeze_review_kb_scope'
+
+======================================================================
+ERROR: test_omitted_scope_freezes_readable_ids_once (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_omitted_scope_freezes_readable_ids_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 35, in test_omitted_scope_freezes_readable_ids_once
+    self.assertEqual(self.freeze({})['_accessible_kb_doc_ids'], ['a', 'b'])
+                     ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 22, in freeze
+    review_service._freeze_review_kb_scope(MagicMock(), options, list(readable))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'app.services.review_service' has no attribute '_freeze_review_kb_scope'
+
+======================================================================
+ERROR: test_requested_docs_are_intersected_not_granted (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_requested_docs_are_intersected_not_granted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 46, in test_requested_docs_are_intersected_not_granted
+    self.assertEqual(self.freeze({'kb_scope': {'doc_ids':['a', 'denied']}})['_accessible_kb_doc_ids'], ['a'])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 22, in freeze
+    review_service._freeze_review_kb_scope(MagicMock(), options, list(readable))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'app.services.review_service' has no attribute '_freeze_review_kb_scope'
+
+======================================================================
+ERROR: test_original_followup_without_completeness_is_host_completed (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_original_followup_without_completeness_is_host_completed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 102, in test_original_followup_without_completeness_is_host_completed
+    result = self.parse({'kind':'answer','body':'刚才的结果是5，乘以2等于10。','basis':'self_contained'})
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 98, in parse
+    return contract.parse_answer(json.dumps(value), sources or {}, transport_complete=complete,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/app/services/source_qa_contract.py", line 164, in parse_answer
+    raise ValueError("source_qa_answer_shape")
+ValueError: source_qa_answer_shape
+
+======================================================================
+FAIL: test_fallback_logs_need_for_qualification_without_fabricating_it (tests.unit.test_middle_retest_defects.QualifiedRouteSeedTests.test_fallback_logs_need_for_qualification_without_fabricating_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/tests/unit/test_middle_retest_defects.py", line 137, in test_fallback_logs_need_for_qualification_without_fabricating_it
+    with patch.object(registry, 'fetch_one', side_effect=[None, {'model_id':'default','capabilities':['chat']}, {'model_id':'default'}]), \
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/_log.py", line 84, in __exit__
+    self._raiseFailure(
+AssertionError: no logs of level WARNING or higher triggered on app.services.llm_registry_service
+
+----------------------------------------------------------------------
+Ran 16 tests in 0.025s
+
+FAILED (failures=1, errors=8)

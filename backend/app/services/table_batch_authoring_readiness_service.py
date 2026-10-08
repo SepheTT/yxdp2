@@ -213,7 +213,6 @@ def _insert_authoring_review_run(
     selected_snapshots = _resolve_selected_skill_snapshots(conn, [skill_id], force_v1=True)
     runtime_options = {
         "_user_id": user.user_id,
-        "_accessible_kb_doc_ids": reference_doc_ids,
         "selected_skill_ids": [skill_id],
         "strict_mode": True,
         "allow_case_only": True,
@@ -226,6 +225,8 @@ def _insert_authoring_review_run(
             "data_source_scope": {"source": "uploaded_table"},
         },
     }
+    from app.services.review_service import _freeze_review_kb_scope
+    _freeze_review_kb_scope(conn, runtime_options, reference_doc_ids)
     execute(
         conn,
         """

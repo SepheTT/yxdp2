@@ -149,7 +149,8 @@ def authoring_readiness(conn, *, store: GeneralAuthoringDraftStore | None = None
     except AuthoringError as exc:
         return {"authoring_ready": False, "reason_code": exc.reason_code, **scope}
     if not route_is_qualified(conn, resolved):
-        return {"authoring_ready": False, "reason_code": "authoring_model_unqualified", **scope}
+        return {"authoring_ready": False, "reason_code": "authoring_model_unqualified",
+                "message": "需先完成资格评测（general_authoring_v1 完整套件，且模型配置未变）。", **scope}
     return {
         "authoring_ready": True,
         "reason_code": None,

@@ -511,10 +511,7 @@ def _build_case_runtime_options(payload: SkillRunCreateRequest) -> dict[str, Any
             "source": "skill_runs",
             "primary_skill_id": payload.skill_id,
             "inline_input": inline_input,
-            "kb_scope": {
-                "collection_ids": payload.kb_scope.collection_ids,
-                "doc_ids": payload.kb_scope.doc_ids,
-            },
+            "kb_scope": payload.kb_scope.model_dump(exclude_unset=True),
             "rule_scope": {
                 "collection_ids": payload.rule_scope.collection_ids,
                 "rule_ids": payload.rule_scope.rule_ids,
