@@ -305,6 +305,7 @@ async def startup() -> None:
                 ensure_document_visual_structure_task_route,
                 ensure_document_visual_table_task_route,
                 ensure_exactly_one_active_default,
+                ensure_general_authoring_task_route,
                 phase0_status,
                 sync_registry_models_from_settings,
             )
@@ -334,6 +335,14 @@ async def startup() -> None:
                 registry_count = (registry_row or {}).get("c")
                 if int(registry_count or 0) > 0:
                     ensure_exactly_one_active_default(conn)
+                    try:
+                        with conn.transaction():
+                            ensure_general_authoring_task_route(conn)
+                    except ForbiddenModelError:
+                        raise
+                    except Exception as exc:
+                        # Missing authoring route disables creation only, not the platform.
+                        logger.error("General authoring route unavailable: %s", exc)
                 registry_mode = effective_model_registry_mode(conn, settings)
                 if registry_mode == "true":
                     with conn.transaction():

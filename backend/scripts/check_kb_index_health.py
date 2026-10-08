@@ -10,13 +10,12 @@ import json
 from typing import Any
 
 from app.core.database import fetch_all, get_conn, init_pool
-from app.retrieval.pg_fts import ensure_pg_schema, get_retrieval_chunks_table
+from app.retrieval.pg_fts import get_retrieval_chunks_table
 from app.retrieval.vector_qdrant import count_qdrant_points_by_doc
 
 
 def inspect_kb_index_health(*, limit: int, include_qdrant: bool) -> dict[str, Any]:
     init_pool()
-    ensure_pg_schema()
     rc_table = get_retrieval_chunks_table()
     with get_conn() as conn:
         rows = fetch_all(

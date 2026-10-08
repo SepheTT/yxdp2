@@ -13,6 +13,7 @@ class GraphFlags(TypedDict, total=False):
 
 class GraphState(TypedDict, total=False):
     run_id: str
+    llm_config_version: int
     case_id: str
     case_version: int
     user_id: str

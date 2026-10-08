@@ -9,7 +9,7 @@ from typing import Any, Callable, Optional
 
 from app.core.config import get_settings
 from app.retrieval.deadline import RetrievalDeadlineExceeded
-from app.retrieval.pg_fts import ensure_pg_schema, pg_available, search_retrieval_chunks_fts, upsert_retrieval_chunks
+from app.retrieval.pg_fts import pg_available, search_retrieval_chunks_fts, upsert_retrieval_chunks
 from app.retrieval.query_priority_terms import prioritize_candidates
 from app.retrieval.vector_qdrant import (
     search_document_source_semantic_remote,
@@ -33,7 +33,7 @@ def stack_available() -> bool:
 
 
 def ensure_stack_ready() -> bool:
-    pg_ok = ensure_pg_schema()
+    pg_ok = pg_available()
     settings = get_settings()
     qdrant_ok = bool(settings.vector_backend == "qdrant" and settings.qdrant_url)
     return bool(pg_ok and qdrant_ok)
@@ -302,8 +302,6 @@ def _grouped_semantic_candidates(
 def index_kb_chunks(chunks: list[dict[str, Any]]) -> int:
     if not chunks:
         return 0
-    if not ensure_pg_schema():
-        raise RuntimeError("retrieval_chunks schema is not available")
     expected = len(chunks)
     fts_count = upsert_retrieval_chunks(chunks, raise_on_error=True)
     if fts_count != expected:
@@ -327,7 +325,6 @@ def index_case_chunks(
     run_key = str(run_id or "").strip()
     if (not case_key and not run_key) or not chunks:
         return 0
-    ensure_pg_schema()
 
     normalized_case_version = None
     if case_version is not None:

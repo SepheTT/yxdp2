@@ -35,7 +35,7 @@ class KBIndexReliabilityTests(unittest.TestCase):
     @patch("app.retrieval.pg_qdrant_stack.get_settings")
     @patch("app.retrieval.pg_qdrant_stack.upsert_semantic_chunks")
     @patch("app.retrieval.pg_qdrant_stack.upsert_retrieval_chunks")
-    @patch("app.retrieval.pg_qdrant_stack.ensure_pg_schema", return_value=True)
+    @patch("app.retrieval.pg_fts.ensure_pg_schema", side_effect=AssertionError("runtime DDL"))
     def test_index_kb_chunks_fails_when_pg_fts_writes_fewer_chunks(
         self,
         _ensure_schema,
@@ -53,7 +53,7 @@ class KBIndexReliabilityTests(unittest.TestCase):
     @patch("app.retrieval.pg_qdrant_stack.get_settings")
     @patch("app.retrieval.pg_qdrant_stack.upsert_semantic_chunks")
     @patch("app.retrieval.pg_qdrant_stack.upsert_retrieval_chunks")
-    @patch("app.retrieval.pg_qdrant_stack.ensure_pg_schema", return_value=True)
+    @patch("app.retrieval.pg_fts.ensure_pg_schema", side_effect=AssertionError("runtime DDL"))
     def test_index_kb_chunks_fails_when_qdrant_writes_fewer_chunks(
         self,
         _ensure_schema,
@@ -71,7 +71,7 @@ class KBIndexReliabilityTests(unittest.TestCase):
     @patch("app.retrieval.pg_qdrant_stack.get_settings")
     @patch("app.retrieval.pg_qdrant_stack.upsert_semantic_chunks")
     @patch("app.retrieval.pg_qdrant_stack.upsert_retrieval_chunks")
-    @patch("app.retrieval.pg_qdrant_stack.ensure_pg_schema", return_value=True)
+    @patch("app.retrieval.pg_fts.ensure_pg_schema", side_effect=AssertionError("runtime DDL"))
     def test_index_kb_chunks_allows_disabled_qdrant(
         self,
         _ensure_schema,
