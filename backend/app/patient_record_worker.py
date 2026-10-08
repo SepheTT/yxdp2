@@ -3,6 +3,7 @@ from arq import cron
 from arq.connections import RedisSettings
 from app.core.config import get_settings
 from app.services.patient_record_processing import QUEUE, JOB_SECONDS, dispatch_batches, run_batch
+from app.services.patient_record_snapshots import run_snapshot, dispatch_snapshots
 
 
 from app.services.patient_record_structure_storage import run_structure, dispatch as dispatch_structure
@@ -16,10 +17,12 @@ from app.services.patient_record_sourceqa_jobs import run_sourceqa_index, dispat
 
 # Both dispatchers are named `dispatch`; arq keys jobs by name, so names are explicit.
 class PatientRecordWorkerSettings:
-    functions = [run_batch, run_structure]
+    functions = [run_batch, run_structure, run_snapshot]
     cron_jobs = [cron(dispatch_batches, second={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},
                       run_at_startup=True, unique=True),
                  cron(dispatch_structure, name='cron:dispatch_structure', second={2, 12, 22, 32, 42, 52},
+                      run_at_startup=True, unique=True),
+                 cron(dispatch_snapshots, name='cron:dispatch_snapshots', second={1, 11, 21, 31, 41, 51},
                       run_at_startup=True, unique=True)]
     queue_name = QUEUE
     max_jobs = 1

@@ -87,6 +87,7 @@ require.cache[apiPath] = {
   loaded: true,
   exports: {
     getPatientRecordVersion: async () => version,
+    getPatientRecordIdentitySource: async () => ({version_id:"upload-1",json_pointer:"/info/mc_code",value:"1217263",voided:false}),
     getPatientRecordIdentity: async () => (++identityRequests === 1 ? pending : found),
     matchPatientRecordIdentity: async () => ({ items: matchMode === "none" ? [] : [{
       encounter_id: "existing", revision: 2,
@@ -240,4 +241,24 @@ test("admission-date append requires one in-app check for one or both warnings",
     await waitFor(() => assert.equal(appendCalls, 1));
     cleanup();
   }
+});
+
+
+test("HIS identity confirmation replays JSON fields without a PDF reader or fake page", async () => {
+  const {render,screen,waitFor,fireEvent,cleanup}=await import("@testing-library/react");
+  const {default:Page}=await import("../../app/(reviewer)/patient-records/uploads/[uploadId]/page");
+  const original={...version}; const oldCandidate={...found.candidates[0]};
+  version.source_kind="mda_medcase";version.page_count=null;version.original_name="hospital-record.json";version.read_at="2026-10-08T12:00:00Z";
+  found.candidates[0]={...oldCandidate,page_no:null,locator:{kind:"snapshot_field",version_id:"upload-1",snapshot_sha256:"a".repeat(64),json_pointer:"/info/mc_code"}};
+  identityRequests=1;
+  try {
+    render(<Page />);
+    await waitFor(()=>assert.ok(screen.getByText("1217263")));
+    assert.equal(screen.queryByText(/第 1 页/),null);
+    assert.ok(screen.getByText(/读取时间：2026-10-08/));
+    fireEvent.click(screen.getByRole("button",{name:"查看原始字段"}));
+    await waitFor(()=>assert.ok(screen.getByText(/\/info\/mc_code/)));
+    assert.ok(screen.getByRole("button",{name:"下载 JSON 原件"}));
+    assert.equal(document.querySelectorAll("img").length,0);
+  } finally {cleanup();Object.assign(version,original);delete version.source_kind;delete version.read_at;found.candidates[0]=oldCandidate;}
 });

@@ -74,6 +74,7 @@ def load_input(conn,version,row):
 
 
 def schedule(conn,version):
+    if version.get('source_kind') == 'mda_medcase': return None
     row,digest,snapshot=manifest(conn,version)
     if not row: return None
     existing=fetch_one(conn,'SELECT generation_id FROM encounter_fact_generations WHERE version_id=%s AND input_hash=%s',

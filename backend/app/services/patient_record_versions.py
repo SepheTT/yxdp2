@@ -10,6 +10,7 @@ import hashlib
 import json
 
 from app.core.database import execute, fetch_all, fetch_one
+from app.core.private_file_sources import patient_source_pair
 
 
 def lock_owner(conn, owner):
@@ -39,7 +40,7 @@ def members(conn, eid):
 
 def versions(conn, eid, owner, *, aggregate=True):
     ids = members(conn, eid) if aggregate else [eid]
-    return fetch_all(conn, """SELECT v.*,f.original_name,f.file_size_bytes,
+    return fetch_all(conn, f"""SELECT v.*,f.original_name,f.file_size_bytes,
         r.parse_status,
         (r.parse_status IN ('success','partial') AND r.source_document_id=v.document_id
          AND r.source_file_id=v.file_id AND r.source_file_sha256=v.file_sha256
@@ -52,7 +53,7 @@ def versions(conn, eid, owner, *, aggregate=True):
         JOIN documents d ON d.document_id=v.document_id
         LEFT JOIN document_parse_runs r ON r.parse_run_id=v.parse_run_id
         WHERE v.encounter_id=ANY(%s) AND v.uploaded_by=%s
-          AND d.owner_kind='encounter' AND f.source_channel='patient_record_upload'
+          AND d.owner_kind='encounter' AND {patient_source_pair()}
         ORDER BY v.created_at,v.encounter_id,v.upload_sequence,v.version_id""", (ids, owner))
 
 
@@ -79,7 +80,15 @@ def processing_view(conn, row):
     except ValueError:
         return {'recognition': {'status': 'missing'}, 'directory': {'status': 'unavailable'},
                 'classification': {'status': 'unavailable'}}
-    progress = parsing.progress(conn, run)
+    try:
+        progress = parsing.progress(conn, run)
+    except (OSError,ValueError,KeyError):
+        if row.get('source_kind')!='mda_medcase': raise
+        from fastapi import HTTPException
+        raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT')
+    if row.get('source_kind') == 'mda_medcase':
+        return {'recognition': {'status':run['parse_status'], **progress},
+                'directory':{'status':'unavailable'},'classification':{'status':'unavailable'}}
     return {'recognition': {'status': run['parse_status'], **{k: progress[k] for k in
                 ('total_pages', 'processed_pages', 'success_pages', 'failed_pages', 'pending_pages')}},
             'directory': progress['document_structure'], 'classification': progress['facts']}

@@ -8,6 +8,7 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { SnapshotIdentityOriginal } from "@/components/patient-records/SnapshotIdentityOriginal";
 import { RecordWorkspace } from "@/components/patient-records/RecordWorkspace";
 import { RecordProgress } from "@/components/patient-records/RecordProgress";
 import { RecordStatusBanner } from "@/components/patient-records/RecordStatusBanner";
@@ -202,9 +203,9 @@ export default function PatientRecordDetailPage() {
                 {subtitle ? <p className="mt-1 break-words text-sm text-muted-foreground">{subtitle}</p> : null}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <RecordRunEntry key={version.version_id}
+                {version.source_kind !== "mda_medcase" ? <RecordRunEntry key={version.version_id}
                   encounterId={encounter.resolved_encounter_id || encounter.encounter_id}
-                  versionId={version.version_id} disabled={!canWrite || version.status !== "active" || switching} />
+                  versionId={version.version_id} disabled={!canWrite || version.status !== "active" || switching} /> : null}
                 <Button ref={versionTrigger} variant="outline" onClick={() => setPanelOpen(true)}>
                   上传版本 · 第 {version.upload_sequence} 版
                 </Button>
@@ -264,7 +265,7 @@ export default function PatientRecordDetailPage() {
               onRetry={() => setReadingRefresh((value) => value + 1)}
               refreshKey={readingRefresh}
             />
-            <RecordWorkspace
+            {version.source_kind === "mda_medcase" ? <SnapshotIdentityOriginal versionId={version.version_id} /> : <RecordWorkspace
               key={version.version_id}
               versionId={version.version_id}
               page={page}
@@ -278,7 +279,7 @@ export default function PatientRecordDetailPage() {
               refreshKey={`${readingRefresh}:${progressStamp}`}
               originalRequest={originalRequest}
               onRetry={() => setReadingRefresh((value) => value + 1)}
-            />
+            />}
             <RecordRunResults key={encounter.resolved_encounter_id || encounter.encounter_id}
               encounterId={encounter.resolved_encounter_id || encounter.encounter_id} />
           </>

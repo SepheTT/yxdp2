@@ -33,7 +33,7 @@ def readable_file(conn, file_id, user, *, lock=False):
     from app.services.library_file_service import _visibility_where
     sql, params = _visibility_where(conn, user_id=user.user_id, is_admin=user.role == 'admin')
     row = fetch_one(conn, f'''SELECT f.* FROM files f WHERE f.file_id=%s AND {sql}
-        AND COALESCE(f.source_channel,'') NOT IN ('sentinel','external_facade')
+        AND COALESCE(f.source_channel,'') NOT IN ('sentinel','external_facade','patient_record_snapshot')
         {'FOR SHARE OF f' if lock else ''}''', (file_id, *params))
     if not row:
         raise HTTPException(403, 'SUPPLEMENT_FILE_ACCESS_DENIED')

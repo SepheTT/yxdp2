@@ -27,6 +27,8 @@ NEW_CODE_KEYS = {
     ('tool_runtime', 'read_skill_kb_section'): 'tool.read_skill_kb_section',
     ('rag_dependencies', 'kb_documents.identity_events'): 'source.rag_dependencies/kb_documents.identity_events',
     ('rag_dependencies', 'kb_documents.replacement_pointer'): 'source.rag_dependencies/kb_documents.replacement_pointer',
+    ('rag_dependencies', 'artifact_paths.patient_record_snapshots'): 'source.rag_dependencies/artifact_paths.patient_record_snapshots',
+    ('rag_dependencies', 'patient_record_snapshots.version'): 'source.rag_dependencies/patient_record_snapshots.version',
     ('frontend_navigation', 'knowledge_admin.vocabulary'): 'source.frontend_navigation/knowledge_admin.vocabulary',
     ('policy_references', 'terminology_admin_or_clinical_source_acl'): 'source.policy_references/terminology_admin_or_clinical_source_acl',
     ('workflow_v2', 'table_prepare'): 'workflow.table_prepare',
@@ -174,6 +176,7 @@ def compile_policy(snapshot: bytes):
             verdict='merged' if ref == 'input.encounter' else 'canonical', canonical_ref=ref,
             excluded_reason=None, binding_scope=scope,
             decision_ref=('tasks/platform-capability/prompts/document-organize-route.report.md; user-confirmed-2026-10-07' if (source,item)==('tool_runtime','read_skill_kb_section') else
+                          'tasks/patient-record-platform/his-source-plan-2026-10-08.md#7; user-authorized-batch1-continuation' if source == 'rag_dependencies' and item in {'artifact_paths.patient_record_snapshots', 'patient_record_snapshots.version'} else
                           'tasks/platform-capability/document-identity-cards-plan.md#已确认决定; user-approved-Now1-2026-10-06' if source == 'rag_dependencies' else
                           'tasks/platform-capability/vocabulary/vocabulary-plan.v1.md#7; user-approved-S5-2026-10-05' if source in {'frontend_navigation', 'policy_references'} else
                           'tasks/ppi-review/ppi-review-workflow-plan.v1.md#8; user-authorized-S3S4' if source == 'workflow_v2' else

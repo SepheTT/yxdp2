@@ -6,16 +6,17 @@ import json
 import math
 import uuid
 from pathlib import Path
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_db, require_role
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.core.config import get_settings
-from app.core.private_file_sources import PATIENT_RECORD_UPLOAD
+from app.core.private_file_sources import PATIENT_RECORD_UPLOAD, patient_source_pair
 from app.core.storage import FileResolverError, StorageKeyError, require_local_path
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
@@ -71,6 +72,11 @@ def _version_view(row: dict, *, page_count: int | None = None, conn=None, defaul
         "parse_run_id": row.get("parse_run_id"),
         "processing_status": "awaiting_identity_confirmation" if row["encounter_id"] is None else "received",
     }
+    result['source_kind'] = row.get('source_kind','pdf')
+    if result['source_kind']=='mda_medcase':
+        meta=row['source_metadata_json']
+        result.update(page_count=None, is_readable=False, read_at=meta['source']['source_read_completed_at'],
+                      processing_mode=meta['processing_mode'])
     if 'layer2_readable' in row:
         result['is_readable'] = bool(row['layer2_readable'])
     if conn is not None:
@@ -100,6 +106,11 @@ def _path(row: dict) -> Path:
     if not path.is_file():
         raise HTTPException(404, "PATIENT_RECORD_ORIGINAL_MISSING")
     return path
+
+
+def _require_pdf(row):
+    if row.get('source_kind','pdf')!='pdf':
+        raise HTTPException(422,'PATIENT_RECORD_SOURCE_UNSUPPORTED')
 
 
 def _page_count(path: Path) -> int:
@@ -234,8 +245,8 @@ def list_versions(
     user: CurrentUser = Depends(_reader), conn=Depends(get_db),
 ):
     owner = _scope(user, uploaded_by)
-    where = "v.status=%s AND d.owner_kind='encounter' AND f.source_channel=%s"
-    params: list = [status, SOURCE_CHANNEL]
+    where = "v.status=%s AND d.owner_kind='encounter' AND " + patient_source_pair()
+    params: list = [status]
     if owner:
         where += " AND v.uploaded_by=%s"
         params.append(owner)
@@ -252,20 +263,25 @@ def list_versions(
 @router.get("/versions/{version_id}")
 def get_version(version_id: str, user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     row = _version(conn, version_id, user)
-    return ok(_version_view(row, conn=conn, page_count=_page_count(_path(row))))
+    return ok(_version_view(row, conn=conn, page_count=_page_count(_path(row)) if row.get("source_kind","pdf")=="pdf" else None))
 
 
 @router.get("/versions/{version_id}/original")
 def download_original(version_id: str, user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     row = _version(conn, version_id, user)
     headers = {**PRIVATE_HEADERS, "X-Patient-Record-Voided": str(row["status"] == "voided").lower()}
-    return FileResponse(_path(row), media_type="application/pdf", filename=row["original_name"],
+    if row.get('source_kind')=='mda_medcase':
+        from app.services.patient_record_snapshots import read_original
+        try: read_original(row)
+        except (OSError,ValueError): raise HTTPException(409,'SNAPSHOT_ORIGINAL_CORRUPT')
+    return FileResponse(_path(row), media_type="application/json" if row.get('source_kind')=='mda_medcase' else "application/pdf", filename=row["original_name"],
                         headers=headers)
 
 
 @router.get("/versions/{version_id}/pages/{page_no}.png")
 def render_page(version_id: str, page_no: int, user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     row = _version(conn, version_id, user)
+    _require_pdf(row)
     if page_no < 1:
         raise HTTPException(404, "PAGE_NOT_FOUND")
     import fitz
@@ -590,6 +606,10 @@ def confirm_identity(version_id: str, body: identity.ConfirmationBody,
     row = _version(conn, version_id, user, lock=True)
     if row['revision'] != body.revision or row['status'] != 'active' or row['encounter_id'] is not None:
         raise HTTPException(409, 'REVISION_OR_IDENTITY_CONFLICT')
+    if row.get('source_kind')=='mda_medcase':
+        from app.services.patient_record_snapshots import read_original
+        try: read_original(row)
+        except (OSError,ValueError): raise HTTPException(409,'SNAPSHOT_ORIGINAL_CORRUPT')
     candidates = identity.identity_state(conn, version_id)['candidates']
     by_id = {v['candidate_id']: v for v in candidates}
     confirmed = []
@@ -652,7 +672,11 @@ def parse_progress(version_id: str, parse_run_id: str | None = None,
                    user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     from app.services import patient_record_processing as processing
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
-    return ok({'version_id':version_id, 'voided':version['status']=='voided', **processing.progress(conn,run)})
+    try: progress=processing.progress(conn,run)
+    except (OSError,ValueError,KeyError):
+        if version.get('source_kind')!='mda_medcase': raise
+        raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT')
+    return ok({'version_id':version_id, 'voided':version['status']=='voided', **progress})
 
 
 
@@ -665,6 +689,7 @@ def parse_pages(version_id: str, parse_run_id: str | None = None,
                 user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     from app.services import patient_record_processing as processing
     version, run = _parse_binding(conn,version_id,user,parse_run_id)
+    _require_pdf(version)
     rows = processing.page_rows(conn,run['parse_run_id'])
     if filter!='all':
         rows = [r for r in rows if r['status']==filter]
@@ -680,6 +705,7 @@ def page_content(version_id: str,page_no: int,parse_run_id: str | None = None,
                  view: Literal['reading','all'] = 'reading',
                  user: CurrentUser = Depends(_reader),conn=Depends(get_db)):
     version,run = _parse_binding(conn,version_id,user,parse_run_id)
+    _require_pdf(version)
     return ok(_page_content_data(conn, version, run, page_no, view, version_id))
 
 
@@ -691,6 +717,7 @@ def search_version(version_id: str, q: str = Query(..., min_length=1, max_length
     from app.services import patient_record_structure_storage as structures
     from app.services import patient_record_search as search
     version, run = _parse_binding(conn, version_id, user)
+    _require_pdf(version)
     rows = processing.page_rows(conn, run['parse_run_id'])
     try:
         directory = structures.directory(conn, version, run)
@@ -716,6 +743,7 @@ def table_crop(version_id: str, page_no: int, unit_id: str, bbox: str | None = N
     import fitz
     from PIL import Image
     version, run = _parse_binding(conn, version_id, user)
+    _require_pdf(version)
     content = _page_content_data(conn, version, run, page_no)
     unit = next((item for item in content['units'] if item['unit_id']==unit_id
                  and item['page_no']==page_no and item['unit_type']=='table'), None)
@@ -755,7 +783,8 @@ class RetryPagesBody(BaseModel):
 def retry_parse_pages(version_id: str,body: RetryPagesBody,
                       user: CurrentUser = Depends(_writer),conn=Depends(get_db)):
     from app.services import patient_record_processing as processing
-    _,run = _parse_binding(conn,version_id,user,body.parse_run_id)
+    version,run = _parse_binding(conn,version_id,user,body.parse_run_id)
+    _require_pdf(version)
     try:
         changed = processing.retry_pages(conn,run['parse_run_id'],sorted(set(body.page_numbers)))
     except ValueError as exc:
@@ -768,6 +797,7 @@ def document_directory(version_id: str, parse_run_id: str | None = None,
                        user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     from app.services import patient_record_structure_storage as structures
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
+    _require_pdf(version)
     try:
         result = structures.directory(conn, version, run)
     except ValueError as exc:
@@ -781,6 +811,7 @@ def read_patient_document(version_id: str, document_id: str, parse_run_id: str |
                           user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     from app.services import patient_record_structure_storage as structures
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
+    _require_pdf(version)
     try:
         result = structures.document_content(conn, version, run, document_id)
     except LookupError as exc:
@@ -796,6 +827,7 @@ def fact_summary(version_id: str, parse_run_id: str | None = None,
                  user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     from app.services import patient_record_facts_storage as facts
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
+    _require_pdf(version)
     return ok({'version_id':version_id,'parse_run_id':run['parse_run_id'],
                'voided':version['status']=='voided',**facts.summary(conn,version,run)})
 
@@ -807,6 +839,7 @@ def read_facts(version_id: str, dimension: str | None = None, page: int = Query(
     from app.services import patient_record_facts_storage as facts
     from app.services.patient_record_fact_schema import DIMENSIONS
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
+    _require_pdf(version)
     if dimension is not None and dimension not in DIMENSIONS: raise HTTPException(422,'FACT_DIMENSION_INVALID')
     from app.services.patient_record_scan_hint import annotate_fact_sources
     result = facts.list_facts(conn,version,run,dimension,page,needs_review_only,page_size)
@@ -819,6 +852,7 @@ def read_facts(version_id: str, dimension: str | None = None, page: int = Query(
 def resume_patient_facts(version_id: str, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
     from app.services.patient_record_facts_storage import resume_quota
     version, run = _parse_binding(conn, version_id, user, None)
+    _require_pdf(version)
     try: return ok(resume_quota(conn, version, run))
     except ValueError as exc: raise HTTPException(409, str(exc)) from exc
 
@@ -828,3 +862,68 @@ def report_drafts(run_id: str, user: CurrentUser = Depends(_reader), conn=Depend
     from app.services.material_blocks.drafts import read
     from fastapi.responses import JSONResponse
     return JSONResponse(ok({'run_id':run_id,'drafts':read(conn,run_id,user.user_id)}), headers=PRIVATE_HEADERS)
+
+
+class HisRecordsQueryBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    mc_code: str | None = Field(None,max_length=40)
+    visit_date: date | None = None
+    limit: int = Field(50,ge=1,le=200)
+    offset: int = Field(0,ge=0)
+
+
+class HisRecordReadBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    source_record_id: str = Field(min_length=1,max_length=40)
+
+
+# Selection/filter values stay out of access-log URLs; neither route accepts rows.
+@router.post('/his-records/query')
+def list_his_records(body: HisRecordsQueryBody,
+                     user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
+    from app.services.patient_record_snapshots import list_source_records
+    return ok(list_source_records(conn,user.user_id,mc_code=body.mc_code,visit_date=body.visit_date,
+                                  limit=body.limit,offset=body.offset))
+
+
+@router.post('/his-records/read')
+def read_his_record(body: HisRecordReadBody, idempotency_key: str = Header(...,alias='Idempotency-Key'),
+                    user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
+    from app.services.patient_record_snapshots import import_snapshot
+    result=import_snapshot(conn,user.user_id,body.source_record_id,idempotency_key)
+    result['version']=_version_view(_version(conn,result['version_id'],user),conn=conn)
+    return ok(result)
+
+
+@router.get('/snapshot-imports/{operation_id}')
+def get_snapshot_import(operation_id: str, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
+    from app.services.patient_record_snapshots import operation_view
+    return ok(operation_view(conn,operation_id,user.user_id,admin=user.is_admin))
+
+
+@router.post('/snapshot-imports/{operation_id}/retry')
+def retry_snapshot_import(operation_id: str, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
+    from app.services.patient_record_snapshots import retry_snapshot
+    return ok(retry_snapshot(conn,operation_id,user.user_id,admin=user.is_admin))
+
+
+@router.get('/versions/{version_id}/identity-source/{candidate_id}')
+def snapshot_identity_source(version_id: str,candidate_id: str,
+                             user: CurrentUser = Depends(_reader),conn=Depends(get_db)):
+    from app.services.patient_record_snapshots import read_original
+    row=_version(conn,version_id,user)
+    if row.get('source_kind')!='mda_medcase':
+        raise HTTPException(422,'PATIENT_RECORD_SOURCE_UNSUPPORTED')
+    candidate=next((c for c in identity.identity_state(conn,version_id)['candidates'] if c['candidate_id']==candidate_id),None)
+    if not candidate:
+        raise HTTPException(404,'IDENTITY_SOURCE_NOT_FOUND')
+    try:
+        payload=read_original(row)
+        column=candidate['locator']['json_pointer'].removeprefix('/info/')
+        value=payload.raw['info'][column]
+        if str(value)!=candidate['value']:
+            raise ValueError('SNAPSHOT_IDENTITY_CHANGED')
+    except (OSError,ValueError,KeyError):
+        raise HTTPException(409,'SNAPSHOT_ORIGINAL_CORRUPT')
+    return ok({'version_id':version_id,'json_pointer':candidate['locator']['json_pointer'],'value':value,
+               'snapshot_sha256':row['file_sha256'],'voided':row['status']=='voided'})

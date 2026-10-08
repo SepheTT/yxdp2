@@ -21,7 +21,7 @@ ATTEMPTS = 3
 def schedule_version(conn, version_id):
     # Same version lock as build_index/manual rebuild/void; never wait on external work.
     version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s FOR UPDATE SKIP LOCKED',(version_id,))
-    if not version or version['status']!='active': return None
+    if not version or version['status']!='active' or version.get('source_kind')=='mda_medcase': return None
     run=parsing.bound_run(conn,version)
     structure=structures.current_row(conn,version_id,run['parse_run_id'])
     if not structure or structure['status'] not in {'complete','failed'}: return None
