@@ -36,13 +36,13 @@ def builder(item_contract=None, *, section=False):
         properties['rows']['items']['properties']['cells']['properties']['reason']['description'] = (
             '必须以conclusion_code对应中文标签开头：'+json.dumps({c:'【'+LABELS[c]+'】' for c in CODES},ensure_ascii=False)+
             '。缺标签或标签不一致降为需人工；correction_rows列出的项允许一次纠正。')
-        schema['function']['description'] += ' 逐项reason须以对应结论中文标签开头；仅correction_rows所列标签失败项可按next_start_row纠正一次，其他已保存项不可改写。'
+        schema['function']['description'] += ' 逐项reason须以对应结论中文标签开头；仅correction_rows所列依据或标签失败项可按next_start_row纠正一次，其他已保存项不可改写。'
         properties['rows']['items']['properties']['basis']['description']=(
             '每项附本项对象原文的source_ref+quote，原样复制读原文工具实际交付编号与逐字原文；'
             '不适用/范围外只需对象原文，有问题/未见可疑还须规范原文。reason中的引用、导航或页码不能替代basis。')
         if item_contract['object_collection'] == 'table_objects':
             schema['function']['description'] = ('保存冻结清单的逐项审核结果。先取得检查所需原文，再提交尚未保存项；'
-                '不得重复或改写已保存项；仅correction_rows所列标签失败项允许按next_start_row纠正一次。reason必须以conclusion_code对应中文标签开头。remaining_pairs为0且无correction_rows时停止调用并只输出{"complete":true}。'
+                '不得重复或改写已保存项；仅correction_rows所列依据或标签失败项允许按next_start_row纠正一次。reason必须以conclusion_code对应中文标签开头。remaining_pairs为0且无correction_rows时停止调用并只输出{"complete":true}。'
                 '依据不足明确标为需人工及缺口，宿主累计导出Excel。')
             properties['rows']['items']['properties']['basis']['description'] = (
                 '每项附本项对象原文的source_ref+quote，原样复制实际交付编号与逐字原文；'

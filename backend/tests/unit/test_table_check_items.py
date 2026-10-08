@@ -224,7 +224,7 @@ class TableItemsRuntimePG(unittest.TestCase):
     connection=pg_fixture.GenericTablePG.connection
     setUp=pg_fixture.GenericTablePG.setUp
 
-    def run_items(self, *, batch=False, omit=False, saved_input=None, check_history=False, finalize=False, strict=False, label_mode=None):
+    def run_items(self, *, batch=False, omit=False, saved_input=None, check_history=False, finalize=False, strict=False, label_mode=None, basis_correction=False):
         from dataclasses import replace
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -261,8 +261,12 @@ class TableItemsRuntimePG(unittest.TestCase):
                     if any(m['role']=='tool' for m in messages):
                         receipt=next(json.loads(m['content']) for m in reversed(messages) if m['role']=='tool')
                         # Deliberately ack first in normal loop: host must reuse submit-only closing.
-                        if label_mode=='correct' and (finalize or len(calls)>2) and receipt.get('correction_rows'):
+                        if (label_mode=='correct' or basis_correction) and (finalize or len(calls)>2) and receipt.get('correction_rows'):
                             fixed=deepcopy(submitted[0]);fixed['cells']['reason']='【未见可疑】纠正后的逐项理由'
+                            if basis_correction:
+                                packet=next(json.loads(m['content']) for m in calls[0] if 'table_originals' in m.get('content',''))
+                                original=packet['table_originals'][0]
+                                fixed['basis']=[dict(source_ref=original['source']['source_ref'],quote=original['text'])]
                             return dict(tool_calls=[dict(id='correct',type='function',function=dict(name='append_table_rows',
                                 arguments=json.dumps(dict(start_row=receipt['next_start_row'],columns=COLUMNS,rows=[fixed]))))])
                         return dict(content='{"complete":true}')
@@ -274,6 +278,7 @@ class TableItemsRuntimePG(unittest.TestCase):
                         basis=[dict(source_ref=original['source']['source_ref'],quote=original['text'])]) for i in range(1 if omit else 2)]
                     if label_mode:
                         rows[0]['cells']['reason']='【问题提示】与代码不一致' if label_mode!='missing' else '缺少标签'
+                    if basis_correction: rows[0]['basis']=[]
                     submitted.extend(deepcopy(rows))
                     return dict(tool_calls=[dict(id='append',type='function',function=dict(name='append_table_rows',
                         arguments=json.dumps(dict(start_row=0,columns=COLUMNS,rows=rows))))])
@@ -301,7 +306,10 @@ class TableItemsRuntimePG(unittest.TestCase):
                 if label_mode in ('missing','mismatch'): self.assertIn('conclusion_reason_inconsistent',r['items'][0]['gap_reasons'])
                 if label_mode=='correct': self.assertEqual(r['items'][0]['reason_correction']['attempts'],1)
                 self.assertTrue(result['artifacts'])
-                self.assertEqual(len(calls),(4 if label_mode=='correct' else 3) if label_mode and not finalize else 2)
+                self.assertEqual(len(calls),(4 if label_mode=='correct' or basis_correction else 3) if (label_mode or strict or basis_correction) and not finalize else 2)
+                if basis_correction:
+                    self.assertEqual(r['completion']['correction_counts']['object_original_basis_missing'],dict(offered=1,attempts=1,successes=1))
+                    self.assertTrue(any(s.get('tool')=='check_item_correction' and s.get('success') for s in result['trace']['steps']))
                 if check_history:
                     previous = next(call for message in calls[1] for call in message.get('tool_calls', [])
                                     if call['function']['name'] == 'append_table_rows')
@@ -341,6 +349,8 @@ class TableItemsRuntimePG(unittest.TestCase):
             with self.subTest(mode=mode): self.run_items(label_mode=mode)
     def test_reason_correction_reuses_submission_only_closing(self):self.run_items(label_mode='correct')
     def test_reason_correction_passes_in_budget_closing(self):self.run_items(label_mode='correct',finalize=True)
+    def test_basis_correction_reuses_submission_only_closing(self):self.run_items(basis_correction=True)
+    def test_basis_correction_passes_in_budget_closing(self):self.run_items(basis_correction=True,finalize=True)
 
     def test_single_real_tool_loop_seals_without_judgement_words(self):self.run_items()
     def test_single_seals_persisted_inputs_before_outer_submission(self):

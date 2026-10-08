@@ -203,6 +203,9 @@
   "逐项未见问题依据选择与结论理由标签校验": [
     "tests.unit.test_check_items_reason_consistency"
   ],
+  "逐项依据缺口与引用拒绝一次纠正": [
+    "tests.unit.test_check_items_basis_correction"
+  ],
   "院内快照字段与用药覆盖": [
     "tests.unit.test_his_snapshot_facts",
     "tests.unit.test_his_snapshot_medications",
