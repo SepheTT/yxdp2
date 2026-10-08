@@ -43,8 +43,11 @@ def load_medication_snapshot(conn, scope: MedicationScope):
             raise ValueError('medication_frozen_transcription_unavailable')
         live=his.load_snapshot(conn,version); directory=his.snapshot_directory(conn,version,live)
         if (live['units']!=[{**u,'source':{**u['source'],'locator':{**u['source']['locator'],'record_document_id':None}}} for u in frozen['units']]
-                or directory['items']!=frozen['documents'] or live['payload'].data!=frozen.get('details')):
+                or his.canonical_directory_items(directory['items'])!=his.canonical_directory_items(frozen['documents'])
+                or live['payload'].data!=frozen.get('details') or live['manifest']!=frozen.get('source_manifest')):
             raise ValueError('medication_source_scope_mismatch')
+        # Presentation metadata must not affect downstream projection/cursor hashes.
+        frozen={**frozen,'documents':his.canonical_directory_items(frozen['documents'])}
         # Confirm every frozen source belongs to the pinned detail/unit universe.
         fact_rules.build_work(frozen)
     elif frozen.get('source_kind')=='mda_medcase':

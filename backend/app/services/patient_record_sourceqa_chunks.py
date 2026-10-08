@@ -10,7 +10,11 @@ FURNITURE = {'page_header','page_footer','header','footer','page_number','waterm
 
 
 def directory_identity(directory):
-    return {k:directory.get(k, [] if k != 'roles' else {}) for k in ('items','roles','failed_pages')}
+    result = {k:directory.get(k, [] if k != 'roles' else {}) for k in ('items','roles','failed_pages')}
+    from app.services.patient_record_snapshots import canonical_directory_items
+    result['items'] = [canonical_directory_items([item])[0] if item.get('source_kind') == 'mda_medcase' else item
+                       for item in result['items']]
+    return result
 
 
 def fragments(content, directory, page):

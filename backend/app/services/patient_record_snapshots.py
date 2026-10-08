@@ -535,7 +535,17 @@ def detail_label(detail):
     return dict(title=title[:80],date=str(date) if date else None)
 
 
-def snapshot_directory(conn, version, snapshot=None):
+def canonical_directory_items(items):
+    """Exclude only known presentation metadata; retain every integrity field.
+
+    Used for historical generations that froze detail_labels during batch 4.
+    Unknown fields deliberately remain part of the strict comparison.
+    """
+    return [{k:v for k,v in item.items() if k!='detail_labels'} for item in items]
+
+
+def snapshot_directory(conn, version, snapshot=None, *, include_display=False):
+    """Verify and return the canonical directory; display enrichment is opt-in."""
     from app.services.patient_record_structure_storage import read_artifact
     snapshot=snapshot or load_snapshot(conn,version)
     row=fetch_one(conn,"""SELECT * FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s
@@ -547,9 +557,10 @@ def snapshot_directory(conn, version, snapshot=None):
     expected['directory']=result
     if artifact!=expected or json.loads(row['result_json'])!=result or json.loads(row['state_json']).get('ruleset')!=DIRECTORY_RULESET:
         raise ValueError('SNAPSHOT_DIRECTORY_CORRUPT')
-    labels={d['id']:detail_label(d) for d in snapshot['payload'].data}
-    items=[dict(n,detail_labels={did:labels[did] for did in n['detail_ids']}) for n in result['items']]
-    return {**result,'items':items,'total':len(result['items']),'document_structure':{'status':'complete',
+    if include_display:
+        labels={d['id']:detail_label(d) for d in snapshot['payload'].data}
+        result={**result,'items':[dict(n,detail_labels={did:labels[did] for did in n['detail_ids']}) for n in result['items']]}
+    return {**result,'total':len(result['items']),'document_structure':{'status':'complete',
             'label':'整理文书目录','completed_windows':1,'total_windows':1}}
 
 
@@ -563,7 +574,7 @@ def snapshot_readiness(conn, version):
 
 
 def unit_content(conn, version, unit_id):
-    snapshot=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snapshot)
+    snapshot=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snapshot,include_display=True)
     unit=next((u for u in snapshot['units'] if u['unit_id']==unit_id),None)
     if not unit: raise LookupError('SNAPSHOT_UNIT_NOT_FOUND')
     node=next((n for n in directory['items'] if unit_id in n['unit_ids']),None)
@@ -573,7 +584,7 @@ def unit_content(conn, version, unit_id):
 
 
 def detail_original(conn, version, detail_id):
-    snapshot=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snapshot)
+    snapshot=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snapshot,include_display=True)
     detail=next((d for d in snapshot['payload'].data if d['id']==detail_id),None)
     if not detail: raise LookupError('SNAPSHOT_DETAIL_NOT_FOUND')
     node=next((n for n in directory['items'] if detail_id in n['detail_ids']),None)
