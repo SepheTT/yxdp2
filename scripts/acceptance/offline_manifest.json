@@ -140,5 +140,8 @@
   "聊天恢复身份边界与旧行停止后台重派发": [
     "tests.unit.test_runtime_reconciler_identity_pg",
     "tests.unit.test_agent_runtime_reconciler"
+  ],
+  "流程目录投影与空工具名执行前纠正": [
+    "tests.unit.test_authoring_empty_tool_name"
   ]
 }

@@ -1,0 +1,246 @@
+{
+  "mode": "projected",
+  "context_chars": 54566,
+  "wire": [
+    {
+      "finish_reason": "tool_calls",
+      "message": {
+        "content": "",
+        "reasoning_content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"display_name\": \"BMI计算能力组合流程\", \"description\": \"接收用户文本，调用固定版本 BMI 计算能力，并按返回是否为空输出结果或提示。\"}",
+              "name": "set_workflow_identity"
+            },
+            "id": "call_5659a8c1bd7e4389a6154800",
+            "index": 0,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"type\": \"start_input\", \"client_ref\": \"input\", \"label\": \"开始\", \"config\": {\"fields\": [{\"key\": \"input\", \"label\": \"输入文本\", \"type\": \"text\", \"required\": true}]}}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_222b7676aff842518076f8b9",
+            "index": 1,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"type\": \"skill\", \"client_ref\": \"bmi_skill\", \"label\": \"调用BMI计算\", \"config\": {\"skill_id\": \"f5f3bcc8-9570-4ffa-80de-f3647d02cce4\", \"skill_version_id\": \"a1ae023c-fca9-4da6-befd-de875bf72730\", \"input_mapping\": {\"user_input\": {\"scope\": \"node\", \"node_id\": \"input\", \"output_key\": \"input\", \"path\": []}}}}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_06b701c2ef21499d839cd961",
+            "index": 2,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"type\": \"condition\", \"client_ref\": \"check_empty\", \"label\": \"判断能力返回是否为空\", \"config\": {\"left_ref\": {\"scope\": \"node\", \"node_id\": \"bmi_skill\", \"output_key\": \"text\", \"path\": []}, \"cases\": [{\"case_id\": \"empty\", \"label\": \"返回为空\", \"operator\": \"is_empty\"}], \"else_label\": \"返回非空\"}}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_ea33704096ae47609aa60eca",
+            "index": 3,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"type\": \"template_transform\", \"client_ref\": \"empty_result\", \"label\": \"生成未找到提示\", \"config\": {\"template\": \"未找到结果：{{input}}\", \"inputs\": {\"input\": {\"scope\": \"node\", \"node_id\": \"input\", \"output_key\": \"input\", \"path\": []}}}}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_ec56d5149ff743a2af847632",
+            "index": 4,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"type\": \"template_transform\", \"client_ref\": \"direct_result\", \"label\": \"原样返回能力结果\", \"config\": {\"template\": \"{{result}}\", \"inputs\": {\"result\": {\"scope\": \"node\", \"node_id\": \"bmi_skill\", \"output_key\": \"text\", \"path\": []}}}}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_0ec47f56a0f54d36b1390e67",
+            "index": 5,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"type\": \"merge\", \"client_ref\": \"combine\", \"label\": \"汇合分支\", \"config\": {\"mode\": \"first_active\", \"inputs\": [{\"key\": \"empty_text\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"empty_result\", \"output_key\": \"text\", \"path\": []}}, {\"key\": \"direct_text\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"direct_result\", \"output_key\": \"text\", \"path\": []}}]}}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_469ee0dd0fd94d098fb95e1a",
+            "index": 6,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"type\": \"output\", \"client_ref\": \"final_output\", \"label\": \"输出答案\", \"config\": {\"fields\": [{\"key\": \"answer\", \"label\": \"答案\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"combine\", \"output_key\": \"value\", \"path\": []}, \"primary\": true, \"nullable\": true}]}}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_e2adf816c9c0491fbe4c9778",
+            "index": 7,
+            "type": "function"
+          }
+        ]
+      },
+      "usage": {
+        "completion_tokens": 932,
+        "completion_tokens_details": {},
+        "prompt_tokens": 25257,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 25257
+        },
+        "total_tokens": 26189
+      },
+      "request_hash": "df2dce6aeb1a6d74091f7d34cb38d7fdd9801f403b9c22e5177d04c9ea6fe9d1"
+    }
+  ],
+  "response": {
+    "content": "",
+    "tool_calls": [
+      {
+        "id": "call_5659a8c1bd7e4389a6154800",
+        "name": "set_workflow_identity",
+        "arguments": "{\"display_name\": \"BMI计算能力组合流程\", \"description\": \"接收用户文本，调用固定版本 BMI 计算能力，并按返回是否为空输出结果或提示。\"}"
+      },
+      {
+        "id": "call_222b7676aff842518076f8b9",
+        "name": "add_workflow_node",
+        "arguments": "{\"type\": \"start_input\", \"client_ref\": \"input\", \"label\": \"开始\", \"config\": {\"fields\": [{\"key\": \"input\", \"label\": \"输入文本\", \"type\": \"text\", \"required\": true}]}}"
+      },
+      {
+        "id": "call_06b701c2ef21499d839cd961",
+        "name": "add_workflow_node",
+        "arguments": "{\"type\": \"skill\", \"client_ref\": \"bmi_skill\", \"label\": \"调用BMI计算\", \"config\": {\"skill_id\": \"f5f3bcc8-9570-4ffa-80de-f3647d02cce4\", \"skill_version_id\": \"a1ae023c-fca9-4da6-befd-de875bf72730\", \"input_mapping\": {\"user_input\": {\"scope\": \"node\", \"node_id\": \"input\", \"output_key\": \"input\", \"path\": []}}}}"
+      },
+      {
+        "id": "call_ea33704096ae47609aa60eca",
+        "name": "add_workflow_node",
+        "arguments": "{\"type\": \"condition\", \"client_ref\": \"check_empty\", \"label\": \"判断能力返回是否为空\", \"config\": {\"left_ref\": {\"scope\": \"node\", \"node_id\": \"bmi_skill\", \"output_key\": \"text\", \"path\": []}, \"cases\": [{\"case_id\": \"empty\", \"label\": \"返回为空\", \"operator\": \"is_empty\"}], \"else_label\": \"返回非空\"}}"
+      },
+      {
+        "id": "call_ec56d5149ff743a2af847632",
+        "name": "add_workflow_node",
+        "arguments": "{\"type\": \"template_transform\", \"client_ref\": \"empty_result\", \"label\": \"生成未找到提示\", \"config\": {\"template\": \"未找到结果：{{input}}\", \"inputs\": {\"input\": {\"scope\": \"node\", \"node_id\": \"input\", \"output_key\": \"input\", \"path\": []}}}}"
+      },
+      {
+        "id": "call_0ec47f56a0f54d36b1390e67",
+        "name": "add_workflow_node",
+        "arguments": "{\"type\": \"template_transform\", \"client_ref\": \"direct_result\", \"label\": \"原样返回能力结果\", \"config\": {\"template\": \"{{result}}\", \"inputs\": {\"result\": {\"scope\": \"node\", \"node_id\": \"bmi_skill\", \"output_key\": \"text\", \"path\": []}}}}"
+      },
+      {
+        "id": "call_469ee0dd0fd94d098fb95e1a",
+        "name": "add_workflow_node",
+        "arguments": "{\"type\": \"merge\", \"client_ref\": \"combine\", \"label\": \"汇合分支\", \"config\": {\"mode\": \"first_active\", \"inputs\": [{\"key\": \"empty_text\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"empty_result\", \"output_key\": \"text\", \"path\": []}}, {\"key\": \"direct_text\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"direct_result\", \"output_key\": \"text\", \"path\": []}}]}}"
+      },
+      {
+        "id": "call_e2adf816c9c0491fbe4c9778",
+        "name": "add_workflow_node",
+        "arguments": "{\"type\": \"output\", \"client_ref\": \"final_output\", \"label\": \"输出答案\", \"config\": {\"fields\": [{\"key\": \"answer\", \"label\": \"答案\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"combine\", \"output_key\": \"value\", \"path\": []}, \"primary\": true, \"nullable\": true}]}}"
+      }
+    ],
+    "raw_tool_calls": [
+      {
+        "function": {
+          "arguments": "{\"display_name\": \"BMI计算能力组合流程\", \"description\": \"接收用户文本，调用固定版本 BMI 计算能力，并按返回是否为空输出结果或提示。\"}",
+          "name": "set_workflow_identity"
+        },
+        "id": "call_5659a8c1bd7e4389a6154800",
+        "index": 0,
+        "type": "function"
+      },
+      {
+        "function": {
+          "arguments": "{\"type\": \"start_input\", \"client_ref\": \"input\", \"label\": \"开始\", \"config\": {\"fields\": [{\"key\": \"input\", \"label\": \"输入文本\", \"type\": \"text\", \"required\": true}]}}",
+          "name": "add_workflow_node"
+        },
+        "id": "call_222b7676aff842518076f8b9",
+        "index": 1,
+        "type": "function"
+      },
+      {
+        "function": {
+          "arguments": "{\"type\": \"skill\", \"client_ref\": \"bmi_skill\", \"label\": \"调用BMI计算\", \"config\": {\"skill_id\": \"f5f3bcc8-9570-4ffa-80de-f3647d02cce4\", \"skill_version_id\": \"a1ae023c-fca9-4da6-befd-de875bf72730\", \"input_mapping\": {\"user_input\": {\"scope\": \"node\", \"node_id\": \"input\", \"output_key\": \"input\", \"path\": []}}}}",
+          "name": "add_workflow_node"
+        },
+        "id": "call_06b701c2ef21499d839cd961",
+        "index": 2,
+        "type": "function"
+      },
+      {
+        "function": {
+          "arguments": "{\"type\": \"condition\", \"client_ref\": \"check_empty\", \"label\": \"判断能力返回是否为空\", \"config\": {\"left_ref\": {\"scope\": \"node\", \"node_id\": \"bmi_skill\", \"output_key\": \"text\", \"path\": []}, \"cases\": [{\"case_id\": \"empty\", \"label\": \"返回为空\", \"operator\": \"is_empty\"}], \"else_label\": \"返回非空\"}}",
+          "name": "add_workflow_node"
+        },
+        "id": "call_ea33704096ae47609aa60eca",
+        "index": 3,
+        "type": "function"
+      },
+      {
+        "function": {
+          "arguments": "{\"type\": \"template_transform\", \"client_ref\": \"empty_result\", \"label\": \"生成未找到提示\", \"config\": {\"template\": \"未找到结果：{{input}}\", \"inputs\": {\"input\": {\"scope\": \"node\", \"node_id\": \"input\", \"output_key\": \"input\", \"path\": []}}}}",
+          "name": "add_workflow_node"
+        },
+        "id": "call_ec56d5149ff743a2af847632",
+        "index": 4,
+        "type": "function"
+      },
+      {
+        "function": {
+          "arguments": "{\"type\": \"template_transform\", \"client_ref\": \"direct_result\", \"label\": \"原样返回能力结果\", \"config\": {\"template\": \"{{result}}\", \"inputs\": {\"result\": {\"scope\": \"node\", \"node_id\": \"bmi_skill\", \"output_key\": \"text\", \"path\": []}}}}",
+          "name": "add_workflow_node"
+        },
+        "id": "call_0ec47f56a0f54d36b1390e67",
+        "index": 5,
+        "type": "function"
+      },
+      {
+        "function": {
+          "arguments": "{\"type\": \"merge\", \"client_ref\": \"combine\", \"label\": \"汇合分支\", \"config\": {\"mode\": \"first_active\", \"inputs\": [{\"key\": \"empty_text\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"empty_result\", \"output_key\": \"text\", \"path\": []}}, {\"key\": \"direct_text\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"direct_result\", \"output_key\": \"text\", \"path\": []}}]}}",
+          "name": "add_workflow_node"
+        },
+        "id": "call_469ee0dd0fd94d098fb95e1a",
+        "index": 6,
+        "type": "function"
+      },
+      {
+        "function": {
+          "arguments": "{\"type\": \"output\", \"client_ref\": \"final_output\", \"label\": \"输出答案\", \"config\": {\"fields\": [{\"key\": \"answer\", \"label\": \"答案\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"combine\", \"output_key\": \"value\", \"path\": []}, \"primary\": true, \"nullable\": true}]}}",
+          "name": "add_workflow_node"
+        },
+        "id": "call_e2adf816c9c0491fbe4c9778",
+        "index": 7,
+        "type": "function"
+      }
+    ]
+  },
+  "attempts": [
+    {
+      "status_code": 200,
+      "elapsed_ms": 19251,
+      "usage": {
+        "completion_tokens": 932,
+        "completion_tokens_details": {},
+        "prompt_tokens": 25257,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 25257
+        },
+        "total_tokens": 26189
+      },
+      "generation_controls": {
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": 0,
+        "deterministic": true,
+        "max_tokens": 8000,
+        "qwen36_thinking_mode": "disabled",
+        "qwen36_thinking_source": "system_settings",
+        "qwen36_thinking_injected": true,
+        "qwen36_thinking_transport": "top_level_enable_thinking"
+      },
+      "request_hash": "df2dce6aeb1a6d74091f7d34cb38d7fdd9801f403b9c22e5177d04c9ea6fe9d1"
+    }
+  ]
+}

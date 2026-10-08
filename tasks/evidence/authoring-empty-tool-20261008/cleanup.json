@@ -1,0 +1,7 @@
+{
+  "test_database_existed": true,
+  "test_database_exists_after": false,
+  "task_node_modules_symlink_removed": true,
+  "node_modules_path_exists_after": false,
+  "task_remote_bundle_exists_after": false
+}

@@ -1,0 +1,22 @@
+{
+  "api_base_fingerprint": "ac6cbaa81ae0531b2b2afcfaafed187b3e4125a6c977c1e776e4b2baadf4a40f",
+  "dependency": {
+    "skill_id": "f5f3bcc8-9570-4ffa-80de-f3647d02cce4",
+    "skill_version_id": "a1ae023c-fca9-4da6-befd-de875bf72730",
+    "input_schema": {
+      "source": "prompt_editor",
+      "fields": [
+        {
+          "key": "user_input",
+          "label": "用户输入",
+          "type": "textarea",
+          "required": true
+        }
+      ]
+    },
+    "output_schema": null,
+    "external_write_capable": false,
+    "runtime_mode": "default",
+    "execution_profile": null
+  }
+}

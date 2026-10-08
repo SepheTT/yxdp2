@@ -536,7 +536,10 @@ class AuthoringToolLoop:
         keep the tolerant behaviour, which lets the model repair and retry.
 
         ``protocol_correction`` allows **one** reminder when a response arrives
-        with no tool call. The prose is never parsed and never executed — the
+        with no tool call or an unrecognized tool name. Invalid names are checked
+        across the whole batch before any executor runs; that batch is never
+        partly applied or sent back as an invalid function-call envelope.
+        The prose is never parsed and never executed — the
         host simply says "use the real function-call channel" and lets the model
         try once more. A second textual reply fails the turn with the same
         ``candidate_invalid`` as before. The correction costs a model round, so
@@ -620,6 +623,35 @@ class AuthoringToolLoop:
                     "candidate_invalid", "model returned no tool call", tool_failure=last_tool_failure,
                     assistant_text=(content if allow_replies and content and not written_call else None),
                 )
+            if protocol_correction and any(
+                str(call.get("name") or "") not in schemas
+                or str(call.get("name") or "") not in tool_names
+                for call in calls
+            ):
+                # Reject the entire envelope before even an identity edit or
+                # finalize can execute. Never infer a name from arguments.
+                tool_call_count += len(calls)
+                if tool_call_count > self._max_tool_calls:
+                    raise AuthoringTurnError("authoring_turn_budget_exceeded", "tool call budget")
+                last_tool_failure = {"tool": "unknown_tool", "message": "工具名为空或不在本轮工具目录中。"}
+                candidate_rejected = True
+                trace.append({"tool": "unknown_tool", "ok": False})
+                if corrections_used:
+                    raise AuthoringTurnError(
+                        "candidate_invalid", "unknown tool name", tool_failure=last_tool_failure,
+                    )
+                corrections_used += 1
+                messages.append({
+                    "role": "user",
+                    "content": json.dumps({
+                        "ok": False,
+                        "error": "invalid_tool_name",
+                        "allowed_tools": tool_names,
+                        "message": "上一批工具调用包含空名或无法识别的工具，整批未执行任何修改。"
+                                   "请使用本轮目录中的准确函数名和合法 JSON 参数，重新发出这一批操作；不要跳过。",
+                    }, ensure_ascii=False),
+                })
+                continue
             if allow_replies:
                 # Explicit ask/refuse wins over every edit in the batch.
                 # Draft notes do not imply a missing construction decision.

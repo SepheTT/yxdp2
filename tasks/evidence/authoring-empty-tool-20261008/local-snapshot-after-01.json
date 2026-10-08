@@ -1,0 +1,3537 @@
+{
+  "cases": [
+    {
+      "case": "workflow_v2_build",
+      "passed": false,
+      "error": "AuthoringReply: refuse",
+      "round_start": 0,
+      "round_end": 5
+    },
+    {
+      "case": "workflow_v2_revise",
+      "passed": false,
+      "error": "RuntimeError: fixture_invalid:resource_access_denied: 该能力不在本次可选能力目录中，请从目录里选择（f5f3bcc8-9570-4ffa-80de-f3647d02cce4）",
+      "round_start": 5,
+      "round_end": 5
+    }
+  ],
+  "api_base_fingerprint": "ac6cbaa81ae0531b2b2afcfaafed187b3e4125a6c977c1e776e4b2baadf4a40f",
+  "dependency_source": "read-only middle-machine snapshot",
+  "capability_count": 53,
+  "wire": [
+    {
+      "finish_reason": "tool_calls",
+      "message": {
+        "content": "",
+        "reasoning_content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"display_name\": \"BMI计算能力组合流程\", \"description\": \"接收文本输入，调用固定版本 BMI 计算能力，并在结果为空时返回提示、非空时原样返回结果。\"}",
+              "name": "set_workflow_identity"
+            },
+            "id": "call_c556d69e05474d10b20b0b48",
+            "index": 0,
+            "type": "function"
+          }
+        ]
+      },
+      "usage": {
+        "completion_tokens": 70,
+        "completion_tokens_details": {},
+        "prompt_tokens": 25257,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 25257
+        },
+        "total_tokens": 25327
+      },
+      "context": {
+        "operation": "create",
+        "workflow_format": "general_workflow_v2",
+        "user_request": "接收必填 input 文本，调用已发布能力 f5f3bcc8-9570-4ffa-80de-f3647d02cce4，固定版本 a1ae023c-fca9-4da6-befd-de875bf72730；input_mapping 中这些输入键都引用 input：user_input。判断、检索由已有能力承担，流程只组合能力。用 condition 判断能力返回的 text 是否为空（is_empty）；空分支用 template_transform 返回“未找到结果：{{input}}”，其中 input 引用开始步骤的 input 文本；else 分支用另一个 template_transform 原样返回能力 text。两分支经 first_active merge 汇合，两个 merge inputs 分别引用两个 template_transform 的 text，最终 output 的 answer 引用 merge.value，nullable=true。",
+        "conversation": [],
+        "initial_description": "",
+        "current_display_name": null,
+        "current_description": null,
+        "current_graph": null,
+        "runtime_capability_catalog": {
+          "schema_version": "runtime_capability_catalog_v2",
+          "catalog_revision": "33386262283b18a06bc5d88afe300990343ca24dddb8dfea68651accfa4579d7",
+          "availability_scope": "在列明前提与实时资源权限满足时可用；目录不授予资源访问或运行权限",
+          "selection_policy": {
+            "template_required_for": []
+          }
+        },
+        "node_catalog": {
+          "format": "general_workflow_v2",
+          "schema_version": 1,
+          "catalog_schema_version": 1,
+          "types": [
+            "artifact",
+            "boolean",
+            "encounter",
+            "enum",
+            "file",
+            "number",
+            "object",
+            "text",
+            "list<T>"
+          ],
+          "graph_limits": {
+            "max_nodes": 20,
+            "max_edges": 40,
+            "max_iteration_body_nodes": 10,
+            "max_iteration_items": 50,
+            "max_iteration_concurrency": 4,
+            "max_node_executions": 500,
+            "max_value_path_depth": 8,
+            "max_run_seconds": 600
+          },
+          "error_policy_modes": [
+            "retry_then_stop",
+            "stop"
+          ],
+          "value_ref_contract": {
+            "description": "引用上游步骤的输出时，必须写成对象，不能写成 {{步骤.输出}} 这样的字符串模板。",
+            "node_scope": {
+              "shape": {
+                "scope": "node",
+                "node_id": "<client_ref 或平台已给出的步骤 ID>",
+                "output_key": "<上游步骤的公开输出键>",
+                "path": []
+              },
+              "example": {
+                "scope": "node",
+                "node_id": "gen",
+                "output_key": "text",
+                "path": []
+              },
+              "rules": [
+                "node_id 只能是本轮 client_ref 或平台已返回的步骤 ID，且必须是拓扑上游。",
+                "output_key 只能取自该上游步骤 output_schema 里的 key。",
+                "path 是数组，用于深入取值，最深 8 层；不深入时写 []。",
+                "path 的字符串段是字段名，整数段是数组下标（非负）。"
+              ]
+            },
+            "iteration_scope": {
+              "shape": {
+                "scope": "iteration",
+                "output_key": "item",
+                "path": []
+              },
+              "rules": [
+                "只能出现在 iteration 的 body 内部。",
+                "output_key 只能是 item 或 index。"
+              ]
+            },
+            "not_a_value_ref": [
+              "常量不要伪装成引用；需要常量时用该步骤 config 里的字面量字段。"
+            ]
+          },
+          "nodes": [
+            {
+              "type": "start_input",
+              "node_version": 1,
+              "selectable": true,
+              "category": "input",
+              "user_label": "开始",
+              "user_description": "收集本次运行需要用户填写或上传的内容。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "fields": {
+                    "kind": "form_field_list",
+                    "required": true,
+                    "min_items": 1,
+                    "max_items": 20,
+                    "item_fields": {
+                      "key": {
+                        "kind": "identifier",
+                        "required": true
+                      },
+                      "label": {
+                        "kind": "text",
+                        "required": true
+                      },
+                      "type": {
+                        "kind": "enum",
+                        "required": true,
+                        "options": [
+                          "boolean",
+                          "encounter",
+                          "enum",
+                          "file",
+                          "list<encounter>",
+                          "list<file>",
+                          "number",
+                          "text"
+                        ]
+                      },
+                      "required": {
+                        "kind": "boolean",
+                        "required": true
+                      },
+                      "description": {
+                        "kind": "text",
+                        "required": false
+                      },
+                      "options": {
+                        "kind": "text_list",
+                        "required": false,
+                        "only_for_type": "enum"
+                      }
+                    }
+                  }
+                }
+              },
+              "input_ports": [],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [],
+              "output_resolution": "start_fields",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "none",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "workflow_input_invalid",
+                "workflow_input_file_unreadable"
+              ],
+              "limits": {
+                "max_fields": 20
+              },
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.start_input",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "document_extract",
+              "node_version": 1,
+              "selectable": true,
+              "category": "document",
+              "user_label": "读取文档",
+              "user_description": "读取上传的文件并取出可用文本。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "file_ref": {
+                    "kind": "value_ref",
+                    "required": true,
+                    "value_types": [
+                      "file",
+                      "list<file>"
+                    ]
+                  },
+                  "input_mode": {
+                    "kind": "enum",
+                    "required": true,
+                    "options": [
+                      "single",
+                      "list"
+                    ]
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [],
+              "output_resolution": "extract_mode",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "read",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "workflow_document_unreadable",
+                "workflow_document_not_parsed",
+                "workflow_document_extract_failed"
+              ],
+              "limits": {
+                "max_files": 50
+              },
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.document_extract",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "grounded_structure_extract",
+              "node_version": 1,
+              "selectable": false,
+              "category": "document",
+              "user_label": "结构化事实抽取",
+              "user_description": "从文件中提取可回查原文的结构化事实；普通知识检索不会自动触发此节点。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "file_ref": {
+                    "kind": "value_ref",
+                    "required": true,
+                    "value_types": [
+                      "file"
+                    ]
+                  },
+                  "schema_ref": {
+                    "kind": "opaque_ref",
+                    "required": true
+                  },
+                  "scope": {
+                    "kind": "enum",
+                    "required": true,
+                    "options": [
+                      "medication",
+                      "lab",
+                      "diagnosis",
+                      "guideline",
+                      "custom"
+                    ]
+                  },
+                  "exact_only": {
+                    "kind": "boolean",
+                    "required": true,
+                    "const": true
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [
+                {
+                  "key": "object",
+                  "type": "object",
+                  "nullable": false,
+                  "user_label": "结构化结果"
+                },
+                {
+                  "key": "records",
+                  "type": "list<object>",
+                  "nullable": false,
+                  "user_label": "事实记录"
+                },
+                {
+                  "key": "source_refs",
+                  "type": "list<text>",
+                  "nullable": false,
+                  "user_label": "可引用的来源"
+                },
+                {
+                  "key": "coverage",
+                  "type": "object",
+                  "nullable": false,
+                  "user_label": "抽取覆盖"
+                },
+                {
+                  "key": "unresolved",
+                  "type": "list<object>",
+                  "nullable": false,
+                  "user_label": "待处理项"
+                }
+              ],
+              "output_resolution": "static",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "read",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [
+                "workflow_grounded_extraction_unavailable"
+              ],
+              "error_codes": [
+                "workflow_grounded_extraction_invalid",
+                "workflow_grounded_extraction_unavailable",
+                "workflow_grounded_extraction_budget_exceeded",
+                "workflow_grounded_extraction_failed"
+              ],
+              "limits": {
+                "max_files": 1,
+                "max_chars": 80000,
+                "max_model_calls": 20
+              },
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.grounded_structure_extract",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "knowledge_retrieval",
+              "node_version": 1,
+              "selectable": false,
+              "category": "knowledge",
+              "user_label": "知识检索",
+              "user_description": "在选定的知识文档或知识集合内查找相关内容。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "query_ref": {
+                    "kind": "value_ref",
+                    "required": true,
+                    "value_types": [
+                      "text"
+                    ]
+                  },
+                  "scope_refs": {
+                    "kind": "resource_ref_list",
+                    "required": true,
+                    "min_items": 1,
+                    "item_fields": {
+                      "kind": {
+                        "kind": "enum",
+                        "required": true,
+                        "options": [
+                          "document",
+                          "collection"
+                        ]
+                      },
+                      "id": {
+                        "kind": "opaque_ref",
+                        "required": true
+                      }
+                    }
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [
+                {
+                  "key": "text",
+                  "type": "text",
+                  "nullable": false,
+                  "user_label": "文本内容"
+                },
+                {
+                  "key": "hits",
+                  "type": "list<object>",
+                  "nullable": false,
+                  "user_label": "找到的资料"
+                },
+                {
+                  "key": "source_refs",
+                  "type": "list<text>",
+                  "nullable": false,
+                  "user_label": "可引用的来源"
+                }
+              ],
+              "output_resolution": "static",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "read",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [
+                "workflow_retrieval_unavailable"
+              ],
+              "error_codes": [
+                "workflow_knowledge_scope_empty",
+                "workflow_knowledge_unreadable",
+                "workflow_knowledge_not_indexed",
+                "workflow_retrieval_unavailable",
+                "workflow_retrieval_failed"
+              ],
+              "limits": {},
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.knowledge_retrieval",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "llm",
+              "node_version": 1,
+              "selectable": false,
+              "category": "generate",
+              "user_label": "生成或判断",
+              "user_description": "让模型根据上游内容生成文本或结构化结果。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "prompt_template": {
+                    "kind": "template_text",
+                    "required": true,
+                    "min_length": 1,
+                    "max_length": 8000
+                  },
+                  "inputs": {
+                    "kind": "value_ref_map",
+                    "required": true,
+                    "min_items": 1,
+                    "max_items": 30
+                  },
+                  "output": {
+                    "kind": "object",
+                    "required": true,
+                    "item_fields": {
+                      "mode": {
+                        "kind": "enum",
+                        "required": true,
+                        "options": [
+                          "text",
+                          "object"
+                        ]
+                      },
+                      "json_schema": {
+                        "kind": "restricted_json_schema",
+                        "required": false
+                      }
+                    }
+                  },
+                  "generation": {
+                    "kind": "object",
+                    "required": true,
+                    "item_fields": {
+                      "temperature": {
+                        "kind": "number",
+                        "required": true,
+                        "minimum": 0,
+                        "maximum": 2
+                      },
+                      "max_tokens": {
+                        "kind": "integer",
+                        "required": true,
+                        "minimum": 200,
+                        "maximum": 16384
+                      }
+                    }
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [],
+              "output_resolution": "llm_mode",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "none",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [
+                "workflow_llm_failed"
+              ],
+              "error_codes": [
+                "workflow_llm_route_unavailable",
+                "workflow_llm_failed",
+                "workflow_llm_output_invalid",
+                "workflow_llm_source_ref_invalid"
+              ],
+              "limits": {
+                "max_prompt_chars": 8000,
+                "max_inputs": 30,
+                "max_schema_depth": 4,
+                "max_schema_fields": 50
+              },
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.llm",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "template_transform",
+              "node_version": 1,
+              "selectable": true,
+              "category": "content",
+              "user_label": "组合内容",
+              "user_description": "把多个步骤的结果按固定模板拼成一段文本。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "template": {
+                    "kind": "template_text",
+                    "required": true,
+                    "min_length": 1,
+                    "max_length": 16000
+                  },
+                  "inputs": {
+                    "kind": "value_ref_map",
+                    "required": true,
+                    "min_items": 1,
+                    "max_items": 30
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [
+                {
+                  "key": "text",
+                  "type": "text",
+                  "nullable": false,
+                  "user_label": "文本内容"
+                }
+              ],
+              "output_resolution": "static",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "none",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "workflow_template_invalid",
+                "workflow_template_value_missing"
+              ],
+              "limits": {
+                "max_template_chars": 16000
+              },
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.template_transform",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "list_operator",
+              "node_version": 1,
+              "selectable": true,
+              "category": "content",
+              "user_label": "处理列表",
+              "user_description": "对一组数据做筛选、去重、排序和截取。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "list_ref": {
+                    "kind": "value_ref",
+                    "required": true,
+                    "value_types": [
+                      "list<*>"
+                    ]
+                  },
+                  "filter": {
+                    "kind": "object",
+                    "required": false,
+                    "item_fields": {
+                      "path": {
+                        "kind": "value_path",
+                        "required": true
+                      },
+                      "operator": {
+                        "kind": "enum",
+                        "required": true,
+                        "options": [
+                          "exists",
+                          "equals",
+                          "not_equals",
+                          "contains",
+                          "gt",
+                          "gte",
+                          "lt",
+                          "lte"
+                        ]
+                      },
+                      "value": {
+                        "kind": "literal",
+                        "required": false
+                      }
+                    }
+                  },
+                  "sort": {
+                    "kind": "object",
+                    "required": false,
+                    "item_fields": {
+                      "path": {
+                        "kind": "value_path",
+                        "required": true
+                      },
+                      "direction": {
+                        "kind": "enum",
+                        "required": true,
+                        "options": [
+                          "asc",
+                          "desc"
+                        ]
+                      }
+                    }
+                  },
+                  "slice": {
+                    "kind": "object",
+                    "required": false,
+                    "item_fields": {
+                      "offset": {
+                        "kind": "integer",
+                        "required": true,
+                        "minimum": 0,
+                        "maximum": 499
+                      },
+                      "limit": {
+                        "kind": "integer",
+                        "required": true,
+                        "minimum": 1,
+                        "maximum": 50
+                      }
+                    }
+                  },
+                  "unique_by": {
+                    "kind": "object",
+                    "required": false,
+                    "item_fields": {
+                      "path": {
+                        "kind": "value_path",
+                        "required": true
+                      }
+                    }
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [],
+              "output_resolution": "list_element",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "none",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "workflow_list_input_invalid",
+                "workflow_list_rule_invalid",
+                "workflow_list_value_missing"
+              ],
+              "limits": {
+                "max_offset": 499,
+                "max_limit": 50
+              },
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.list_operator",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "skill",
+              "node_version": 1,
+              "selectable": true,
+              "category": "capability",
+              "user_label": "调用能力",
+              "user_description": "调用一个已发布的能力并使用它的结果。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "skill_id": {
+                    "kind": "opaque_ref",
+                    "required": true
+                  },
+                  "skill_version_id": {
+                    "kind": "opaque_ref",
+                    "required": false
+                  },
+                  "input_mapping": {
+                    "kind": "value_ref_map",
+                    "required": true,
+                    "min_items": 0,
+                    "max_items": 30
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [
+                {
+                  "key": "text",
+                  "type": "text",
+                  "nullable": true,
+                  "user_label": "文本内容"
+                },
+                {
+                  "key": "object",
+                  "type": "object",
+                  "nullable": true,
+                  "user_label": "结构化结果"
+                },
+                {
+                  "key": "artifacts",
+                  "type": "list<artifact>",
+                  "nullable": false,
+                  "user_label": "生成的文件"
+                },
+                {
+                  "key": "source_refs",
+                  "type": "list<text>",
+                  "nullable": false,
+                  "user_label": "可引用的来源"
+                }
+              ],
+              "output_resolution": "static",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "read",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "workflow_skill_unavailable",
+                "workflow_skill_version_drift",
+                "workflow_skill_input_invalid",
+                "workflow_skill_run_failed",
+                "workflow_skill_source_invalid"
+              ],
+              "limits": {},
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.skill",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "condition",
+              "node_version": 1,
+              "selectable": true,
+              "category": "control",
+              "user_label": "条件判断",
+              "user_description": "按业务条件把流程分到不同分支。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "left_ref": {
+                    "kind": "value_ref",
+                    "required": true
+                  },
+                  "cases": {
+                    "kind": "case_list",
+                    "required": true,
+                    "min_items": 1,
+                    "max_items": 10,
+                    "item_fields": {
+                      "case_id": {
+                        "kind": "identifier",
+                        "required": true
+                      },
+                      "label": {
+                        "kind": "text",
+                        "required": true
+                      },
+                      "operator": {
+                        "kind": "enum",
+                        "required": true,
+                        "options": [
+                          "exists",
+                          "is_empty",
+                          "equals",
+                          "not_equals",
+                          "contains",
+                          "gt",
+                          "gte",
+                          "lt",
+                          "lte"
+                        ]
+                      },
+                      "right": {
+                        "kind": "literal",
+                        "required": false
+                      }
+                    }
+                  },
+                  "else_label": {
+                    "kind": "text",
+                    "required": true
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "else"
+              ],
+              "dynamic_output_ports": true,
+              "output_schema": [
+                {
+                  "key": "matched_case",
+                  "type": "text",
+                  "nullable": false,
+                  "user_label": "命中的分支"
+                },
+                {
+                  "key": "matched",
+                  "type": "boolean",
+                  "nullable": false,
+                  "user_label": "是否命中"
+                }
+              ],
+              "output_resolution": "static",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "none",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "workflow_condition_input_missing",
+                "workflow_condition_type_mismatch",
+                "workflow_condition_invalid"
+              ],
+              "limits": {
+                "max_cases": 10
+              },
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.condition",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "merge",
+              "node_version": 1,
+              "selectable": true,
+              "category": "control",
+              "user_label": "汇总分支",
+              "user_description": "把多个分支或多个独立步骤的结果汇到一起。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "mode": {
+                    "kind": "enum",
+                    "required": true,
+                    "options": [
+                      "first_active",
+                      "wait_all"
+                    ]
+                  },
+                  "inputs": {
+                    "kind": "merge_input_list",
+                    "required": true,
+                    "min_items": 2,
+                    "max_items": 10,
+                    "item_fields": {
+                      "key": {
+                        "kind": "identifier",
+                        "required": true
+                      },
+                      "value_ref": {
+                        "kind": "value_ref",
+                        "required": true
+                      }
+                    }
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [],
+              "output_resolution": "merge_mode",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "none",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "workflow_merge_invalid",
+                "workflow_merge_no_active_input",
+                "workflow_merge_multiple_active_inputs",
+                "workflow_merge_upstream_failed"
+              ],
+              "limits": {
+                "max_inputs": 10
+              },
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.merge",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "iteration",
+              "node_version": 1,
+              "selectable": true,
+              "category": "control",
+              "user_label": "逐项处理",
+              "user_description": "对列表中的每一项执行同一组步骤。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "items_ref": {
+                    "kind": "value_ref",
+                    "required": true,
+                    "value_types": [
+                      "list<*>"
+                    ]
+                  },
+                  "max_concurrency": {
+                    "kind": "integer",
+                    "required": true,
+                    "minimum": 1,
+                    "maximum": 4
+                  },
+                  "body": {
+                    "kind": "sub_graph",
+                    "required": true,
+                    "item_fields": {
+                      "nodes": {
+                        "kind": "node_list",
+                        "required": true,
+                        "min_items": 1,
+                        "max_items": 10
+                      },
+                      "edges": {
+                        "kind": "edge_list",
+                        "required": true
+                      },
+                      "output_ref": {
+                        "kind": "value_ref",
+                        "required": true
+                      }
+                    }
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [],
+              "output_resolution": "iteration_element",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "none",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "workflow_iteration_input_invalid",
+                "workflow_iteration_limit_exceeded",
+                "workflow_iteration_body_invalid",
+                "workflow_iteration_item_failed"
+              ],
+              "limits": {
+                "max_items": 50,
+                "max_concurrency": 4,
+                "max_body_nodes": 10
+              },
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.iteration",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "external_action",
+              "node_version": 1,
+              "selectable": false,
+              "category": "external",
+              "user_label": "获取外部数据或写入外部系统",
+              "user_description": "调用信息中心配置好的外部系统操作。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "connection_id": {
+                    "kind": "opaque_ref",
+                    "required": true
+                  },
+                  "operation_id": {
+                    "kind": "opaque_ref",
+                    "required": true
+                  },
+                  "effect": {
+                    "kind": "enum",
+                    "required": true,
+                    "options": [
+                      "read",
+                      "write"
+                    ]
+                  },
+                  "input_mapping": {
+                    "kind": "value_ref_map",
+                    "required": true,
+                    "min_items": 0,
+                    "max_items": 30
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [
+                {
+                  "key": "data",
+                  "type": "object",
+                  "nullable": false,
+                  "user_label": "返回的数据"
+                },
+                {
+                  "key": "status",
+                  "type": "text",
+                  "nullable": false,
+                  "user_label": "执行结果"
+                },
+                {
+                  "key": "operation_record",
+                  "type": "object",
+                  "nullable": false,
+                  "user_label": "操作记录"
+                }
+              ],
+              "output_resolution": "static",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "write",
+              "side_effect_from_config": true,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [],
+              "limits": {},
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.external_action",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "output",
+              "node_version": 1,
+              "selectable": true,
+              "category": "output",
+              "user_label": "输出",
+              "user_description": "决定这个流程最终返回什么内容。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "fields": {
+                    "kind": "output_field_list",
+                    "required": true,
+                    "min_items": 1,
+                    "max_items": 20,
+                    "item_fields": {
+                      "key": {
+                        "kind": "identifier",
+                        "required": true
+                      },
+                      "label": {
+                        "kind": "text",
+                        "required": true
+                      },
+                      "value_ref": {
+                        "kind": "value_ref",
+                        "required": true
+                      },
+                      "primary": {
+                        "kind": "boolean",
+                        "required": true
+                      },
+                      "nullable": {
+                        "kind": "boolean",
+                        "required": true
+                      }
+                    }
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [],
+              "dynamic_output_ports": false,
+              "output_schema": [],
+              "output_resolution": "static",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "none",
+              "side_effect_from_config": false,
+              "supports_sample_test": false,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "workflow_output_missing",
+                "workflow_output_type_invalid",
+                "workflow_output_source_invalid"
+              ],
+              "limits": {
+                "max_fields": 20
+              },
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.output",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "table_prepare",
+              "node_version": 1,
+              "selectable": true,
+              "category": "material",
+              "user_label": "表格输入与分组",
+              "user_description": "读取用户表格，按确认的列对应和分组键准备对象。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "file_ref": {
+                    "kind": "value_ref",
+                    "required": true
+                  },
+                  "mapping_ref": {
+                    "kind": "value_ref",
+                    "required": true
+                  },
+                  "mode": {
+                    "kind": "string",
+                    "required": false
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [
+                {
+                  "key": "items",
+                  "type": "list<object>",
+                  "nullable": false,
+                  "user_label": "条目列表"
+                },
+                {
+                  "key": "preview",
+                  "type": "object",
+                  "nullable": false,
+                  "user_label": "结果"
+                }
+              ],
+              "output_resolution": "static",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "read",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "workflow_table_input_invalid",
+                "workflow_table_freeze_drift"
+              ],
+              "limits": {},
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.table_prepare",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "table_review_result",
+              "node_version": 1,
+              "selectable": true,
+              "category": "transform",
+              "user_label": "展示子结果",
+              "user_description": "转换子 skill 已核验的结果供页面和导出展示。",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "prescription_ref": {
+                    "kind": "value_ref",
+                    "required": true
+                  },
+                  "result_ref": {
+                    "kind": "value_ref",
+                    "required": true
+                  },
+                  "review_mode": {
+                    "kind": "string",
+                    "required": false
+                  },
+                  "result_format": {
+                    "kind": "object",
+                    "required": false
+                  },
+                  "mode": {
+                    "kind": "string",
+                    "required": false
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [
+                {
+                  "key": "object",
+                  "type": "object",
+                  "nullable": false,
+                  "user_label": "结构化结果"
+                }
+              ],
+              "output_resolution": "static",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "none",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "workflow_table_input_invalid",
+                "workflow_table_freeze_drift"
+              ],
+              "limits": {},
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.table_review_result",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "document_prepare",
+              "node_version": 1,
+              "selectable": true,
+              "category": "material",
+              "user_label": "准备文档章节对象",
+              "user_description": "准备文档章节对象",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {}
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [
+                {
+                  "key": "items",
+                  "type": "list<object>",
+                  "nullable": false,
+                  "user_label": "条目列表"
+                }
+              ],
+              "output_resolution": "static",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "read",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "document_section_identity_drift"
+              ],
+              "limits": {},
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.document_prepare",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            },
+            {
+              "type": "document_merge",
+              "node_version": 1,
+              "selectable": true,
+              "category": "material",
+              "user_label": "汇总章节整理表格",
+              "user_description": "汇总章节整理表格",
+              "config_schema": {
+                "type": "object",
+                "additional_fields": false,
+                "fields": {
+                  "items_ref": {
+                    "kind": "value_ref",
+                    "required": true
+                  }
+                }
+              },
+              "input_ports": [
+                "control"
+              ],
+              "output_ports": [
+                "default"
+              ],
+              "dynamic_output_ports": false,
+              "output_schema": [
+                {
+                  "key": "object",
+                  "type": "object",
+                  "nullable": false,
+                  "user_label": "结构化结果"
+                }
+              ],
+              "output_resolution": "static",
+              "output_key_labels": {
+                "text": "文本内容",
+                "object": "结构化结果",
+                "data": "返回的数据",
+                "status": "执行结果",
+                "operation_record": "操作记录",
+                "hits": "找到的资料",
+                "source_refs": "可引用的来源",
+                "used_source_refs": "实际采用的来源",
+                "artifacts": "生成的文件",
+                "matched_case": "命中的分支",
+                "matched": "是否命中",
+                "items": "条目列表",
+                "item_statuses": "每条的结果",
+                "first": "第一条",
+                "last": "最后一条",
+                "count": "条目数量",
+                "values": "各步骤的结果",
+                "selected_key": "采用的分支",
+                "value": "采用的内容",
+                "metadata": "文件信息",
+                "records": "事实记录",
+                "coverage": "抽取覆盖",
+                "unresolved": "待处理项"
+              },
+              "side_effect": "read",
+              "side_effect_from_config": false,
+              "supports_sample_test": true,
+              "retryable_error_codes": [],
+              "error_codes": [
+                "document_section_identity_drift"
+              ],
+              "limits": {},
+              "available": true,
+              "catalog_entry_ref": {
+                "id": "workflow.document_merge",
+                "version": 1,
+                "variant": null
+              },
+              "catalog_status": "trial",
+              "unavailable_reason": null
+            }
+          ]
+        },
+        "available_skills": [
+          {
+            "skill_id": "f5f3bcc8-9570-4ffa-80de-f3647d02cce4",
+            "version_id": "a1ae023c-fca9-4da6-befd-de875bf72730",
+            "display_name": "BMI计算",
+            "callable": true,
+            "input_fields": [
+              {
+                "key": "user_input",
+                "required": true,
+                "type": "text"
+              }
+            ],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.f5f3bcc8-9570-4ffa-80de-f3647d02cce4",
+              "version": "a1ae023c-fca9-4da6-befd-de875bf72730",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "f5f3bcc8-9570-4ffa-80de-f3647d02cce4",
+            "version_id": "a1ae023c-fca9-4da6-befd-de875bf72730",
+            "display_name": "BMI计算",
+            "callable": true,
+            "input_fields": [
+              {
+                "key": "user_input",
+                "required": true,
+                "type": "text"
+              }
+            ],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.f5f3bcc8-9570-4ffa-80de-f3647d02cce4",
+              "version": "a1ae023c-fca9-4da6-befd-de875bf72730",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "platform-default-agent-chat",
+            "version_id": "platform-default-agent-chat-v2",
+            "display_name": "Default Agent Chat",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.platform-default-agent-chat",
+              "version": "platform-default-agent-chat-v2",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "fef2785b-4286-423a-bff4-f779084e09be",
+            "version_id": "dd27302a-1d21-48cc-a46e-985d772e6c6e",
+            "display_name": "academic-slides",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.fef2785b-4286-423a-bff4-f779084e09be",
+              "version": "dd27302a-1d21-48cc-a46e-985d772e6c6e",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "cff0a737-0dcf-437c-adba-364dda7b88e5",
+            "version_id": "c46cd539-0fdb-426f-a16b-0eb19a23510b",
+            "display_name": "architecture-diagram",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.cff0a737-0dcf-437c-adba-364dda7b88e5",
+              "version": "c46cd539-0fdb-426f-a16b-0eb19a23510b",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "d11a1d99-c6b9-4d87-922f-d9868e14e9c3",
+            "version_id": "206ac457-d9f4-46a1-8f8d-d1d584584777",
+            "display_name": "fireworks-tech-graph",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.d11a1d99-c6b9-4d87-922f-d9868e14e9c3",
+              "version": "206ac457-d9f4-46a1-8f8d-d1d584584777",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "4ecae31d-92ee-4cfc-8b2a-5b78b1379134",
+            "version_id": "e71dd400-5e8b-465e-89ba-f483335c28a7",
+            "display_name": "frontend-slides",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.4ecae31d-92ee-4cfc-8b2a-5b78b1379134",
+              "version": "e71dd400-5e8b-465e-89ba-f483335c28a7",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "d2ce707b-3d26-463b-8e3d-98e59b1cf677",
+            "version_id": "27e7d119-b963-4e3c-a385-3264fa8ee817",
+            "display_name": "html-ppt",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.d2ce707b-3d26-463b-8e3d-98e59b1cf677",
+              "version": "27e7d119-b963-4e3c-a385-3264fa8ee817",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "c052a528-3303-4eb6-925f-629b3f1ec59f",
+            "version_id": "5593ab0d-7ad1-4a7d-8390-6d3484954d9e",
+            "display_name": "magazine-web-ppt",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.c052a528-3303-4eb6-925f-629b3f1ec59f",
+              "version": "5593ab0d-7ad1-4a7d-8390-6d3484954d9e",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "f6cfd736-fa45-4822-8d35-268b93dff9ec",
+            "version_id": "bfb287fd-c5b4-46b6-b995-500299fde9bf",
+            "display_name": "minimax-docx",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.f6cfd736-fa45-4822-8d35-268b93dff9ec",
+              "version": "bfb287fd-c5b4-46b6-b995-500299fde9bf",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "5cbff8d9-a69d-4086-9f26-8e7cb953c4c5",
+            "version_id": "67afb453-97c6-49c5-8e4e-483e2acaa4d6",
+            "display_name": "minimax-pdf",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.5cbff8d9-a69d-4086-9f26-8e7cb953c4c5",
+              "version": "67afb453-97c6-49c5-8e4e-483e2acaa4d6",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "3d0010b9-de99-4bfe-871a-e4d75e14a39e",
+            "version_id": "8228fc97-3cbb-4fec-89da-46d84fdd3fae",
+            "display_name": "minimax-xlsx",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.3d0010b9-de99-4bfe-871a-e4d75e14a39e",
+              "version": "8228fc97-3cbb-4fec-89da-46d84fdd3fae",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "4f425481-c427-4a4a-92f8-32c5d875ad12",
+            "version_id": "2b8dcdab-fb50-4cac-8818-5549ab89c31a",
+            "display_name": "paper-planning",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.4f425481-c427-4a4a-92f8-32c5d875ad12",
+              "version": "2b8dcdab-fb50-4cac-8818-5549ab89c31a",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "48470b5d-b9b8-45b7-8079-c7bb9fbba9c9",
+            "version_id": "cea4497f-00d0-4ff1-a2ae-6662679a76e8",
+            "display_name": "pdf-convert-to-word",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.48470b5d-b9b8-45b7-8079-c7bb9fbba9c9",
+              "version": "cea4497f-00d0-4ff1-a2ae-6662679a76e8",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+            "version_id": "57f66adf-92bf-4cb1-9268-c4e2260d0b76",
+            "display_name": "pptx-generator2",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+              "version": "57f66adf-92bf-4cb1-9268-c4e2260d0b76",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+            "version_id": "57f66adf-92bf-4cb1-9268-c4e2260d0b76",
+            "display_name": "pptx-generator2",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+              "version": "57f66adf-92bf-4cb1-9268-c4e2260d0b76",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "d6840d8d-7afc-4903-95ec-65b111079d79",
+            "version_id": "e4050e0a-4a1b-4bb4-aeb8-cfef7f0fe29d",
+            "display_name": "pptx-test",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.d6840d8d-7afc-4903-95ec-65b111079d79",
+              "version": "e4050e0a-4a1b-4bb4-aeb8-cfef7f0fe29d",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "20b16c43-e652-4267-99a1-e0ad71590449",
+            "version_id": "c1cd1987-09a5-47dd-be6d-f446946d8dc3",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.20b16c43-e652-4267-99a1-e0ad71590449",
+              "version": "c1cd1987-09a5-47dd-be6d-f446946d8dc3",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "20eb4d2c-b998-4f9c-9326-e281aa51b26a",
+            "version_id": "4a5026c7-a8dc-4cb4-a8f9-cb06fe1f5464",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.20eb4d2c-b998-4f9c-9326-e281aa51b26a",
+              "version": "4a5026c7-a8dc-4cb4-a8f9-cb06fe1f5464",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "266bb600-649d-4e37-a361-5e3fa3f2b494",
+            "version_id": "db54ca42-d556-4bd5-9d49-11a89d4a89d5",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.266bb600-649d-4e37-a361-5e3fa3f2b494",
+              "version": "db54ca42-d556-4bd5-9d49-11a89d4a89d5",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "4b5b6bd0-826e-4b5f-b3ba-a11186515647",
+            "version_id": "523e9b1a-992e-40e1-9c1c-7a1f1608fa62",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.4b5b6bd0-826e-4b5f-b3ba-a11186515647",
+              "version": "523e9b1a-992e-40e1-9c1c-7a1f1608fa62",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "52bf99ed-cb13-48be-ad15-167b9109cc99",
+            "version_id": "62531cf9-5812-4d92-94dc-f3863474cf02",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.52bf99ed-cb13-48be-ad15-167b9109cc99",
+              "version": "62531cf9-5812-4d92-94dc-f3863474cf02",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "56027588-d100-43c6-b0b7-008e0dc6fe9d",
+            "version_id": "bf6af29f-4f15-4404-a800-d0972c214784",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.56027588-d100-43c6-b0b7-008e0dc6fe9d",
+              "version": "bf6af29f-4f15-4404-a800-d0972c214784",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "6a49929d-c91c-4c7a-97d3-4f4b7fa3f01d",
+            "version_id": "d647f2f7-df95-43e6-8dfa-e6ea26611edc",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.6a49929d-c91c-4c7a-97d3-4f4b7fa3f01d",
+              "version": "d647f2f7-df95-43e6-8dfa-e6ea26611edc",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "739cc475-b62e-4f3f-9529-41fb1c4dfe2c",
+            "version_id": "2afaf907-b82e-4993-9557-bb38d93f8f7e",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.739cc475-b62e-4f3f-9529-41fb1c4dfe2c",
+              "version": "2afaf907-b82e-4993-9557-bb38d93f8f7e",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "7725b24c-8c36-4030-9cb3-af01464a0ce8",
+            "version_id": "cf65f544-d514-4e4f-b3db-a43b4532ab84",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.7725b24c-8c36-4030-9cb3-af01464a0ce8",
+              "version": "cf65f544-d514-4e4f-b3db-a43b4532ab84",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "801a12c5-8145-4be1-ab2b-8e3f1150dcf2",
+            "version_id": "063e8063-8014-409f-9448-2681c4738ffd",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.801a12c5-8145-4be1-ab2b-8e3f1150dcf2",
+              "version": "063e8063-8014-409f-9448-2681c4738ffd",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "8e7b33f7-8e1c-46d8-a6f1-816000995a8a",
+            "version_id": "a901c009-d899-4e32-a04d-9c7ff28453c7",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.8e7b33f7-8e1c-46d8-a6f1-816000995a8a",
+              "version": "a901c009-d899-4e32-a04d-9c7ff28453c7",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "95c14679-c26e-4fdf-b86a-bf5246c3b674",
+            "version_id": "6beabc7a-9c8b-4ef9-8548-f00d7df97011",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.95c14679-c26e-4fdf-b86a-bf5246c3b674",
+              "version": "6beabc7a-9c8b-4ef9-8548-f00d7df97011",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "a05aa16b-bea9-4a75-b5ae-3bf56079b968",
+            "version_id": "62ace08c-c7d8-4308-afea-378b945fd583",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.a05aa16b-bea9-4a75-b5ae-3bf56079b968",
+              "version": "62ace08c-c7d8-4308-afea-378b945fd583",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "a82ce5e0-85ef-49bd-bd4c-058499f3b3ad",
+            "version_id": "64dead5b-21a0-48bd-be44-0d345cff4b51",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.a82ce5e0-85ef-49bd-bd4c-058499f3b3ad",
+              "version": "64dead5b-21a0-48bd-be44-0d345cff4b51",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "d0c1c4b1-8113-49ac-91cb-99bf8f301878",
+            "version_id": "8d6d08cb-6111-4ca0-b8f3-385a4ed8e0ca",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.d0c1c4b1-8113-49ac-91cb-99bf8f301878",
+              "version": "8d6d08cb-6111-4ca0-b8f3-385a4ed8e0ca",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "da48456f-7f47-4d78-9463-988e281984ae",
+            "version_id": "8c3aba4d-5915-4048-b262-23f0ca65d085",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.da48456f-7f47-4d78-9463-988e281984ae",
+              "version": "8c3aba4d-5915-4048-b262-23f0ca65d085",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "f7274e27-a39f-42f9-99ab-0713c39bcdb3",
+            "version_id": "c2e2c3cb-a3c8-41f9-8efd-4c39976dba0b",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.f7274e27-a39f-42f9-99ab-0713c39bcdb3",
+              "version": "c2e2c3cb-a3c8-41f9-8efd-4c39976dba0b",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "fd466659-c2a6-495c-9167-d7fe7173f8f8",
+            "version_id": "8bbfdb31-7667-4734-af5c-a8a82f183659",
+            "display_name": "test-general_flexible",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.fd466659-c2a6-495c-9167-d7fe7173f8f8",
+              "version": "8bbfdb31-7667-4734-af5c-a8a82f183659",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "06bea2df-78d7-4db9-be86-737c50b6f1d2",
+            "version_id": "65cd63e6-d82e-4018-b6ed-c50edaaf669b",
+            "display_name": "中英文翻译助手",
+            "callable": true,
+            "input_fields": [
+              {
+                "key": "text",
+                "required": true,
+                "type": "text"
+              }
+            ],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.06bea2df-78d7-4db9-be86-737c50b6f1d2",
+              "version": "65cd63e6-d82e-4018-b6ed-c50edaaf669b",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "17b31087-0fa5-443a-8b3c-84d5734ea758",
+            "version_id": "145c628a-f961-4846-95f1-1efc3c3b0171",
+            "display_name": "临床信息提取",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.17b31087-0fa5-443a-8b3c-84d5734ea758",
+              "version": "145c628a-f961-4846-95f1-1efc3c3b0171",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "390a6848-a115-4c74-95d1-58841f54abd9",
+            "version_id": "fffb9a00-117a-44df-9b5d-9413fb816b07",
+            "display_name": "人工审核确认",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.390a6848-a115-4c74-95d1-58841f54abd9",
+              "version": "fffb9a00-117a-44df-9b5d-9413fb816b07",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "a7f7744b-5129-43ff-9d76-d363a891b529",
+            "version_id": "ad3cb447-7356-4eef-bc1b-5f3b2dcec8f7",
+            "display_name": "医保申诉",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.a7f7744b-5129-43ff-9d76-d363a891b529",
+              "version": "ad3cb447-7356-4eef-bc1b-5f3b2dcec8f7",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "c756c922-76df-4d15-85d3-48f0dc89f970",
+            "version_id": "0c1f14ee-9f01-458e-a1e4-cc3b81db7060",
+            "display_name": "小灵通35",
+            "callable": true,
+            "input_fields": [
+              {
+                "key": "query",
+                "required": true,
+                "type": "text"
+              }
+            ],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.c756c922-76df-4d15-85d3-48f0dc89f970",
+              "version": "0c1f14ee-9f01-458e-a1e4-cc3b81db7060",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "58024899-e7a4-45b2-8969-d026620658cc",
+            "version_id": "b5e79929-ee61-4cf4-bbad-9ce00687be8f",
+            "display_name": "数管通知",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.58024899-e7a4-45b2-8969-d026620658cc",
+              "version": "b5e79929-ee61-4cf4-bbad-9ce00687be8f",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "58024899-e7a4-45b2-8969-d026620658cc",
+            "version_id": "b5e79929-ee61-4cf4-bbad-9ce00687be8f",
+            "display_name": "数管通知",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.58024899-e7a4-45b2-8969-d026620658cc",
+              "version": "b5e79929-ee61-4cf4-bbad-9ce00687be8f",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "548176bf-2a21-43f3-8d90-f2c82148b9f6",
+            "version_id": "192b0761-01fe-46ab-9980-8cb749a43c97",
+            "display_name": "病历内涵质控规则问答",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.548176bf-2a21-43f3-8d90-f2c82148b9f6",
+              "version": "192b0761-01fe-46ab-9980-8cb749a43c97",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "47012484-38d7-42d7-b456-8d8346f364cd",
+            "version_id": "1cc9504c-2cc9-4592-8fe5-92dd75762f67",
+            "display_name": "病历数据接入",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.47012484-38d7-42d7-b456-8d8346f364cd",
+              "version": "1cc9504c-2cc9-4592-8fe5-92dd75762f67",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "6c790eb6-fdca-4c39-93d3-6d60f0ff59ba",
+            "version_id": "16b7e2b3-ea5d-4307-835d-5fe1541785ce",
+            "display_name": "病历质控0405",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.6c790eb6-fdca-4c39-93d3-6d60f0ff59ba",
+              "version": "16b7e2b3-ea5d-4307-835d-5fe1541785ce",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "482b7035-5378-4600-af97-27fb12f5aba6",
+            "version_id": "df6a35e1-d9ec-4675-a73e-6829e2219023",
+            "display_name": "病历质控new",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.482b7035-5378-4600-af97-27fb12f5aba6",
+              "version": "df6a35e1-d9ec-4675-a73e-6829e2219023",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "fe283fa6-54a0-48f5-b93d-3b5d96ddf522",
+            "version_id": "8154eeef-c1fe-45c6-a3a1-4deee4aa1aa5",
+            "display_name": "病历质控审核",
+            "callable": true,
+            "input_fields": [
+              {
+                "key": "requirement",
+                "required": false,
+                "type": "text"
+              }
+            ],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.fe283fa6-54a0-48f5-b93d-3b5d96ddf522",
+              "version": "8154eeef-c1fe-45c6-a3a1-4deee4aa1aa5",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "5c89ddfc-373a-47c8-9715-6fe827073750",
+            "version_id": "d6caaed1-e515-41f4-9d5c-cf39e67cda86",
+            "display_name": "编码知识检索",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.5c89ddfc-373a-47c8-9715-6fe827073750",
+              "version": "d6caaed1-e515-41f4-9d5c-cf39e67cda86",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "1145ce13-85fe-4f83-a8cf-2a14884399b9",
+            "version_id": "02201b7d-9310-417e-bbb8-2299f05c314d",
+            "display_name": "编码规则校验",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.1145ce13-85fe-4f83-a8cf-2a14884399b9",
+              "version": "02201b7d-9310-417e-bbb8-2299f05c314d",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+            "version_id": "658bc865-c1b5-41b7-8099-85f1acd72b64",
+            "display_name": "网安法规问答",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.62592d2c-4835-46ff-9ab6-2ee25276f5be",
+              "version": "658bc865-c1b5-41b7-8099-85f1acd72b64",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "62592d2c-4835-46ff-9ab6-2ee25276f5be",
+            "version_id": "658bc865-c1b5-41b7-8099-85f1acd72b64",
+            "display_name": "网安法规问答",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.62592d2c-4835-46ff-9ab6-2ee25276f5be",
+              "version": "658bc865-c1b5-41b7-8099-85f1acd72b64",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "2f315c1d-e03b-4546-8483-4dc2d724bc1c",
+            "version_id": "2d4f4aac-bbda-45c1-b95e-ec5c91c63b84",
+            "display_name": "诊断/手术编码输出",
+            "callable": true,
+            "input_fields": [],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.2f315c1d-e03b-4546-8483-4dc2d724bc1c",
+              "version": "2d4f4aac-bbda-45c1-b95e-ec5c91c63b84",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          },
+          {
+            "skill_id": "bf1badb5-706f-4d74-b419-8dac408c7f3c",
+            "version_id": "e615a6cd-8b30-479e-a2c5-88cd91f5cce3",
+            "display_name": "通讯录查询（样板）",
+            "callable": true,
+            "input_fields": [
+              {
+                "key": "query",
+                "required": true,
+                "type": "text"
+              }
+            ],
+            "available": true,
+            "catalog_entry_ref": {
+              "id": "resource.skill.bf1badb5-706f-4d74-b419-8dac408c7f3c",
+              "version": "e615a6cd-8b30-479e-a2c5-88cd91f5cce3",
+              "variant": null
+            },
+            "selectable": true,
+            "catalog_status": "trial",
+            "unavailable_reason": null
+          }
+        ],
+        "available_documents": [],
+        "available_collections": [],
+        "available_external_operations": []
+      }
+    },
+    {
+      "finish_reason": "tool_calls",
+      "message": {
+        "content": "",
+        "reasoning_content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"client_ref\": \"start\", \"config\": {\"fields\": [{\"key\": \"input\", \"label\": \"输入文本\", \"type\": \"text\", \"required\": true}]}, \"label\": \"开始\", \"type\": \"start_input\"}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_8aefd116d90c4061973929ba",
+            "index": 0,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"client_ref\": \"bmi_skill\", \"config\": {\"skill_id\": \"f5f3bcc8-9570-4ffa-80de-f3647d02cce4\", \"skill_version_id\": \"a1ae023c-fca9-4da6-befd-de875bf72730\", \"input_mapping\": {\"user_input\": {\"scope\": \"node\", \"node_id\": \"start\", \"output_key\": \"input\", \"path\": []}}}, \"label\": \"调用BMI计算能力\", \"type\": \"skill\"}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_9d0564c279a44a1e9179b014",
+            "index": 1,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"client_ref\": \"check_empty\", \"config\": {\"left_ref\": {\"scope\": \"node\", \"node_id\": \"bmi_skill\", \"output_key\": \"text\", \"path\": []}, \"cases\": [{\"case_id\": \"empty\", \"label\": \"结果为空\", \"operator\": \"is_empty\"}], \"else_label\": \"结果非空\"}, \"label\": \"判断能力返回是否为空\", \"type\": \"condition\"}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_bb2784c1e25a43ecad8287e1",
+            "index": 2,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"client_ref\": \"empty_template\", \"config\": {\"template\": \"未找到结果：{{input}}\", \"inputs\": {\"input\": {\"scope\": \"node\", \"node_id\": \"start\", \"output_key\": \"input\", \"path\": []}}}, \"label\": \"空结果提示\", \"type\": \"template_transform\"}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_30a14d7de3994d8d93cfda33",
+            "index": 3,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"client_ref\": \"result_template\", \"config\": {\"template\": \"{{text}}\", \"inputs\": {\"text\": {\"scope\": \"node\", \"node_id\": \"bmi_skill\", \"output_key\": \"text\", \"path\": []}}}, \"label\": \"原样返回能力结果\", \"type\": \"template_transform\"}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_d82a197bfd164b30a72b000b",
+            "index": 4,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"client_ref\": \"merge_result\", \"config\": {\"mode\": \"first_active\", \"inputs\": [{\"key\": \"empty_text\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"empty_template\", \"output_key\": \"text\", \"path\": []}}, {\"key\": \"result_text\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"result_template\", \"output_key\": \"text\", \"path\": []}}]}, \"label\": \"汇合分支\", \"type\": \"merge\"}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_b19bb6c2f7ba4a2dbafeda41",
+            "index": 5,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"client_ref\": \"final_output\", \"config\": {\"fields\": [{\"key\": \"answer\", \"label\": \"回答\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"merge_result\", \"output_key\": \"value\", \"path\": []}, \"primary\": true, \"nullable\": true}]}, \"label\": \"输出\", \"type\": \"output\"}",
+              "name": "add_workflow_node"
+            },
+            "id": "call_bc91ad939ace4004a279e6e7",
+            "index": 6,
+            "type": "function"
+          }
+        ]
+      },
+      "usage": {
+        "completion_tokens": 869,
+        "completion_tokens_details": {},
+        "prompt_tokens": 25349,
+        "prompt_tokens_details": {
+          "cached_tokens": 24064,
+          "text_tokens": 25349
+        },
+        "total_tokens": 26218
+      },
+      "context": null
+    },
+    {
+      "finish_reason": "tool_calls",
+      "message": {
+        "content": "",
+        "reasoning_content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"source_ref\": \"start\", \"target_ref\": \"bmi_skill\"}",
+              "name": "connect_workflow_nodes"
+            },
+            "id": "call_421a7dc884f84572a7321144",
+            "index": 0,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"source_ref\": \"bmi_skill\", \"target_ref\": \"check_empty\"}",
+              "name": "connect_workflow_nodes"
+            },
+            "id": "call_dba78eba2ba946e490cc235f",
+            "index": 1,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"source_port\": \"case:empty\", \"source_ref\": \"check_empty\", \"target_ref\": \"empty_template\"}",
+              "name": "connect_workflow_nodes"
+            },
+            "id": "call_f2e159b9e6714b218843728c",
+            "index": 2,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"source_port\": \"else\", \"source_ref\": \"check_empty\", \"target_ref\": \"result_template\"}",
+              "name": "connect_workflow_nodes"
+            },
+            "id": "call_8f733268bfca4b56b1df15cc",
+            "index": 3,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"source_ref\": \"empty_template\", \"target_ref\": \"merge_result\"}",
+              "name": "connect_workflow_nodes"
+            },
+            "id": "call_d0ced36174ca4d70b4a56c83",
+            "index": 4,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"source_ref\": \"result_template\", \"target_ref\": \"merge_result\"}",
+              "name": "connect_workflow_nodes"
+            },
+            "id": "call_911e398cd2bb4272bee30af5",
+            "index": 5,
+            "type": "function"
+          },
+          {
+            "function": {
+              "arguments": "{\"source_ref\": \"merge_result\", \"target_ref\": \"final_output\"}",
+              "name": "connect_workflow_nodes"
+            },
+            "id": "call_572643f6b6a34eaf89ba4129",
+            "index": 6,
+            "type": "function"
+          }
+        ]
+      },
+      "usage": {
+        "completion_tokens": 330,
+        "completion_tokens_details": {},
+        "prompt_tokens": 26363,
+        "prompt_tokens_details": {
+          "cached_tokens": 24064,
+          "text_tokens": 26363
+        },
+        "total_tokens": 26693
+      },
+      "context": null
+    },
+    {
+      "finish_reason": "tool_calls",
+      "message": {
+        "content": "",
+        "reasoning_content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{}",
+              "name": "validate_workflow_candidate"
+            },
+            "id": "call_a703dbe3d54c43b7ac487aeb",
+            "index": 0,
+            "type": "function"
+          }
+        ]
+      },
+      "usage": {
+        "completion_tokens": 16,
+        "completion_tokens_details": {},
+        "prompt_tokens": 26775,
+        "prompt_tokens_details": {
+          "cached_tokens": 24960,
+          "text_tokens": 26775
+        },
+        "total_tokens": 26791
+      },
+      "context": null
+    },
+    {
+      "finish_reason": "tool_calls",
+      "message": {
+        "content": "",
+        "reasoning_content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"turn_type\": \"refuse\", \"text\": \"无法按该指定能力创建流程：本次可选能力目录中未开放这个 BMI 计算能力，因此不能把它接入流程。请改用当前目录中已开放的普通能力后再生成草稿。\"}",
+              "name": "respond_authoring_turn"
+            },
+            "id": "call_5ff8e07c15c84d04870720b2",
+            "index": 0,
+            "type": "function"
+          }
+        ]
+      },
+      "usage": {
+        "completion_tokens": 82,
+        "completion_tokens_details": {},
+        "prompt_tokens": 26873,
+        "prompt_tokens_details": {
+          "cached_tokens": 25728,
+          "text_tokens": 26873
+        },
+        "total_tokens": 26955
+      },
+      "context": null
+    }
+  ],
+  "rounds": [
+    {
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_c556d69e05474d10b20b0b48",
+          "name": "set_workflow_identity",
+          "arguments": "{\"display_name\": \"BMI计算能力组合流程\", \"description\": \"接收文本输入，调用固定版本 BMI 计算能力，并在结果为空时返回提示、非空时原样返回结果。\"}"
+        }
+      ],
+      "raw_tool_calls": [
+        {
+          "function": {
+            "arguments": "{\"display_name\": \"BMI计算能力组合流程\", \"description\": \"接收文本输入，调用固定版本 BMI 计算能力，并在结果为空时返回提示、非空时原样返回结果。\"}",
+            "name": "set_workflow_identity"
+          },
+          "id": "call_c556d69e05474d10b20b0b48",
+          "index": 0,
+          "type": "function"
+        }
+      ],
+      "host_feedback": []
+    },
+    {
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_8aefd116d90c4061973929ba",
+          "name": "add_workflow_node",
+          "arguments": "{\"client_ref\": \"start\", \"config\": {\"fields\": [{\"key\": \"input\", \"label\": \"输入文本\", \"type\": \"text\", \"required\": true}]}, \"label\": \"开始\", \"type\": \"start_input\"}"
+        },
+        {
+          "id": "call_9d0564c279a44a1e9179b014",
+          "name": "add_workflow_node",
+          "arguments": "{\"client_ref\": \"bmi_skill\", \"config\": {\"skill_id\": \"f5f3bcc8-9570-4ffa-80de-f3647d02cce4\", \"skill_version_id\": \"a1ae023c-fca9-4da6-befd-de875bf72730\", \"input_mapping\": {\"user_input\": {\"scope\": \"node\", \"node_id\": \"start\", \"output_key\": \"input\", \"path\": []}}}, \"label\": \"调用BMI计算能力\", \"type\": \"skill\"}"
+        },
+        {
+          "id": "call_bb2784c1e25a43ecad8287e1",
+          "name": "add_workflow_node",
+          "arguments": "{\"client_ref\": \"check_empty\", \"config\": {\"left_ref\": {\"scope\": \"node\", \"node_id\": \"bmi_skill\", \"output_key\": \"text\", \"path\": []}, \"cases\": [{\"case_id\": \"empty\", \"label\": \"结果为空\", \"operator\": \"is_empty\"}], \"else_label\": \"结果非空\"}, \"label\": \"判断能力返回是否为空\", \"type\": \"condition\"}"
+        },
+        {
+          "id": "call_30a14d7de3994d8d93cfda33",
+          "name": "add_workflow_node",
+          "arguments": "{\"client_ref\": \"empty_template\", \"config\": {\"template\": \"未找到结果：{{input}}\", \"inputs\": {\"input\": {\"scope\": \"node\", \"node_id\": \"start\", \"output_key\": \"input\", \"path\": []}}}, \"label\": \"空结果提示\", \"type\": \"template_transform\"}"
+        },
+        {
+          "id": "call_d82a197bfd164b30a72b000b",
+          "name": "add_workflow_node",
+          "arguments": "{\"client_ref\": \"result_template\", \"config\": {\"template\": \"{{text}}\", \"inputs\": {\"text\": {\"scope\": \"node\", \"node_id\": \"bmi_skill\", \"output_key\": \"text\", \"path\": []}}}, \"label\": \"原样返回能力结果\", \"type\": \"template_transform\"}"
+        },
+        {
+          "id": "call_b19bb6c2f7ba4a2dbafeda41",
+          "name": "add_workflow_node",
+          "arguments": "{\"client_ref\": \"merge_result\", \"config\": {\"mode\": \"first_active\", \"inputs\": [{\"key\": \"empty_text\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"empty_template\", \"output_key\": \"text\", \"path\": []}}, {\"key\": \"result_text\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"result_template\", \"output_key\": \"text\", \"path\": []}}]}, \"label\": \"汇合分支\", \"type\": \"merge\"}"
+        },
+        {
+          "id": "call_bc91ad939ace4004a279e6e7",
+          "name": "add_workflow_node",
+          "arguments": "{\"client_ref\": \"final_output\", \"config\": {\"fields\": [{\"key\": \"answer\", \"label\": \"回答\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"merge_result\", \"output_key\": \"value\", \"path\": []}, \"primary\": true, \"nullable\": true}]}, \"label\": \"输出\", \"type\": \"output\"}"
+        }
+      ],
+      "raw_tool_calls": [
+        {
+          "function": {
+            "arguments": "{\"client_ref\": \"start\", \"config\": {\"fields\": [{\"key\": \"input\", \"label\": \"输入文本\", \"type\": \"text\", \"required\": true}]}, \"label\": \"开始\", \"type\": \"start_input\"}",
+            "name": "add_workflow_node"
+          },
+          "id": "call_8aefd116d90c4061973929ba",
+          "index": 0,
+          "type": "function"
+        },
+        {
+          "function": {
+            "arguments": "{\"client_ref\": \"bmi_skill\", \"config\": {\"skill_id\": \"f5f3bcc8-9570-4ffa-80de-f3647d02cce4\", \"skill_version_id\": \"a1ae023c-fca9-4da6-befd-de875bf72730\", \"input_mapping\": {\"user_input\": {\"scope\": \"node\", \"node_id\": \"start\", \"output_key\": \"input\", \"path\": []}}}, \"label\": \"调用BMI计算能力\", \"type\": \"skill\"}",
+            "name": "add_workflow_node"
+          },
+          "id": "call_9d0564c279a44a1e9179b014",
+          "index": 1,
+          "type": "function"
+        },
+        {
+          "function": {
+            "arguments": "{\"client_ref\": \"check_empty\", \"config\": {\"left_ref\": {\"scope\": \"node\", \"node_id\": \"bmi_skill\", \"output_key\": \"text\", \"path\": []}, \"cases\": [{\"case_id\": \"empty\", \"label\": \"结果为空\", \"operator\": \"is_empty\"}], \"else_label\": \"结果非空\"}, \"label\": \"判断能力返回是否为空\", \"type\": \"condition\"}",
+            "name": "add_workflow_node"
+          },
+          "id": "call_bb2784c1e25a43ecad8287e1",
+          "index": 2,
+          "type": "function"
+        },
+        {
+          "function": {
+            "arguments": "{\"client_ref\": \"empty_template\", \"config\": {\"template\": \"未找到结果：{{input}}\", \"inputs\": {\"input\": {\"scope\": \"node\", \"node_id\": \"start\", \"output_key\": \"input\", \"path\": []}}}, \"label\": \"空结果提示\", \"type\": \"template_transform\"}",
+            "name": "add_workflow_node"
+          },
+          "id": "call_30a14d7de3994d8d93cfda33",
+          "index": 3,
+          "type": "function"
+        },
+        {
+          "function": {
+            "arguments": "{\"client_ref\": \"result_template\", \"config\": {\"template\": \"{{text}}\", \"inputs\": {\"text\": {\"scope\": \"node\", \"node_id\": \"bmi_skill\", \"output_key\": \"text\", \"path\": []}}}, \"label\": \"原样返回能力结果\", \"type\": \"template_transform\"}",
+            "name": "add_workflow_node"
+          },
+          "id": "call_d82a197bfd164b30a72b000b",
+          "index": 4,
+          "type": "function"
+        },
+        {
+          "function": {
+            "arguments": "{\"client_ref\": \"merge_result\", \"config\": {\"mode\": \"first_active\", \"inputs\": [{\"key\": \"empty_text\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"empty_template\", \"output_key\": \"text\", \"path\": []}}, {\"key\": \"result_text\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"result_template\", \"output_key\": \"text\", \"path\": []}}]}, \"label\": \"汇合分支\", \"type\": \"merge\"}",
+            "name": "add_workflow_node"
+          },
+          "id": "call_b19bb6c2f7ba4a2dbafeda41",
+          "index": 5,
+          "type": "function"
+        },
+        {
+          "function": {
+            "arguments": "{\"client_ref\": \"final_output\", \"config\": {\"fields\": [{\"key\": \"answer\", \"label\": \"回答\", \"value_ref\": {\"scope\": \"node\", \"node_id\": \"merge_result\", \"output_key\": \"value\", \"path\": []}, \"primary\": true, \"nullable\": true}]}, \"label\": \"输出\", \"type\": \"output\"}",
+            "name": "add_workflow_node"
+          },
+          "id": "call_bc91ad939ace4004a279e6e7",
+          "index": 6,
+          "type": "function"
+        }
+      ],
+      "host_feedback": [
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        }
+      ]
+    },
+    {
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_421a7dc884f84572a7321144",
+          "name": "connect_workflow_nodes",
+          "arguments": "{\"source_ref\": \"start\", \"target_ref\": \"bmi_skill\"}"
+        },
+        {
+          "id": "call_dba78eba2ba946e490cc235f",
+          "name": "connect_workflow_nodes",
+          "arguments": "{\"source_ref\": \"bmi_skill\", \"target_ref\": \"check_empty\"}"
+        },
+        {
+          "id": "call_f2e159b9e6714b218843728c",
+          "name": "connect_workflow_nodes",
+          "arguments": "{\"source_port\": \"case:empty\", \"source_ref\": \"check_empty\", \"target_ref\": \"empty_template\"}"
+        },
+        {
+          "id": "call_8f733268bfca4b56b1df15cc",
+          "name": "connect_workflow_nodes",
+          "arguments": "{\"source_port\": \"else\", \"source_ref\": \"check_empty\", \"target_ref\": \"result_template\"}"
+        },
+        {
+          "id": "call_d0ced36174ca4d70b4a56c83",
+          "name": "connect_workflow_nodes",
+          "arguments": "{\"source_ref\": \"empty_template\", \"target_ref\": \"merge_result\"}"
+        },
+        {
+          "id": "call_911e398cd2bb4272bee30af5",
+          "name": "connect_workflow_nodes",
+          "arguments": "{\"source_ref\": \"result_template\", \"target_ref\": \"merge_result\"}"
+        },
+        {
+          "id": "call_572643f6b6a34eaf89ba4129",
+          "name": "connect_workflow_nodes",
+          "arguments": "{\"source_ref\": \"merge_result\", \"target_ref\": \"final_output\"}"
+        }
+      ],
+      "raw_tool_calls": [
+        {
+          "function": {
+            "arguments": "{\"source_ref\": \"start\", \"target_ref\": \"bmi_skill\"}",
+            "name": "connect_workflow_nodes"
+          },
+          "id": "call_421a7dc884f84572a7321144",
+          "index": 0,
+          "type": "function"
+        },
+        {
+          "function": {
+            "arguments": "{\"source_ref\": \"bmi_skill\", \"target_ref\": \"check_empty\"}",
+            "name": "connect_workflow_nodes"
+          },
+          "id": "call_dba78eba2ba946e490cc235f",
+          "index": 1,
+          "type": "function"
+        },
+        {
+          "function": {
+            "arguments": "{\"source_port\": \"case:empty\", \"source_ref\": \"check_empty\", \"target_ref\": \"empty_template\"}",
+            "name": "connect_workflow_nodes"
+          },
+          "id": "call_f2e159b9e6714b218843728c",
+          "index": 2,
+          "type": "function"
+        },
+        {
+          "function": {
+            "arguments": "{\"source_port\": \"else\", \"source_ref\": \"check_empty\", \"target_ref\": \"result_template\"}",
+            "name": "connect_workflow_nodes"
+          },
+          "id": "call_8f733268bfca4b56b1df15cc",
+          "index": 3,
+          "type": "function"
+        },
+        {
+          "function": {
+            "arguments": "{\"source_ref\": \"empty_template\", \"target_ref\": \"merge_result\"}",
+            "name": "connect_workflow_nodes"
+          },
+          "id": "call_d0ced36174ca4d70b4a56c83",
+          "index": 4,
+          "type": "function"
+        },
+        {
+          "function": {
+            "arguments": "{\"source_ref\": \"result_template\", \"target_ref\": \"merge_result\"}",
+            "name": "connect_workflow_nodes"
+          },
+          "id": "call_911e398cd2bb4272bee30af5",
+          "index": 5,
+          "type": "function"
+        },
+        {
+          "function": {
+            "arguments": "{\"source_ref\": \"merge_result\", \"target_ref\": \"final_output\"}",
+            "name": "connect_workflow_nodes"
+          },
+          "id": "call_572643f6b6a34eaf89ba4129",
+          "index": 6,
+          "type": "function"
+        }
+      ],
+      "host_feedback": [
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"node_id\": \"start_1\"}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"node_id\": \"skill_2\"}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"node_id\": \"cond_3\"}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"node_id\": \"tpl_4\"}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"node_id\": \"tpl_5\"}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"node_id\": \"merge_6\"}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"node_id\": \"out_7\"}"
+        }
+      ]
+    },
+    {
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_a703dbe3d54c43b7ac487aeb",
+          "name": "validate_workflow_candidate",
+          "arguments": "{}"
+        }
+      ],
+      "raw_tool_calls": [
+        {
+          "function": {
+            "arguments": "{}",
+            "name": "validate_workflow_candidate"
+          },
+          "id": "call_a703dbe3d54c43b7ac487aeb",
+          "index": 0,
+          "type": "function"
+        }
+      ],
+      "host_feedback": [
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"node_id\": \"tpl_5\"}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"node_id\": \"merge_6\"}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"node_id\": \"out_7\"}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        }
+      ]
+    },
+    {
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_5ff8e07c15c84d04870720b2",
+          "name": "respond_authoring_turn",
+          "arguments": "{\"turn_type\": \"refuse\", \"text\": \"无法按该指定能力创建流程：本次可选能力目录中未开放这个 BMI 计算能力，因此不能把它接入流程。请改用当前目录中已开放的普通能力后再生成草稿。\"}"
+        }
+      ],
+      "raw_tool_calls": [
+        {
+          "function": {
+            "arguments": "{\"turn_type\": \"refuse\", \"text\": \"无法按该指定能力创建流程：本次可选能力目录中未开放这个 BMI 计算能力，因此不能把它接入流程。请改用当前目录中已开放的普通能力后再生成草稿。\"}",
+            "name": "respond_authoring_turn"
+          },
+          "id": "call_5ff8e07c15c84d04870720b2",
+          "index": 0,
+          "type": "function"
+        }
+      ],
+      "host_feedback": [
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"node_id\": \"merge_6\"}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"node_id\": \"out_7\"}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"valid\": false, \"blocking\": [\"resource_access_denied: 该能力不在本次可选能力目录中，请从目录里选择（f5f3bcc8-9570-4ffa-80de-f3647d02cce4）\"]}"
+        }
+      ]
+    }
+  ],
+  "attempts": [
+    {
+      "status_code": 200,
+      "elapsed_ms": 7862,
+      "usage": {
+        "completion_tokens": 70,
+        "completion_tokens_details": {},
+        "prompt_tokens": 25257,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 25257
+        },
+        "total_tokens": 25327
+      },
+      "generation_controls": {
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": 0,
+        "deterministic": true,
+        "max_tokens": 8000,
+        "qwen36_thinking_mode": "disabled",
+        "qwen36_thinking_source": "system_settings",
+        "qwen36_thinking_injected": true,
+        "qwen36_thinking_transport": "top_level_enable_thinking"
+      },
+      "request_hash": "df2dce6aeb1a6d74091f7d34cb38d7fdd9801f403b9c22e5177d04c9ea6fe9d1"
+    },
+    {
+      "status_code": 200,
+      "elapsed_ms": 12225,
+      "usage": {
+        "completion_tokens": 869,
+        "completion_tokens_details": {},
+        "prompt_tokens": 25349,
+        "prompt_tokens_details": {
+          "cached_tokens": 24064,
+          "text_tokens": 25349
+        },
+        "total_tokens": 26218
+      },
+      "generation_controls": {
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": 0,
+        "deterministic": true,
+        "max_tokens": 8000,
+        "qwen36_thinking_mode": "disabled",
+        "qwen36_thinking_source": "system_settings",
+        "qwen36_thinking_injected": true,
+        "qwen36_thinking_transport": "top_level_enable_thinking"
+      },
+      "request_hash": "5cfd253a79cf054a10194e9765d898574c7552d793b1b1f14af559b952299d86"
+    },
+    {
+      "status_code": 200,
+      "elapsed_ms": 5192,
+      "usage": {
+        "completion_tokens": 330,
+        "completion_tokens_details": {},
+        "prompt_tokens": 26363,
+        "prompt_tokens_details": {
+          "cached_tokens": 24064,
+          "text_tokens": 26363
+        },
+        "total_tokens": 26693
+      },
+      "generation_controls": {
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": 0,
+        "deterministic": true,
+        "max_tokens": 8000,
+        "qwen36_thinking_mode": "disabled",
+        "qwen36_thinking_source": "system_settings",
+        "qwen36_thinking_injected": true,
+        "qwen36_thinking_transport": "top_level_enable_thinking"
+      },
+      "request_hash": "bdd4ae6c60a9060b5a1bf3b11725da21ca5736babdd7eefd07d6c4f1401ce001"
+    },
+    {
+      "status_code": 200,
+      "elapsed_ms": 1193,
+      "usage": {
+        "completion_tokens": 16,
+        "completion_tokens_details": {},
+        "prompt_tokens": 26775,
+        "prompt_tokens_details": {
+          "cached_tokens": 24960,
+          "text_tokens": 26775
+        },
+        "total_tokens": 26791
+      },
+      "generation_controls": {
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": 0,
+        "deterministic": true,
+        "max_tokens": 8000,
+        "qwen36_thinking_mode": "disabled",
+        "qwen36_thinking_source": "system_settings",
+        "qwen36_thinking_injected": true,
+        "qwen36_thinking_transport": "top_level_enable_thinking"
+      },
+      "request_hash": "ce0455cc089239976315590766ff4f89681c2bf15723a3fd49a704a048d7cbab"
+    },
+    {
+      "status_code": 200,
+      "elapsed_ms": 2646,
+      "usage": {
+        "completion_tokens": 82,
+        "completion_tokens_details": {},
+        "prompt_tokens": 26873,
+        "prompt_tokens_details": {
+          "cached_tokens": 25728,
+          "text_tokens": 26873
+        },
+        "total_tokens": 26955
+      },
+      "generation_controls": {
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": 0,
+        "deterministic": true,
+        "max_tokens": 8000,
+        "qwen36_thinking_mode": "disabled",
+        "qwen36_thinking_source": "system_settings",
+        "qwen36_thinking_injected": true,
+        "qwen36_thinking_transport": "top_level_enable_thinking"
+      },
+      "request_hash": "950eec60d64aa28ab8af46a86998d72ad233265faa74496c14eb4a73b7fc9eac"
+    }
+  ],
+  "passed": false
+}

@@ -1,0 +1,87 @@
+diff --git a/backend/app/services/general_authoring_agent_service.py b/backend/app/services/general_authoring_agent_service.py
+index 4a8c11580..a739d316c 100644
+--- a/backend/app/services/general_authoring_agent_service.py
++++ b/backend/app/services/general_authoring_agent_service.py
+@@ -536,7 +536,10 @@ class AuthoringToolLoop:
+         keep the tolerant behaviour, which lets the model repair and retry.
+ 
+         ``protocol_correction`` allows **one** reminder when a response arrives
+-        with no tool call. The prose is never parsed and never executed — the
++        with no tool call or an unrecognized tool name. Invalid names are checked
++        across the whole batch before any executor runs; that batch is never
++        partly applied or sent back as an invalid function-call envelope.
++        The prose is never parsed and never executed — the
+         host simply says "use the real function-call channel" and lets the model
+         try once more. A second textual reply fails the turn with the same
+         ``candidate_invalid`` as before. The correction costs a model round, so
+@@ -620,6 +623,35 @@ class AuthoringToolLoop:
+                     "candidate_invalid", "model returned no tool call", tool_failure=last_tool_failure,
+                     assistant_text=(content if allow_replies and content and not written_call else None),
+                 )
++            if protocol_correction and any(
++                str(call.get("name") or "") not in schemas
++                or str(call.get("name") or "") not in tool_names
++                for call in calls
++            ):
++                # Reject the entire envelope before even an identity edit or
++                # finalize can execute. Never infer a name from arguments.
++                tool_call_count += len(calls)
++                if tool_call_count > self._max_tool_calls:
++                    raise AuthoringTurnError("authoring_turn_budget_exceeded", "tool call budget")
++                last_tool_failure = {"tool": "unknown_tool", "message": "工具名为空或不在本轮工具目录中。"}
++                candidate_rejected = True
++                trace.append({"tool": "unknown_tool", "ok": False})
++                if corrections_used:
++                    raise AuthoringTurnError(
++                        "candidate_invalid", "unknown tool name", tool_failure=last_tool_failure,
++                    )
++                corrections_used += 1
++                messages.append({
++                    "role": "user",
++                    "content": json.dumps({
++                        "ok": False,
++                        "error": "invalid_tool_name",
++                        "allowed_tools": tool_names,
++                        "message": "上一批工具调用包含空名或无法识别的工具，整批未执行任何修改。"
++                                   "请使用本轮目录中的准确函数名和合法 JSON 参数，重新发出这一批操作；不要跳过。",
++                    }, ensure_ascii=False),
++                })
++                continue
+             if allow_replies:
+                 # Explicit ask/refuse wins over every edit in the batch.
+                 # Draft notes do not imply a missing construction decision.
+diff --git a/backend/app/services/general_authoring_session_service.py b/backend/app/services/general_authoring_session_service.py
+index 149cd78e0..2009a7e4f 100644
+--- a/backend/app/services/general_authoring_session_service.py
++++ b/backend/app/services/general_authoring_session_service.py
+@@ -1991,7 +1991,16 @@ def _workflow_v2_context_message(
+         "current_display_name": (current or {}).get("display_name") if current else None,
+         "current_description": (current or {}).get("description") if current else None,
+         "current_graph": definition,
+-        "runtime_capability_catalog": runtime_catalog,
++        # The workflow views below already carry every selectable node, exact
++        # capability pin and operation contract. Full entries duplicate those
++        # schemas plus unrelated Skill tools and acceptance audit metadata;
++        # large inventories can overwhelm the provider's function-call output.
++        # Keep the full catalog on the host for selection validation.
++        "runtime_capability_catalog": {
++            key: runtime_catalog[key]
++            for key in ("schema_version", "catalog_revision", "availability_scope", "selection_policy")
++            if key in (runtime_catalog or {})
++        },
+         "node_catalog": node_catalog,
+         "available_skills": skill_catalog,
+         "available_documents": [
+diff --git a/scripts/acceptance/offline_manifest.json b/scripts/acceptance/offline_manifest.json
+index fa1410b49..2891f21f7 100644
+--- a/scripts/acceptance/offline_manifest.json
++++ b/scripts/acceptance/offline_manifest.json
+@@ -140,5 +140,8 @@
+   "聊天恢复身份边界与旧行停止后台重派发": [
+     "tests.unit.test_runtime_reconciler_identity_pg",
+     "tests.unit.test_agent_runtime_reconciler"
++  ],
++  "流程目录投影与空工具名执行前纠正": [
++    "tests.unit.test_authoring_empty_tool_name"
+   ]
+ }
