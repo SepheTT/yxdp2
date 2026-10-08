@@ -181,6 +181,10 @@ class TableRowAccumulator:
         # RecordSkillInput (#735/#741). Full receipts stay host-owned.
         self.loop_budget, self.steps = budget, steps
         budget.bind_delivery(self)
+        if self.item_contract is not None and self.item_contract['object_collection'] == 'table_objects':
+            # The table compactor retains an original for unsubmitted checks.
+            # The generic document compactor would subsequently erase it again.
+            budget.message_compactor = self.compact_history
 
     def input_sent(self, messages):
         if self.section_item is not None:
@@ -258,7 +262,21 @@ class TableRowAccumulator:
         from app.services.tool_runtime.kb_delivery import delivered_text
         before = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
         count = 0
-        for message in messages:
+        # Keep one original of each unsubmitted source available to the model.
+        # A delivery receipt authorizes a quote; it cannot teach the quote text.
+        latest = {}
+        for index, message in enumerate(messages):
+            if message.get('role') != 'tool':
+                continue
+            try:
+                payload = json.loads(message.get('content') or '')
+            except (TypeError, ValueError):
+                continue
+            if isinstance(payload, dict):
+                for hit in payload.get('results', []):
+                    if isinstance(hit, dict) and hit.get('source_ref') and delivered_text(hit):
+                        latest[hit['source_ref']] = index
+        for index, message in enumerate(messages):
             if (message.get('role') != 'tool'
                     or self._digest(message.get('content')) not in self.sent_hashes):
                 continue
@@ -274,6 +292,9 @@ class TableRowAccumulator:
                         (hit['source_ref'] not in self.submitted_refs
                          and not getattr(self, 'submission_closing', False))):
                     continue
+                if (hit['source_ref'] not in self.submitted_refs
+                        and latest.get(hit['source_ref']) == index):
+                    continue
                 # Keep the latest read available for multiple submission batches.
                 # Advancing to another read closes that working section.
                 if not force and hit['source_ref'] in self.active_read_refs:
@@ -281,12 +302,17 @@ class TableRowAccumulator:
                 text = delivered_text(hit)
                 if not text:
                     continue
-                hit['previously_delivered_original'] = dict(source_ref=hit['source_ref'],
+                reduced = deepcopy(hit)
+                reduced['previously_delivered_original'] = dict(source_ref=hit['source_ref'],
                     page_no=hit.get('page_no'), chars=len(text),
                     text_hash=hashlib.sha256(text.encode()).hexdigest(),
                     notice='原文此前已实际交付，宿主保留完整依据；此处仅为回执，不得据此猜测原文。')
                 for key in ('content', 'quote_text', 'text', 'excerpt', 'snippet', 'parent_context'):
-                    hit.pop(key, None)
+                    reduced.pop(key, None)
+                if len(json.dumps(reduced, ensure_ascii=False)) >= len(json.dumps(hit, ensure_ascii=False)):
+                    continue
+                hit.clear()
+                hit.update(reduced)
                 changed = True
             if changed:
                 message['content'] = json.dumps(payload, ensure_ascii=False)
@@ -520,7 +546,17 @@ class TableRowAccumulator:
         if (not isinstance(args, dict) or args.get('columns') != COLUMNS
                 or not isinstance(args.get('rows'),list) or len(args['rows']) > 100
                 or type(args.get('start_row')) is not int):
-            return receipt(False, error='check_items_envelope_invalid')
+            issues = []
+            values = args if isinstance(args, dict) else {}
+            if not isinstance(args, dict):
+                issues.append(dict(field='arguments', fix='工具参数须为JSON对象。'))
+            if values.get('columns') != COLUMNS:
+                issues.append(dict(field='columns', expected=COLUMNS, fix='columns须按expected_columns原样传入，保持顺序。'))
+            if not isinstance(values.get('rows'), list) or len(values['rows']) > 100:
+                issues.append(dict(field='rows', fix='rows须为数组，每批最多100项；每项包含cells与basis。'))
+            if type(values.get('start_row')) is not int:
+                issues.append(dict(field='start_row', expected=saved, fix='start_row须为整数，使用next_start_row。'))
+            return receipt(False, error='check_items_envelope_invalid', issues=issues)
         start, rows = args['start_row'], args['rows']
         if rows == []:
             reason = args.get('no_entries_reason')

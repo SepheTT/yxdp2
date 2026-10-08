@@ -54,7 +54,7 @@ class OrganizeRowsRejectedTests(unittest.TestCase):
         self.assertEqual(self.acc.table['rows'][0]['status'], '已核对依据')
 
     def test_adjacent_units_verbatim_survives_compaction(self):
-        first, second = self.hit(BODY, 'body'), self.hit(GRADE, 'grade')
+        first, second = self.hit('合成背景。'*120 + BODY, 'body'), self.hit(GRADE, 'grade')
         payload = self.read(first, second)
         self.append(first, BODY+GRADE)
         self.assertEqual(self.acc.table['rows'][0]['status'], '已核对依据')
@@ -137,7 +137,7 @@ class OrganizeRowsRuntimePG(unittest.TestCase):
         with self.connection() as conn, TemporaryDirectory() as tmp:
             fid, did, version = self.draft(conn)
             run, ids = self.assets(conn, fid, did, version,
-                texts=[BODY, GRADE]+[f'合成附录{i}，不含其他条目。' for i in range(22)], page_start=1)
+                texts=['合成背景。'*120 + BODY, GRADE]+[f'合成附录{i}，不含其他条目。' for i in range(22)], page_start=1)
             conn.execute('UPDATE kb_documents SET doc_title=%s WHERE doc_id=%s', (TITLE, did))
             conn.execute('UPDATE kb_chunks SET page_no=2 WHERE doc_id=%s', (did,))
             conn.execute('UPDATE retrieval_chunks SET page_no=2,doc_title=%s WHERE doc_id=%s', (TITLE,did))
@@ -163,7 +163,7 @@ class OrganizeRowsRuntimePG(unittest.TestCase):
                 observations.append(last)
                 if 'results' in last:
                     if not first:
-                        self.assertEqual([r['content'] for r in last['results'][:2]], [BODY,GRADE])
+                        self.assertEqual([r['content'] for r in last['results'][:2]], ['合成背景。'*120 + BODY,GRADE])
                         first.extend(last['results'][:2])
                         return dict(tool_calls=[batch()])
                     if not ignore_gate:
