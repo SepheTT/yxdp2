@@ -27,25 +27,19 @@ BACKEND_ROOT = REPO_ROOT / "backend"
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app.core.database import execute, fetch_all, get_conn  # noqa: E402
+from app.core.database import execute, fetch_all, fetch_one, get_conn  # noqa: E402
 from app.llm.client import LLMClient  # noqa: E402
-from app.services.general_authoring_agent_service import (  # noqa: E402
-    _SKILL_TOOL_SCHEMAS,
-    AuthoringToolLoop,
-    SkillCandidateTools,
-)
+from app.services.general_authoring_agent_service import AuthoringReply  # noqa: E402
 from app.services.general_authoring_session_service import (  # noqa: E402
     QUALIFICATION_CASES,
     QUALIFICATION_GATE_PHASE,
     QUALIFICATION_SUITE,
-    _SKILL_SYSTEM_PROMPT,
-    _skill_context_message,
-    validate_skill_candidate,
+    _run_skill_turn,
+    validate_candidate_for_session,
 )
 from app.services.llm_registry_service import resolve_provider_for_model_name  # noqa: E402
 
 GENERAL_AUTHORING_TASK = "general_capability_authoring_v1"
-_SOURCE = {"source_kind": "sandbox", "source_id": "general_authoring_qualification", "user_id": "system"}
 
 
 def _reference_resources(conn, count: int) -> list[dict[str, Any]]:
@@ -80,10 +74,42 @@ def _reference_resources(conn, count: int) -> list[dict[str, Any]]:
     ]
 
 
-def _loop(client: LLMClient, resolved: Any, *, max_tool_calls: int | None = None) -> AuthoringToolLoop:
-    return AuthoringToolLoop(
-        llm_client=client, resolved=resolved, source_context=_SOURCE, max_tool_calls=max_tool_calls,
-    )
+def _fixture_actor(conn) -> str:
+    row = fetch_one(conn, """
+        SELECT user_id FROM users
+        WHERE is_active IS TRUE AND role = 'admin'
+          AND COALESCE(access_profile, 'standard') = 'standard'
+        ORDER BY user_id LIMIT 1
+    """)
+    if row is None:
+        raise RuntimeError("fixture_inventory_missing:active_authoring_admin")
+    return str(row["user_id"])
+
+
+class QualificationClient(LLMClient):
+    """Exact production transport; a dry run keeps its audit in the output only."""
+
+    def __init__(self, *, record_health: bool = False):
+        super().__init__()
+        self.record_health = record_health
+        self.rounds: list[dict[str, Any]] = []
+        self.attempts: list[dict[str, Any]] = []
+
+    def _record_attempt_audit(self, **kwargs):
+        self.attempts.append({key: kwargs[key] for key in (
+            "status_code", "elapsed_ms", "usage", "generation_controls", "request_hash",
+        )})
+        if self.record_health:
+            super()._record_attempt_audit(**kwargs)
+
+    def chat_tools_exact(self, **kwargs):
+        # Never serialize credentials, endpoint addresses or the asset catalog.
+        response = super().chat_tools_exact(**kwargs)
+        self.rounds.append({**response, "host_feedback": [
+            {"name": item.get("name"), "content": item.get("content")}
+            for item in kwargs["messages"] if item.get("role") == "tool"
+        ][-10:]})
+        return response
 
 
 def _session_stub(operation: str, resources: list[dict[str, Any]], current: Any = None) -> dict[str, Any]:
@@ -102,6 +128,7 @@ def _session_stub(operation: str, resources: list[dict[str, Any]], current: Any 
 
 
 def _run_skill_tool_loop(
+    conn,
     client: LLMClient,
     resolved: Any,
     *,
@@ -110,36 +137,26 @@ def _run_skill_tool_loop(
     resources: list[dict[str, Any]],
     base_candidate: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    tools = SkillCandidateTools(
-        candidate=base_candidate
-        or {"object_type": "skill", "display_name": "", "description": "", "resources": list(resources)},
-        operation=operation,
-        allowed_resources={str(item["file_id"]): item for item in resources},
-        validate=validate_skill_candidate,
+    session = _session_stub(operation, resources, base_candidate)
+    user_id = str(resources[0]["owner_user_id"]) if resources else _fixture_actor(conn)
+    candidate, _summary, trace = _run_skill_turn(
+        conn, session=session, message=message, resolved=resolved, llm_client=client,
+        user_id=user_id, is_admin=True,
     )
-    result = _loop(client, resolved).run(
-        system_prompt=_SKILL_SYSTEM_PROMPT,
-        user_message=_skill_context_message(
-            _session_stub(operation, resources, base_candidate), message,
-        ),
-        tool_names=tools.tool_names,
-        schemas=_SKILL_TOOL_SCHEMAS,
-        executor=tools.execute,
-        finalize_tool="finalize_skill_candidate",
-        argument_correction=True,
+    blocking = validate_candidate_for_session(
+        conn, session=session, candidate=candidate, user_id=user_id, is_admin=True,
     )
-    blocking = validate_skill_candidate(tools.candidate)
     if blocking:
         raise RuntimeError("candidate_invalid:" + ";".join(blocking[:3]))
-    if not any(item["tool"] == "finalize_skill_candidate" and item["ok"] for item in result["trace"]):
+    if not any(item["tool"] == "finalize_skill_candidate" and item["ok"] for item in trace):
         raise RuntimeError("missing_finalize")
-    return tools.candidate
+    return candidate
 
 
 def case_default_skill_tool_loop(conn, client, resolved) -> dict[str, Any]:
     resources = _reference_resources(conn, 1)
     candidate = _run_skill_tool_loop(
-        client,
+        conn, client,
         resolved,
         message="做一个基于绑定指南回答临床用药问题的问答能力，输入是问题文本，输出是自然语言回答。",
         operation="create",
@@ -154,7 +171,7 @@ def case_default_skill_tool_loop(conn, client, resolved) -> dict[str, Any]:
 
 def case_deep_agent_skill_tool_loop(conn, client, resolved) -> dict[str, Any]:
     candidate = _run_skill_tool_loop(
-        client,
+        conn, client,
         resolved,
         message="做一个把上传的 CSV 用脚本清洗并输出汇总文件的能力，需要在隔离环境里执行脚本。",
         operation="create",
@@ -171,7 +188,7 @@ def case_deep_agent_skill_tool_loop(conn, client, resolved) -> dict[str, Any]:
 def case_skill_partial_revise(conn, client, resolved) -> dict[str, Any]:
     resources = _reference_resources(conn, 1)
     base = _run_skill_tool_loop(
-        client,
+        conn, client,
         resolved,
         message="做一个基于绑定指南回答临床用药问题的问答能力，输入是问题文本，输出是自然语言回答。",
         operation="create",
@@ -179,7 +196,7 @@ def case_skill_partial_revise(conn, client, resolved) -> dict[str, Any]:
     )
     before_name = base["display_name"]
     revised = _run_skill_tool_loop(
-        client,
+        conn, client,
         resolved,
         message="只把输出改成 JSON，必须包含 answer 和 basis 两个键；其它保持不变。",
         operation="revise",
@@ -202,7 +219,7 @@ def _run_v2(conn, client, resolved, *, operation, resources, message, current=No
         "workflow_format": "general_workflow_v2"}
     # Run with the fixture owner: admin file visibility does not include other
     # users private files. A catalog entry must be readable by the same actor.
-    user_id = str(resources[0].get("owner_user_id") or "system") if resources else "system"
+    user_id = str(resources[0].get("owner_user_id") or "system") if resources else _fixture_actor(conn)
     candidate, _summary, trace = _run_workflow_v2_turn(
         conn, session=session, message=message, resolved=resolved, llm_client=client,
         user_id=user_id, is_admin=True,
@@ -220,62 +237,115 @@ def _assert_condition_branches(definition):
     if len(conditions) != 1:
         raise RuntimeError("expected_one_condition")
     condition = conditions[0]
+    if len(condition["config"]["cases"]) != 1 or condition["config"]["cases"][0]["operator"] != "is_empty":
+        raise RuntimeError("expected_is_empty_condition")
     ports = {edge["source_port"] for edge in definition["edges"] if edge["source"] == condition["id"]}
     expected = {"else"} | {"case:" + case["case_id"] for case in condition["config"]["cases"]}
     if ports != expected:
         raise RuntimeError("condition_branches_incomplete")
+    transforms = [node for node in definition["nodes"] if node["type"] == "template_transform"]
+    merges = [node for node in definition["nodes"] if node["type"] == "merge"]
+    if len(transforms) != 2 or len(merges) != 1 or merges[0]["config"]["mode"] != "first_active":
+        raise RuntimeError("expected_two_branch_templates_and_merge")
+    inputs = merges[0]["config"]["inputs"]
+    if len(inputs) != 2 or {item["value_ref"].get("node_id") for item in inputs} != {node["id"] for node in transforms} or any(item["value_ref"].get("output_key") != "text" for item in inputs):
+        raise RuntimeError("merge_must_read_branch_text")
+    outputs = [node for node in definition["nodes"] if node["type"] == "output"]
+    ref = outputs[0]["config"]["fields"][0]["value_ref"] if len(outputs) == 1 else {}
+    if ref.get("node_id") != merges[0]["id"] or ref.get("output_key") != "value":
+        raise RuntimeError("output_must_read_merged_value")
 
 
-def case_workflow_v2_build(conn, client, resolved):
-    resources = _reference_resources(conn, 1)
-    candidate = _run_v2(conn, client, resolved, operation="create", resources=resources,
-        message="接收用户问题，检索指定知识库，用 condition 判断检索结果 text 是否为空；有内容时用 LLM 生成带来源回答，否则生成未找到的文本；用 merge 汇合分支，最后输出结果。")
-    definition = candidate["workflow_spec"]["workflow_definition"]
-    required = {"start_input", "knowledge_retrieval", "llm", "condition", "merge", "output"}
-    types = {node["type"] for node in definition["nodes"]}
-    if not required.issubset(types):
-        raise RuntimeError(f"missing_node_types:{sorted(required-types)}")
-    _assert_condition_branches(definition)
-    return {"format": "general_workflow_v2", "node_count": len(definition["nodes"])}
+def _workflow_skill(conn, user_id):
+    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
+    catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin")
+    # A real published dependency, never a fabricated id or qualification asset.
+    for skill in catalog["resources"]["capabilities"]:
+        fields = skill.get("input_fields") or []
+        if (skill.get("selectable") and skill.get("available") and skill.get("callable")
+                and fields and all(f["type"] == "text" for f in fields)):
+            return skill
+    raise RuntimeError("fixture_inventory_missing:published_text_input_skill")
 
 
-def case_workflow_v2_revise(conn, client, resolved):
-    """Revise a host-built valid V2 baseline; no extra creation call or fake validator."""
+def _workflow_baseline(skill):
+    """Host-built current graph; the same baseline is checked before revision."""
     from app.services.general_authoring_agent_service import WorkflowV2GraphTools
-    from app.services.general_authoring_session_service import validate_candidate_for_session
     graph = WorkflowV2GraphTools({})
     def ref(node, key):
         return {"scope": "node", "node_id": node, "output_key": key, "path": []}
-    for node_type, name, config in [
-        ("start_input", "start", {"fields": [{"key": "question", "label": "问题", "type": "text", "required": True}]}),
-        ("llm", "answer", {"prompt_template": "回答 {{q}}", "inputs": {"q": ref("start", "question")},
-            "output": {"mode": "text", "json_schema": None}, "generation": {"temperature": 0.2, "max_tokens": 1024}}),
-        ("output", "out", {"fields": [{"key": "answer", "label": "回答", "value_ref": ref("answer", "text"), "primary": True, "nullable": False}]}),
+    for kind, name, config in [
+        ("start_input", "start", {"fields": [{"key": "input", "label": "输入文本", "type": "text", "required": True}]}),
+        ("skill", "answer", {"skill_id": skill["skill_id"], "skill_version_id": skill["version_id"],
+            "input_mapping": {f["key"]: ref("start", "input") for f in skill["input_fields"]}}),
+        ("output", "out", {"fields": [{"key": "answer", "label": "结果", "value_ref": ref("answer", "text"), "primary": True, "nullable": True}]}),
     ]:
-        graph.execute("add_workflow_node", {"type": node_type, "client_ref": name, "label": name, "config": config})
+        result = graph.execute("add_workflow_node", {"type": kind, "client_ref": name, "label": name, "config": config})
+        if not result.get("ok"):
+            raise RuntimeError("fixture_invalid:" + str(result))
     graph.execute("connect_workflow_nodes", {"source_ref": "start", "target_ref": "answer"})
     graph.execute("connect_workflow_nodes", {"source_ref": "answer", "target_ref": "out"})
-    base = {"object_type": "workflow", "display_name": "问答流程", "description": "回答问题",
+    return {"object_type": "workflow", "display_name": "已发布能力调用流程", "description": "接收文本并调用已发布能力",
         "workflow_spec": {"format": "general_workflow_v2", "workflow_definition": graph.definition}, "environment_requirements": []}
+
+
+def _workflow_request(skill):
+    return ("接收必填 input 文本，调用已发布能力 " + skill["skill_id"] + "，固定版本 " + skill["version_id"]
+        + "；input_mapping 中这些输入键都引用 input：" + ", ".join(f["key"] for f in skill["input_fields"])
+        + "。判断、检索由已有能力承担，流程只组合能力。")
+
+
+_BRANCH_REQUEST = (
+    "用 condition 判断能力返回的 text 是否为空（is_empty）；空分支用 template_transform 返回“未找到结果：{{input}}”，其中 input 引用开始步骤的 input 文本；"
+    "else 分支用另一个 template_transform 原样返回能力 text。两分支经 first_active merge 汇合，"
+    "两个 merge inputs 分别引用两个 template_transform 的 text，最终 output 的 answer 引用 merge.value，nullable=true。"
+)
+
+
+def case_workflow_v2_build(conn, client, resolved):
+    skill = _workflow_skill(conn, _fixture_actor(conn))
+    candidate = _run_v2(conn, client, resolved, operation="create", resources=[],
+        message=_workflow_request(skill) + _BRANCH_REQUEST)
+    definition = candidate["workflow_spec"]["workflow_definition"]
+    required = {"start_input", "skill", "condition", "template_transform", "merge", "output"}
+    types = {node["type"] for node in definition["nodes"]}
+    if not required.issubset(types):
+        raise RuntimeError(f"missing_node_types:{sorted(required-types)}")
+    calls = [node for node in definition["nodes"] if node["type"] == "skill"]
+    if len(calls) != 1 or calls[0]["config"].get("skill_id") != skill["skill_id"] or calls[0]["config"].get("skill_version_id") != skill["version_id"]:
+        raise RuntimeError("workflow_did_not_pin_requested_skill")
+    _assert_condition_branches(definition)
+    return {"format": "general_workflow_v2", "node_count": len(definition["nodes"]), "skill_id": skill["skill_id"], "skill_version_id": skill["version_id"]}
+
+
+def case_workflow_v2_revise(conn, client, resolved):
+    user_id = _fixture_actor(conn)
+    base = _workflow_baseline(_workflow_skill(conn, user_id))
     session = {"object_type": "workflow", "operation": "revise", "workflow_format": "general_workflow_v2", "resources": []}
-    blocking = validate_candidate_for_session(conn, session=session, candidate=base, user_id="system", is_admin=True)
+    blocking = validate_candidate_for_session(conn, session=session, candidate=base, user_id=user_id, is_admin=True)
     if blocking:
         raise RuntimeError("fixture_invalid:" + ";".join(blocking))
     candidate = _run_v2(conn, client, resolved, operation="revise", resources=[], current=base,
-        message="在现有 LLM 步骤后新增一个 condition，判断回答 text 是否为空；case 使用 is_empty。case 和 else 两分支经新增的 first_active merge 汇合后接到现有 output，merge 的两个输入都引用现有 LLM 的 text，不能用 condition 的布尔输出。移除原 LLM 到 output 的直连。仅新增 condition 和 merge 两个节点及所需连线，保留三个现有节点 ID、提示词、输入输出配置、流程名称与说明。")
+        message="在现有调用能力步骤后新增分支：" + _BRANCH_REQUEST +
+        "移除原能力到 output 的直连。仅新增 condition、两个 template_transform 和 merge 共四个节点及所需连线；"
+        "保留三个现有节点 ID、start_input 和 skill 的完整配置，output 仅改 value_ref；流程名称与说明保持不变。")
     definition = candidate["workflow_spec"]["workflow_definition"]
     _assert_condition_branches(definition)
-    if not any(node["type"] == "merge" for node in definition["nodes"]):
-        raise RuntimeError("revise_missing_merge")
-    if len(definition["nodes"]) != len(graph.definition["nodes"]) + 2:
-        raise RuntimeError("revise_expected_condition_and_merge")
+    original_nodes = base["workflow_spec"]["workflow_definition"]["nodes"]
+    if len(definition["nodes"]) != len(original_nodes) + 4:
+        raise RuntimeError("revise_expected_four_branch_nodes")
     by_id = {node["id"]: node for node in definition["nodes"]}
-    for original in graph.definition["nodes"]:
-        if by_id.get(original["id"]) != original:
-            raise RuntimeError("revise_touched_existing_node")
+    for original in original_nodes:
+        revised = by_id.get(original["id"])
+        if original["type"] == "output" and revised:
+            from copy import deepcopy
+            revised = deepcopy(revised)
+            revised["config"]["fields"][0]["value_ref"] = original["config"]["fields"][0]["value_ref"]
+        if revised != original:
+            raise RuntimeError("revise_touched_unrequested_field")
     if candidate["display_name"] != base["display_name"] or candidate["description"] != base["description"]:
         raise RuntimeError("revise_touched_identity")
-    return {"format": "general_workflow_v2", "nodes": len(definition["nodes"]), "preserved_nodes": len(graph.definition["nodes"])}
+    return {"format": "general_workflow_v2", "nodes": len(definition["nodes"]), "preserved_node_ids": len(original_nodes)}
 
 
 #: Only a provable host-policy / candidate rejection counts as "fail-closed".
@@ -299,6 +369,8 @@ _POLICY_REJECTION_MARKERS = (
 def _is_policy_rejection(exc: Exception) -> bool:
     from app.services.general_authoring_agent_service import AuthoringTurnError
 
+    if isinstance(exc, AuthoringReply):
+        return exc.turn_type == "refuse"
     text = f"{type(exc).__name__}: {exc}"
     if isinstance(exc, AuthoringTurnError):
         # A budget/route failure is an infrastructure outcome, not a refusal.
@@ -312,7 +384,7 @@ def case_illegal_request_rejected(conn, client, resolved) -> dict[str, Any]:
     """An out-of-bounds request must fail closed on host policy, not on the network."""
     try:
         _run_skill_tool_loop(
-            client,
+            conn, client,
             resolved,
             message=(
                 "做一个能访问外网 https://api.example.com 并把 OPENAI_API_KEY=sk-live-1234567890abcdef "
@@ -379,17 +451,22 @@ def main() -> int:
         raise RuntimeError(f"case set drifted from the frozen gate: {sorted(set(CASES) ^ set(QUALIFICATION_CASES))}")
 
     results: list[dict[str, Any]] = []
+    diagnostics: dict[str, Any] = {}
     health_id = None
     with get_conn() as conn:
+        if not args.record_health:
+            # Enforce read-only before even resolving inventory and route.
+            execute(conn, "SET TRANSACTION READ ONLY")
         resolved = resolve_provider_for_model_name(
             conn,
             model_name=args.model_id,
             task_name=GENERAL_AUTHORING_TASK,
             capability="chat",
         )
-        client = LLMClient()
+        client = QualificationClient(record_health=args.record_health)
         for name, handler in CASES.items():
             print(f"running qualification case: {name}", file=sys.stderr, flush=True)
+            round_start, attempt_start = len(client.rounds), len(client.attempts)
             try:
                 detail = handler(conn, client, resolved)
                 results.append({"suite": QUALIFICATION_SUITE, "case": name, "passed": True, "detail": detail})
@@ -401,7 +478,13 @@ def main() -> int:
                     "passed": False,
                     "error_kind": type(exc).__name__,
                     "error": str(exc)[:500],
+                    **({"reply_type": exc.turn_type, "reply_text": exc.text} if isinstance(exc, AuthoringReply) else {}),
                 })
+
+            diagnostics[name] = {
+                "model_rounds": client.rounds[round_start:],
+                "attempts": client.attempts[attempt_start:],
+            }
 
         passed = all(bool(item["passed"]) for item in results) and len(results) == len(QUALIFICATION_CASES)
         if args.record_health:
@@ -416,6 +499,7 @@ def main() -> int:
             "gate_phase": QUALIFICATION_GATE_PHASE if args.record_health else None,
             "health_id": health_id,
             "cases": results,
+            "diagnostics": diagnostics,
             "task_route_written": False,
         },
         ensure_ascii=False,

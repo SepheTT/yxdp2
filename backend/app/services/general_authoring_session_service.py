@@ -1444,6 +1444,7 @@ _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你�
 硬性规则：
 - 只允许 runtime_mode 为 default 或 deep_agent。default 用 prompt_template；deep_agent 用 system_prompt + execution_protocol，并且必须至少写入一个包内文件。
 - 不要为 Prompt 型 Skill 生成占位脚本。
+- 普通上传文件的脚本处理与文件交付已有 deep_agent 路径（可用 code_block_v1 或 tool_runtime_v1，由现行候选 validator 校验）：result_contract.kind=file，system_prompt 写清调用包内脚本与交付文件的方法，并用 upsert_bundle_file 写入 scripts/ 下的真实脚本。宿主按文件结果契约提供隔离环境的 read_file/write_file/list_files/execute_command；这些是基础运行工具，不是 tool_runtime_tools 可选的病历/知识工具，也不要求样板或外部操作。目录没有病历样板或可选工具不能据此拒绝普通文件脚本任务。只能使用 /input、/work、/output，禁止外网、密钥和宿主路径；草稿构建不代表沙箱预检或真实运行已通过。
 - 若任务或输出承诺引用外部指南、规范、说明书等依据，set_skill_spec 必须显式设置 evidence_required=true；否则设为 false。未绑定依据资料时不得声称已核实这些依据。
 - 你不能设置身份、owner、权限、凭据、Skill 发布版本号或发布状态；这些由平台注入。样板版本只能照目录填写。
 - 需要平台当前不支持的工具、外部网络或密钥注入时，不要伪造，直接说明无法支持。

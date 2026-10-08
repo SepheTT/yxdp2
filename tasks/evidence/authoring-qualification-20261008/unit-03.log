@@ -1,0 +1,35 @@
+test_baseline_is_accepted_by_current_session_and_compiler (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_baseline_is_accepted_by_current_session_and_compiler) ... <frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
+ok
+test_create_and_revise_branch_shape_is_accepted (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_create_and_revise_branch_shape_is_accepted) ... FAIL
+test_dry_run_never_writes_attempt_audit (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_dry_run_never_writes_attempt_audit) ... ok
+test_frozen_six_case_suite_and_manual_failure_record_are_unchanged (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_frozen_six_case_suite_and_manual_failure_record_are_unchanged) ... ok
+test_inventory_selection_uses_selectable_exact_published_text_skill (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_inventory_selection_uses_selectable_exact_published_text_skill) ... ok
+test_only_explicit_refusal_counts_as_conversation_rejection (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_only_explicit_refusal_counts_as_conversation_rejection) ... ok
+test_record_mode_preserves_attempt_audit (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_record_mode_preserves_attempt_audit) ... ok
+test_retired_reasoning_node_is_still_rejected (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_retired_reasoning_node_is_still_rejected) ... ok
+test_skill_case_uses_production_owner_and_validator (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_skill_case_uses_production_owner_and_validator) ... ok
+test_skill_without_finalize_still_fails (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_skill_without_finalize_still_fails) ... ok
+test_unknown_published_dependency_is_rejected (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_unknown_published_dependency_is_rejected) ... ok
+
+======================================================================
+FAIL: test_create_and_revise_branch_shape_is_accepted (tests.unit.test_authoring_qualification_current_platform.CurrentFixtureTests.test_create_and_revise_branch_shape_is_accepted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-qualfix/backend/tests/unit/test_authoring_qualification_current_platform.py", line 99, in test_create_and_revise_branch_shape_is_accepted
+    self.assertEqual(self.validate(base), [])
+AssertionError: Lists differ: ['workflow_template_invalid: declared vari[39 chars]wer'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'workflow_template_invalid: declared variables are not used in the template: answer'
+
++ []
+- ['workflow_template_invalid: declared variables are not used in the template: '
+-  'answer']
+
+----------------------------------------------------------------------
+Ran 11 tests in 1.034s
+
+FAILED (failures=1)
