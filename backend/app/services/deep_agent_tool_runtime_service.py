@@ -5467,9 +5467,11 @@ def run_tool_runtime_agent(
                             preview=result_preview,
                         )
                     model_payload = _model_tool_payload(runtime_tool_set, tool_name, tool_payload)
-                    if tool_name == 'append_table_rows' and tool_payload.get('ok'):
+                    if (tool_name == 'append_table_rows' and tool_payload.get('ok')
+                            and not (items_contract is not None and items_contract['object_collection'] == 'table_objects')):
                         # The host owns committed rows. Keep only their receipt
-                        # in subsequent prompts, avoiding quadratic row replay.
+                        # for open-ended extraction. Finite table checks retain
+                        # valid calls: empty-row receipts teach invalid submissions.
                         tool_call['function']['arguments'] = json.dumps(dict(
                             start_row=tool_args['start_row'], columns=tool_args['columns'], rows=[],
                             saved_rows=tool_payload['saved_rows']))
@@ -5719,6 +5721,8 @@ def run_tool_runtime_agent(
                     submission_tools=([s for s in tool_schemas if s['function']['name'] == 'append_table_rows']
                                       if table_rows is not None else None),
                     submit_tool=submit_closing_rows if table_rows is not None else None,
+                    preserve_submission_arguments=(items_contract is not None
+                        and items_contract['object_collection'] == 'table_objects'),
                 )
                 output_text = closing.get('partial_output', closing["output"])
                 if table_rows is not None:

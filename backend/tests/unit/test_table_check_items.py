@@ -218,7 +218,7 @@ class TableItemsRuntimePG(unittest.TestCase):
     connection=pg_fixture.GenericTablePG.connection
     setUp=pg_fixture.GenericTablePG.setUp
 
-    def run_items(self, *, batch=False, omit=False, saved_input=None):
+    def run_items(self, *, batch=False, omit=False, saved_input=None, check_history=False, finalize=False):
         from dataclasses import replace
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -259,7 +259,9 @@ class TableItemsRuntimePG(unittest.TestCase):
                     return dict(tool_calls=[dict(id='append',type='function',function=dict(name='append_table_rows',
                         arguments=json.dumps(dict(start_row=0,columns=COLUMNS,rows=rows))))])
                 cfg=replace(get_settings(),storage_root=Path(tmp),sandbox_staged_dir=Path(tmp))
-                with patch.object(runtime,'get_settings',return_value=cfg),patch.object(runtime,'stage_input_files',return_value=Path(tmp)), \
+                from contextlib import nullcontext
+                closing = patch.object(ToolLoopBudget, 'stop_reason', return_value='input_cap') if finalize else nullcontext()
+                with closing, patch.object(runtime,'get_settings',return_value=cfg),patch.object(runtime,'stage_input_files',return_value=Path(tmp)), \
                      patch.object(runtime,'cleanup_staged_dir'),patch('app.services.sandbox_backend_adapter.resolve_effective_backend',return_value='none'), \
                      patch('app.services.sandbox_backend_adapter.create_sandbox_session',side_effect=AssertionError('no sandbox')), \
                      patch('app.services.sandbox_build_service.get_active_packages_for_prompt',return_value={'python':[],'npm':[]}), \
@@ -277,6 +279,19 @@ class TableItemsRuntimePG(unittest.TestCase):
                 self.assertEqual(r['items'][0]['conclusion_code'],'no_concern')
                 self.assertTrue(result['artifacts'])
                 self.assertEqual(len(calls),2)
+                if check_history:
+                    previous = next(call for message in calls[1] for call in message.get('tool_calls', [])
+                                    if call['function']['name'] == 'append_table_rows')
+                    args = json.loads(previous['function']['arguments'])
+                    self.assertEqual(set(args), {'start_row', 'columns', 'rows'})
+                    self.assertEqual(len(args['rows']), 1 if omit else 2)
+                    self.assertEqual(args['rows'][0]['cells']['check_id'], 'c0')
+                    packet = next(json.loads(m['content']) for m in calls[0]
+                                  if 'table_originals' in m.get('content', ''))
+                    self.assertEqual(args['rows'][0]['basis'][0]['quote'], packet['table_originals'][0]['text'])
+                    from jsonschema import validate
+                    from app.services.tool_runtime.table_rows_tool import builder
+                    validate(args, builder(declaration(v)).schema['function']['parameters'])
                 conn.execute('UPDATE general_runs SET status=\'success\',output=%s,output_object_json=%s,trace_json=%s WHERE run_id=%s',
                     (result['output'],dumps_json(r),dumps_json(build_general_run_trace_payload(runtime_mode='deep_agent',agent_trace=result['trace'])),child_id))
                 conn.commit()
@@ -301,6 +316,10 @@ class TableItemsRuntimePG(unittest.TestCase):
     def test_single_seals_persisted_inputs_before_outer_submission(self):
         self.run_items(saved_input={'input_text':'input: 合成药：10mg','input_files':[], 'options':{}})
     def test_single_omitted_check_is_host_missing(self):self.run_items(omit=True)
+    def test_successful_item_submission_history_keeps_valid_rows(self):
+        self.run_items(check_history=True)
+    def test_submit_only_item_history_keeps_valid_rows(self):
+        self.run_items(check_history=True, finalize=True)
     def test_batch_frozen_objects_actual_tool_loop_capture_and_projection(self):
         reports=self.run_items(batch=True)
         self.assertEqual(len(reports),2)

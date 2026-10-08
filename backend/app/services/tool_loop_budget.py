@@ -117,11 +117,12 @@ class ToolLoopBudget:
             ACTIVE_TOOL_LOOP_BUDGET.reset(token)
 
     def finalize(self, messages, *, call_model, kwargs, reason, preserve_partial_output=False,
-                 submission_tools=None, submit_tool=None):
+                 submission_tools=None, submit_tool=None, preserve_submission_arguments=False):
         if submission_tools:
             return self._finalize_submissions(messages, call_model=call_model, kwargs=kwargs,
                 reason=reason, tools=submission_tools, submit_tool=submit_tool,
-                preserve_partial_output=preserve_partial_output)
+                preserve_partial_output=preserve_partial_output,
+                preserve_submission_arguments=preserve_submission_arguments)
         """Never send oversized input or execute a tool during finalization."""
         if self.message_compactor is not None:
             self.message_compactor(messages, [], kwargs, force=True)
@@ -184,7 +185,7 @@ class ToolLoopBudget:
             self.finalizing = False
 
     def _finalize_submissions(self, messages, *, call_model, kwargs, reason, tools, submit_tool,
-                              preserve_partial_output=False):
+                              preserve_partial_output=False, preserve_submission_arguments=False):
         """Drain conclusions into the existing validator, within reserved budgets."""
         from fastapi import HTTPException
         from app.services.check_items_contract import ItemIdentityError
@@ -245,7 +246,7 @@ class ToolLoopBudget:
                     else:
                         payload = submit_tool(args)
                         audit['submitted_batches'] += int(bool(payload.get('ok')))
-                        if payload.get('ok'):
+                        if payload.get('ok') and not preserve_submission_arguments:
                             call['function']['arguments'] = json.dumps(dict(start_row=args['start_row'],
                                 columns=args['columns'], rows=[], saved_rows=payload['saved_rows']))
                     final_messages.append(dict(role='tool', tool_call_id=call['id'],
