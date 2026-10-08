@@ -3770,12 +3770,14 @@ def run_tool_runtime_agent(
     from app.services.check_items_contract import declaration as items_declaration
     items_contract = items_declaration(version_meta)
     from app.services.document_section_organize import section_version, SectionIdentityError
-    if section_version(version_meta):
-        from app.services.common_result_exit_service import submission_input
-        original_input_records=submission_input(version_meta,user_input,conn=host_conn,run_id=run_id)
     if items_contract is not None:
         original_input_records = deepcopy(evidence_input if evidence_input is not None else user_input)
     table_items = items_contract is not None and items_contract['object_collection'] == 'table_objects'
+    if section_version(version_meta) or table_items:
+        from app.services.common_result_exit_service import submission_input
+        # Seal the same persisted envelope used by the outer result exit,
+        # rather than the formatted text delivered to the model.
+        original_input_records = submission_input(version_meta, user_input, conn=host_conn, run_id=run_id)
     if table_items and patient_report_bound:
         raise ValueError('check_items_domain_binding_mismatch')
     if items_contract is not None and not table_items and not patient_report_bound:

@@ -35,6 +35,13 @@ def builder(item_contract=None, *, section=False):
         properties['rows']['items']['properties']['basis']['description']=(
             '每项附本项对象原文的source_ref+quote，原样复制读原文工具实际交付编号与逐字原文；'
             '不适用/范围外只需对象原文，有问题/未见可疑还须规范原文。reason中的引用、导航或页码不能替代basis。')
+        if item_contract['object_collection'] == 'table_objects':
+            schema['function']['description'] = ('保存冻结清单的逐项审核结果。先取得检查所需原文，再提交尚未保存项；'
+                '不得重复或改写已保存项。remaining_pairs为0时停止调用并只输出{"complete":true}。'
+                '依据不足明确标为需人工及缺口，宿主累计导出Excel。')
+            properties['rows']['items']['properties']['basis']['description'] = (
+                '每项附本项对象原文的source_ref+quote，原样复制实际交付编号与逐字原文；'
+                '不适用/范围外/未见可疑只需对象原文，有问题还须规范原文。reason中的引用、导航或页码不能替代basis。')
     def build(run_ctx, dispatch_ctx):
         def execute(args):
             accumulator = dispatch_ctx.table_row_accumulator

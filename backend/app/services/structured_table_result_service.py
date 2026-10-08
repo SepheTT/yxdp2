@@ -233,6 +233,10 @@ class TableRowAccumulator:
             self.reads_since_submit = 0
 
     def before_read(self, name, args):
+        if self.item_contract is not None and self.item_contract['object_collection'] == 'table_objects':
+            # Finite checks need evidence before an immutable decision; the
+            # document extraction cadence would force premature submissions.
+            return None
         if self.section_item is not None:
             # A frozen section object is already bounded; the read gate only
             # protects open-ended whole-document and per-item loops (#760).
@@ -301,12 +305,22 @@ class TableRowAccumulator:
                             for call in m.get('tool_calls', []))
         if pending_tools:
             return
-        remind = bool(self.section_item is None and tools and self.reads_since_submit and (self.reads_since_submit >= 2 or pressure))
+        table_items = self.item_contract is not None and self.item_contract['object_collection'] == 'table_objects'
+        remind = bool(tools and ((table_items and self.item_snapshot is not None) or
+            (self.section_item is None and self.reads_since_submit and (self.reads_since_submit >= 2 or pressure))))
         if remind:
             if self.reminder is None:
                 self.reminder = dict(role='system', content='')
                 messages.append(self.reminder)
             count = len(self.table['rows']) if self.table else 0
+            if table_items:
+                remaining = len(self.item_snapshot['object_ids']) * len(self.item_snapshot['check_ids']) - len(self.item_rows)
+                self.reminder['content'] = (
+                    f'[宿主逐项审核提醒] 已保存{len(self.item_rows)}项，尚余{remaining}项。'
+                    + ('全部检查项已保存，请停止读取和提交行，最后只输出{"complete":true}。' if remaining == 0 else
+                       '先取得待检查项所需原文，再用append_table_rows提交尚未保存的检查项；'
+                       '不要因读取次数提前定稿，不得重复或改写已保存项。无法判定的项明确提交需人工及缺口。'))
+                return
             self.reminder['content'] = (
                 f'[宿主表格提交提醒] 已连续读取{self.reads_since_submit}次，已保存{count}行。'
                 + ('输入预算已达到65%，' if pressure else '')

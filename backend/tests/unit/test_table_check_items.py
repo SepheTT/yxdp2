@@ -187,6 +187,28 @@ class TableItems(unittest.TestCase):
         r['overall_verdict']='合理'
         with self.assertRaises(ValueError):validate_saved(r)
 
+    def test_fixed_table_checks_do_not_force_a_decision_after_two_reads(self):
+        self.acc.reads_since_submit = 2
+        self.assertIsNone(self.acc.before_read('search_skill_kb', {}))
+        self.acc.bind_budget(self.budget, self.steps)
+        messages = []
+        self.acc.compact_history(messages, [{'function': {'name': 'search_skill_kb'}}], {})
+        self.assertFalse(any('续读暂停' in m['content'] or '连续两次读取' in m['content'] for m in messages))
+        from app.services.tool_runtime.table_rows_tool import builder
+        schema = builder(self.acc.item_contract).schema
+        self.assertNotIn('每读一节立即保存', schema['function']['description'])
+        self.assertNotIn('未见可疑还须规范原文', schema['function']['parameters']['properties']['rows']['items']['properties']['basis']['description'])
+
+    def test_completed_table_checks_prompt_ack_without_resubmission(self):
+        self.append([self.row(), self.row('c1'), self.row('c2')])
+        self.acc.reads_since_submit = 2
+        self.acc.bind_budget(self.budget, self.steps)
+        messages = []
+        self.acc.compact_history(messages, [{'function': {'name': 'append_table_rows'}}], {})
+        reminders = [m['content'] for m in messages]
+        self.assertTrue(any('{"complete":true}' in m for m in reminders), reminders)
+        self.assertFalse(any('提交已读资料中整理出的行' in m for m in reminders))
+
 from tests.unit import test_user_table_review as pg_fixture
 
 
@@ -196,7 +218,7 @@ class TableItemsRuntimePG(unittest.TestCase):
     connection=pg_fixture.GenericTablePG.connection
     setUp=pg_fixture.GenericTablePG.setUp
 
-    def run_items(self, *, batch=False, omit=False):
+    def run_items(self, *, batch=False, omit=False, saved_input=None):
         from dataclasses import replace
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -220,8 +242,8 @@ class TableItemsRuntimePG(unittest.TestCase):
                 user_table_calls=[],evidence_version=None)
             with self.connection() as conn,TemporaryDirectory() as tmp:
                 conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,parent_run_id,input_text,
-                    status,inputs_json,created_at) VALUES(%s,%s,%s,%s,%s,'合成输入','running','{}','test')''',
-                    (child_id,self.sid,self.sid,self.user,self.run_id if batch else None))
+                    status,inputs_json,created_at) VALUES(%s,%s,%s,%s,%s,'合成输入','running',%s,'test')''',
+                    (child_id,self.sid,self.sid,self.user,self.run_id if batch else None,dumps_json(saved_input or {})))
                 if entry:entry=store.update_table(conn,entry,status='running',retry=True,result={'child_run':{'run_id':child_id}})
                 conn.commit()
                 calls=[]
@@ -244,10 +266,12 @@ class TableItemsRuntimePG(unittest.TestCase):
                      patch('app.services.general_task_service._call_llm_with_tools',side_effect=model), \
                      patch('app.services.general_agent_runtime_service._get_artifacts_dir',return_value=Path(tmp)/'artifacts'):
                     result=runtime.run_tool_runtime_agent(run_id=child_id,system_prompt='合成检查要求',user_input='合成药：10mg',
-                        evidence_input={},bound_files=[],agent_policy=dict(allow_code_execution=False,max_steps=4),version_meta=v,host_conn=conn,
+                        evidence_input='input: 合成药：10mg' if saved_input is not None else {},
+                        bound_files=[],agent_policy=dict(allow_code_execution=False,max_steps=4),version_meta=v,host_conn=conn,
                         table_object_binding=binding,run_tool_context=RunToolContext.from_run(run_id=child_id,user_id=self.user,is_admin=False))
                 self.assertEqual(result['status'],'success',result)
-                self.assertTrue(verify_submission(result,run_id=child_id,version_id=self.sid,original_input={},check_input=True))
+                self.assertTrue(verify_submission(result,run_id=child_id,version_id=self.sid,original_input=saved_input or {},check_input=True))
+                self.assertEqual(submit_result(result,version=v,original_input=saved_input or {},run_id=child_id),result)
                 r=result['output_object'];self.assertEqual(r['overall_verdict'],'需人工' if omit else '合理')
                 self.assertEqual(r['completion']['expected_pairs'],2)
                 self.assertEqual(r['items'][0]['conclusion_code'],'no_concern')
@@ -274,6 +298,8 @@ class TableItemsRuntimePG(unittest.TestCase):
         return results
 
     def test_single_real_tool_loop_seals_without_judgement_words(self):self.run_items()
+    def test_single_seals_persisted_inputs_before_outer_submission(self):
+        self.run_items(saved_input={'input_text':'input: 合成药：10mg','input_files':[], 'options':{}})
     def test_single_omitted_check_is_host_missing(self):self.run_items(omit=True)
     def test_batch_frozen_objects_actual_tool_loop_capture_and_projection(self):
         reports=self.run_items(batch=True)
