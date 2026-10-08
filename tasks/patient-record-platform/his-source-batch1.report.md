@@ -235,3 +235,13 @@ npx --no-install tsc --noEmit --incremental false
 - `backend/.venv`、`frontend/node_modules`、`agent-runtime/node_modules` 三个临时软链逐个核对目标后删除；临时私有回放链接、PDF 映射文件与诊断脚本已删除，原 `~/.yxdp2` 文件未改动。测试日志留在 `/tmp`，未把病历正文或身份写入本报告。
 - 本轮生产改动仅为存储状态、快照迁移的目录检查/有界 DDL，以及两个已有 reset 依赖的目录登记（含离线编译器与生成 JSON）。测试修正仅三处：真实 PDF 解析器引用、精确 cron 名集合、数值事实的 dimension 选择。原有 dirty/untracked 工作保留，未清理 `.codex-out/`。
 - 没有重启应用服务、调用真实模型、SSH、选择或路由至禁用模型、commit/push。前端证据为 DOM 与类型检查，不宣称实际浏览器或部署联调。停止于本轮指定验收和清理，不启动批 2–4。
+
+### 合并时调整（Claude）
+默认离线验收不得依赖仓库外私有病历资料（脚本把 skipped 计为失败）。以下 6 个旧 PDF 回归模块需要 `PRP_REAL_EVIDENCE_DIR` / `PRP_REPO_FIXTURES_DIR`，已从 offline_manifest 默认组移出，改为私有回放命令，在接入改动涉及旧 PDF 链路时于本机单独执行：
+
+    PRP_REAL_EVIDENCE_DIR=<私有回放目录> PRP_REPO_FIXTURES_DIR=$HOME/.yxdp2/prp-phase3-gold/snapshots/v4 \
+      backend/.venv/bin/python -m unittest tests.unit.test_patient_record_pages tests.unit.test_patient_record_processing \
+      tests.unit.test_patient_record_reading tests.unit.test_patient_record_structure tests.unit.test_patient_record_search_table \
+      tests.unit.test_patient_record_medication_projection -v
+
+本批续修已按此方式实跑通过（见上文最终命令）。
