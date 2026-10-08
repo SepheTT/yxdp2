@@ -834,9 +834,12 @@ def fact_summary(version_id: str, parse_run_id: str | None = None,
                  user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
     from app.services import patient_record_facts_storage as facts
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
-    _require_pdf(version)
-    return ok({'version_id':version_id,'parse_run_id':run['parse_run_id'],
-               'voided':version['status']=='voided',**facts.summary(conn,version,run)})
+    try:
+        return ok({'version_id':version_id,'parse_run_id':run['parse_run_id'],
+                   'voided':version['status']=='voided',**facts.summary(conn,version,run)})
+    except ValueError as exc:
+        if version.get('source_kind')=='mda_medcase': raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT') from exc
+        raise
 
 
 @router.get('/versions/{version_id}/facts')
@@ -846,11 +849,17 @@ def read_facts(version_id: str, dimension: str | None = None, page: int = Query(
     from app.services import patient_record_facts_storage as facts
     from app.services.patient_record_fact_schema import DIMENSIONS
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
-    _require_pdf(version)
     if dimension is not None and dimension not in DIMENSIONS: raise HTTPException(422,'FACT_DIMENSION_INVALID')
     from app.services.patient_record_scan_hint import annotate_fact_sources
-    result = facts.list_facts(conn,version,run,dimension,page,needs_review_only,page_size)
-    annotate_fact_sources(conn,run['parse_run_id'],result['items'])
+    try:
+        if version.get('source_kind')=='mda_medcase':
+            from app.services.patient_record_snapshots import load_snapshot, snapshot_directory
+            frozen=load_snapshot(conn,version);snapshot_directory(conn,version,frozen)
+        result = facts.list_facts(conn,version,run,dimension,page,needs_review_only,page_size)
+    except ValueError as exc:
+        if version.get('source_kind')=='mda_medcase': raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT') from exc
+        raise
+    if version.get('source_kind')!='mda_medcase': annotate_fact_sources(conn,run['parse_run_id'],result['items'])
     return ok({'version_id':version_id,'parse_run_id':run['parse_run_id'],'voided':version['status']=='voided',
                **result})
 

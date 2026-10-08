@@ -20,6 +20,16 @@ const DIMENSIONS: { key: PatientRecordDimension; label: string }[] = [
   { key: "procedure", label: "手术／操作" },
   { key: "billing", label: "费用" },
 ];
+const HIS_FIELDS: Record<string,string> = { name: "名称", drug_name: "药品名称", dose: "剂量", route: "给药途径", frequency: "频次",
+  start_time: "开始日期", stop_time: "结束日期", event_time_raw: "源事件日期", execution_date: "源事件日期", order_start_date: "医嘱开始日期",
+  order_end_date: "医嘱结束日期", treatment_name: "治疗名称", treatment_type: "治疗类型" };
+function gapLabel(issue: string): string {
+  const [code, field] = issue.split(":");
+  const labels: Record<string,string> = { FIELD_MISSING: "字段缺失", FIELD_SOURCE_UNSUPPORTED: "字段无法唯一定位到原文", FIELD_BODY_CONFLICT: "字段与原文冲突",
+    FIELD_JSON_INVALID: "结构化字段无法解码", TEMPLATE_UNSUPPORTED: "来源模板尚不支持", catalog_gap: "药名未收录", ambiguous: "多条基础医嘱可匹配",
+    orphan: "未找到原医嘱", unsupported: "展开关联待核对", deferred: "当前版本未抽取叙述事实", empty: "原文为空" };
+  return (labels[code] || "来源待核对") + (field ? `：${HIS_FIELDS[field] || "字段"}` : "");
+}
 
 const COLUMNS: Record<Exclude<PatientRecordDimension, "lab_result">, { key: string; label: string }[]> = {
   basic_info: [{ key: "date", label: "时间" }, { key: "name", label: "项目" }, { key: "value", label: "原值" }],
@@ -62,7 +72,8 @@ function SourceLinks({ sources, onLocate }: {
     <button key={source.source_id || `${source.page_no}-${index}`} type="button"
       onClick={() => onLocate(source)}
       className="rounded text-left text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-      第 {source.page_no} 页{!source.can_highlight ? " · 只能定位到页" : ""}
+      {source.locator ? `${source.document_type ?? "来源文书"} · 明细${source.detail_no ?? ""} · 第 ${source.locator.segment_index + 1} 段` : source.page_no ? `第 ${source.page_no} 页${!source.can_highlight ? " · 只能定位到页" : ""}` : "原始 JSON 待核对"}
+      {source.date_raw ? ` · ${source.date_raw}` : ""}
     </button>
   );
   return (
@@ -250,7 +261,8 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
     <section aria-label="分类信息" className="min-w-0 space-y-4">
       <div>
         <h2 className="text-lg font-semibold">分类信息</h2>
-        <p className="text-sm text-muted-foreground">按原文整理。待核对的内容请回到原页确认。</p>
+        <p className="text-sm text-muted-foreground">按原文整理。待核对的内容请回到{summary?.source_kind === "mda_medcase" ? "原始明细" : "原页"}确认。</p>
+        {summary?.source_kind === "mda_medcase" ? <p className="text-sm">仅整理本次快照；医院资料完整性未建立。{summary.processing_mode === "readable_only" ? "叙述事实尚未抽取，用药与治疗按字段整理。" : ""}问答、技能与逐项检查尚未开放。</p> : null}
       </div>
       {!summary && !error ? <p role="status" className="text-sm">正在读取分类信息…</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">分类信息暂时无法读取：{error}
@@ -263,7 +275,7 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
             {failure.page_no ? <button type="button" onClick={() => onPage(failure.page_no!)}
               className="text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
               第 {failure.page_no} 页
-            </button> : "无法确定页码"} · {failure.message}
+            </button> : summary?.source_kind === "mda_medcase" ? "来源明细待核对" : "无法确定页码"} · {failure.message}
           </li>)}</ul>
         </details>
       ) : null}
@@ -294,6 +306,25 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
           </Button>;
         })}
       </nav>
+      {summary?.medications ? <details className="rounded-lg border p-3 text-sm">
+        <summary>完整用药来源与缺口 · {summary.medications.coverage.base_medication_count} 个源医嘱对象 · {summary.medications.coverage.daily_medication_count} 条每日展开</summary>
+        <p>覆盖 {summary.medications.coverage.expected_detail_count} 条快照明细；每日展开不证明实际给药。未提供出院带药资料。</p>
+        {(["items", "unresolved_items", "excluded_items"] as const).map(bucket => <div key={bucket}>
+          <h3>{bucket === "items" ? "已整理" : bucket === "unresolved_items" ? "待核对" : "非药物治疗"} {summary.medications![bucket].length}</h3>
+          <ul>{summary.medications![bucket].map(item => <li key={item.item_id} className="border-t py-2">
+            <span>{item.name || item.name_raw || "名称缺失"} · {item.source_role === "order" ? "医嘱" : item.source_role === "narrative_mention" ? "叙述提及，仅供参考" : "治疗医嘱／计划"}</span>
+            {item.issues.length ? <p>待核对：{item.issues.map(gapLabel).join("、")}</p> : null}
+            {item.catalog_gap_note ? <p>{item.catalog_gap_note}</p> : null}
+            <SourceLinks sources={item.sources} onLocate={onLocate} />
+            <details><summary>各字段来源与每日展开 {item.daily_expansions.length}</summary>
+              {Object.entries(item.field_sources).map(([key,sources]) => <div key={key}>{HIS_FIELDS[key] || "来源字段"}<SourceLinks sources={sources} onLocate={onLocate} /></div>)}
+              {item.daily_expansions.map(daily => <div key={daily.detail_id}>每日展开（不证明给药）<SourceLinks sources={daily.sources || []} onLocate={onLocate} /></div>)}
+            </details>
+          </li>)}</ul>
+        </div>)}
+        <ul>{summary.medications.detail_decisions.filter(d => ["ambiguous", "orphan", "unsupported", "deferred", "empty"].includes(d.status)).map(d =>
+          <li key={d.detail_id}>{d.role === "daily_expansion" ? "每日展开关联" : "明细整理"}：{gapLabel(d.status)}</li>)}</ul>
+      </details> : null}
       {dimension === "lab_result" && summary?.has_published ? <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm">按项目名筛选
           <Input value={nameFilter} onChange={(event) => setNameFilter(event.target.value)} className="mt-1 w-56" />

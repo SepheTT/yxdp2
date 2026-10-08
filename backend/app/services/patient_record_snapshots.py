@@ -414,6 +414,7 @@ def progress(conn,run):
     info=fetch_one(conn,'SELECT v.*,f.stored_path,f.storage_backend,f.storage_key FROM encounter_versions v JOIN files f ON f.file_id=v.file_id WHERE v.parse_run_id=%s',(run['parse_run_id'],))
     directory=snapshot_directory(conn,info)['document_structure'] if complete else {'status':'waiting'}
     readable=snapshot_readiness(conn,info) if complete else False
+    from app.services.patient_record_facts_storage import progress as facts_progress
     return {'source_kind':'mda_medcase','parse_run_id':run['parse_run_id'],'total_details':count,
             'processed_details':count if complete else 0,'unit_count':manifest['unit_count'] if complete else 0,
             'total_pages':0,'processed_pages':0,'success_pages':0,'failed_pages':0,'pending_pages':0,
@@ -421,7 +422,7 @@ def progress(conn,run):
             'operation_id':op['operation_id'],'operation_status':op['status'],'error_code':op['error_code'],
             'read_at':version['source_metadata_json']['source']['source_read_completed_at'],
             'recognition_status':'complete' if complete or run['parse_status']=='failed' else 'running',
-            'document_structure':directory,'empty_source':count==0,
+            'document_structure':directory,'facts':facts_progress(conn,run['parse_run_id']),'empty_source':count==0,
             'stage':'empty' if count==0 else 'readable' if readable else 'transcribed' if complete else 'failed' if run['parse_status']=='failed' else 'received',
             'updated_at':run['updated_at'],'is_readable':readable}
 

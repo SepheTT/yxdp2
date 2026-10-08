@@ -41,6 +41,11 @@ def load_list(context):
     with get_conn() as snapshot_conn:
         snapshot_conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         snapshot_conn.execute('SET LOCAL default_transaction_read_only=on')
+        if context.get('source_kind')=='mda_medcase':
+            scope=MedicationScope(**{k:context[k] for k in ('encounter_id','version_id','parse_run_id','structure_id','generation_id','file_sha256')},
+                expected_page_count=None,source_kind='mda_medcase',manifest_ref=context.get('manifest_ref'),
+                expected_detail_count=context.get('expected_detail_count'))
+            return medication_list_for_scope(snapshot_conn,scope,catalog)
         parse = snapshot_conn.execute('SELECT max(page_no) AS total_pages FROM document_parse_pages WHERE parse_run_id=%s',
             (context['parse_run_id'],)).fetchone()
         if not parse or not parse['total_pages']:
@@ -74,9 +79,9 @@ def material_list(context):
 
 def navigation(source):
     return {**{k: source[k] for k in ('version_id', 'parse_run_id', 'generation_id', 'unit_id',
-        'page_no', 'row_no', 'cell_index', 'columns', 'char_start', 'char_end') if k in source},
+        'page_no', 'row_no', 'cell_index', 'columns', 'char_start', 'char_end','locator','detail_id','raw_only') if k in source},
         'citation_eligible': False,
-        'read_original': {k: source[k] for k in ('page_no', 'unit_id')},
+        'read_original': {k: source[k] for k in ('page_no', 'unit_id','locator','detail_id') if k in source},
     }
 
 
@@ -121,7 +126,9 @@ def slim_list(result, args):
     coverage = result['coverage']
     # Keep completeness/risk claims, omit exhaustive row/character audit ledgers.
     slim_coverage = {k: coverage[k] for k in ('status', 'expected_page_count', 'silent_dropping',
-        'scan_risk_semantics', 'catalog_gap') if k in coverage}
+        'scan_risk_semantics', 'catalog_gap','expected_detail_count','enumeration_status','base_medication_count','daily_medication_count') if k in coverage}
+    if result.get('source_kind')=='mda_medcase':
+        slim_coverage['detail_gaps']=[d for d in result['detail_decisions'] if d['status'] in ('ambiguous','orphan','unsupported','unresolved','deferred','empty')]
     slim_coverage['sources'] = {role: {k: v for k, v in source.items() if k not in ('expected_pages', 'read_pages')}
         for role, source in coverage['sources'].items()}
     for role in ('administration_record', 'narrative_mention', 'billing'):
@@ -164,7 +171,8 @@ def bounded_list(result, args, *, material_sources=False):
             'name_raw', 'route_raw', 'frequency_raw', 'terminology', 'terminology_ref')},
             'groups': sorted({o['group_id'] for o in occurrences if o.get('group_id')}),
             'occurrences': {'count': len(occurrences),
-                            'pages': sorted({s['page_no'] for o in occurrences for s in o['sources']})},
+                            'pages': sorted({s['page_no'] for o in occurrences for s in o['sources'] if s.get('page_no') is not None}),
+                            **({'details':list(dict.fromkeys(s.get('locator',{}).get('detail_id') or s.get('detail_id') for o in occurrences for s in o['sources']))} if result.get('source_kind')=='mda_medcase' else {})},
             'citation_eligible': False, 'reference_only': entry['reference_only']})
     if material_sources:
         for item,entry in zip(items,full['items']):
@@ -175,7 +183,7 @@ def bounded_list(result, args, *, material_sources=False):
             for occurrence in entry['occurrences']:
                 for source in occurrence['sources']:
                     key = tuple(source.get(k) for k in ('page_no','unit_id','char_start','char_end'))
-                    locations.setdefault(key,{k:source[k] for k in ('page_no','unit_id','char_start','char_end') if k in source})
+                    locations.setdefault(key,{k:source[k] for k in ('page_no','unit_id','char_start','char_end','locator','detail_id') if k in source})
             item['sources'] = list(locations.values())[:8]
             item['source_locations_pending'] = max(0,len(locations)-8)
     coverage = full['coverage']
@@ -184,10 +192,14 @@ def bounded_list(result, args, *, material_sources=False):
             partitions={k: {field: value for field, value in v.items() if field.endswith('count')}
                         for k, v in full['partitions'].items()},
             undetermined={'count': full['undetermined']['count']}, catalog_gaps={'count': full['catalog_gaps']['count']},
-            coverage={k: coverage[k] for k in ('status', 'expected_page_count', 'silent_dropping') if k in coverage},
+            coverage={k: coverage[k] for k in ('status', 'expected_page_count', 'silent_dropping',
+                'expected_detail_count','base_medication_count','daily_medication_count','enumeration_status') if k in coverage},
+            **({'source_kind':'mda_medcase','detail_gap_counts':dict(Counter(d['status'] for d in coverage.get('detail_gaps',[])))}
+                if result.get('source_kind')=='mda_medcase' else {}),
             risk_page_counts={k: len(v) for k, v in coverage.items() if k.endswith('_pages')},
             limitations=[{'code': v['code'], 'count': v['count']} for v in full['limitations']],
-            citation_policy='仅供导航，必须按页读原文后引用；参考分区仅供参考，可能不全；partial 不证明完整。'),
+            citation_policy=('仅供导航，必须按明细／单元读原文后引用；参考分区仅供参考，可能不全；partial 不证明完整。'
+                if result.get('source_kind')=='mda_medcase' else '仅供导航，必须按页读原文后引用；参考分区仅供参考，可能不全；partial 不证明完整。')),
         args.cursor, args.page_size)
 
 

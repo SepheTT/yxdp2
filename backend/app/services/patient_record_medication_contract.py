@@ -18,10 +18,19 @@ class MedicationScope:
     structure_id: str
     generation_id: str
     file_sha256: str
-    expected_page_count: int
+    expected_page_count: int | None
+    source_kind: str = 'pdf'
+    manifest_ref: str | None = None
+    expected_detail_count: int | None = None
 
     def __post_init__(self):
-        if any(not getattr(self, k) for k in IDENTITY_FIELDS) or self.expected_page_count < 1:
+        valid_source = (self.source_kind=='pdf' and type(self.expected_page_count) is int and self.expected_page_count>=1
+            and self.manifest_ref is None and self.expected_detail_count is None) or (
+            self.source_kind=='mda_medcase' and self.expected_page_count is None and
+            isinstance(self.manifest_ref,str) and len(self.manifest_ref)==64 and
+            all(c in '0123456789abcdef' for c in self.manifest_ref) and
+            type(self.expected_detail_count) is int and self.expected_detail_count>=1)
+        if any(not getattr(self, k) for k in IDENTITY_FIELDS) or not valid_source:
             raise ValueError('invalid_frozen_medication_scope')
 
 
@@ -55,7 +64,8 @@ def validate_medication_list(result):
     required = (*IDENTITY_FIELDS, 'schema_version', 'list_id', 'projection_version', 'catalog_ref', 'computed_at',
                 'status', 'items', 'unresolved_items', 'excluded_items', 'total', 'next_cursor', 'coverage', 'limitations',
                 'source_policy', 'row_decisions', 'span_decisions', 'catalog_gap')
-    if any(k not in result for k in required) or result['schema_version'] != SCHEMA_VERSION:
+    his = result.get('source_kind')=='mda_medcase'
+    if any(k not in result for k in required) or result['schema_version'] != (5 if his else SCHEMA_VERSION):
         raise ValueError('medication_list_header_invalid')
     if any(not result[k] for k in IDENTITY_FIELDS):
         raise ValueError('medication_list_identity_missing')
@@ -90,8 +100,27 @@ def validate_medication_list(result):
         reference = i.get('source_role') in REFERENCE_ONLY_ROLES
         if i.get('reference_only') is not reference or i.get('reference_note') != (REFERENCE_ONLY_NOTE if reference else None):
             raise ValueError('medication_reference_policy_invalid')
-        for s in i['sources'] + [s for refs in i.get('field_sources', {}).values() for s in refs]:
-            if any(s.get(k) != result[k] for k in ('version_id', 'parse_run_id', 'generation_id')) or not s.get('unit_id') or not s.get('page_no'):
+        base_sources=i['sources'] + [s for refs in i.get('field_sources', {}).values() for s in refs]
+        daily_sources=[s for d in i.get('daily_expansions',[]) for s in d.get('sources',[])]
+        for s in base_sources + daily_sources:
+            if any(s.get(k) != result[k] for k in ('version_id', 'parse_run_id', 'generation_id')):
+                raise ValueError('medication_source_scope_invalid')
+            if his:
+                if s.get('page_no') is not None: raise ValueError('medication_source_scope_invalid')
+                if s.get('raw_only'):
+                    if (s.get('unit_id') or s.get('detail_id') not in result['coverage']['expected_detail_ids'] or
+                            i not in result['unresolved_items'] or i.get('quality')!='needs_review'):
+                        raise ValueError('medication_source_scope_invalid')
+                else:
+                    from app.schemas.patient_record_snapshots import SourceLocator
+                    loc=SourceLocator.model_validate(s.get('locator'))
+                    if (loc.unit_id!=s.get('unit_id') or loc.version_id!=result['version_id'] or
+                            loc.parse_run_id!=result['parse_run_id'] or loc.snapshot_sha256!=result['file_sha256'] or
+                            loc.manifest_sha256!=result['manifest_ref'] or not loc.record_document_id or
+                            loc.detail_id not in result['coverage']['expected_detail_ids']):raise ValueError('medication_source_scope_invalid')
+                    if s in base_sources and i.get('detail_id') and loc.detail_id!=i['detail_id']:
+                        raise ValueError('medication_source_scope_invalid')
+            elif not s.get('unit_id') or type(s.get('page_no')) is not int or s['page_no']<1 or s.get('locator'):
                 raise ValueError('medication_source_scope_invalid')
             if s.get('citation_eligible'):
                 raise ValueError('navigation_source_cannot_authorize_citation')
@@ -116,7 +145,7 @@ def validate_medication_list(result):
         if role not in result['source_policy'] or not any(x.get('source_role') == role and x.get('reference_only') is True and
                 x.get('detail') == REFERENCE_ONLY_NOTE for x in result['limitations']):
             raise ValueError('medication_reference_policy_invalid')
-    for d in result['row_decisions'] + result['span_decisions']:
+    for d in result['row_decisions'] + ([] if his else result['span_decisions']):
         if not d.get('item_ids') or any(iid not in ids for iid in d['item_ids']):
             raise ValueError('medication_decision_dangling')
     if result['coverage']['silent_dropping'] != 0:
@@ -124,6 +153,33 @@ def validate_medication_list(result):
     row_keys = {tuple(d['row_key']) for d in result['row_decisions']}
     if any(tuple(k) not in row_keys for k in result['coverage']['expected_row_keys']):
         raise ValueError('medication_input_without_decision')
+    if his:
+        decisions=result['detail_decisions']; coverage=result['coverage']
+        expected=coverage['expected_detail_ids']; actual=[d['detail_id'] for d in decisions]
+        if (len(expected)!=result['expected_detail_count'] or len(set(actual))!=len(actual) or sorted(expected)!=sorted(actual)
+                or coverage['expected_page_count'] is not None):raise ValueError('medication_input_without_decision')
+        by_item={i['item_id']:i for i in items}
+        base_ids=[]
+        for d in decisions:
+            if d['data_type'] in ('MEDICATION','TREATMENT') and (len(d['item_ids'])!=1 or d['item_ids'][0] not in ids):raise ValueError('medication_input_without_decision')
+            if d['data_type'] in ('MEDICATION','TREATMENT'):
+                base_ids+=d['item_ids']
+                if by_item[d['item_ids'][0]].get('detail_id')!=d['detail_id']:raise ValueError('medication_input_without_decision')
+            if d['data_type'] in ('V_MEDICATION','V_TREATMENT') and (d['item_ids'] or d['status'] not in ('attached','ambiguous','orphan','unsupported')):raise ValueError('medication_input_without_decision')
+        if len(base_ids)!=len(set(base_ids)):raise ValueError('medication_input_without_decision')
+        attached={d['detail_id']:d for d in decisions if d.get('role')=='daily_expansion' and d['status']=='attached'}
+        actual_daily={}
+        for i in items:
+            for d in i.get('daily_expansions',[]):
+                if d['detail_id'] in actual_daily or d['detail_id'] not in attached or d['order_detail_ids']!=[i['detail_id']]:
+                    raise ValueError('medication_input_without_decision')
+                actual_daily[d['detail_id']]=d
+        if set(actual_daily)!=set(attached):raise ValueError('medication_input_without_decision')
+        for u in coverage['input_spans']:
+            spans=[d for d in result['span_decisions'] if d['unit_id']==u['unit_id'] and d.get('status') in ('processed','deferred','empty')]
+            for a,b in u['expected_ranges']:
+                if any(not any(d['char_start']<=n<d['char_end'] for d in spans) for n in range(a,b)):raise ValueError('medication_input_without_decision')
+        return result
     for u in result['coverage']['input_spans']:
         spans = [d for d in result['span_decisions'] if d['unit_id'] == u['unit_id']]
         for a, b in u['expected_ranges']:

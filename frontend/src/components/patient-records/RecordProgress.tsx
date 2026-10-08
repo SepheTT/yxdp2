@@ -50,7 +50,7 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
   }, [versionId, refresh, refreshKey]);
 
   useEffect(() => {
-    if (!progress || (progress.source_kind === "mda_medcase" && (progress.total_details === 0 || (progress.recognition_status === "complete" && ["complete", "failed"].includes(progress.document_structure?.status ?? "complete")))) || (progress.recognition_status === "complete" &&
+    if (!progress || (progress.source_kind === "mda_medcase" && (progress.total_details === 0 || (progress.recognition_status === "complete" && ["complete", "failed"].includes(progress.document_structure?.status ?? "complete") && (!progress.facts || ["published","failed"].includes(progress.facts.status))))) || (progress.recognition_status === "complete" &&
         ["complete", "failed"].includes(progress.document_structure?.status ?? "complete") &&
         (progress.document_structure?.status === "failed" || !progress.facts ||
           ["published", "failed"].includes(progress.facts.status)) &&
@@ -130,6 +130,8 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
     <p>读取时间：{patientRecordReadTime(progress.read_at)}</p>
     {progress.total_details !== 0 ? <p>{progress.document_structure?.status === "complete" ? "文书目录已完成，可查阅原文。" : "正在整理文书目录，完成后可查阅原文。"}</p> : null}
     <p>原件和版本已冻结。问答与技能尚未开放。</p>
+    {facts ? <p>整理分类信息：{factsText}。叙述抽取取决于版本处理模式；快照计数不表示医院资料已齐。</p> : null}
+    <p>逐项检查尚未开放。</p>
     {progress.operation_status === "failed" && canRetry && progress.operation_id ? <Button onClick={() => {
       void retryPatientRecordSnapshot(progress.operation_id!).then(() => { setRefresh(v => v + 1); onRetry?.(); })
         .catch(reason => setError(patientRecordError(reason)));

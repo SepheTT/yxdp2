@@ -17,6 +17,8 @@ RULESET = 'patient_record_facts/34'
 TEXT_CHARS, ROW_WINDOW = 4000, 40
 TERMINAL = {'extracted','no_fact','needs_review','failed'}
 REASONS = {
+    'HIS_FIELDS_NEED_REVIEW':'院内字段缺失、冲突或无法在原文定位，请核对原始明细',
+    'NARRATIVE_DEFERRED':'当前版本仅可查阅，未授权叙述模型抽取',
     'ITEM_OMITTED':'来源清单中的项目未返回有效事实，请逐项核对',
     'REPLAY_MISSING':'该单元缺少模型录制，未重放',
     'NOT_COUNTED_BY_RULE':'按事实粒度规则不计入',
@@ -129,6 +131,9 @@ def combination_groups(atoms):
             opened=None
 
 def build_work(snapshot):
+    if snapshot.get('source_kind')=='mda_medcase':
+        from app.services.patient_record_his_mapping import build_work as build_his_work
+        return build_his_work(snapshot)
     docs=snapshot['documents']; owners={}
     for doc in docs:
         for uid in doc['unit_ids']:
@@ -511,6 +516,11 @@ def not_counted(fact,atom):
 
 def revalidate_stored_fact(fact,atoms):
     source=fact['source']; atom=atoms[fact['atom_id']]
+    if atom.get('locator'):
+        for saved in fact['sources']:
+            original=atoms.get(saved['atom_id'])
+            if not original or saved.get('locator')!=original.get('locator'):
+                raise ValueError('SOURCE_MEMBERSHIP_INVALID')
     if 'cell_index' in atom and source.get('cell_index') != atom['cell_index']:
         raise ValueError('SOURCE_MEMBERSHIP_INVALID')
     # Coverage ownership and physical source identity are deliberately separate.
@@ -536,6 +546,9 @@ def revalidate_stored_fact(fact,atoms):
 
 
 def revalidate_result(work,result):
+    if work.get('kind') in ('his_mapping','his_deferred'):
+        from app.services.patient_record_his_mapping import revalidate_result as revalidate_his
+        return revalidate_his(work,result)
     """Drop only invalid persisted facts; retain explicit unit/item review receipts.
 
     All publication/replay entrypoints use this boundary and the original work's
@@ -619,6 +632,25 @@ def redirect_dimension(candidate,atom):
 
 
 def validate_fact(candidate,atom,lookup=None,*,host_binding=None):
+    if atom['page_no'] is None:
+        from app.services.patient_record_his_mapping import validate_atom_locator
+        loc=validate_atom_locator(atom)
+        if candidate.get('locator') is not None and candidate['locator']!=loc:
+            raise ValueError('SOURCE_MEMBERSHIP_INVALID')
+        candidate={**candidate,'locator':loc}
+        fragments=[]
+        for fragment in candidate.get('additional_sources',[]):
+            other=(lookup or {}).get(fragment['atom_id'])
+            if not other or validate_atom_locator(other)['detail_id']!=loc['detail_id']:
+                raise ValueError('SOURCE_MEMBERSHIP_INVALID')
+            if any(other['locator'][k]!=loc[k] for k in ('version_id','parse_run_id','snapshot_sha256','manifest_sha256','record_document_id')):
+                raise ValueError('SOURCE_MEMBERSHIP_INVALID')
+            if fragment.get('locator') is not None and fragment['locator']!=other['locator']:
+                raise ValueError('SOURCE_MEMBERSHIP_INVALID')
+            fragments.append({**fragment,'locator':other['locator']})
+        candidate['additional_sources']=fragments
+    elif atom['page_no']<1 or atom.get('locator'):
+        raise ValueError('SOURCE_MEMBERSHIP_INVALID')
     from app.services.patient_record_fact_aggregates import validate_matrix
     validate_matrix(candidate,atom)
     candidate=redirect_dimension(candidate,atom)
@@ -717,11 +749,13 @@ def validate_fact(candidate,atom,lookup=None,*,host_binding=None):
                 if key in {'report_id','report_time','sampling_time'}: allowed+=' '+a.get('report_fields',{}).get(key,'')
                 if ws(fields[key]) not in ws(allowed): raise ValueError('FIELD_NOT_IN_EXCERPT')
             covered.add(key)
-        review=review or a.get('structure_defect') or (a['method']!='text_layer' and a['quality'].get('page_grade')!='较可靠')
+        review=review or a.get('structure_defect') or (a['method'] not in ('text_layer','snapshot_text') and a['quality'].get('page_grade')!='较可靠')
         source={k:a[k] for k in ('unit_id','page_no','row_no','document_id','document_type','table_id','start','end','atom_id')}
         if 'cell_index' in a: source['cell_index'] = a['cell_index']
         source.update(excerpt=fragment['excerpt'],field_spans=fragment['field_spans'],content_hash=digest(a.get('source_text',a['text'])),
                       can_highlight=bool(a['coordinates'].get('can_highlight')),coordinates=a['coordinates'])
+        if a.get('locator'): source.update(locator=a['locator'],source_role='narrative_mention',citation_eligible=False,can_highlight=True,
+            detail_no=a.get('detail_no'),date_raw=a.get('date_raw'))
         sources.append(source)
     uncovered=set(fields)-covered-classified
     labels=LABEL_FIELDS.get(c['dimension'],set())
@@ -1334,6 +1368,9 @@ RECOVERY_WINDOW = 10
 
 
 def advance(work,cache,version,policy,call,*,_task=None):
+    if work.get('kind') in ('his_mapping','his_deferred'):
+        from app.services.patient_record_his_mapping import advance as advance_his
+        return advance_his(work)
     # Model retries may narrow atoms, but evidence checks never narrow their
     # source universe. This is runtime-only context, not part of model input.
     work={**work,'_source_atoms':work.get('_source_atoms',work['atoms'])}
