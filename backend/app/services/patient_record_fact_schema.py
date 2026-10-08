@@ -1,6 +1,6 @@
 """Eight raw-value contracts. Normalization is a separate, deterministic projection."""
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Dimension = Literal['basic_info','diagnosis','medication_order','lab_result','exam_report','vital_sign','procedure','billing']
 
@@ -76,15 +76,26 @@ DIMENSIONS = tuple(SCHEMAS)
 class SourceFragment(Strict):
     atom_id: str
     unit_id: str
-    page_no: int
+    page_no: int | None
+    locator: dict | None = None
     row_no: int | None = None
     excerpt: str
     field_spans: dict[str,str]
 
-class FactCandidate(Strict):
+    @model_validator(mode='after')
+    def source_kind(self):
+        if self.page_no is None:
+            from app.schemas.patient_record_snapshots import SourceLocator
+            loc=SourceLocator.model_validate(self.locator)
+            if loc.unit_id!=self.unit_id: raise ValueError('SOURCE_MEMBERSHIP_INVALID')
+        elif self.page_no<1 or self.locator is not None:
+            raise ValueError('SOURCE_MEMBERSHIP_INVALID')
+        return self
+
+class FactCandidate(SourceFragment):
     atom_id: str
     unit_id: str
-    page_no: int
+    page_no: int | None
     row_no: int | None = None
     dimension: Dimension
     excerpt: str

@@ -169,7 +169,7 @@ test("every row can reach its exact source and expose additional page-only sourc
   data = { diagnosis: [fact("diagnosis", { name: "疑似肺炎", code: "J18.9", category: "入院诊断", assertion: "疑似" },
     { sources: [source, { ...source, source_id: "s2", page_no: 29, can_highlight: false }] })] };
   const located: number[] = [];
-  render(<RecordFacts versionId="v" onLocate={(item) => located.push(item.page_no)} onPage={() => {}} />);
+  render(<RecordFacts versionId="v" onLocate={(item) => { if (item.page_no !== null) located.push(item.page_no); }} onPage={() => {}} />);
   fireEvent.click(await screen.findByRole("button", { name: "诊断 1" }));
   await waitFor(() => assert.ok(screen.getByText("疑似肺炎")));
   fireEvent.click(screen.getAllByRole("button", { name: "第 28 页" })[0]);
@@ -219,4 +219,31 @@ test("pending, failure, published gaps, and not-started states keep the original
   assert.equal(screen.queryByText("文书目录整理完成后会自动开始。"), null);
   cleanup();
   void pending;
+});
+
+test("HIS eight dimensions show exact detail sources, gaps and closed runtime entries", async () => {
+  const { cleanup, render, screen, waitFor, fireEvent } = await import("@testing-library/react");
+  const { RecordFacts } = await import("./RecordFacts");
+  const locator = { kind: "snapshot_detail" as const, version_id: "v", parse_run_id: "r", snapshot_sha256: "a".repeat(64),
+    manifest_sha256: "b".repeat(64), record_document_id: "d", detail_id: "detail", unit_id: "u", segment_index: 0,
+    field: "data_content" as const, start: 0, end: 3, detail_start: 2, detail_end: 5, json_pointer: null };
+  const hisSource = { ...source, page_no: null, unit_id: "u", locator, document_type: "长期医嘱单" };
+  data = { medication_order: [fact("medication_order", { name: "甲药" }, { sources: [hisSource] })] };
+  currentSummary = { ...baseSummary, source_kind: "mda_medcase", processing_mode: "readable_only",
+    medications: { generation_id: "g", items: [], excluded_items: [],
+      unresolved_items: [{ item_id: "i", name: "未知药", source_role: "order", quality: "needs_review", issues: ["FIELD_MISSING:dose"],
+        sources: [hisSource], field_sources: { name: [hisSource] }, daily_expansions: [] }],
+      coverage: { expected_detail_count: 3, base_medication_count: 2, daily_medication_count: 1 },
+      detail_decisions: [{ detail_id: "daily", role: "daily_expansion", status: "ambiguous", item_ids: [] }] } };
+  const locations: unknown[] = [];
+  render(<RecordFacts versionId="v" onLocate={s => locations.push(s.locator)} onPage={() => assert.fail("HIS must not open page")} />);
+  await waitFor(() => assert.ok(screen.getByText(/完整用药来源与缺口/)));
+  assert.equal(screen.getByRole("navigation", { name: "分类维度" }).querySelectorAll("button").length, 8);
+  assert.ok(screen.getByText(/叙述事实尚未抽取/));
+  assert.ok(screen.getByText(/未提供出院带药资料/));
+  assert.ok(screen.getByText(/每日展开关联：多条基础医嘱可匹配/));
+  fireEvent.click(screen.getAllByText(/长期医嘱单 · 明细/)[0]);
+  assert.deepEqual(locations[0], locator);
+  assert.equal(screen.queryByText(/第 28 页/), null);
+  cleanup();
 });

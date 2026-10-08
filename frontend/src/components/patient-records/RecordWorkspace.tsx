@@ -209,6 +209,7 @@ function PdfRecordWorkspace({ versionId, page, pageCount, filter, onFilter, onPa
     locate(hit.page_no, hit.unit_id);
   }
   function locateFact(source: PatientRecordFactSource) {
+    if (source.page_no === null) return;
     if (source.can_highlight && source.unit_id) locate(source.page_no, source.unit_id);
     else {
       setTarget(null);

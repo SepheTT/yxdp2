@@ -2957,7 +2957,10 @@ export type PatientRecordFactsProgress = {
 };
 export type PatientRecordFactSource = {
   source_id: string; version_id: string; parse_run_id: string;
-  unit_id: string; page_no: number; row_no: number | null;
+  unit_id: string; page_no: number | null; row_no: number | null;
+  locator?: SnapshotLocator; json_pointer?: string | null; raw_value?: string | null;
+  detail_id?: string; raw_only?: boolean; date_raw?: string | null; detail_no?: number | null;
+  document_type?: string; source_role?: string;
   excerpt: string; can_highlight: boolean; recognition?: "ocr"; scan_origin?: boolean;
   page_handwriting_signal?: boolean;
 };
@@ -2973,6 +2976,19 @@ export type PatientRecordFactsSummary = {
   dimensions: Record<PatientRecordDimension, { count: number; needs_review: number }>;
   facts: PatientRecordFactsProgress; has_published: boolean;
   failures: { page_no: number | null; message: string; reason_code: string }[];
+  source_kind?: "pdf" | "mda_medcase"; processing_mode?: "readable_only" | "full";
+  medications?: {
+    generation_id: string;
+    items: PatientRecordHisMedication[]; unresolved_items: PatientRecordHisMedication[]; excluded_items: PatientRecordHisMedication[];
+    coverage: { expected_detail_count: number; base_medication_count: number; daily_medication_count: number };
+    detail_decisions: { detail_id: string; status: string; role: string; reason_code?: string | null; item_ids: string[] }[];
+  };
+};
+export type PatientRecordHisMedication = {
+  item_id: string; name?: string | null; name_raw?: string | null; source_role: string;
+  quality: string; issues: string[]; catalog_gap_note?: string | null;
+  sources: PatientRecordFactSource[]; field_sources: Record<string, PatientRecordFactSource[]>;
+  daily_expansions: { detail_id: string; status: string; sources?: PatientRecordFactSource[] }[];
 };
 export type PatientRecordFactList = {
   version_id: string; parse_run_id: string; voided: boolean;

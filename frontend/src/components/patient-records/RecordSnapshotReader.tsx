@@ -9,6 +9,7 @@ import { codePointParts, locationLabel } from "@/lib/patient-record-location";
 import { patientRecordError, EMPTY_HIS_MESSAGE } from "@/lib/patient-records";
 import { RecordDirectory } from "./RecordDirectory";
 import { RecordSearch } from "./RecordSearch";
+import { RecordFacts } from "./RecordFacts";
 
 export function SnapshotText({ text, start = 0, end = 0 }: { text: string; start?: number; end?: number }) {
   const [before, match, after] = codePointParts(text, start, end);
@@ -30,6 +31,7 @@ export function RecordSnapshotReader({ versionId, detailId, unitId, highlightSta
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [raw, setRaw] = useState(false);
+  const [facts, setFacts] = useState(false);
   useEffect(() => {
     let active = true; setLoading(true); setError(""); setDirectory(null); setDocument(null); setDetail(null); setSelected(null);
     void getPatientRecordDirectory(versionId).then(async value => {
@@ -61,7 +63,7 @@ export function RecordSnapshotReader({ versionId, detailId, unitId, highlightSta
   function choose(id: string, start = 0, end = 0, uid?: string) {
     const node = directory?.items.find((n): n is PatientRecordSnapshotDocument => n.source_kind === "mda_medcase" && n.detail_ids.includes(id));
     if (!node) return;
-    setDocument(node); setSelected(id); setRange([start, end]); setRaw(false);
+    setDocument(node); setSelected(id); setRange([start, end]); setRaw(false); setFacts(false);
     onLocation?.(id, uid, start, end);
   }
   async function chooseDocument(node: PatientRecordSnapshotDocument) {
@@ -79,6 +81,13 @@ export function RecordSnapshotReader({ versionId, detailId, unitId, highlightSta
   }
   return <section aria-label="院内病案阅读区" className="space-y-3">
     <p>问答与技能尚未开放。读取时间只表示本系统读取来源的时间，不代表院内资料已齐。</p>
+    <p>逐项检查尚未开放。</p>
+    <Button variant={facts ? "default" : "outline"} onClick={() => setFacts(v => !v)}>分类信息与用药来源</Button>
+    {facts ? <RecordFacts versionId={versionId} onPage={() => {}} onLocate={source => {
+      const loc = source.locator;
+      if (loc?.version_id === versionId) choose(loc.detail_id, loc.detail_start, loc.detail_end, source.unit_id);
+      else if (source.raw_only && source.detail_id && source.version_id === versionId) { choose(source.detail_id); setRaw(true); }
+    }} /> : null}
     <Button variant="outline" onClick={() => void downloadPatientRecordOriginal(versionId).catch(reason => setError(patientRecordError(reason)))}>下载 JSON 原件</Button>
     <RecordSearch versionId={versionId} sourceKind="mda_medcase" onLocate={locate} />
     {error ? <p role="alert">{error}</p> : null}

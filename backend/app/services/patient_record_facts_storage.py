@@ -29,7 +29,12 @@ JOB_SECONDS = parsing.JOB_SECONDS
 
 def manifest(conn,version,*,pinned=None):
     run=parsing.bound_run(conn,version)
-    row=structures.current_row(conn,version['version_id'],run['parse_run_id'])
+    if version.get('source_kind')=='mda_medcase':
+        from app.services import patient_record_snapshots as his
+        frozen=his.load_snapshot(conn,version);his.snapshot_directory(conn,version,frozen)
+        row=fetch_one(conn,"SELECT * FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s AND input_hash=%s AND status='complete'",
+            (version['version_id'],run['parse_run_id'],frozen['input_hash']))
+    else: row=structures.current_row(conn,version['version_id'],run['parse_run_id'])
     if not row or row['status']!='complete': return None,None,None
     structures.read_artifact(row)
     snapshot=dict(load_input(conn,version,row))
@@ -50,6 +55,23 @@ def manifest(conn,version,*,pinned=None):
 
 
 def load_input(conn,version,row):
+    if version.get('source_kind')=='mda_medcase':
+        from app.services import patient_record_snapshots as his
+        from app.services.patient_record_his_mapping import MAPPING_VERSION
+        frozen=his.load_snapshot(conn,version)
+        directory=his.snapshot_directory(conn,version,frozen)
+        if any(not d['document_id'].startswith(row['structure_id']+':') for d in directory['items']): raise ValueError('COVERAGE_INVALID')
+        metadata=version['source_metadata_json']
+        if isinstance(metadata,str): metadata=json.loads(metadata)
+        mode=metadata.get('processing_mode')
+        if mode not in ('readable_only','full'): raise ValueError('PROCESSING_MODE_INVALID')
+        owners={uid:d['document_id'] for d in directory['items'] for uid in d['unit_ids']}
+        units=[{**u,'source':{**u['source'],'locator':{**u['source']['locator'],'record_document_id':owners[u['unit_id']]}}} for u in frozen['units']]
+        return dict(version_id=version['version_id'],parse_run_id=row['parse_run_id'],structure_id=row['structure_id'],
+            source_kind='mda_medcase',mapping_version=MAPPING_VERSION,processing_mode=mode,
+            manifest_ref=frozen['units'][0]['source']['locator']['manifest_sha256'] if frozen['units'] else his.digest(frozen['manifest']),
+            source_manifest=frozen['manifest'],expected_detail_count=len(frozen['payload'].data),details=frozen['payload'].data,
+            units=units,documents=directory['items'],selected_sources={},roles={},failed_pages=[])
     snapshot=structures.read_artifact(row)
     units=[]; selected_sources={}
     for page in parsing.page_rows(conn,row['parse_run_id']):
@@ -74,7 +96,9 @@ def load_input(conn,version,row):
 
 
 def schedule(conn,version):
-    if version.get('source_kind') == 'mda_medcase': return None
+    if version.get('source_kind') == 'mda_medcase':
+        from app.services.patient_record_snapshots import snapshot_readiness
+        if not snapshot_readiness(conn,version): return None
     row,digest,snapshot=manifest(conn,version)
     if not row: return None
     existing=fetch_one(conn,'SELECT generation_id FROM encounter_fact_generations WHERE version_id=%s AND input_hash=%s',
@@ -178,16 +202,21 @@ def publish(job,work_results=None,cache=None,*,finalize=True):
                         (result['status'],facts.encode(result),result['revalidation_failures'][0]['reason_code'],
                          job['generation_id'],w['work_index']))
             coverage=facts.coverage(work,results)
+            if snapshot.get('source_kind')=='mda_medcase':
+                from app.services.patient_record_his_mapping import attach_daily_rows
+                coverage.update(source_kind='mda_medcase',expected_detail_count=snapshot['expected_detail_count'],
+                    accounted_details=len(snapshot['details']),daily_decisions=attach_daily_rows(snapshot['details']),
+                    processing_mode=snapshot['processing_mode'],hospital_completeness='not_established')
             from app.services.patient_record_fact_items import review_failures
             failures=review_failures(results)
             failures += [{'page_no':p,'reason_code':'PAGE_PARSE_FAILED','message':facts.REASONS['PAGE_PARSE_FAILED']} for p in snapshot['failed_pages']]
             for occurrence,f in facts.merge_identity_facts(checked_entries):
-                execute(conn,'INSERT INTO encounter_facts VALUES(%s,%s,%s,%s,%s,%s)',
+                execute(conn,'INSERT INTO encounter_facts (generation_id,occurrence_id,fact_id,dimension,quality,payload_json) VALUES(%s,%s,%s,%s,%s,%s)',
                         (job['generation_id'],occurrence,f['fact_id'],f['dimension'],f['quality'],facts.encode({k:v for k,v in f.items() if k not in {'source','sources'}})))
                 for source_index,source in enumerate(f['sources']):
                     source={**source,'source_id':facts.digest([job['generation_id'],occurrence,source_index]),
                             'version_id':job['version_id'],'parse_run_id':job['parse_run_id']}
-                    execute(conn,'INSERT INTO encounter_fact_sources VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+                    execute(conn,'INSERT INTO encounter_fact_sources (generation_id,occurrence_id,source_index,source_id,unit_id,page_no,row_no,document_id,payload_json) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)',
                         (job['generation_id'],occurrence,source_index,source['source_id'],source['unit_id'],source['page_no'],source['row_no'],source['document_id'],facts.encode(source)))
             execute(conn,"""UPDATE encounter_fact_generations SET status='superseded' WHERE generation_id=%s
                 AND generation_id<>%s""",(version['current_fact_generation_id'],job['generation_id']))
@@ -213,6 +242,11 @@ def process_step(gid):
                 execute(conn,"UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL WHERE generation_id=%s AND lease_token=%s",(gid,job['lease_token']))
                 schedule(conn,version); conn.commit(); return
             works=fetch_all(conn,"SELECT * FROM encounter_fact_work_items WHERE generation_id=%s AND status='pending' ORDER BY work_index",(gid,))
+            frozen=json.loads(job['snapshot_json'])
+            if frozen.get('source_kind')=='mda_medcase':
+                expected={w['work_index']:facts.encode(w) for w in facts.build_work(frozen)}
+                if any(expected.get(w['work_index'])!=w['input_json'] for w in works):
+                    raise ValueError('COVERAGE_INVALID')
             policy=parsing.processing_policy(conn)
         cache=json.loads(job['state_json']).get('maps',{})
         settings=get_settings()
@@ -307,7 +341,21 @@ def summary(conn,version,run):
     if stage.get('error_code'):
         failures=failures+[{'page_no':None,'reason_code':stage['error_code'],
                            'message':QUOTA_MESSAGE if stage['error_code']==QUOTA_CODE else facts.REASONS.get(stage['error_code'],'整理失败，请查看原件')} ]
-    return {'dimensions':counts,'facts':stage,
+    extra={}
+    if version.get('source_kind')=='mda_medcase':
+        extra=dict(source_kind='mda_medcase',processing_mode=(json.loads(row['snapshot_json'])['processing_mode'] if row else 'readable_only'))
+        if row and version.get('encounter_id'):
+            from app.services.patient_record_medication_service import compute_medication_list
+            from app.services.patient_record_medication_projection import catalog_from_text
+            frozen=json.loads(row['snapshot_json'])
+            manifest(conn,version,pinned=frozen) # Verify original/unit/directory, without following fact pointers.
+            values=list_facts(conn,version,run,'medication_order',page_size=100000,generation_id=row['generation_id'])['items']
+            root=Path(__file__).resolve().parents[1]/'retrieval/linearrag/resources'
+            catalog=catalog_from_text((root/'drug_names.txt').read_text(),(root/'drug_aliases.txt').read_text())
+            frozen.update(encounter_id=version['encounter_id'],file_sha256=version['file_sha256'],generation_id=row['generation_id'],
+                facts=values,facts_status='published',fact_coverage=json.loads(row['coverage_json']),fact_failures=failures,page_count=None)
+            extra['medications']=compute_medication_list(frozen,catalog)
+    return {**extra,'dimensions':counts,'facts':stage,
             'batch_status':row['status'] if row else None,'coverage':json.loads(row['coverage_json']) if row else None,
             'failures':failures,'has_published':bool(row)}
 
@@ -326,7 +374,7 @@ def list_facts(conn,version,run,dimension=None,page=1,needs_review_only=False,pa
     rows=fetch_all(conn,"""SELECT f.occurrence_id,f.payload_json,(SELECT json_agg(t.payload_json ORDER BY t.source_index) FROM encounter_fact_sources t
             WHERE t.generation_id=f.generation_id AND t.occurrence_id=f.occurrence_id) AS source_json FROM encounter_facts f
         JOIN encounter_fact_sources s USING(generation_id,occurrence_id) WHERE s.source_index=0 AND """+where+
-        ' ORDER BY s.page_no,s.unit_id,s.row_no NULLS FIRST,f.occurrence_id LIMIT %s OFFSET %s',tuple(args+[page_size,(page-1)*page_size]))
+        (" ORDER BY (SELECT u.order_index FROM document_content_units u WHERE u.parse_run_id=(s.payload_json::jsonb->>'parse_run_id') AND u.unit_id=s.unit_id),s.row_no NULLS FIRST,f.occurrence_id LIMIT %s OFFSET %s" if version.get('source_kind')=='mda_medcase' else ' ORDER BY s.page_no,s.unit_id,s.row_no NULLS FIRST,f.occurrence_id LIMIT %s OFFSET %s'),tuple(args+[page_size,(page-1)*page_size]))
     items=[]
     for r in rows:
         item=json.loads(r['payload_json'])

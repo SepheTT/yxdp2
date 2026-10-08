@@ -15,6 +15,8 @@ def native(a):
 
 
 def adjacent(left, right):
+    if (left.get('locator') or right.get('locator')) and (left.get('locator',{}).get('detail_id')!=right.get('locator',{}).get('detail_id')):
+        return False
     if not native(left) or not native(right):
         return False
     if (left['document_id'], left['page_no']) != (right['document_id'], right['page_no']):
@@ -115,6 +117,7 @@ def repair_references(data, refs):
         if not all(ref in refs for ref in cited): continue
         from app.services.patient_record_facts import report_values
         atoms=[refs[r] for r in cited]
+        if any(a.get('locator') for a in atoms) and len({a.get('locator',{}).get('detail_id') for a in atoms})!=1: continue
         if len({(a['document_id'],a['page_no']) for a in atoms})!=1: continue
         identities={a.get('report_fields',{}).get('report_id') or report_values(a['text']).get('report_id') for a in atoms}-{None}
         if len(identities)>1: continue

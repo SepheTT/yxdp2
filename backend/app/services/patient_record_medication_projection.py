@@ -748,6 +748,9 @@ def _retain_unclassified_spans(snapshot, output, owners, order_unit_ids):
 
 
 def project_complete_medications(snapshot, catalog):
+    if snapshot.get('source_kind')=='mda_medcase':
+        from app.services.patient_record_his_mapping import project_medications as project_his
+        return project_his(snapshot,catalog)
     """All-source view of one immutable generation. No DB, model, sum or merge."""
     snapshot = copy.deepcopy(snapshot)
     vocabulary = terms.restore(snapshot.get('terminology_context'))

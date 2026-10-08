@@ -35,6 +35,20 @@ def load_medication_snapshot(conn, scope: MedicationScope):
     if not g or any(g[k] != getattr(scope, k) for k in ('generation_id', 'version_id', 'parse_run_id', 'structure_id')):
         raise ValueError('medication_generation_scope_mismatch')
     frozen = _decode(g['snapshot_json'], {})
+    if scope.source_kind=='mda_medcase':
+        from app.services import patient_record_facts as fact_rules, patient_record_snapshots as his
+        version=conn.execute('SELECT * FROM encounter_versions WHERE version_id=%s',(scope.version_id,)).fetchone()
+        if (version.get('source_kind')!='mda_medcase' or frozen.get('source_kind')!='mda_medcase' or
+                frozen.get('manifest_ref')!=scope.manifest_ref or frozen.get('expected_detail_count')!=scope.expected_detail_count):
+            raise ValueError('medication_frozen_transcription_unavailable')
+        live=his.load_snapshot(conn,version); directory=his.snapshot_directory(conn,version,live)
+        if (live['units']!=[{**u,'source':{**u['source'],'locator':{**u['source']['locator'],'record_document_id':None}}} for u in frozen['units']]
+                or directory['items']!=frozen['documents'] or live['payload'].data!=frozen.get('details')):
+            raise ValueError('medication_source_scope_mismatch')
+        # Confirm every frozen source belongs to the pinned detail/unit universe.
+        fact_rules.build_work(frozen)
+    elif frozen.get('source_kind')=='mda_medcase':
+        raise ValueError('medication_source_scope_mismatch')
     if 'units' not in frozen or 'documents' not in frozen:
         raise ValueError('medication_frozen_transcription_unavailable')
     facts = []
@@ -51,12 +65,13 @@ def load_medication_snapshot(conn, scope: MedicationScope):
                 f['sources'].append({**s, **payload})
             facts.append(f)
     return {**{k: getattr(scope, k) for k in IDENTITY_FIELDS}, 'input_hash': g['input_hash'],
+            **({k:frozen[k] for k in ('source_kind','manifest_ref','source_manifest','expected_detail_count','details','mapping_version','processing_mode')} if scope.source_kind=='mda_medcase' else {}),
             'documents': frozen['documents'], 'units': frozen['units'], 'facts': facts,
             **({'terminology_context': frozen['terminology_context']} if frozen.get('terminology_context') is not None else {}),
             'facts_status': 'published' if published else 'unavailable',
             'failed_pages': frozen.get('failed_pages', []), 'page_count': scope.expected_page_count,
             'fact_coverage': _decode(g['coverage_json'], {}), 'fact_failures': _decode(g['failures_json'], []),
-            'page_statuses': list(conn.execute('SELECT page_no,status,artifact_sha256 FROM document_parse_pages WHERE parse_run_id=%s ORDER BY page_no', (scope.parse_run_id,)))}
+            'page_statuses': [] if scope.source_kind=='mda_medcase' else list(conn.execute('SELECT page_no,status,artifact_sha256 FROM document_parse_pages WHERE parse_run_id=%s ORDER BY page_no', (scope.parse_run_id,)))}
 
 
 def medication_list_for_scope(conn, scope, catalog, *, computed_at=None, legacy=False):
@@ -68,6 +83,9 @@ def medication_list_for_scope(conn, scope, catalog, *, computed_at=None, legacy=
 
 
 def _coverage(snapshot, projection):
+    if snapshot.get('source_kind')=='mda_medcase':
+        from app.services.patient_record_his_mapping import medication_coverage
+        return medication_coverage(snapshot,projection)
     units = snapshot.get('units', [])
     decisions = {d['unit_id']: d for d in projection['unit_decisions']}
     statuses = {p['page_no']: p['status'] for p in snapshot.get('page_statuses', [])}
@@ -149,16 +167,18 @@ def compute_medication_list(snapshot, catalog, *, computed_at=None):
     """Compute the entire list, never truncate or silently page a frozen result."""
     from app.services.patient_record_medication_projection import order_rows_from_transcription
     frozen = copy.deepcopy(snapshot)
-    if 'rows' not in frozen:
+    his=frozen.get('source_kind')=='mda_medcase'
+    if not his and 'rows' not in frozen:
         frozen['rows'], extra = order_rows_from_transcription(frozen)
         frozen.setdefault('limitations', []).extend(extra)
     result = project_complete_medications(frozen, catalog)
-    result.update(schema_version=SCHEMA_VERSION, computed_at=computed_at or datetime.now(timezone.utc).isoformat(),
+    result.update(schema_version=5 if his else SCHEMA_VERSION, computed_at=computed_at or datetime.now(timezone.utc).isoformat(),
                   status='partial', next_cursor=None)
     stable = {k: frozen.get(k) for k in (*IDENTITY_FIELDS, 'input_hash', 'units', 'documents', 'rows', 'facts',
                                        'page_count', 'page_statuses', 'failed_pages', 'fact_coverage', 'fact_failures')}
     if frozen.get('terminology_context') is not None:
         stable['terminology_context'] = frozen['terminology_context']
+    if his: stable.update({k:frozen[k] for k in ('source_kind','manifest_ref','details','mapping_version','processing_mode')})
     result['list_id'] = identity([stable, COMPLETE_PROJECTION_VERSION, catalog['ref']])
     # Normalize optional fields without filling clinical values. Source identity
     # from the known snapshot is added only where the existing fact locator omits it.
@@ -206,7 +226,7 @@ def compute_medication_list(snapshot, catalog, *, computed_at=None):
     ])
     if frozen.get('facts_status', 'published') != 'published':
         result['limitations'].append({'code': 'facts_unavailable'})
-    if not frozen.get('page_count'):
+    if not his and not frozen.get('page_count'):
         result['limitations'].append({'code': 'expected_page_count_unknown'})
     result['empty_statement'] = ({'code': 'no_medication_record_found_within_confirmed_scope',
         'confirmed_scope': {'version_id': result['version_id'], 'read_pages': [p['page_no'] for p in result['coverage']['pages'] if p['read']]},
