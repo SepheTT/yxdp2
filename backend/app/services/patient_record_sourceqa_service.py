@@ -76,10 +76,10 @@ def public_result(conn,context,answer,sources):
     citations=[]
     for sid in result.pop('source_ids'):
         unit=sources[sid]
-        source=register(conn,context,context['qa_run_id'],unit_id=unit['chunk_id'] if unit.get('physical_spans') else unit['source_unit_id'],page_no=unit['page_no'],
-            representation='sourceqa_fragment' if unit.get('physical_spans') else unit['representation'],start=0,end=len(unit.get('evidence_text',unit['text'])),text=unit.get('evidence_text',unit['text']),
+        source=register(conn,context,context['qa_run_id'],unit_id=unit['chunk_id'] if unit.get('physical_spans') or unit.get('locators') else unit['source_unit_id'],page_no=unit['page_no'],
+            representation='sourceqa_fragment' if unit.get('physical_spans') or unit.get('locators') else unit['representation'],start=0,end=len(unit.get('evidence_text',unit['text'])),text=unit.get('evidence_text',unit['text']),
             quality='source_qa_original',citation_eligible=True,
-            physical_spans=unit.get('physical_spans',[]),record_document_id=unit.get('record_document_id'),
+            physical_spans=unit.get('physical_spans',[]),**({'locators':unit['locators']} if unit.get('locators') else {}),record_document_id=unit.get('record_document_id'),
             document_title=unit.get('doc_title'),
             recognition=unit.get('recognition'),scan_origin=unit.get('scan_origin',False),
             page_handwriting_signal=unit.get('page_handwriting_signal',False))
@@ -88,7 +88,7 @@ def public_result(conn,context,answer,sources):
         citations.append(source)
     result.update(kind='patient_record_qa',engine='source_qa',qa_run_id=context['qa_run_id'],
         version_id=context['version_id'],model_name=MODEL,comparison=False,semantic_review='not_performed',
-        facts=[],citations=citations,notice='试验：资料问答；未执行独立模型语义核查。')
+        facts=[],citations=citations,**{k:context[k] for k in ('source_kind','source_metadata') if k in context},notice='试验：资料问答；未执行独立模型语义核查。')
     if not context.get('general_run_id'):
         mark_returned(conn,context,context['qa_run_id'],result)
     return result

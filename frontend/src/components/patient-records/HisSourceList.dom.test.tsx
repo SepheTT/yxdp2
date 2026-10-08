@@ -44,7 +44,7 @@ test("zero-detail source explains why it cannot be read and retains read button"
  const { render, screen, waitFor, cleanup } = await import("@testing-library/react");
  const { HisSourceList } = await import("./HisSourceList");
  emptyRow=true;render(<HisSourceList />);
- await waitFor(()=>assert.ok(screen.getByText(/这个病案没有明细内容/)));
+ await waitFor(()=>assert.ok(screen.getByText("0（无明细）")));
  assert.ok(screen.getByText("10月9日 00:19"));
  assert.equal(screen.getByRole("button",{name:"读入"}).hasAttribute("disabled"),false);
  cleanup();emptyRow=false;

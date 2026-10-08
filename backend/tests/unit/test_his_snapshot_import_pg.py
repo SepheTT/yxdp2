@@ -166,11 +166,13 @@ class SnapshotImportTests(SnapshotPGBase):
         candidate=next(c for c in identity['candidates'] if c['field']=='medical_record_no')
         confirmed=self.client().post(base+'/identity-confirmation',json={'revision':1,'action':'new','values':[{'field':candidate['field'],'value':candidate['value'],'candidate_id':candidate['candidate_id']}]})
         self.assertEqual(confirmed.status_code,200,confirmed.text)
+        with self.connection() as conn:
+            with self.assertRaises(HTTPException):
+                authorized_version(conn,confirmed.json()['data']['encounter_id'],result['version_id'],CurrentUser(self.owner,'member','test','test','standard'))
         self.freeze(result)
         with self.connection() as conn:
-            with self.assertRaises(HTTPException) as caught:
-                authorized_version(conn,confirmed.json()['data']['encounter_id'],result['version_id'],CurrentUser(self.owner,'member','test','test','standard'))
-            self.assertEqual(caught.exception.detail,'PATIENT_RECORD_NOT_READABLE')
+            version,_=authorized_version(conn,confirmed.json()['data']['encounter_id'],result['version_id'],CurrentUser(self.owner,'member','test','test','standard'))
+            self.assertEqual(version['source_kind'],'mda_medcase')
             conn.execute("UPDATE files SET source_channel='external_facade' WHERE file_id=(SELECT file_id FROM encounter_versions WHERE version_id=%s)",(result['version_id'],))
         self.assertEqual(self.client().get(base).status_code,404)
         self.assertNotIn(result['version_id'],[r['version_id'] for r in self.client().get('/api/v1/patient-records/versions').json()['data']['items']])

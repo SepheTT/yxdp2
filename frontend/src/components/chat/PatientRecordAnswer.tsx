@@ -1,4 +1,5 @@
 "use client";
+import {citationLocationLabel} from "@/lib/patient-record-location";
 import {PublicationNotice, SegmentPublicationNotice} from "./PublicationNotice";
 import {MarkdownRenderer} from "./MarkdownRenderer";
 import type { PatientRecordResult, PatientRecordSource } from '@/lib/patient-record-chat';
@@ -36,19 +37,19 @@ export function PatientRecordAnswer({result,onPage}:{result:PatientRecordResult;
       const documented=o.sources.filter(s=>s.record_document_id);
       return documented.length?documented:o.sources.slice(0,1);
     }).filter(s=>{
-      const key=`${s.page_no}:${s.document_type||'病历文书'}`;
+      const key=`${s.locator?.detail_id ?? s.locators?.map(l=>l.detail_id).join(',') ?? s.page_no}:${s.document_type||'病历文书'}`;
       if(seen.has(key))return false;seen.add(key);return true;
     });
     return <article key={fact.id} className="space-y-1 border-b pb-3">
       <p className="whitespace-pre-wrap">{fact.text}</p>
-      {fact.occurrences&&fact.occurrences.length>1?<p>见于：{locations.map(s=>`第 ${s.page_no} 页 ${s.document_type||'病历文书'}`).join('；')}</p>:null}
+      {fact.occurrences&&fact.occurrences.length>1?<p>见于：{locations.map(s=>`${citationLocationLabel(s)} ${s.document_type||'病历文书'}`).join('；')}</p>:null}
       {fact.uncertainty?<p>原文冲突／疑似重复：{fact.uncertainty}</p>:null}
       {fact.notice?<p className="text-amber-700">{fact.notice}</p>:null}
       {fact.excerpts?.length?<details><summary className="cursor-pointer">原文摘录</summary>
         {fact.excerpts.map((excerpt,i)=><p key={i} className="whitespace-pre-wrap">{excerpt}</p>)}
       </details>:null}
       {fact.sources.map((source,i)=><button key={`${source.source_ref}-${i}`} className="mr-3 underline" onClick={()=>onPage(source)}>
-        第 {result.upload_sequence ?? '—'} 版 · 第 {source.page_no} 页 · 看原页
+        第 {result.upload_sequence ?? '—'} 版 · {citationLocationLabel(source)} · {source.locator || source.locators?.length ? "看原文" : "看原页"}
       </button>)}
     </article>;
   });
@@ -56,6 +57,7 @@ export function PatientRecordAnswer({result,onPage}:{result:PatientRecordResult;
     {result.publication_outcome==='unverified_with_notice'?<div role="alert" className="rounded border-2 border-amber-500 bg-amber-50 p-3 font-semibold text-amber-950">本答案未经独立核验，请对照原文与原页</div>:null}
     {result.comparison?<p className="font-medium text-amber-700">对照测试模型：{result.model_name}</p>:null}
     <p>使用第 {result.upload_sequence ?? '—'} 版{result.uploaded_at?`，上传于 ${result.uploaded_at}`:''}</p>
+    {result.source_kind==="mda_medcase" ? <p>读取时间：{result.source_metadata?.read_at ?? "未知"}。{result.source_metadata?.notice}</p> : null}
     {result.status==='partial_minor'?<p>主要查找项已完成，部分次要范围未核实。</p>:null}
     {result.gaps?.length?<div role="alert" className="rounded border border-amber-400 p-3"><p>本次有未完成或未核实的范围：</p>
       <ul>{result.gaps.map((gap,i)=><li key={i}>{gap.reason}{gap.term?`：${gap.term}`:''}{gap.page_no?`（第 ${gap.page_no} 页）`:''}</li>)}</ul></div>:null}
@@ -75,10 +77,10 @@ export function PatientRecordAnswer({result,onPage}:{result:PatientRecordResult;
         {segment.handwriting_notices?.map((notice,i)=><p key={i} role="note" className="mt-1 border-l-4 border-amber-500 pl-3 text-sm text-amber-800">{notice}</p>)}
       </div>) : renderBody(result.answer_body) : null}
       {(result.citations||[]).map(source=><details key={source.citation}>
-        <summary className="cursor-pointer">[{source.citation}] 第 {source.page_no} 页 · {source.document_title||source.document_type||'病历文书'} · 原文</summary>
+        <summary className="cursor-pointer">[{source.citation}] {citationLocationLabel(source)} · {source.document_title||source.document_type||'病历文书'} · 原文</summary>
         <blockquote className="whitespace-pre-wrap border-l pl-3">{source.excerpt}</blockquote>
         {source.notice?<p className="text-amber-700">{source.notice}</p>:null}
-        <button className="underline" onClick={()=>onPage(source)}>第 {result.upload_sequence ?? '—'} 版 · 第 {source.page_no} 页 · 看原页</button>
+        <button className="underline" onClick={()=>onPage(source)}>第 {result.upload_sequence ?? '—'} 版 · {citationLocationLabel(source)} · {source.locator || source.locators?.length ? "看原文" : "看原页"}</button>
       </details>)}
     </>:null}
     {renderFacts(result.facts||[])}

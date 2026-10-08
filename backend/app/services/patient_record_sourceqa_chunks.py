@@ -118,3 +118,35 @@ def fragments(content, directory, page):
                 order_index=batch[0][0]['order_index'],recognition='ocr' if 'ocr' in recognitions else None,
                 scan_origin=any(scans),usage_restrictions=list(dict.fromkeys(restrictions))))
     return output
+
+
+def snapshot_fragments(units, directory):
+    """Batch by frozen document order, retaining every literal unit interval."""
+    lookup={u['unit_id']:u for u in units};output=[]
+    for doc in directory['items']:
+        pieces=[]
+        for uid in doc['unit_ids']:
+            u=lookup[uid];text=u['full_text']
+            for a in range(0,len(text),TARGET):
+                b=min(len(text),a+TARGET)
+                pieces.append((u,a,b))
+        batches=[];batch=[];size=0
+        for piece in pieces:
+            amount=piece[2]-piece[1]
+            if batch and size+1+amount>MAX_CHARS: batches.append(batch);batch=[];size=0
+            batch.append(piece);size+=amount+(1 if len(batch)>1 else 0)
+        if batch:batches.append(batch)
+        for batch in batches:
+            text='';locators=[]
+            for u,a,b in batch:
+                if text:text+='\n'
+                pos=len(text);text+=u['full_text'][a:b]
+                locators.append(dict(**u['source']['locator'],unit_start=a,unit_end=b,chunk_start=pos,chunk_end=len(text)))
+            title=doc.get('title') or doc['document_type']
+            output.append(dict(text=text,evidence_text=text,system_annotations=[],search_text=title+'\n'+text,
+                doc_title=title,record_document_id=doc['document_id'],document_type=doc['document_type'],
+                document_start_page=None,document_end_page=None,physical_spans=[],locators=locators,
+                table_headers=[],structure_fallback=False,fallback_reason=None,oversized_row=False,
+                source_unit_id=locators[0]['unit_id'],representation='full_text',order_index=batch[0][0]['order_index'],
+                recognition=None,scan_origin=False,usage_restrictions=[],source_kind='mda_medcase'))
+    return output

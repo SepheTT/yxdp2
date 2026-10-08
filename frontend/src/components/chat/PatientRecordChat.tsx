@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import {citationTargets,citationHref,citationLocationLabel} from '@/lib/patient-record-location';
 import { patientRecordPageImage } from '@/lib/api';
 import { getPatientRecordSource,getPatientRecordBinding,getPatientRecordMessages,sendPatientRecordOperation,newPatientRecordChat,
   nextPatientRecordOperation,unbindPatientRecord,type PatientRecordBinding,type PatientRecordMessage as PatientRecordMessageData,
@@ -20,6 +21,7 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
   const [busy,setBusy]=useState(false);const [picker,setPicker]=useState(false);
   const [keyword,setKeyword]=useState('');const [category,setCategory]=useState('basic_info');
   const [page,setPage]=useState(1);const [question,setQuestion]=useState('');
+  const [snapshotLinks,setSnapshotLinks]=useState<{url:string;label:string}[]>([]);
   const [original,setOriginal]=useState<{url:string;page:number;version:string}|null>(null);
   const alive=useRef(true); const imageRequest=useRef(0);const operationLock=useRef(false);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;imageRequest.current++;};},[]);
@@ -64,6 +66,9 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
   async function openPage(source:PatientRecordSource) {
     const request=++imageRequest.current;
     try{source=await getPatientRecordSource(sessionId,source.source_ref);
+      const targets=citationTargets(source);
+      if(targets.length){if(alive.current&&request===imageRequest.current)setSnapshotLinks(targets.map(t=>({url:citationHref(binding!.encounter_id,t),label:citationLocationLabel({locator:source.locator ?? source.locators?.find(l=>l.unit_id===t.unit)})})));return;}
+      if(!source.page_no)throw new Error('引用位置未核实');
       const url=await patientRecordPageImage(source.version_id,source.page_no);
       if(alive.current&&request===imageRequest.current)setOriginal({url,page:source.page_no,version:source.version_id});else URL.revokeObjectURL(url);}
     catch(e){if(alive.current&&request===imageRequest.current)setError(e instanceof Error?e.message:'原页无法读取');}
@@ -79,6 +84,7 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
       </>:<button type="button" onClick={()=>setPicker(true)}>选择病历</button>}
       <p className="text-sm text-muted-foreground">只问本次病历记载；答案逐条核对原文，不判断用药合理性。</p>
     </header>
+    {snapshotLinks.length ? <div aria-label="引用原明细" className="p-4">{snapshotLinks.map((link,i)=><a key={`${link.url}:${i}`} href={link.url} className="mr-3 underline">看原文 · {link.label} · 来源 {i+1}</a>)}<button onClick={()=>setSnapshotLinks([])}>关闭</button></div> : null}
     {error?<p className="p-4" role="alert">{error}</p>:null}
     <div className="flex-1 space-y-4 overflow-auto p-4">
       {messages.map(message=><PatientRecordMessage key={message.message_id} message={message}
@@ -92,8 +98,8 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
         <button type="button" onClick={()=>void send('查看分类',{...base,tool:'patient_record_list_records',category})}>查看分类</button></div>
       <form className="flex flex-wrap gap-3" onSubmit={e=>{e.preventDefault();void send('搜索：'+keyword,{...base,tool:'patient_record_search',keywords:keyword.split(/[，,\n]/).map(s=>s.trim()).filter(Boolean),include_other_text:true});}}>
         <input aria-label="搜索词" className="rounded border p-2" value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="关键词，逗号分隔，最多24词" required/><button>搜索</button></form>
-      <form className="flex gap-3" onSubmit={e=>{e.preventDefault();void send('读原文',{...base,tool:'patient_record_read_original',page_no:page});}}>
-        <input type="number" aria-label="原文页码" min={1} value={page} onChange={e=>setPage(Number(e.target.value))} className="w-20 rounded border p-2"/><button>读原文</button></form>
+      {binding.source_kind!=="mda_medcase" ? <form className="flex gap-3" onSubmit={e=>{e.preventDefault();void send('读原文',{...base,tool:'patient_record_read_original',page_no:page});}}>
+        <input type="number" aria-label="原文页码" min={1} value={page} onChange={e=>setPage(Number(e.target.value))} className="w-20 rounded border p-2"/><button>读原文</button></form> : null}
       <input aria-label="重点找什么" value={focus} onChange={e=>setFocus(e.target.value)} placeholder="重点找什么（可选，逗号分隔）" className="w-full rounded border p-2"/>
       <form className="flex gap-3" onSubmit={e=>{e.preventDefault();void send(question);setQuestion('');}}>
         <input aria-label="病历问题" value={question} onChange={e=>setQuestion(e.target.value)} placeholder="询问本版病历记载了什么" className="flex-1 rounded border p-2" required/><button>发送</button></form>

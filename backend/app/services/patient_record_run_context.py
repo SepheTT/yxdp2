@@ -11,7 +11,8 @@ from app.services import patient_record_structure_storage as structures, patient
 
 SNAPSHOT_KEYS = ('user_id', 'general_run_id', 'encounter_id', 'version_id', 'document_id',
                  'file_id', 'file_sha256', 'parse_run_id', 'version_revision', 'page_manifest',
-                 'structure_id', 'generation_id', 'directory', 'terminology_ref')
+                 'structure_id', 'generation_id', 'directory', 'terminology_ref',
+                 'source_kind', 'source_manifest', 'source_metadata', 'manifest_ref', 'expected_detail_count')
 
 
 def load_user(conn, user_id):
@@ -34,13 +35,10 @@ def authorized_version(conn, encounter_id, version_id, user, *, lock=False):
     if versions.resolve(conn,encounter['encounter_id']) != versions.resolve(conn,version['encounter_id']):
         raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
     if version['status'] != 'active':raise HTTPException(409,'PATIENT_RECORD_VERSION_VOIDED')
-    if version.get('source_kind')=='mda_medcase':
-        raise HTTPException(409,'PATIENT_RECORD_NOT_READABLE')
     try:run=processing.bound_run(conn,version)
     except ValueError as exc:raise HTTPException(409,str(exc)) from exc
-    if not any(p['status'] in processing.SUCCESS and p.get('artifact_path')
-               for p in processing.page_rows(conn,run['parse_run_id'])):
-        raise HTTPException(409,'PATIENT_RECORD_NOT_READABLE')
+    from app.services.patient_record_runtime_source import require_readable
+    require_readable(conn,version,run)
     return version,run
 
 
@@ -60,6 +58,8 @@ def bind_run(conn, run_id, encounter_id, version_id):
     from app.services.patient_record_terminology import restore, LEGACY_REF
     vocabulary=restore(json.loads(generation.get('snapshot_json') or '{}').get('terminology_context')) if generation else None
     context['terminology_ref']=vocabulary.ref if vocabulary else dict(LEGACY_REF)
+    from app.services.patient_record_runtime_source import source_context
+    context.update(source_context(conn,version))
     execute(conn,'''INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
         VALUES(%s,%s,%s,%s,%s)''',(run_id,encounter_id,version_id,json.dumps(context,ensure_ascii=False),utc_now_iso()))
     return context
@@ -76,6 +76,8 @@ def start_run_context(conn, run_id, qa_run_id=None, *, lock=False):
     version,run=authorized_version(conn,bound['encounter_id'],bound['version_id'],user,lock=lock)
     live=dict(document_id=version['document_id'],file_id=version['file_id'],file_sha256=version['file_sha256'],
               parse_run_id=run['parse_run_id'],version_revision=version['revision'],page_manifest=chat.page_manifest(conn,run))
+    from app.services.patient_record_runtime_source import source_context
+    live.update(source_context(conn,version))
     if any(context.get(k)!=v for k,v in live.items()):
         raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
     # Directory and generation remain frozen, including a historical superseded batch.
@@ -113,7 +115,7 @@ def context_view(conn, context, user=None):
     if not context.get('general_run_id'):
         return chat.binding_view(conn,context['session_id'],user)
     _,version,_=revalidate(conn,context)
-    return {'encounter_id':context['encounter_id'],
+    return {**{k:context[k] for k in ('source_kind','source_metadata') if k in context},'encounter_id':context['encounter_id'],
             **{k:version[k] for k in ('version_id','status','upload_sequence','created_at')}}
 
 

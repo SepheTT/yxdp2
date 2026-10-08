@@ -277,7 +277,7 @@ class QAService:
         result=[]
         for did in dict.fromkeys(s.get('record_document_id') for s in fact.get('sources',[])):
             doc=docs.get(did)
-            if not doc or not doc.get('start_page') or not doc.get('start_unit_id'):continue
+            if not doc or not doc.get('start_unit_id') or (self.context.get('source_kind')!='mda_medcase' and not doc.get('start_page')):continue
             if did not in self.document_reads:
                 response=await self.tool('read_original',page_no=doc['start_page'],unit_id=doc['start_unit_id'])
                 items=list(response.get('items',[]));seen=set()
@@ -403,7 +403,7 @@ class QAService:
             for i in sorted(indices):
                 uid=units[i]
                 if uid in seen:continue
-                page=int(uid.split(':',1)[0]) if uid.split(':',1)[0].isdigit() else doc['start_page']
+                page=None if self.context.get('source_kind')=='mda_medcase' else int(uid.split(':',1)[0]) if uid.split(':',1)[0].isdigit() else doc['start_page']
                 response=await self.tool('read_original',page_no=page,unit_id=uid)
                 returned=list(response.get('items',[]));cursors=set()
                 while cursor:=response.get('continuation'):
@@ -676,7 +676,8 @@ class QAService:
                 for left,right in ((a,b),(b,a)):
                     refs=left.setdefault('also_seen',[])
                     if right['id'] not in refs:refs.append(right['id'])
-                    note='另见 '+right['id']+'（第'+','.join(str(p) for p in sorted({s['page_no'] for s in right['sources']}))+'页）'
+                    from app.services.patient_record_runtime_source import location_text
+                    note='另见 '+right['id']+'（'+ '、'.join(dict.fromkeys(location_text(s) for s in right['sources']))+'）'
                     if note not in left.get('notice',''):left['notice']='；'.join(x for x in (left.get('notice',''),note) if x)
 
     def verify_payload(self, facts):
@@ -951,7 +952,7 @@ class QAService:
         counts={'classification':sum(f['origin']=='classification' for f in self.facts),
                 'original':sum(f['origin']=='original' for f in self.facts),
                 'corrected':sum(f['corrected'] for f in self.facts)}
-        raw={'kind':'patient_record_qa','qa_run_id':self.context['qa_run_id'],
+        raw={**{k:self.context[k] for k in ('source_kind','source_metadata') if k in self.context},'kind':'patient_record_qa','qa_run_id':self.context['qa_run_id'],
             'version_id':self.context['version_id'],'status':status or ('partial' if self.gaps else 'complete' if self.facts else 'insufficient'),
             'facts':self.facts,'gaps':self.gaps,'steps':self.steps,
             'budget':{'calls':self.calls,'input_reserved':sum(c['input_reserved'] for c in self.calls),

@@ -6,14 +6,16 @@ export type PatientRecordOperation = {
   source_ref?:string; page_no?:number; unit_id?:string; continuation?:string;
 };
 export type PatientRecordSource = {
-  source_ref:string; version_id:string; page_no:number; excerpt:string;
+  source_ref:string; version_id:string; page_no:number|null; source_kind?:string; locator?:import("./api").SnapshotLocator|null;
+  locators?:(import("./api").SnapshotLocator & {start?:number;end?:number;unit_start?:number;unit_end?:number;chunk_start?:number;chunk_end?:number})[];
+  start?:number; end?:number; original_source_url?:string; original_source_urls?:string[]; excerpt:string;
   document_type?:string; document_title?:string;
   record_document_id?:string;
   unit_id?:string; representation?:string; original_page_url?:string; recognition?:'ocr'; scan_origin?:boolean;
   page_handwriting_signal?:boolean;
 };
 export type PatientRecordResult = {
-  kind?:'patient_record_qa'; upload_sequence?:number; uploaded_at?:string;
+  kind?:'patient_record_qa'; source_kind?:string;source_metadata?:{read_at?:string;notice?:string}; upload_sequence?:number; uploaded_at?:string;
   model_name?:string; comparison?:boolean;
   engine?:'source_qa'; answer_body?:string;
   publication_outcome?:import('./publication-notice').PublicationOutcome|'unverified_with_notice';
@@ -43,7 +45,7 @@ export type PatientRecordResult = {
   notice?:string; request?:PatientRecordOperation;
 };
 export type PatientRecordBinding = {
-  unbound?:boolean; binding_id:string; encounter_id:string; version_id:string; revision:number; upload_sequence:number; status:string;
+  source_kind?:string;source_metadata?:{read_at?:string;notice?:string}; unbound?:boolean; binding_id:string; encounter_id:string; version_id:string; revision:number; upload_sequence:number; status:string;
   identifiers:{identifier_type:string;raw_value:string}[]; encounter_time?:string;
   hospital?:string|null; source?:string|null;
   latest_version_id:string; latest_upload_sequence:number; latest_readable:boolean; latest_status:string;

@@ -131,18 +131,18 @@ def _definition(name, label, description, fields, *, required=(), eligible=False
 
 
 _TOOLS = (
-    _definition('patient_record_overview','病历概况','只返回文书目录（类型、标题、页范围、数量）与分类计数。返回有上限、可翻页；读原文请按页读。计数不证明完整。',('cursor','page_size')),
-    _definition('patient_record_list_records','病历分类','默认精简分类行与 fact_id/页号；fields 选择字段，query 匹配指定字段或默认名称，detail=true 读完整字段。返回有上限、可翻页；读原文请按页读。候选不可引用。',
+    _definition('patient_record_overview','病历概况','只返回文书目录（类型、标题、页范围、数量）与分类计数。返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。计数不证明完整。',('cursor','page_size')),
+    _definition('patient_record_list_records','病历分类','默认精简分类行与 fact_id/页号；fields 选择字段，query 匹配指定字段或默认名称，detail=true 读完整字段。返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。候选不可引用。',
                 ('category','cursor','page_size','fields','query','detail'),required=('category',)),
-    _definition('patient_record_search','搜索病历','搜索本版病历；返回有上限、可翻页；读原文请按页读。命中只是候选。',
+    _definition('patient_record_search','搜索病历','搜索本版病历；返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。命中只是候选。',
                 ('keywords','cursor','page_size','include_other_text'),required=('keywords',)),
-    _definition('patient_record_read_original','病历原文','读原文请按页读：page_no 读整页，start_unit_id/end_unit_id 读页内连续单元范围；unit_id 保留单单元读取。返回有上限、可翻页；优先使用 continuation，成功交付的每个 unit 区间可引用。',
-                ('source_ref','page_no','unit_id','representation','continuation','match_context','cursor','page_size','start_unit_id','end_unit_id'),eligible=True),
-    PatientRecordTool('patient_record_qa','病历问答','仅回答绑定病历事实问题；返回有上限、可翻页（continuation+cursor 复用已保存结果）；读原文请按页读。保留增强核验、缺口和手写提示。',
+    _definition('patient_record_read_original','病历原文','PDF按页、院内快照用unit_id或record_document_id读原文：page_no 读整页，start_unit_id/end_unit_id 读页内连续单元范围；unit_id 保留单单元读取。返回有上限、可翻页；优先使用 continuation，成功交付的每个 unit 区间可引用。',
+                ('source_ref','page_no','unit_id','record_document_id','representation','continuation','match_context','cursor','page_size','start_unit_id','end_unit_id'),eligible=True),
+    PatientRecordTool('patient_record_qa','病历问答','仅回答绑定病历事实问题；返回有上限、可翻页（continuation+cursor 复用已保存结果）；PDF按页、院内快照按unit或文书读原文。保留增强核验、缺口和手写提示。',
                       QAInput.model_json_schema(),_execute_qa,mints_evidence=True),
     PatientRecordTool('patient_record_medication_list','用药清单',
         '读取宿主固定批次的精简用药清单；默认医嘱与出院带药，其他分区仅摘要。partition 可分页读取参考分区。'
-        '返回有上限、可翻页；默认仅关键字段、组、问题、出现次数和页号，detail=true 查看详情。读原文请按页读。条目与出处仅供导航，必须 patient_record_read_original 交付原文后才能引用；partial 不证明完整。',
+        '返回有上限、可翻页；默认仅关键字段、组、问题、出现次数和页号，detail=true 查看详情。PDF按页、院内快照按unit或文书读原文。条目与出处仅供导航，必须 patient_record_read_original 交付原文后才能引用；partial 不证明完整。',
         MedicationInput.model_json_schema(),_execute_read),
 )
 CATALOG={tool.name:tool for tool in _TOOLS}

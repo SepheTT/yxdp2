@@ -71,17 +71,24 @@ def sent_ranges(window):
     return ranges
 
 
+def source_location(source):
+    loc=source.get('locator') or {}
+    if loc.get('kind')=='snapshot_detail':
+        return tuple(loc.get(k) for k in ('kind','version_id','parse_run_id','snapshot_sha256','manifest_sha256','detail_id','unit_id','record_document_id'))
+    return (source.get('page_no'),source.get('unit_id'))
+
+
 def reason_object_claims(draft, snapshot, registry):
     """Recover complete literal quotes only from this frozen object's sent originals."""
     from app.services.table_finding_evidence import _passage_text
     obj = next(o for o in snapshot['objects'] if o['object_id'] == draft['object_id'])
     name = _passage_text(obj.get('name') or '')
-    locations = {(s.get('page_no'), s.get('unit_id')) for s in obj.get('sources') or []}
+    locations = {source_location(s) for s in obj.get('sources') or []}
     if not name or not locations:
         return []
     # Identical names at one locator cannot identify a unique occurrence.
     if any(o['object_id'] != obj['object_id'] and _passage_text(o.get('name') or '') == name
-           and locations & {(s.get('page_no'), s.get('unit_id')) for s in o.get('sources') or []}
+           and locations & {source_location(s) for s in o.get('sources') or []}
            for o in snapshot['objects']):
         return []
     quotes = [next(g for g in m.groups() if g is not None) for m in
@@ -93,7 +100,7 @@ def reason_object_claims(draft, snapshot, registry):
         for ref, window in registry.delivery_windows.items():
             source = window['source']
             if (source.get('source_kind') != 'record' or source.get('source_role') != 'object'
-                    or (source.get('page_no'), source.get('unit_id')) not in locations):
+                    or source_location(source) not in locations):
                 continue
             for lo, hi in sent_ranges(window):
                 resolved, _ = registry.resolve_window(ref, start=lo, end=hi)
@@ -108,7 +115,7 @@ def reason_object_claims(draft, snapshot, registry):
         for ref, window in registry.delivery_windows.items():
             source = window['source']
             if (source.get('source_kind') != 'record' or source.get('source_role') != 'object'
-                    or (source.get('page_no'), source.get('unit_id')) not in locations):
+                    or source_location(source) not in locations):
                 continue
             for lo, hi in sent_ranges(window):
                 resolved, _ = registry.resolve_window(ref, start=lo, end=hi)
@@ -281,7 +288,7 @@ def render(report):
         if item.get('proposed_conclusion'):
             lines.append('待核原判断：'+item['proposed_conclusion'])
         for b in item['basis']:
-            lines.append(f"{('表格对象原文' if table else '病历对象原文') if b['role']=='object_original' else '规范资料原文'}：{b.get('document_name','')} 第{b.get('page_no','?')}页\n{b['quote']}")
+            lines.append(f"{('表格对象原文' if table else '病历对象原文') if b['role']=='object_original' else '规范资料原文'}：{b.get('document_name','')} {__import__('app.services.patient_record_runtime_source',fromlist=['location_text']).location_text(b)}\n{b['quote']}")
     return '\n'.join(lines)
 
 
@@ -328,7 +335,10 @@ def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
         mismatched = [k for k in keys if source.get(k) is not None and source[k] != context.get(k)]
         if mismatched:
             raise ItemIdentityError('check_items_record_identity_invalid', source_ref=ref, mismatched_fields=mismatched)
-        _,error=_record_ref(conn,run_id,dict(source_ref=ref),model_delivery=delivery)
+        record,error=_record_ref(conn,run_id,dict(source_ref=ref),model_delivery=delivery)
+        if not error and record and record.get('source_kind')=='mda_medcase' and any(
+                source.get(k)!=record.get(k) for k in ('locator','locators','original_source_url','original_source_urls','unit_id','page_no')):
+            raise ItemIdentityError('check_items_record_identity_invalid',source_ref=ref)
         if error:
             if error in LOCAL_RECORD_ERRORS:
                 return error
@@ -460,8 +470,8 @@ def object_basis_present(snapshot, object_id, basis, registry, *, parent_snapsho
     for claim in basis:
         if claim['role'] != 'object_original':
             continue
-        loc = (claim.get('page_no'),claim.get('unit_id'))
-        sources = [s for s in obj.get('sources') or [] if (s.get('page_no'),s.get('unit_id')) == loc]
+        loc = source_location(claim)
+        sources = [s for s in obj.get('sources') or [] if source_location(s) == loc]
         if not sources:
             continue
         window = registry.delivery_windows.get(claim['source_ref'], {})
@@ -478,7 +488,7 @@ def object_basis_present(snapshot, object_id, basis, registry, *, parent_snapsho
                     return True
             elif _passage_text(obj.get('name') or '') and _passage_text(obj['name']) in _passage_text(claim['quote']):
                 ambiguous = any(other['object_id'] != object_id and _passage_text(other.get('name') or '') == _passage_text(obj['name'])
-                    and any((s.get('page_no'),s.get('unit_id')) == loc for s in other.get('sources') or [])
+                    and any(source_location(s) == loc for s in other.get('sources') or [])
                     for other in (parent_snapshot or snapshot)['objects'])
                 if not ambiguous:
                     return True

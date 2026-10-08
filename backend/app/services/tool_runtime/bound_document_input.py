@@ -120,7 +120,7 @@ class BoundDocumentInput(RecordSkillInput):
         if not self.per_object and tokens() > loop_budget.max_input:
             raise ValueError('record_navigation_exceeds_platform_input_budget')
         locations = dict.fromkeys((s['page_no'],s['unit_id']) for row in self.delivery.expected.values()
-            for s in row.get('sources', []) if s.get('page_no') and s.get('unit_id'))
+            for s in row.get('sources', []) if s.get('unit_id') and (s.get('page_no') or s.get('locator',{}).get('kind')=='snapshot_detail'))
         if self.object_scope is not None:
             self._prefetch_scoped_originals(tokens)
         for page,unit in ([] if self.per_object else locations):
@@ -162,7 +162,7 @@ class BoundDocumentInput(RecordSkillInput):
         sources = [*obj.get('sources', []), *self.object_scope.get('related_sources', []),
                    *(s for values in obj.get('field_sources', {}).values() for s in values)]
         locations = list(dict.fromkeys((s.get('page_no'), s.get('unit_id')) for s in sources
-                                     if s.get('page_no') and s.get('unit_id')))
+                                     if s.get('unit_id') and (s.get('page_no') or s.get('locator',{}).get('kind')=='snapshot_detail')))
         if not locations:
             raise ValueError('record_object_original_location_missing')
         # Initial originals occupy at most a quarter of the request. Leave

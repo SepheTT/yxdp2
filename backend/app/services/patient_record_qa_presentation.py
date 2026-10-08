@@ -214,13 +214,14 @@ def only_secondary_gaps(question,gaps,sources,published):
         '入院' in text and '出院' in text and '排除' in text):return False
     if '原始检验报告' in question and not any(
         any(s.get('document_type')=='检验报告' for s in f['sources']) for f in published):return False
-    pages={s.get('page_no') for fact in published for s in fact.get('sources',[])}
+    pages={(s.get('version_id'),s.get('parse_run_id'),s.get('unit_id')) if s.get('locator') else s.get('page_no')
+           for fact in published for s in fact.get('sources',[])}
     for gap in gaps:
         refs=gap.get('unprocessed_refs',[])
         if not refs or any(ref not in sources for ref in refs):return False
         for ref in refs:
             source=sources[ref]
-            if source.get('page_no') in pages:return False
+            if ((source.get('version_id'),source.get('parse_run_id'),source.get('unit_id')) if source.get('locator') else source.get('page_no')) in pages:return False
             if scope(question,{'text':source.get('excerpt','')}) is not None:return False
     return True
 

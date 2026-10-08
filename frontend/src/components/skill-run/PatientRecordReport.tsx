@@ -8,7 +8,7 @@ import { recordReportStatus } from "@/lib/patient-record-report";
 import { ReportNotes } from "./ReportNotes";
 
 type Statuses = { record_evidence_status: string; basis_status: string; clinical_review_status: string };
-type RecordRef = Partial<SupplementSource> & { source_ref: string; excerpt: string; page_no: number; unit_id: string;
+type RecordRef = OriginalSource & Partial<SupplementSource> & { source_ref: string; excerpt: string; page_no: number|null; unit_id: string;
   start?: number; end?: number;
   physical_spans?: { unit_id: string; chunk_start: number; chunk_end: number }[];
   quality?: string | Record<string, unknown>; recognition?: string; scan_origin?: boolean; page_handwriting_signal?: boolean };
@@ -106,6 +106,7 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
           if (ref.channel === "supplemental_patient_data") return <div key={ref.source_ref}>
             <SupplementSourceControl source={ref} /><blockquote className="whitespace-pre-wrap">{ref.excerpt}</blockquote>
           </div>;
+          if (ref.locator || ref.locators?.length || ref.original_locations?.length) return <ReportSources key={`${ref.source_ref}-${index}`} sources={[ref]} encounterRef={report.encounter_ref} />;
           const spans = (ref.physical_spans || []).filter((span) =>
             (ref.end === undefined || span.chunk_start < ref.end) &&
             (ref.start === undefined || span.chunk_end > ref.start));

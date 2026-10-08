@@ -136,21 +136,15 @@ class SnapshotReadingPGTests(SnapshotPGBase):
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM patient_record_structures WHERE version_id=%s',(r['version_id'],)).fetchone()['n'],0)
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM document_content_units WHERE parse_run_id=(SELECT parse_run_id FROM encounter_versions WHERE version_id=%s)',(r['version_id'],)).fetchone()['n'],0)
 
-    def test_readable_snapshot_still_rejects_chat_and_skill_before_pdf_page_checks(self):
-        from types import SimpleNamespace
-        from fastapi import HTTPException
+    def test_readable_snapshot_runtime_does_not_check_pdf_pages(self):
         from app.schemas.auth import CurrentUser
-        from app.services import patient_record_chat as chat
         from app.services import patient_record_processing as parsing
         from app.services.patient_record_run_context import authorized_version
         r=self.read(self.seed());v=self.freeze(r);eid=self.confirm(v['version_id'])
         user=CurrentUser(self.owner,'member','synthetic','synthetic','standard')
         with self.connection() as conn, patch.object(parsing,'page_rows',side_effect=AssertionError('snapshot must not check PDF pages')):
-            with self.assertRaises(HTTPException) as e:authorized_version(conn,eid,v['version_id'],user)
-            self.assertEqual(e.exception.detail,'PATIENT_RECORD_NOT_READABLE')
-            with patch.object(chat,'session_owner',return_value={'session_type':'chat'}),patch.object(chat,'fetch_one',return_value=None):
-                with self.assertRaises(HTTPException) as e:chat.bind(conn,'synthetic',user,SimpleNamespace(revision=0,encounter_id=eid,version_id=v['version_id']))
-                self.assertEqual(e.exception.detail,'PATIENT_RECORD_NOT_READABLE')
+            version,run=authorized_version(conn,eid,v['version_id'],user)
+            self.assertEqual(version['version_id'],v['version_id'])
 
     def test_legacy_batch1_order_backfilled_by_dispatch_without_models_or_retranscription(self):
         source=self.seed(empty=True)

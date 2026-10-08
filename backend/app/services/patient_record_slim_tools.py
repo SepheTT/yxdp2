@@ -18,7 +18,7 @@ NAVIGATION_NOTICE = '仅供导航，不能引用；返回有上限、可翻页�
 def overview(conn, ctx, version, run, args, call_id):
     documents = [dict(document_id=d.get('document_id'), type=d.get('document_type'),
                       title=d.get('title'), start_page=d.get('start_page'), end_page=d.get('end_page'),
-                      count=len(d.get('unit_ids', []))) for d in ctx['directory']['items']]
+                      count=len(d.get('unit_ids', [])),**({k:d[k] for k in ('source_kind','unit_ids','detail_ids') if k in d} if ctx.get('source_kind')=='mda_medcase' else {})) for d in ctx['directory']['items']]
     return paginate(args.tool, documents, {**old.metadata(conn, ctx), 'total': len(documents),
                     'notice': '计数不证明完整。' + NAVIGATION_NOTICE}, args.cursor, args.page_size)
 
@@ -54,11 +54,12 @@ def records(conn, ctx, version, run, args, call_id):
             if source.get('version_id') != ctx['version_id'] or source.get('parse_run_id') != ctx['parse_run_id']:
                 raise HTTPException(409, 'PATIENT_RECORD_SOURCE_SCOPE_INVALID')
         row = dict(fact_id=fact.get('occurrence_id'), quality=fact.get('quality'),
-                   pages=sorted({s['page_no'] for s in fact['sources']}),
+                   pages=sorted({s['page_no'] for s in fact['sources'] if s['page_no'] is not None}),
                    fields={k: fields[k] for k in selected_fields if k in fields}, citation_eligible=False)
         if args.detail:
             from app.services.material_blocks.assembly import MATERIAL_FETCH
             source_fields = ('page_no','unit_id','row_no','start','end') if MATERIAL_FETCH.get() else ('page_no','unit_id','row_no','excerpt','field_spans')
+            source_fields=(*source_fields,'version_id','parse_run_id','locator','char_start','char_end','start','end') if ctx.get('source_kind')=='mda_medcase' else source_fields
             row['sources'] = [{k:s.get(k) for k in source_fields} for s in fact['sources']]
             if not MATERIAL_FETCH.get(): row['normalized'] = fact.get('normalized', {})
         items.append(row)
@@ -69,13 +70,15 @@ def search_records(conn, ctx, version, run, args, call_id):
     if not args.keywords or any(not w.strip() or len(w) > 100 for w in args.keywords):
         raise HTTPException(422, 'PATIENT_RECORD_KEYWORDS_INVALID')
     documents = {uid: doc for doc in ctx['directory']['items'] for uid in doc['unit_ids']}
-    scanned = old.access.scan_search(conn, version, run, old.processing.page_rows(conn, run['parse_run_id']),
+    scanned = old.access.scan_search(conn, version, run, [] if ctx.get('source_kind')=='mda_medcase' else old.processing.page_rows(conn, run['parse_run_id']),
         list(dict.fromkeys(args.keywords)), include_other_text=args.include_other_text,
         document_by_unit=documents, physical=True, merge_windows=True)
+    if ctx.get('source_kind')=='mda_medcase':
+        scanned.update(unsearched_pages=[],match_count=len(scanned['items']))
     items = [{k: m.get(k) for k in ('page_no', 'unit_id', 'representation', 'snippet', 'quality_grade',
-                                   'recognition', 'scan_origin', 'page_handwriting_signal')}
+                                   'recognition', 'scan_origin', 'page_handwriting_signal','source_kind','locator','locators')}
              for m in scanned['items']]
-    return paginate(args.tool, items, dict(status='partial' if scanned['unsearched_pages'] else 'complete',
+    return paginate(args.tool, items, dict(status='partial' if scanned['unsearched_pages'] or scanned.get('completeness',{}).get('status') not in (None,'complete') else 'complete',
         total=len(items), match_count=scanned['match_count'], unsearched_pages=scanned['unsearched_pages'],
         citation_eligible=False, notice=NAVIGATION_NOTICE), args.cursor, args.page_size)
 
@@ -93,6 +96,10 @@ def read_original(conn, ctx, version, run, args, call_id):
     physical representations. Continuations recover the exact selection and
     cursor from the server receipt, including legacy per-unit continuations.
     """
+    if ctx.get('source_kind')=='mda_medcase':
+        result=old._snapshot_read_original(conn,ctx,version,run,args,call_id,byte_budget=1800,max_items=1)
+        result.update(has_more=bool(result['continuation']),next_cursor=None)
+        return result
     page = args.page_no; uid = args.unit_id; start = 0; rep = args.representation
     cursor = args.cursor; first = args.start_unit_id; last = args.end_unit_id; page_size = args.page_size
     window_end = None; provenance = {}; source = None

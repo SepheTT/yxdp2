@@ -15,7 +15,8 @@ def catalogue(objects, *, cursor=0, page_size=INDEX_PAGE_SIZE):
             continue  # The full medication ledger is already mandatory input.
         rows.append(dict(block=obj['block_id'], read_ref=obj['object_id'],
             name=obj.get('name', ''), date=obj.get('date', ''),
-            pages=list(dict.fromkeys(loc['page_no'] for loc in obj.get('locations', []) if 'page_no' in loc))))
+            pages=list(dict.fromkeys(loc['page_no'] for loc in obj.get('locations', []) if loc.get('page_no') is not None)),
+            locations=[loc for loc in obj.get('locations',[]) if loc.get('locator')]))
     token = OUTPUT_LIMITS.set({**OUTPUT_LIMITS.get(), 'prepare_record_materials': INDEX_CHARS})
     try:
         return dict(citation_eligible=False,
