@@ -127,5 +127,9 @@
   ],
   "表格逐项合同冻结交付与封存投影": [
     "tests.unit.test_table_check_items"
+  ],
+  "聊天恢复身份边界与旧行停止后台重派发": [
+    "tests.unit.test_runtime_reconciler_identity_pg",
+    "tests.unit.test_agent_runtime_reconciler"
   ]
 }
