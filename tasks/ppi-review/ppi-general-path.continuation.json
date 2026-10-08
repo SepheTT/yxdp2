@@ -1,0 +1,860 @@
+{
+  "checked_at": "2026-10-08T04:44:28.534098+00:00",
+  "deployed_and_worktree_head": "3bb7e25cba5581d675a253d4508477e7be4ce58a",
+  "skill_id": "3bf06e57-fdab-41a1-9e67-190650b90d08",
+  "runs": [
+    {
+      "dataset": "old60",
+      "index": 1,
+      "run_id": "e06b5b1e-9f42-4d93-8cc1-4e7fb425cfbe",
+      "version_id": "fcfa29f5-04a0-4143-ae27-d7d131c21779",
+      "status": "success",
+      "duration_ms": 73400,
+      "overall_verdict": "合理",
+      "completion": {
+        "status": "complete",
+        "expected_pairs": 8,
+        "addressed_pairs": 8,
+        "resolved_pairs": 8,
+        "model_submitted_pairs": 8,
+        "host_missing_pairs": 0,
+        "stop_reason": null,
+        "counts": {
+          "issue": 0,
+          "no_concern": 8,
+          "manual_required": 0,
+          "not_checked": 0,
+          "not_applicable": 0,
+          "out_of_scope": 0
+        }
+      },
+      "items": [
+        {
+          "check_id": "check_1",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_2",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_3",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_4",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_5",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_6",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_7",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_8",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        }
+      ],
+      "result_submission": {
+        "schema_version": "common_result_exit/v1",
+        "run_id": "e06b5b1e-9f42-4d93-8cc1-4e7fb425cfbe",
+        "skill_version_id": "fcfa29f5-04a0-4143-ae27-d7d131c21779",
+        "input_hash": "f765a2929c90a94edaf2e13c8d3daa39c771323760d0c5598fe49d9c75a7069b",
+        "result_hash": "b301cf1e39360deaf5f2efd24e4f3fb45a178c1e856bce308ef75a7947ebc807",
+        "floor_hash": "f1cfbc0a42e18462ab6cbe5e53e40bea868978de3d7483e9ee927a3624358a8b"
+      },
+      "artifact_count": 1,
+      "tool_counts": {
+        "search_skill_kb": 5,
+        "append_table_rows": 1
+      },
+      "finalize_reasons": []
+    },
+    {
+      "dataset": "old60",
+      "index": 8,
+      "run_id": "ed379308-6922-4efd-bb55-b0e4853f6d7e",
+      "version_id": "fcfa29f5-04a0-4143-ae27-d7d131c21779",
+      "status": "success",
+      "duration_ms": 62338,
+      "overall_verdict": "需人工",
+      "completion": {
+        "status": "not_completed",
+        "expected_pairs": 8,
+        "addressed_pairs": 8,
+        "resolved_pairs": 0,
+        "model_submitted_pairs": 0,
+        "host_missing_pairs": 8,
+        "stop_reason": "input_cap",
+        "counts": {
+          "issue": 0,
+          "no_concern": 0,
+          "manual_required": 0,
+          "not_checked": 8,
+          "not_applicable": 0,
+          "out_of_scope": 0
+        }
+      },
+      "items": [
+        {
+          "check_id": "check_1",
+          "conclusion_code": "not_checked",
+          "gap_reasons": [
+            "budget_exhausted",
+            "not_checked"
+          ],
+          "basis_status": {
+            "object_original": "not_required",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_2",
+          "conclusion_code": "not_checked",
+          "gap_reasons": [
+            "budget_exhausted",
+            "not_checked"
+          ],
+          "basis_status": {
+            "object_original": "not_required",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_3",
+          "conclusion_code": "not_checked",
+          "gap_reasons": [
+            "budget_exhausted",
+            "not_checked"
+          ],
+          "basis_status": {
+            "object_original": "not_required",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_4",
+          "conclusion_code": "not_checked",
+          "gap_reasons": [
+            "budget_exhausted",
+            "not_checked"
+          ],
+          "basis_status": {
+            "object_original": "not_required",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_5",
+          "conclusion_code": "not_checked",
+          "gap_reasons": [
+            "budget_exhausted",
+            "not_checked"
+          ],
+          "basis_status": {
+            "object_original": "not_required",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_6",
+          "conclusion_code": "not_checked",
+          "gap_reasons": [
+            "budget_exhausted",
+            "not_checked"
+          ],
+          "basis_status": {
+            "object_original": "not_required",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_7",
+          "conclusion_code": "not_checked",
+          "gap_reasons": [
+            "budget_exhausted",
+            "not_checked"
+          ],
+          "basis_status": {
+            "object_original": "not_required",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_8",
+          "conclusion_code": "not_checked",
+          "gap_reasons": [
+            "budget_exhausted",
+            "not_checked"
+          ],
+          "basis_status": {
+            "object_original": "not_required",
+            "reference_original": "not_required"
+          }
+        }
+      ],
+      "result_submission": {
+        "schema_version": "common_result_exit/v1",
+        "run_id": "ed379308-6922-4efd-bb55-b0e4853f6d7e",
+        "skill_version_id": "fcfa29f5-04a0-4143-ae27-d7d131c21779",
+        "input_hash": "4b2d21364b9e376b7ed9c57260121992bebf53f4efb4054c173e4a1569544af8",
+        "result_hash": "1665b160ca36d5a19a60455e74f852ade24970f3c019e9c7d8cb10cd5c93e8a2",
+        "floor_hash": "9c7dff7969ff53fc4b8a76e1144033f6162306900a6ce47341b5ababb77d93ca"
+      },
+      "artifact_count": 1,
+      "tool_counts": {
+        "search_skill_kb": 10,
+        "read_skill_kb_section": 6
+      },
+      "finalize_reasons": [
+        "input_cap"
+      ]
+    },
+    {
+      "dataset": "old60",
+      "index": 26,
+      "run_id": "19134b2b-7444-49f3-9c18-178946d4f7ce",
+      "version_id": "fcfa29f5-04a0-4143-ae27-d7d131c21779",
+      "status": "success",
+      "duration_ms": 89826,
+      "overall_verdict": "需人工",
+      "completion": {
+        "status": "partial",
+        "expected_pairs": 8,
+        "addressed_pairs": 8,
+        "resolved_pairs": 6,
+        "model_submitted_pairs": 8,
+        "host_missing_pairs": 0,
+        "stop_reason": "input_cap",
+        "counts": {
+          "issue": 0,
+          "no_concern": 5,
+          "manual_required": 2,
+          "not_checked": 0,
+          "not_applicable": 1,
+          "out_of_scope": 0
+        }
+      },
+      "items": [
+        {
+          "check_id": "check_1",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_2",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_3",
+          "conclusion_code": "manual_required",
+          "gap_reasons": [
+            "manual_required"
+          ],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_4",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_5",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_6",
+          "conclusion_code": "not_applicable",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_7",
+          "conclusion_code": "manual_required",
+          "gap_reasons": [
+            "manual_required"
+          ],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_8",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        }
+      ],
+      "result_submission": {
+        "schema_version": "common_result_exit/v1",
+        "run_id": "19134b2b-7444-49f3-9c18-178946d4f7ce",
+        "skill_version_id": "fcfa29f5-04a0-4143-ae27-d7d131c21779",
+        "input_hash": "7c3f7875c7cf3eac08c0957e4fc693973bf826d541fa5cf7aafc511eb216df4d",
+        "result_hash": "82ede171681cdb62a60a48dc0ec63dca376dce2174189c44bfb89bdbc5726bbb",
+        "floor_hash": "4d19338a45233d4427581b05b788fbd7e6af4165d84e25ef600131d7c4361ecb"
+      },
+      "artifact_count": 1,
+      "tool_counts": {
+        "search_skill_kb": 11,
+        "read_skill_kb_section": 3
+      },
+      "finalize_reasons": [
+        "input_cap"
+      ]
+    },
+    {
+      "dataset": "old60",
+      "index": 20,
+      "run_id": "140b169e-62ad-40f5-8d78-26aad84f01b1",
+      "version_id": "fcfa29f5-04a0-4143-ae27-d7d131c21779",
+      "status": "success",
+      "duration_ms": 136030,
+      "overall_verdict": "合理",
+      "completion": {
+        "status": "complete",
+        "expected_pairs": 8,
+        "addressed_pairs": 8,
+        "resolved_pairs": 8,
+        "model_submitted_pairs": 8,
+        "host_missing_pairs": 0,
+        "stop_reason": null,
+        "counts": {
+          "issue": 0,
+          "no_concern": 8,
+          "manual_required": 0,
+          "not_checked": 0,
+          "not_applicable": 0,
+          "out_of_scope": 0
+        }
+      },
+      "items": [
+        {
+          "check_id": "check_1",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_2",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_3",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_4",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_5",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_6",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_7",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_8",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        }
+      ],
+      "result_submission": {
+        "schema_version": "common_result_exit/v1",
+        "run_id": "140b169e-62ad-40f5-8d78-26aad84f01b1",
+        "skill_version_id": "fcfa29f5-04a0-4143-ae27-d7d131c21779",
+        "input_hash": "bac9478e0275d40a321a510ddad70ba742467a0a5e0cea216fcea9cd359bf472",
+        "result_hash": "43edc1dc03037ce0f43338f3fd71b4f1231a63661a0cf9f4ca80bbfd51d4fb73",
+        "floor_hash": "6e6a3d81e458af4b2ee2e70b68f71a3c4303449c4c5f90b9b5173762bfd87e3c"
+      },
+      "artifact_count": 1,
+      "tool_counts": {
+        "search_skill_kb": 8,
+        "read_skill_kb_section": 1,
+        "tool_call_protocol_error": 1,
+        "tool_call_protocol_retry": 1,
+        "tool_call_protocol_recovered": 1,
+        "append_table_rows": 2
+      },
+      "finalize_reasons": []
+    },
+    {
+      "dataset": "old60",
+      "index": 8,
+      "run_id": "606b17ff-2bcb-4685-945b-023f0274687f",
+      "version_id": "0a6c581d-eaf7-425a-9df5-bd4af3c4954a",
+      "status": "success",
+      "duration_ms": 144734,
+      "overall_verdict": "合理",
+      "completion": {
+        "status": "complete",
+        "expected_pairs": 8,
+        "addressed_pairs": 8,
+        "resolved_pairs": 8,
+        "model_submitted_pairs": 8,
+        "host_missing_pairs": 0,
+        "stop_reason": null,
+        "counts": {
+          "issue": 0,
+          "no_concern": 8,
+          "manual_required": 0,
+          "not_checked": 0,
+          "not_applicable": 0,
+          "out_of_scope": 0
+        }
+      },
+      "items": [
+        {
+          "check_id": "check_1",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_2",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "not_required"
+          }
+        },
+        {
+          "check_id": "check_3",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_4",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_5",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_6",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_7",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        },
+        {
+          "check_id": "check_8",
+          "conclusion_code": "no_concern",
+          "gap_reasons": [],
+          "basis_status": {
+            "object_original": "verified",
+            "reference_original": "verified"
+          }
+        }
+      ],
+      "result_submission": {
+        "schema_version": "common_result_exit/v1",
+        "run_id": "606b17ff-2bcb-4685-945b-023f0274687f",
+        "skill_version_id": "0a6c581d-eaf7-425a-9df5-bd4af3c4954a",
+        "input_hash": "4b2d21364b9e376b7ed9c57260121992bebf53f4efb4054c173e4a1569544af8",
+        "result_hash": "b6030b40307ba68409dd14e723211ddf31eecefc58e22a80b9f9fcf09d9f6123",
+        "floor_hash": "64e94955fa87ec2173cec0c9756d1c5bcec3699854caf10e592d1c690a023596"
+      },
+      "artifact_count": 1,
+      "tool_counts": {
+        "search_skill_kb": 7,
+        "read_skill_kb_section": 1,
+        "append_table_rows": 3
+      },
+      "finalize_reasons": []
+    }
+  ],
+  "assets": [
+    {
+      "skill_version_id": "0a6c581d-eaf7-425a-9df5-bd4af3c4954a",
+      "is_published": false,
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "table_review_contract": "frozen_table_items_v1",
+      "check_count": 8,
+      "authoring_meta_keys": [
+        "schema_version",
+        "general_authoring_draft_id",
+        "general_authoring_session_id",
+        "request_id",
+        "model_id",
+        "model_alias",
+        "provider_id",
+        "config_version",
+        "prompt_hash",
+        "environment_requirements",
+        "evidence_required"
+      ]
+    },
+    {
+      "skill_version_id": "fcfa29f5-04a0-4143-ae27-d7d131c21779",
+      "is_published": false,
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "table_review_contract": "frozen_table_items_v1",
+      "check_count": 8,
+      "authoring_meta_keys": [
+        "brief",
+        "coverage",
+        "table_batch_intent",
+        "schema_version",
+        "general_authoring_draft_id",
+        "general_authoring_session_id",
+        "request_id",
+        "model_id",
+        "model_alias",
+        "provider_id",
+        "config_version",
+        "prompt_hash",
+        "environment_requirements",
+        "evidence_required"
+      ]
+    }
+  ],
+  "reference_checks": [
+    {
+      "doc_id": "87045b86-2ba0-4017-bb1a-c193ccc14532",
+      "sha256": "61b07d3995a16518795483eb9455723f268004680391a20730dd5d99434b0fe9",
+      "size_bytes": 690890,
+      "matches_previous": true
+    },
+    {
+      "doc_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+      "sha256": "3fb9482f344712ea1d87cfc799d8f55a803df0b98faea9fa7971186f4f6ac17e",
+      "size_bytes": 239999,
+      "matches_previous": true
+    },
+    {
+      "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+      "sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80",
+      "size_bytes": 3774017,
+      "matches_previous": true
+    },
+    {
+      "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+      "sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521",
+      "size_bytes": 1779377,
+      "matches_previous": true
+    },
+    {
+      "doc_id": "4925d0cf-b06c-4091-a35a-c1273ee2f9b1",
+      "sha256": "1e241c0597cd4720f37b8fab95e97d4a0f9b18925c5838c051d99e9d73493120",
+      "size_bytes": 1462820,
+      "matches_previous": true
+    },
+    {
+      "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+      "sha256": "e79a8bccfadbbdf1b964c01cdc326509225dccbf79035c38cc81668b00ae020a",
+      "size_bytes": 799983,
+      "matches_previous": true
+    },
+    {
+      "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "sha256": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5",
+      "size_bytes": 1712826,
+      "matches_previous": true
+    },
+    {
+      "doc_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+      "sha256": "da38a27458fec6b5f70cb9bee9cb793ecb33ac66e29546852be801582b0c9469",
+      "size_bytes": 4208432,
+      "matches_previous": true
+    }
+  ],
+  "new50_executed": 0,
+  "old60_full_batch_executed": 0,
+  "contains_patient_details": false,
+  "continuation_blocker": {
+    "code": "table_batch_intent_lost_on_authoring_revision",
+    "baseline_version_id": "fcfa29f5-04a0-4143-ae27-d7d131c21779",
+    "affected_version_id": "0a6c581d-eaf7-425a-9df5-bd4af3c4954a",
+    "revision_session_id": "gas_b04d5f132bb74cb59e2a16bba386eb1e",
+    "published": false,
+    "batch_version_id": null,
+    "repair_scope": [
+      "backend/app/services/general_authoring_service.py",
+      "backend/tests/unit/test_authoring_gaps_batch1.py"
+    ]
+  },
+  "selected_old60_label_comparisons": [
+    {
+      "index": 1,
+      "expected": "合理",
+      "latest_observed": "合理",
+      "consistent": true
+    },
+    {
+      "index": 8,
+      "expected": "合理",
+      "latest_observed": "合理",
+      "consistent": true
+    },
+    {
+      "index": 20,
+      "expected": "合理",
+      "latest_observed": "合理",
+      "consistent": true
+    },
+    {
+      "index": 26,
+      "expected": "不合理",
+      "latest_observed": "需人工",
+      "consistent": false
+    }
+  ],
+  "offline_checks": [
+    {
+      "label": "platform",
+      "script": "scripts/acceptance/run_platform_acceptance.sh",
+      "exit_code": 0,
+      "wall_seconds": 183.044,
+      "log": "/tmp/ppi-general-continue-platform-retry.log",
+      "log_sha256": "098a0230dbd25fc888e676b3e2dafa877cbce420f76b2574cf2085bb074da2b5",
+      "unittest_summaries": [
+        "Ran 897 tests in 180.326s"
+      ],
+      "summary_lines": [
+        "OK",
+        "平台离线验收：通过；执行 897，失败 0，错误 0，跳过 0"
+      ]
+    },
+    {
+      "label": "all",
+      "script": "scripts/test-all.sh",
+      "exit_code": 0,
+      "wall_seconds": 707.883,
+      "log": "/tmp/ppi-general-continue-all.log",
+      "log_sha256": "42c3fc06cd0ddbb9d388c79e6e0ac29bb4a3008c9bcf9baa3544b487b8993b0e",
+      "unittest_summaries": [
+        "Ran 13624 tests in 690.129s"
+      ],
+      "summary_lines": [
+        "OK (skipped=114)",
+        "============================== 3 passed in 0.12s ===============================",
+        "=== All test suites complete ==="
+      ],
+      "backend_collected": 13624,
+      "backend_passed": 13510,
+      "backend_skipped": 114,
+      "backend_failures": 0,
+      "backend_errors": 0,
+      "hmac_passed": 3
+    }
+  ],
+  "other_check_evidence": {
+    "before": {
+      "log": "/tmp/ppi-general-continue-before.log",
+      "sha256": "86133abcc37e01462ec3266f9d6421cf657c9ab25406379638abd9235ba0f070",
+      "unittest_summaries": [
+        "Ran 2 tests in 3.340s"
+      ]
+    },
+    "targeted": {
+      "log": "/tmp/ppi-general-continue-targeted.log",
+      "sha256": "d79aa7a565921c95373fdf1d3945367291236c778d0c4c0d3df78d4a61f694f1",
+      "unittest_summaries": [
+        "Ran 14 tests in 4.721s"
+      ]
+    },
+    "platform_first": {
+      "log": "/tmp/ppi-general-continue-platform.log",
+      "sha256": "1ad669b9347ec9c72d7763d70f0759913f977018aefb99d5c4e5d140e683f6e2",
+      "unittest_summaries": [
+        "Ran 897 tests in 181.015s"
+      ]
+    },
+    "node_dependency_recheck": {
+      "log": "/tmp/ppi-general-continue-node-dependency.log",
+      "sha256": "179b74243dcac9c8412fce135b789ecd460a08ba03c1a7c050c00a58dd1e6e4a",
+      "unittest_summaries": [
+        "Ran 1 test in 0.255s"
+      ]
+    }
+  },
+  "test_database_cleanup": {
+    "database": "ppi_general_20261008_continue_test",
+    "exists_after_drop": false,
+    "connections_after_drop": 0,
+    "temporary_dependency_link_removed": true
+  },
+  "modified_code_sha256": {
+    "backend/app/services/general_authoring_service.py": "c58fe462946e61bc71a01970f6d5a20464760ce08995802344223b04e859c84a",
+    "backend/tests/unit/test_authoring_gaps_batch1.py": "3ab8f60df430ff56c054b584d5e1dc7436c8f0699b84a9fb326eec40c312b049"
+  },
+  "test_all_skip_reasons": {
+    "set RUN_PG_INTEGRATION_TESTS=1": 1,
+    "set DEFAULT_AGENT_KB_RETRIEVAL_PG_INTEGRATION=1": 1,
+    "OS ps lstart is unavailable; live cross-process receipt binding requires host process metadata": 1,
+    "Set KB_REPAIR_PG_INTEGRATION=1 + PG available": 2,
+    "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available": 11,
+    "real sandbox image smoke requires PPI_V2_SANDBOX_INTEGRATION=1 and an available Docker daemon/image": 1,
+    "Set SKILL_ASSET_IMPORT_PG_INTEGRATION=1 + PG available": 2,
+    "explicit isolated PG opt-in required": 2,
+    "本地真实数据缺失，跳过 sanity": 1,
+    "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests": 6,
+    "opt-in temp-table PostgreSQL tests": 4,
+    "Skipped: set RUN_DB_TESTS=1 to run database tests": 5,
+    "local external model capture packs are not delivered by Git; real-run qualification needs both original packs": 1,
+    "OS ps lstart is unavailable in this sandbox; real process receipt binding cannot be proven": 1,
+    "Set LIBRARY_PR1_INTEGRATION=1 + PG available": 24,
+    "Set LIVENESS_PG_INTEGRATION=1 + PG available": 6,
+    "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack": 31,
+    "optional frozen L7 snapshot": 1,
+    "真实病历夹具不在仓库内：patient_record_medication_f9a81953-1c07-4de8-bbce-78ae9feaecd8.json": 1,
+    "真实病历夹具不在仓库内：patient_record_medication_3ee31eea-2c07-4795-ab39-1b12b2ecb8c2.json": 1,
+    "requires dedicated test database": 1,
+    "Skipped: set RUN_DB_TESTS=1 and ensure PostgreSQL is available": 1,
+    "Set SKILL_REGRESSION_SUITE_PG_INTEGRATION=1 + PG available": 1,
+    "Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools": 6,
+    "private historical evidence remains outside source repository": 1,
+    "compile Node projection and set NODE_REVIEW_PROJECTOR": 1
+  },
+  "finished_at": "2026-10-08T05:04:34.646554+00:00"
+}
