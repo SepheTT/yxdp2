@@ -1136,7 +1136,18 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
     }
 
 
-def reconcile_session(*, chat_session_id: str, node: AgentRuntimeNodeClient | None = None) -> dict[str, int]:
+def reconcile_session(
+    *,
+    chat_session_id: str,
+    node: AgentRuntimeNodeClient | None = None,
+    runtime_projection_only: bool = False,
+) -> dict[str, int]:
+    """Recover a session, or only project its already-bound Runtime runs.
+
+    The background projection owner must not dispatch unbound sibling turns
+    or take over Source QA work merely because they share a Chat session.
+    Ordinary session recovery retains its accepted/prepare recovery path.
+    """
     owned = node is None
     client = node or AgentRuntimeNodeClient()
     counts = {"dispatched": 0, "projected": 0, "running": 0, "failed": 0}
@@ -1146,6 +1157,10 @@ def reconcile_session(*, chat_session_id: str, node: AgentRuntimeNodeClient | No
                 conn,
                 """SELECT turn.* FROM chat_agent_turns turn
                     WHERE turn.chat_session_id=%s
+                      AND (NOT %s OR (
+                        turn.runtime_session_id IS NOT NULL
+                        AND turn.runtime_run_id IS NOT NULL
+                      ))
                       AND (
                         turn.state<>'terminal'
                         OR EXISTS (
@@ -1155,7 +1170,7 @@ def reconcile_session(*, chat_session_id: str, node: AgentRuntimeNodeClient | No
                         )
                       )
                      ORDER BY turn.created_at,turn.turn_id""",
-                (chat_session_id,),
+                (chat_session_id, runtime_projection_only),
             )
         for turn in turns:
             from app.services.source_qa_service import is_source_turn, dispatch as dispatch_source_qa
@@ -1197,8 +1212,13 @@ def reconcile_session(*, chat_session_id: str, node: AgentRuntimeNodeClient | No
                 with get_conn() as conn:
                     execute(
                         conn,
+                        # Dispatch may fail before identity writeback, or may
+                        # commit that identity before raising. Check the live
+                        # row, not the stale pre-dispatch snapshot. Unbound
+                        # ordinary turns have no legal failed/terminal state.
                         """UPDATE chat_agent_turns SET state='projection_failed',error_code='agent_chat_reconcile_failed',
-                                  updated_at=%s WHERE turn_id=%s AND state<>'terminal'""",
+                                  updated_at=%s WHERE turn_id=%s AND state<>'terminal'
+                                  AND runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL""",
                         (_utc(), turn["turn_id"]),
                     )
                     conn.commit()

@@ -27,8 +27,9 @@ def _reconcile_projection_failed_chat_turns(node: AgentRuntimeNodeClient) -> dic
     """Re-project Chat turns whose stream owner died during Runtime recovery.
 
     These turns already have a durable Runtime run id. Reusing the ordinary
-    Chat reconciler preserves its completion/finalizer checks and message exit;
-    this recovery owner does not construct or publish an answer itself.
+    Chat reconciler in projection-only mode preserves its completion/finalizer
+    checks and message exit without dispatching unbound sibling turns; this
+    recovery owner does not construct or publish an answer itself.
     """
 
     with get_conn() as conn:
@@ -38,6 +39,7 @@ def _reconcile_projection_failed_chat_turns(node: AgentRuntimeNodeClient) -> dic
                  FROM chat_agent_turns
                 WHERE state<>'terminal'
                   AND error_code='agent_chat_reconcile_failed'
+                  AND runtime_session_id IS NOT NULL
                   AND runtime_run_id IS NOT NULL
                 ORDER BY chat_session_id""",
         )
@@ -46,7 +48,9 @@ def _reconcile_projection_failed_chat_turns(node: AgentRuntimeNodeClient) -> dic
         session_id = str(row.get("chat_session_id") or "")
         if not session_id:
             continue
-        result = reconcile_session(chat_session_id=session_id, node=node)
+        result = reconcile_session(
+            chat_session_id=session_id, node=node, runtime_projection_only=True,
+        )
         counts["sessions"] += 1
         for key in ("projected", "running", "failed"):
             counts[key] += int(result.get(key) or 0)
