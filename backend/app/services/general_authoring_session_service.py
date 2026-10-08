@@ -2817,24 +2817,26 @@ def _organize_table_checks(conn, session, *, user_id, llm_client=None):
     Reuses the authoring route/schema; it cannot publish a skill or call runtime
     tools. Failed/ambiguous output leaves the requirement card unchanged.
     """
-    from app.schemas.general_authoring import GeneralAuthoringModelDraft
+    from app.schemas.general_authoring import TableChecksOrganizeOutput
     from app.services.skill_brief import table_check_declaration
     client = llm_client or LLMClient()
     raw = session['brief']['raw_text']
     resolved = _assert_route_stable(conn, session)
-    draft, _ = client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK,resolved=resolved,
-        output_model=GeneralAuthoringModelDraft,source_context=_turn_source_context(session['session_id'],user_id),
-        context=dict(object_type='skill',user_requirement=raw,
+    from pydantic import ValidationError
+    try:
+        draft, _ = client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK,resolved=resolved,
+        output_model=TableChecksOrganizeOutput,source_context=_turn_source_context(session['session_id'],user_id),
+        context=dict(object_type='table_checks',user_requirement=raw,
             instruction='只整理用户明确写出的业务检查要点，语义归并成检查清单，不机械按换行切分。'
                 '不要把输出字段、资料来源、展示要求当作检查项，不新增专业标准或阈值。'
-                '返回general_authoring_draft_v1 skill草稿，deep_agent/tool_runtime_v1；'
-                'result_contract使用table_review_report、check_items/v1、table_objects；'
-                '每个checks含check_id、label、instruction和逐字复制需求的source_quote；'
-                'assessed_basis_roles固定object_original/reference_original，scope_basis_roles和no_concern_basis_roles固定object_original。'
-                '需要用户补写检查要点时返回ask；本轮仅提取清单用于需求卡，不创建能力。'))
-    if draft.get('turn_type') not in (None,'draft'):
+                '返回turn_type=checks及checks列表：每项含简短label、instruction（检查什么、怎么判断，只用用户写的内容）'
+                '和从需求原文逐字复制的source_quote。用户没写出任何可检查的要点时返回turn_type=ask并在assistant_text说明需要补写什么。'))
+    except ValidationError as exc:
+        raise AuthoringError('candidate_invalid', '检查清单整理结果格式不完整，请重试；仍失败请把检查要点逐条写明。') from exc
+    if draft.get('turn_type') != 'checks' or not draft.get('checks'):
         raise AuthoringError('candidate_invalid', draft.get('assistant_text') or '请写明业务检查要点。')
-    checks = (((draft.get('skill_spec') or {}).get('output_schema') or {}).get('result_contract') or {}).get('checks')
+    checks = [dict(check_id=f'check_{i}', label=c['label'], instruction=c['instruction'], source_quote=c['source_quote'])
+              for i, c in enumerate(draft['checks'], 1)]
     contract = table_check_declaration(checks)
     if any(not isinstance(c.get('source_quote'),str) or not c['source_quote'].strip() or c['source_quote'] not in raw
            for c in contract['checks']):

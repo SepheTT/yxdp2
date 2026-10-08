@@ -302,9 +302,9 @@ class TableItemsAuthoringPG(unittest.TestCase):
             session=sessions.create_session(conn,payload=dict(request_id=uuid.uuid4().hex,object_type='skill',operation='create',
                 description=raw,brief_choices=dict(object='table',source='runtime',result='json',multiple_steps=False)),
                 user_id=self.user,is_admin=True,store=self.store)
-            self.model.call_structured_exact.return_value=(dict(turn_type='draft',skill_spec=dict(output_schema=dict(result_contract=dict(checks=[
-                dict(check_id='duplicate',label='同类重复用药',instruction='检查同类重复用药',source_quote='检查同类重复用药和剂量。'),
-                dict(check_id='dose',label='剂量',instruction='检查剂量',source_quote='检查同类重复用药和剂量。')])))),{})
+            self.model.call_structured_exact.return_value=(dict(turn_type='checks',checks=[
+                dict(label='同类重复用药',instruction='检查同类重复用药',source_quote='检查同类重复用药和剂量。'),
+                dict(label='剂量',instruction='检查剂量',source_quote='检查同类重复用药和剂量。')]),{})
             def confirm(s):
                 return sessions.confirm_brief(conn,session_id=s['session_id'],payload=dict(expected_revision=s['revision'],
                     expected_brief_revision=s['brief']['revision'],content_hash=s['brief']['content_hash'],turn_id=uuid.uuid4().hex),
@@ -334,8 +334,7 @@ class TableItemsAuthoringPG(unittest.TestCase):
 
     def test_creation_invented_requirement_quote_is_rejected_before_card_write(self):
         from app.services import general_authoring_session_service as sessions
-        client=MagicMock();client.call_structured_exact.return_value=(dict(skill_spec=dict(output_schema=dict(result_contract=dict(
-            checks=[dict(check_id='c',label='凭空检查',instruction='新增标准',source_quote='用户没有写过')])))),{})
+        client=MagicMock();client.call_structured_exact.return_value=(dict(turn_type='checks',checks=[dict(label='凭空检查',instruction='新增标准',source_quote='用户没有写过')]),{})
         with patch.object(sessions,'_assert_route_stable',return_value=self.route):
             with self.assertRaises(ValueError):
                 sessions._organize_table_checks(None,dict(session_id='session',brief=dict(raw_text='只查重复')),user_id=self.user,llm_client=client)
