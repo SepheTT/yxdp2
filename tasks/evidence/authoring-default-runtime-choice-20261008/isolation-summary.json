@@ -1,0 +1,23 @@
+{
+  "unit": {
+    "database_targets": [
+      "authoring_default_runtime_20261008_1430_test"
+    ],
+    "database_connections": 2,
+    "rejected_network_attempts": 0
+  },
+  "acceptance": {
+    "database_targets": [
+      "authoring_default_runtime_20261008_1430_test"
+    ],
+    "database_connections": 3995,
+    "rejected_network_attempts": 0
+  },
+  "test-all": {
+    "database_targets": [
+      "authoring_default_runtime_20261008_1430_test"
+    ],
+    "database_connections": 10101,
+    "rejected_network_attempts": 0
+  }
+}

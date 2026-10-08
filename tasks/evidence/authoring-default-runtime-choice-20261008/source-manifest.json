@@ -1,0 +1,18 @@
+{
+  "backend/app/services/general_authoring_session_service.py": {
+    "before_sha256": "70fccc0e01c4ed9147c125e5489e905189dd95b926ff773f4aade700dc5a1dba",
+    "after_sha256": "5237e65807e020d50cde526f5e22b945ba6fbc33dda2a159f8ad7730c8654f04"
+  },
+  "backend/app/services/general_authoring_agent_service.py": {
+    "before_sha256": "19a34fd04f106dc748bf074b4d7ee5db42964517730ae56928bf813b7a0e854c",
+    "after_sha256": "12671049c8f87c775e4e49b138f350b4f75de17f51956a2fc276e25ba643001f"
+  },
+  "backend/app/services/runtime_capability_catalog_service.py": {
+    "before_sha256": "02be697b6cf315a55954eee6afa1513118dfe688597e67eb4583acfcb22ad83f",
+    "after_sha256": "02be697b6cf315a55954eee6afa1513118dfe688597e67eb4583acfcb22ad83f"
+  },
+  "scripts/validate_general_authoring_fixtures.py": {
+    "before_sha256": "fd33668c5b728a0a45bdec793ecb894aba4af2fc69f290441872d5e0fcc40aad",
+    "after_sha256": "fd33668c5b728a0a45bdec793ecb894aba4af2fc69f290441872d5e0fcc40aad"
+  }
+}

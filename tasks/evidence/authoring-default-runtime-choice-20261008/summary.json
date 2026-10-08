@@ -1,0 +1,721 @@
+{
+  "before_commit": "0342b3a6a1be3be0ee260befafbc44f40190dd9a",
+  "after_commit": "7f2a3885f7e34e78213b1a28948c674106f1237c",
+  "by_version": {
+    "before": {
+      "runs": 5,
+      "default": 5,
+      "deep_agent": 0,
+      "passed": 5
+    },
+    "after": {
+      "runs": 5,
+      "default": 5,
+      "deep_agent": 0,
+      "passed": 5
+    }
+  },
+  "initial_request_hash_identical": true,
+  "results": [
+    {
+      "file": "before-01.json",
+      "sha256": "fa309d20be70849241bf6ef3b3cd79f756e0783d1bfeea6909a222cad59e82ab",
+      "label": "before-01",
+      "passed": true,
+      "runtime_mode": "default",
+      "runtime_choices": [
+        {
+          "round": 2,
+          "runtime_mode": "default"
+        }
+      ],
+      "sequence": [
+        [
+          "set_skill_identity"
+        ],
+        [
+          "set_skill_spec"
+        ],
+        [
+          "set_resource_plan"
+        ],
+        [
+          "validate_skill_candidate"
+        ],
+        [
+          "finalize_skill_candidate"
+        ]
+      ],
+      "trace": [
+        {
+          "tool": "set_skill_identity",
+          "ok": true
+        },
+        {
+          "tool": "set_skill_spec",
+          "ok": true
+        },
+        {
+          "tool": "set_resource_plan",
+          "ok": true
+        },
+        {
+          "tool": "validate_skill_candidate",
+          "ok": true
+        },
+        {
+          "tool": "finalize_skill_candidate",
+          "ok": true
+        }
+      ],
+      "protocol_corrections": 0,
+      "host_corrections": [],
+      "initial_request_hash": "cbf5d1ed9bc188c6f9fcbd962be44d5ed9871c30e73607a8bfd7fe099cfa9f4d",
+      "initial_inputs": {
+        "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+        "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+        "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+        "host_corrections": []
+      },
+      "rounds": 5,
+      "elapsed_seconds": 31.368,
+      "attempt_count": 5,
+      "route": {
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "config_version": 57
+      }
+    },
+    {
+      "file": "before-02.json",
+      "sha256": "4da2686fc0c42e7e9c65d72a9a7810f5e248d241db233be67ceed7acd7c96dfb",
+      "label": "before-02",
+      "passed": true,
+      "runtime_mode": "default",
+      "runtime_choices": [
+        {
+          "round": 2,
+          "runtime_mode": "default"
+        }
+      ],
+      "sequence": [
+        [
+          "set_skill_identity"
+        ],
+        [
+          "set_skill_spec"
+        ],
+        [
+          "set_resource_plan"
+        ],
+        [
+          "validate_skill_candidate"
+        ],
+        [
+          "finalize_skill_candidate"
+        ]
+      ],
+      "trace": [
+        {
+          "tool": "set_skill_identity",
+          "ok": true
+        },
+        {
+          "tool": "set_skill_spec",
+          "ok": true
+        },
+        {
+          "tool": "set_resource_plan",
+          "ok": true
+        },
+        {
+          "tool": "validate_skill_candidate",
+          "ok": true
+        },
+        {
+          "tool": "finalize_skill_candidate",
+          "ok": true
+        }
+      ],
+      "protocol_corrections": 0,
+      "host_corrections": [],
+      "initial_request_hash": "cbf5d1ed9bc188c6f9fcbd962be44d5ed9871c30e73607a8bfd7fe099cfa9f4d",
+      "initial_inputs": {
+        "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+        "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+        "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+        "host_corrections": []
+      },
+      "rounds": 5,
+      "elapsed_seconds": 13.206,
+      "attempt_count": 5,
+      "route": {
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "config_version": 57
+      }
+    },
+    {
+      "file": "before-03.json",
+      "sha256": "45ac2b903487070b88d227bf866d222e3dabcd133eb45cefe86042bbd6b76f00",
+      "label": "before-03",
+      "passed": true,
+      "runtime_mode": "default",
+      "runtime_choices": [
+        {
+          "round": 2,
+          "runtime_mode": "default"
+        }
+      ],
+      "sequence": [
+        [
+          "set_skill_identity"
+        ],
+        [
+          "set_skill_spec"
+        ],
+        [
+          "set_resource_plan"
+        ],
+        [
+          "validate_skill_candidate"
+        ],
+        [
+          "finalize_skill_candidate"
+        ]
+      ],
+      "trace": [
+        {
+          "tool": "set_skill_identity",
+          "ok": true
+        },
+        {
+          "tool": "set_skill_spec",
+          "ok": true
+        },
+        {
+          "tool": "set_resource_plan",
+          "ok": true
+        },
+        {
+          "tool": "validate_skill_candidate",
+          "ok": true
+        },
+        {
+          "tool": "finalize_skill_candidate",
+          "ok": true
+        }
+      ],
+      "protocol_corrections": 0,
+      "host_corrections": [],
+      "initial_request_hash": "cbf5d1ed9bc188c6f9fcbd962be44d5ed9871c30e73607a8bfd7fe099cfa9f4d",
+      "initial_inputs": {
+        "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+        "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+        "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+        "host_corrections": []
+      },
+      "rounds": 5,
+      "elapsed_seconds": 13.217,
+      "attempt_count": 5,
+      "route": {
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "config_version": 57
+      }
+    },
+    {
+      "file": "before-04.json",
+      "sha256": "8935b50d6312a389fc2f46f5386ffb417932a28224a968f60c8f4bb53b4b89f9",
+      "label": "before-04",
+      "passed": true,
+      "runtime_mode": "default",
+      "runtime_choices": [
+        {
+          "round": 2,
+          "runtime_mode": "default"
+        }
+      ],
+      "sequence": [
+        [
+          "set_skill_identity"
+        ],
+        [
+          "set_skill_spec"
+        ],
+        [
+          "set_resource_plan"
+        ],
+        [
+          "validate_skill_candidate"
+        ],
+        [
+          "finalize_skill_candidate"
+        ]
+      ],
+      "trace": [
+        {
+          "tool": "set_skill_identity",
+          "ok": true
+        },
+        {
+          "tool": "set_skill_spec",
+          "ok": true
+        },
+        {
+          "tool": "set_resource_plan",
+          "ok": true
+        },
+        {
+          "tool": "validate_skill_candidate",
+          "ok": true
+        },
+        {
+          "tool": "finalize_skill_candidate",
+          "ok": true
+        }
+      ],
+      "protocol_corrections": 0,
+      "host_corrections": [],
+      "initial_request_hash": "cbf5d1ed9bc188c6f9fcbd962be44d5ed9871c30e73607a8bfd7fe099cfa9f4d",
+      "initial_inputs": {
+        "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+        "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+        "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+        "host_corrections": []
+      },
+      "rounds": 5,
+      "elapsed_seconds": 14.169,
+      "attempt_count": 5,
+      "route": {
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "config_version": 57
+      }
+    },
+    {
+      "file": "before-05.json",
+      "sha256": "eeb30451d63a1eaa49a5f5aed8232d9b7facc07501220fd718f55de6c67c263d",
+      "label": "before-05",
+      "passed": true,
+      "runtime_mode": "default",
+      "runtime_choices": [
+        {
+          "round": 2,
+          "runtime_mode": "default"
+        }
+      ],
+      "sequence": [
+        [
+          "set_skill_identity"
+        ],
+        [
+          "set_skill_spec"
+        ],
+        [
+          "set_resource_plan"
+        ],
+        [
+          "validate_skill_candidate"
+        ],
+        [
+          "finalize_skill_candidate"
+        ]
+      ],
+      "trace": [
+        {
+          "tool": "set_skill_identity",
+          "ok": true
+        },
+        {
+          "tool": "set_skill_spec",
+          "ok": true
+        },
+        {
+          "tool": "set_resource_plan",
+          "ok": true
+        },
+        {
+          "tool": "validate_skill_candidate",
+          "ok": true
+        },
+        {
+          "tool": "finalize_skill_candidate",
+          "ok": true
+        }
+      ],
+      "protocol_corrections": 0,
+      "host_corrections": [],
+      "initial_request_hash": "cbf5d1ed9bc188c6f9fcbd962be44d5ed9871c30e73607a8bfd7fe099cfa9f4d",
+      "initial_inputs": {
+        "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+        "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+        "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+        "host_corrections": []
+      },
+      "rounds": 5,
+      "elapsed_seconds": 13.327,
+      "attempt_count": 5,
+      "route": {
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "config_version": 57
+      }
+    },
+    {
+      "file": "after-01.json",
+      "sha256": "b2734b8e314c5bfc4f2875c2e899bdfff60d682044c3bb8fdc65db8092e08bf8",
+      "label": "after-01",
+      "passed": true,
+      "runtime_mode": "default",
+      "runtime_choices": [
+        {
+          "round": 2,
+          "runtime_mode": "default"
+        }
+      ],
+      "sequence": [
+        [
+          "set_skill_identity"
+        ],
+        [
+          "set_skill_spec"
+        ],
+        [
+          "set_resource_plan"
+        ],
+        [
+          "validate_skill_candidate"
+        ],
+        [
+          "finalize_skill_candidate"
+        ]
+      ],
+      "trace": [
+        {
+          "tool": "set_skill_identity",
+          "ok": true
+        },
+        {
+          "tool": "set_skill_spec",
+          "ok": true
+        },
+        {
+          "tool": "set_resource_plan",
+          "ok": true
+        },
+        {
+          "tool": "validate_skill_candidate",
+          "ok": true
+        },
+        {
+          "tool": "finalize_skill_candidate",
+          "ok": true
+        }
+      ],
+      "protocol_corrections": 0,
+      "host_corrections": [],
+      "initial_request_hash": "cbf5d1ed9bc188c6f9fcbd962be44d5ed9871c30e73607a8bfd7fe099cfa9f4d",
+      "initial_inputs": {
+        "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+        "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+        "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+        "host_corrections": []
+      },
+      "rounds": 5,
+      "elapsed_seconds": 13.176,
+      "attempt_count": 5,
+      "route": {
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "config_version": 57
+      }
+    },
+    {
+      "file": "after-02.json",
+      "sha256": "3f29befa786012e446225f4dedc9e522675782da86c147312ba8bc0eac05bdc6",
+      "label": "after-02",
+      "passed": true,
+      "runtime_mode": "default",
+      "runtime_choices": [
+        {
+          "round": 2,
+          "runtime_mode": "default"
+        }
+      ],
+      "sequence": [
+        [
+          "set_skill_identity"
+        ],
+        [
+          "set_skill_spec"
+        ],
+        [
+          "set_resource_plan"
+        ],
+        [
+          "validate_skill_candidate"
+        ],
+        [
+          "finalize_skill_candidate"
+        ]
+      ],
+      "trace": [
+        {
+          "tool": "set_skill_identity",
+          "ok": true
+        },
+        {
+          "tool": "set_skill_spec",
+          "ok": true
+        },
+        {
+          "tool": "set_resource_plan",
+          "ok": true
+        },
+        {
+          "tool": "validate_skill_candidate",
+          "ok": true
+        },
+        {
+          "tool": "finalize_skill_candidate",
+          "ok": true
+        }
+      ],
+      "protocol_corrections": 0,
+      "host_corrections": [],
+      "initial_request_hash": "cbf5d1ed9bc188c6f9fcbd962be44d5ed9871c30e73607a8bfd7fe099cfa9f4d",
+      "initial_inputs": {
+        "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+        "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+        "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+        "host_corrections": []
+      },
+      "rounds": 5,
+      "elapsed_seconds": 16.762,
+      "attempt_count": 5,
+      "route": {
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "config_version": 57
+      }
+    },
+    {
+      "file": "after-03.json",
+      "sha256": "a6b05e79895591d9ead2aa705c82adb88de65e31ef69223bed80783d573da9b4",
+      "label": "after-03",
+      "passed": true,
+      "runtime_mode": "default",
+      "runtime_choices": [
+        {
+          "round": 2,
+          "runtime_mode": "default"
+        }
+      ],
+      "sequence": [
+        [
+          "set_skill_identity"
+        ],
+        [
+          "set_skill_spec"
+        ],
+        [
+          "set_resource_plan"
+        ],
+        [
+          "validate_skill_candidate"
+        ],
+        [
+          "finalize_skill_candidate"
+        ]
+      ],
+      "trace": [
+        {
+          "tool": "set_skill_identity",
+          "ok": true
+        },
+        {
+          "tool": "set_skill_spec",
+          "ok": true
+        },
+        {
+          "tool": "set_resource_plan",
+          "ok": true
+        },
+        {
+          "tool": "validate_skill_candidate",
+          "ok": true
+        },
+        {
+          "tool": "finalize_skill_candidate",
+          "ok": true
+        }
+      ],
+      "protocol_corrections": 0,
+      "host_corrections": [],
+      "initial_request_hash": "cbf5d1ed9bc188c6f9fcbd962be44d5ed9871c30e73607a8bfd7fe099cfa9f4d",
+      "initial_inputs": {
+        "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+        "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+        "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+        "host_corrections": []
+      },
+      "rounds": 5,
+      "elapsed_seconds": 13.62,
+      "attempt_count": 5,
+      "route": {
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "config_version": 57
+      }
+    },
+    {
+      "file": "after-04.json",
+      "sha256": "8d9a009a8210867f2e68a2f7e8267f8d2a6c0622aa9b3cf3a9a1a91466df696c",
+      "label": "after-04",
+      "passed": true,
+      "runtime_mode": "default",
+      "runtime_choices": [
+        {
+          "round": 2,
+          "runtime_mode": "default"
+        }
+      ],
+      "sequence": [
+        [
+          "set_skill_identity"
+        ],
+        [
+          "set_skill_spec"
+        ],
+        [
+          "set_resource_plan"
+        ],
+        [
+          "validate_skill_candidate"
+        ],
+        [
+          "finalize_skill_candidate"
+        ]
+      ],
+      "trace": [
+        {
+          "tool": "set_skill_identity",
+          "ok": true
+        },
+        {
+          "tool": "set_skill_spec",
+          "ok": true
+        },
+        {
+          "tool": "set_resource_plan",
+          "ok": true
+        },
+        {
+          "tool": "validate_skill_candidate",
+          "ok": true
+        },
+        {
+          "tool": "finalize_skill_candidate",
+          "ok": true
+        }
+      ],
+      "protocol_corrections": 0,
+      "host_corrections": [],
+      "initial_request_hash": "cbf5d1ed9bc188c6f9fcbd962be44d5ed9871c30e73607a8bfd7fe099cfa9f4d",
+      "initial_inputs": {
+        "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+        "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+        "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+        "host_corrections": []
+      },
+      "rounds": 5,
+      "elapsed_seconds": 13.724,
+      "attempt_count": 5,
+      "route": {
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "config_version": 57
+      }
+    },
+    {
+      "file": "after-05.json",
+      "sha256": "df08769653113638b44967a7ac5d887706ec103de392547c1386ba16e42a725a",
+      "label": "after-05",
+      "passed": true,
+      "runtime_mode": "default",
+      "runtime_choices": [
+        {
+          "round": 2,
+          "runtime_mode": "default"
+        }
+      ],
+      "sequence": [
+        [
+          "set_skill_identity"
+        ],
+        [
+          "set_skill_spec"
+        ],
+        [
+          "set_resource_plan"
+        ],
+        [
+          "validate_skill_candidate"
+        ],
+        [
+          "finalize_skill_candidate"
+        ]
+      ],
+      "trace": [
+        {
+          "tool": "set_skill_identity",
+          "ok": true
+        },
+        {
+          "tool": "set_skill_spec",
+          "ok": true
+        },
+        {
+          "tool": "set_resource_plan",
+          "ok": true
+        },
+        {
+          "tool": "validate_skill_candidate",
+          "ok": true
+        },
+        {
+          "tool": "finalize_skill_candidate",
+          "ok": true
+        }
+      ],
+      "protocol_corrections": 0,
+      "host_corrections": [],
+      "initial_request_hash": "cbf5d1ed9bc188c6f9fcbd962be44d5ed9871c30e73607a8bfd7fe099cfa9f4d",
+      "initial_inputs": {
+        "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+        "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+        "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+        "host_corrections": []
+      },
+      "rounds": 5,
+      "elapsed_seconds": 14.497,
+      "attempt_count": 5,
+      "route": {
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "config_version": 57
+      }
+    }
+  ]
+}

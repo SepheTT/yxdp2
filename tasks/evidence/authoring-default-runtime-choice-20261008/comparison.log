@@ -1,0 +1,18 @@
+Running after-01
+after-01: passed=True; choices=[{'round': 2, 'runtime_mode': 'default'}]; rounds=5; 13.176s
+Running before-02
+before-02: passed=True; choices=[{'round': 2, 'runtime_mode': 'default'}]; rounds=5; 13.206s
+Running after-02
+after-02: passed=True; choices=[{'round': 2, 'runtime_mode': 'default'}]; rounds=5; 16.762s
+Running before-03
+before-03: passed=True; choices=[{'round': 2, 'runtime_mode': 'default'}]; rounds=5; 13.217s
+Running after-03
+after-03: passed=True; choices=[{'round': 2, 'runtime_mode': 'default'}]; rounds=5; 13.62s
+Running before-04
+before-04: passed=True; choices=[{'round': 2, 'runtime_mode': 'default'}]; rounds=5; 14.169s
+Running after-04
+after-04: passed=True; choices=[{'round': 2, 'runtime_mode': 'default'}]; rounds=5; 13.724s
+Running before-05
+before-05: passed=True; choices=[{'round': 2, 'runtime_mode': 'default'}]; rounds=5; 13.327s
+Running after-05
+after-05: passed=True; choices=[{'round': 2, 'runtime_mode': 'default'}]; rounds=5; 14.497s
