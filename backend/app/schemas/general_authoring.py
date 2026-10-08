@@ -48,6 +48,21 @@ class AuthoringOutputField(AuthoringField):
     type: Literal["text", "number", "textarea", "select", "date", "switch"]
 
 
+class OrganizedTableCheck(BaseModel):
+    model_config = {'extra':'forbid'}
+    label: str = Field(min_length=1)
+    instruction: str = Field(min_length=1)
+    source_quote: str = Field(min_length=1)
+
+
+class TableChecksOrganizeOutput(BaseModel):
+    """Organizing step output only; ids and basis roles are host-assigned."""
+    model_config = {'extra':'forbid'}
+    turn_type: Literal['checks','ask']
+    assistant_text: str = ''
+    checks: list[OrganizedTableCheck] = Field(default_factory=list)
+
+
 class CheckDeclaration(BaseModel):
     model_config = {'extra':'forbid'}
     check_id: str = Field(pattern=r'^[A-Za-z][A-Za-z0-9_.-]{0,99}$')
