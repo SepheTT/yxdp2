@@ -130,5 +130,12 @@
   ],
   "中间机复测范围冻结、核查政策、自包含合同与合格路由": [
     "tests.unit.test_middle_retest_defects"
+  ],
+  "病历医嘱覆盖冲突与一次具体纠正": [
+    "tests.unit.test_patient_record_facts_coverage"
+  ],
+  "聊天恢复身份边界与旧行停止后台重派发": [
+    "tests.unit.test_runtime_reconciler_identity_pg",
+    "tests.unit.test_agent_runtime_reconciler"
   ]
 }
