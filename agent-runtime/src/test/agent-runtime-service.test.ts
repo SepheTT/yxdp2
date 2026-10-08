@@ -1,3 +1,4 @@
+import { cleanupTestResources, getPostgresTestDsn } from "./postgres-test-utils.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -9,8 +10,7 @@ import type { RuntimeConfig } from "../config.js";
 import { AgentRuntimeService } from "../runtime/agent-runtime.js";
 import type { Phase2RunPrepareBody } from "../runtime/manual-drive-adapter.js";
 
-const PG_DSN = process.env.AGENT_RUNTIME_TEST_PG_DSN ?? process.env.PG_DSN ??
-  "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review";
+const PG_DSN = getPostgresTestDsn();
 
 test("service drives prepare/start through the Python gateway and finalizes without false success", async () => {
   let modelCalls = 0;
@@ -183,9 +183,11 @@ test("service drives prepare/start through the Python gateway and finalizes with
     assert.equal(Number(evidence.rows[0]?.leaked_secrets ?? "-1"), 0);
     assert.equal(Number(evidence.rows[0]?.injected_usage_details ?? "-1"), 0);
   } finally {
-    await service.close();
-    await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    await admin.end();
-    await new Promise<void>((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error)));
+    await cleanupTestResources(
+      () => service.close(),
+      () => admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`),
+      () => admin.end(),
+      () => new Promise<void>((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error))),
+    );
   }
 });

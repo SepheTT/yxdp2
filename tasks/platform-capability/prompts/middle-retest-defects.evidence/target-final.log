@@ -1,0 +1,30 @@
+test_latest_failed_incomplete_disabled_are_skipped_and_route_preserved (tests.unit.test_middle_retest_defects.QualifiedRouteSeedPGTests.test_latest_failed_incomplete_disabled_are_skipped_and_route_preserved) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_stale_configuration_or_no_passed_latest_record_falls_back (tests.unit.test_middle_retest_defects.QualifiedRouteSeedPGTests.test_stale_configuration_or_no_passed_latest_record_falls_back) ... ok
+test_fallback_logs_need_for_qualification_without_fabricating_it (tests.unit.test_middle_retest_defects.QualifiedRouteSeedTests.test_fallback_logs_need_for_qualification_without_fabricating_it) ... ok
+test_missing_route_prefers_qualified_model_over_unqualified_default (tests.unit.test_middle_retest_defects.QualifiedRouteSeedTests.test_missing_route_prefers_qualified_model_over_unqualified_default) ... ok
+test_unqualified_readiness_explains_required_action (tests.unit.test_middle_retest_defects.QualifiedRouteSeedTests.test_unqualified_readiness_explains_required_action) ... ok
+test_node_consumer_contract_for_table_paragraph_and_heading (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_node_consumer_contract_for_table_paragraph_and_heading) ... ok
+test_plain_text_recognition_binds_exact_global_policy (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_plain_text_recognition_binds_exact_global_policy) ... ok
+test_plain_text_requires_exact_once_suffix (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_plain_text_requires_exact_once_suffix) ... ok
+test_without_recognition_has_no_policy_binding (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_without_recognition_has_no_policy_binding) ... ok
+test_actual_async_review_creation_persists_only_effective_snapshot (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_actual_async_review_creation_persists_only_effective_snapshot) ... ok
+test_collection_is_resolved_at_creation_and_acl_intersected (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_collection_is_resolved_at_creation_and_acl_intersected) ... ok
+test_existing_persisted_conflict_still_fails_closed (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_existing_persisted_conflict_still_fails_closed) ... ok
+test_explicit_empty_is_empty_and_resource_consumer_does_not_expand (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_explicit_empty_is_empty_and_resource_consumer_does_not_expand) ... ok
+test_frozen_scope_cannot_bypass_current_acl_or_later_expand (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_frozen_scope_cannot_bypass_current_acl_or_later_expand) ... ok
+test_no_readable_documents_stays_empty (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_no_readable_documents_stays_empty) ... ok
+test_omitted_scope_freezes_readable_ids_once (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_omitted_scope_freezes_readable_ids_once) ... ok
+test_original_175_doc_default_does_not_create_conflicting_empty_scope (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_original_175_doc_default_does_not_create_conflicting_empty_scope) ... ok
+test_requested_docs_are_intersected_not_granted (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_requested_docs_are_intersected_not_granted) ... ok
+test_document_answer_still_requires_completeness_and_citations (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_document_answer_still_requires_completeness_and_citations) ... ok
+test_followup_generation_loop_publishes_without_correction_call (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_followup_generation_loop_publishes_without_correction_call) ... ok
+test_original_followup_without_completeness_is_host_completed (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_original_followup_without_completeness_is_host_completed) ... ok
+test_original_shape_remains_policy_and_transport_gated (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_original_shape_remains_policy_and_transport_gated) ... ok
+test_self_contained_cannot_smuggle_citation_fields_or_invalid_completeness (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_self_contained_cannot_smuggle_citation_fields_or_invalid_completeness) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 0.376s
+
+OK

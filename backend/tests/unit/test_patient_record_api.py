@@ -53,15 +53,18 @@ class PatientRecordApiTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.engine.dispose()
-        # Each fixture now has hundreds of tables/indexes. Drop them in
-        # separate transactions so cleanup does not exhaust the shared lock
-        # table on the running local PostgreSQL instance.
-        with cls.admin_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-            quote = conn.dialect.identifier_preparer.quote
+        # Each fixture contains the full platform schema. Dropping it in one
+        # transaction locks every table/index and can exhaust the shared PG
+        # lock table during full discovery. Keep cleanup transactions bounded;
+        # this schema is private to the test class and has no atomicity need.
+        with cls.admin_engine.connect() as conn:
             tables = conn.execute(text("SELECT tablename FROM pg_tables WHERE schemaname=:schema"),
                                   {"schema": cls.schema}).scalars().all()
-            for table in tables:
+        quote = cls.admin_engine.dialect.identifier_preparer.quote
+        for table in tables:
+            with cls.admin_engine.begin() as conn:
                 conn.execute(text(f"DROP TABLE {quote(cls.schema)}.{quote(table)} CASCADE"))
+        with cls.admin_engine.begin() as conn:
             conn.execute(text(f"DROP SCHEMA {cls.schema} CASCADE"))
         cls.admin_engine.dispose()
 

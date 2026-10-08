@@ -13,7 +13,7 @@ from app.services.patient_record_fact_schema import SCHEMAS, FactCandidate, Extr
 from app.services.patient_record_models import validate_meta, FACT_MAP_TASK, FACT_EXTRACT_TASK, FACT_GROUPS
 from app.services.patient_record_search import _Cells
 
-RULESET = 'patient_record_facts/33'
+RULESET = 'patient_record_facts/34'
 TEXT_CHARS, ROW_WINDOW = 4000, 40
 TERMINAL = {'extracted','no_fact','needs_review','failed'}
 REASONS = {
@@ -37,7 +37,7 @@ REASONS = {
     'MODEL_NOT_AUTHORIZED':'未授权模型处理',
     'FACT_STEP_FAILED':'该工作项未能完成整理',
     'MODEL_DECLARED_UNREADABLE':'原文难以辨认，请查看原页',
-    'WRONG_DIMENSION':'费用文书项目维度不符，请核对原页',
+    'WRONG_DIMENSION':'事实维度与本组或文书类型不符，请核对原页',
     'MODEL_OUTPUT_TRUNCATED':'模型输出达到长度上限或结构化参数不完整',
     'MODEL_OUTPUT_MALFORMED':'模型返回的结构格式错误',
     'FACT_WORKER_INTERRUPTED':'整理进程中断',
@@ -802,7 +802,29 @@ def _model(task,context,schema,version,policy,call,audits):
     try: return schema.model_validate(data).model_dump()
     except ValidationError as exc: raise ValueError('MODEL_OUTPUT_MALFORMED') from exc
 
-def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
+CORRECTION_INSTRUCTIONS = {
+    'COVERAGE_INVALID':'同一 ref 的覆盖结论矛盾或来源未完整覆盖。facts.ref 和 additional_sources.ref 均表示 extracted；实际供给字段的 ref 不得同时列入 no_fact、needs_review、failed。只作标题上下文且不供给字段的 ref 不要引用。',
+    'COVERAGE_MISSING':'该 ref 未返回覆盖结论或其候选因相关来源冲突被丢弃。逐项返回本组事实及实际供给字段的全部 refs；确无本组事实才写 no_fact，无法判断写 needs_review，不得漏答。',
+    'WRONG_DIMENSION':'候选维度不属于本组或不符合文书类型。只返回 allowed_dimensions 内的事实，费用项目只能是 billing；仅有其他组事实才写 no_fact。',
+    'FACT_SCHEMA_INVALID':'字段不符合该维度合同，请按原约定字段返回，不得补造字段值。',
+    'FIELD_NOT_IN_EXCERPT':'候选字段原值未在所引用原文中找到。逐字抄录，删除无依据字段；来自另一单元的原值必须声明 additional_sources。',
+    'EXCERPT_NOT_SUBSTRING':'候选摘录不是来源原文片段。逐字抄录原值，不能改写或自由拼接。',
+    'SOURCE_MEMBERSHIP_INVALID':'来源单元、页号、行号或连续性不符。只使用本次真实来源，不跨页、跨文书、跨报告借值。',
+}
+
+
+def correction_feedback(refs,corrections,dimensions):
+    """Translate host rejection identities into this call's short refs."""
+    by_id={a['atom_id']:ref for ref,a in refs.items()}
+    return {'allowed_dimensions':list(dimensions or SCHEMAS),
+            'instruction':'这是一次宿主校验后的纠正。重新返回本次全部 units 的完整 Extraction JSON；不放宽原文、来源、维度或覆盖约定。',
+            'rejected_units':[{'ref':ref,'reason_code':corrections[a['atom_id']]['reason_code'],
+                'instruction':CORRECTION_INSTRUCTIONS[corrections[a['atom_id']]['reason_code']],
+                'related_refs':[by_id[aid] for aid in corrections[a['atom_id']].get('recovery_atom_ids',[]) if aid in by_id]}
+                for ref,a in refs.items() if a['atom_id'] in corrections]}
+
+
+def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK,*,corrections=None):
     refs={'u'+str(i):a for i,a in enumerate(atoms,1)}
     from app.services.patient_record_fact_items import enumerate_items
     dimensions=dict(FACT_GROUPS).get(task)
@@ -812,15 +834,18 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
         'report_fields':a.get('report_fields',{}),
         'source_items':[{'dimension':i['dimension'],'fields':i['fields'],
                          'excerpt':i['excerpt']} for i in enumerate_items(a,dimensions)]}
-        for ref,a in refs.items()]},
+        for ref,a in refs.items()],
+        **({'correction_feedback':correction_feedback(refs,corrections,dimensions)} if corrections else {})},
         Extraction,version,policy,call,audits)
     from app.services.patient_record_fact_text_rules import repair_items
     # Out-of-group candidates cannot enter this group's fact gate.
+    wrong_dimension=set()
     if dimensions:
         rejected={x['ref'] for x in data['facts'] if x['dimension'] not in dimensions}
         data['facts']=[x for x in data['facts'] if x['dimension'] in dimensions]
         accounted={x['ref'] for x in data['facts']} | set(data['no_fact']+data['needs_review']+data['failed'])
-        data['failed'] += sorted(rejected-accounted)
+        wrong_dimension=rejected-accounted
+        data['failed'] += sorted(wrong_dimension)
     from app.services.patient_record_fact_assembly import repair_references, repair_splits
     repair_references(data,refs)
     from app.services.patient_record_fact_prose_labs import confirm_delivered
@@ -925,35 +950,38 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
         'outcomes':[{'atom_id':a['atom_id'],'status':'needs_review' if a['atom_id'] in host_refs else 'failed','reason_code':'COVERAGE_INVALID'}
         | {'recovery_atom_ids':sorted(recovery_sources.get(ref,()))}
         if ref in conflicts else {'atom_id':a['atom_id'],'status':used[ref],
-            **({'reason_code':'MODEL_DECLARED_UNREADABLE'} if used[ref]=='failed' else {}),
+            **({'reason_code':'WRONG_DIMENSION' if ref in wrong_dimension else 'MODEL_DECLARED_UNREADABLE'} if used[ref]=='failed' else {}),
+            **({'out_of_group':True} if ref in wrong_dimension else {}),
             **({'recovery_atom_ids':sorted(recovery_sources[ref])} if ref in recovery_sources else {})}
         for ref,a in refs.items() if ref in used]}
     from app.services.patient_record_fact_admin_rules import repair
     return repair(result, refs, dimensions)
 
-def _extract_bounded(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
+def _extract_bounded(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK,*,corrections=None):
     try:
-        return _extract(atoms,version,policy,call,audits,task)
+        return _extract(atoms,version,policy,call,audits,task,corrections=corrections)
     except ValueError as exc:
         # Long or malformed output: smaller calls are shorter and less error-prone.
         if str(exc) not in SPLIT_ERRORS | {'REPLAY_MISSING'}: raise
         if str(exc) in SPLIT_ERRORS and len(atoms)>1:
             middle=len(atoms)//2
-            left=_extract_bounded(atoms[:middle],version,policy,call,audits,task)
-            right=_extract_bounded(atoms[middle:],version,policy,call,audits,task)
+            left=_extract_bounded(atoms[:middle],version,policy,call,audits,task,corrections=corrections)
+            right=_extract_bounded(atoms[middle:],version,policy,call,audits,task,corrections=corrections)
             return {'facts':left['facts']+right['facts'],'outcomes':left['outcomes']+right['outcomes'],
                     'host_prose_labs':{**left.get('host_prose_labs',{}),**right.get('host_prose_labs',{})}}
         # A failed subcall must not erase the already answered sibling units.
         return {'facts':[],'outcomes':[{'atom_id':a['atom_id'],'status':'failed',
             'reason_code':safe_error(exc)} for a in atoms]}
 
-def _extract_adaptive(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
-    result=_extract_bounded(atoms,version,policy,call,audits,task)
+def _extract_adaptive(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK,*,corrections=None):
+    result=_extract_bounded(atoms,version,policy,call,audits,task,corrections=corrections)
     answered={o['atom_id'] for o in result['outcomes']}
     missing=[a for a in atoms if a['atom_id'] not in answered]
-    if missing:
-        extra=_extract_bounded(missing,version,policy,call,audits,task)
+    if missing and not corrections:
+        extra=_extract_bounded(missing,version,policy,call,audits,task,
+            corrections={a['atom_id']:{'reason_code':'COVERAGE_MISSING'} for a in missing})
         result={'facts':result['facts']+extra['facts'],'outcomes':result['outcomes']+extra['outcomes'],
+                'corrected_atom_ids':[a['atom_id'] for a in missing],
                 'host_prose_labs':{**result.get('host_prose_labs',{}),**extra.get('host_prose_labs',{})}}
     return result
 
@@ -1300,7 +1328,7 @@ def _grouped(work,cache,version,policy,call):
 
 
 # Missing coverage already gets one targeted follow-up in _extract_adaptive.
-RECOVERY_ERRORS = {'COVERAGE_INVALID','FACT_SCHEMA_INVALID',
+RECOVERY_ERRORS = {'COVERAGE_INVALID','FACT_SCHEMA_INVALID','WRONG_DIMENSION',
                    'FIELD_NOT_IN_EXCERPT','EXCERPT_NOT_SUBSTRING','SOURCE_MEMBERSHIP_INVALID'}
 RECOVERY_WINDOW = 10
 
@@ -1322,8 +1350,9 @@ def _advance_with_recovery(work,cache,version,policy,call,*,_task=None):
     result=_advance_once(work,cache,version,policy,call,_task=_task)
     if work['kind'] not in {'text','table'}:
         return result
-    failed={o['atom_id'] for o in result['outcomes'] if o['reason_code'] in RECOVERY_ERRORS or
-            (o['reason_code']=='COVERAGE_MISSING' and o.get('recovery_atom_ids'))}
+    failed={o['atom_id'] for o in result['outcomes'] if not o.get('correction_attempted') and
+            (o['reason_code'] in RECOVERY_ERRORS or
+             (o['reason_code']=='COVERAGE_MISSING' and o.get('recovery_atom_ids')))}
     if not failed:
         return result
     # Retry only windows touching a rejected unit, once (at most four windows for
@@ -1353,6 +1382,7 @@ def _advance_with_recovery(work,cache,version,policy,call,*,_task=None):
             selected={a['atom_id'] for a in atoms+extra}
             atoms=[a for a in work['atoms'] if a['atom_id'] in selected]
         smaller={**work,'kind':'text','atoms':atoms,
+                 '_corrections':{aid:receipts[aid] for aid in target},
                  '_source_atoms':work.get('_source_atoms',work['atoms'])}
         retry=_advance_once(smaller,cache,version,policy,call,_task=_task or FACT_EXTRACT_TASK)
         result['audits']+=retry['audits']
@@ -1386,6 +1416,10 @@ def _advance_with_recovery(work,cache,version,policy,call,*,_task=None):
             # pretend the gap was resolved. Unreadable stays explicitly failed.
             if o['status'] in {'extracted','needs_review'}:
                 receipts[aid]=o
+            elif o['status']=='no_fact' and old.get('out_of_group'):
+                # Only a proven out-of-group candidate can be retracted as
+                # no_fact for this group. Evidence/coverage failures cannot.
+                receipts[aid]=o
             elif o['reason_code']=='REPLAY_MISSING':
                 receipts[aid]={**old,'reason_code':'REPLAY_MISSING'}
         supported={s['atom_id'] for c in result['facts'] for s in c['sources']}
@@ -1415,7 +1449,7 @@ def _advance_once(work,cache,version,policy,call,*,_task=None):
             from app.services.patient_record_fact_horizontal import candidates
             data = candidates(work)
         else:
-            data=_table(work,cache,version,policy,call,audits) if work['kind']=='table' else _extract_adaptive(work['atoms'],version,policy,call,audits,_task or FACT_EXTRACT_TASK)
+            data=_table(work,cache,version,policy,call,audits) if work['kind']=='table' else _extract_adaptive(work['atoms'],version,policy,call,audits,_task or FACT_EXTRACT_TASK,corrections=work.get('_corrections'))
         lookup={a['atom_id']:a for a in work['atoms']}
         source_lookup={a['atom_id']:a for a in work.get('_source_atoms',work['atoms'])}
         # Deterministic assertion evidence can live on a line the model called
@@ -1432,7 +1466,7 @@ def _advance_once(work,cache,version,policy,call,*,_task=None):
         if any(k not in lookup or v!=1 for k,v in counts.items()) or any(c['atom_id'] not in lookup for c in data['facts']): raise ValueError('COVERAGE_INVALID')
         receipts={o['atom_id']:o for o in data['outcomes']}
         statuses={aid:o['status'] for aid,o in receipts.items()}; facts=[]; outcomes=[]
-        validated={}; errors={}
+        validated={}; errors={}; out_of_group=set()
         for index,c in enumerate(data['facts']):
             try:
                 host_binding=data.get('host_prose_labs',{}).get(digest([c['atom_id'],c['fields']]))
@@ -1440,6 +1474,7 @@ def _advance_once(work,cache,version,policy,call,*,_task=None):
                 if host_binding:
                     validated[index]['prose_lab_binding']=host_binding
                 if _task in dict(FACT_GROUPS) and validated[index]['dimension'] not in dict(FACT_GROUPS)[_task]:
+                    out_of_group.add(index)
                     raise ValueError('WRONG_DIMENSION')
             except ValueError as exc: errors[index]=safe_error(exc)
         excluded={i for i,c in validated.items() if not_counted(c,lookup[c['atom_id']])}
@@ -1481,6 +1516,9 @@ def _advance_once(work,cache,version,policy,call,*,_task=None):
             if not a['text'].strip() and not ('cells' in a and not any(a['cells'])):
                 status='needs_review'; code='SOURCE_UNREADABLE'
             outcomes.append({'atom_id':aid,'status':status,'reason_code':code,'unit_id':a['unit_id'],'page_no':a['page_no'],'row_no':a['row_no'],
+                **({'correction_attempted':True} if aid in data.get('corrected_atom_ids',[]) else {}),
+                **({'out_of_group':True} if code=='WRONG_DIMENSION' and
+                   (receipts.get(aid,{}).get('out_of_group') or (indices and all(i in out_of_group for i in indices))) else {}),
                 **({'recovery_atom_ids':receipts[aid]['recovery_atom_ids']} if receipts.get(aid,{}).get('recovery_atom_ids') else {})})
             facts += [f for f in accepted if f['atom_id']==aid]
         final_status={o['atom_id']:o['status'] for o in outcomes}

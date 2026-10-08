@@ -159,6 +159,10 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
             raise ValueError("source_qa_lookup_not_text")
         return value
     self_contained = value.get("basis") == "self_contained"
+    if self_contained and allow_self_contained and "completeness" not in value:
+        # No document dependency exists in this policy-gated category. Host
+        # supplies its deterministic source-completeness, not clinical support.
+        value = {**value, "completeness": "answered"}
     expected_keys = {"kind", "body", "completeness"} | ({"basis"} if self_contained and allow_self_contained else set())
     if set(value) != expected_keys or value.get("kind") != "answer":
         raise ValueError("source_qa_answer_shape")

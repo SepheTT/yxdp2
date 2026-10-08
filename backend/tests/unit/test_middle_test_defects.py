@@ -77,7 +77,7 @@ class GraphConfigTests(unittest.TestCase):
 
 class RouteSeedTests(unittest.TestCase):
     def test_missing_route_uses_enabled_default_and_versions_only_insert(self):
-        with patch.object(registry, 'fetch_one', side_effect=[None,
+        with patch.object(registry, 'fetch_all', return_value=[]), patch.object(registry, 'fetch_one', side_effect=[None,
                 {'model_id': 'default', 'capabilities': ['chat']}, {'model_id': 'default'}]) as fetch, \
              patch.object(registry, '_require_active_model') as validate, \
              patch.object(registry, '_bump_config_version', return_value=12) as bump, \
@@ -94,10 +94,10 @@ class RouteSeedTests(unittest.TestCase):
             fetch.assert_called_once(); validate.assert_called_once(); bump.assert_not_called()
 
     def test_missing_default_and_forbidden_target_fail_closed(self):
-        with patch.object(registry, 'fetch_one', side_effect=[None, None]):
+        with patch.object(registry, 'fetch_all', return_value=[]), patch.object(registry, 'fetch_one', side_effect=[None, None]):
             with self.assertRaises(registry.ProviderNotConfigured): registry.ensure_general_authoring_task_route(MagicMock())
         from app.core.forbidden_models import ForbiddenModelError
-        with patch.object(registry, 'fetch_one', side_effect=[None, {'model_id': 'bad', 'capabilities': ['chat']}]), \
+        with patch.object(registry, 'fetch_all', return_value=[]), patch.object(registry, 'fetch_one', side_effect=[None, {'model_id': 'bad', 'capabilities': ['chat']}]), \
              patch.object(registry, '_require_active_model', side_effect=ForbiddenModelError('model_forbidden')):
             with self.assertRaises(ForbiddenModelError): registry.ensure_general_authoring_task_route(MagicMock())
 

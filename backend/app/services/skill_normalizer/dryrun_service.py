@@ -718,11 +718,12 @@ def run_dryrun(
     runtime_options = RuntimeOptions().model_dump()
     runtime_options["selected_skill_ids"] = [str(draft["skill_id"])]
     runtime_options["_user_id"] = current_user_id
-    runtime_options["_accessible_kb_doc_ids"] = resolve_readable_doc_ids(
+    from app.services.review_service import _freeze_review_kb_scope
+    _freeze_review_kb_scope(conn, runtime_options, resolve_readable_doc_ids(
         conn,
         user_id=current_user_id,
         is_admin=is_admin,
-    )
+    ))
     runtime_options["_parse_strategy"] = get_kb_default_pdf_parse_strategy(conn)
     runtime_options["draft_version_id"] = draft_version_id
     runtime_options["fixture_id"] = fixture.fixture_id

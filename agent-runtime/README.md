@@ -36,10 +36,24 @@ Commands:
 npm ci --ignore-scripts
 # Hospital delivery uses the validated bundle cache:
 # npm ci --ignore-scripts --offline --cache <delivery-bundle>/npm-cache
+# Provision a dedicated disposable database before running tests:
+createdb -h 127.0.0.1 -U postgres agent_runtime_test
+export AGENT_RUNTIME_TEST_PG_DSN='postgresql://postgres:<password>@127.0.0.1:5432/agent_runtime_test'
+npm test
 npm run check
 npm run build
+dropdb -h 127.0.0.1 -U postgres agent_runtime_test
 node dist/server.js
 ```
+
+`npm test`, `npm run check`, and direct PostgreSQL test invocations require
+`AGENT_RUNTIME_TEST_PG_DSN`. Only a PostgreSQL URL whose database name ends in
+`_test` is accepted; missing/invalid values fail with setup instructions before
+connecting. `PG_DSN` is never a fallback. The Python capacity fixture and Phase 6
+validation script follow the same rule. Build alone needs no database.
+Tests clean up their own schemas on success and ordinary failures, including
+setup failures. Forced process termination (for example SIGKILL) cannot execute
+cleanup hooks; use a disposable database and delete it after the suite.
 
 The PostgreSQL adapter is exported from `src/postgres/index.ts`. Call
 `PostgresSessionRepository.migrate()` before use. Production defaults to the

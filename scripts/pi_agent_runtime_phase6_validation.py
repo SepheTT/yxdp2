@@ -46,6 +46,16 @@ PROFILE_TESTS = {
 }
 
 
+
+def _test_pg_dsn(environment) -> str:
+    """Only a dedicated *_test database; never PG_DSN (it is the business DB)."""
+    from urllib.parse import urlparse, unquote
+    dsn = (environment.get("AGENT_RUNTIME_TEST_PG_DSN") or "").strip()
+    database = unquote(urlparse(dsn).path.lstrip("/")) if dsn else ""
+    if not database.endswith("_test") or "/" in database:
+        raise SystemExit("AGENT_RUNTIME_TEST_PG_DSN must point to a dedicated *_test database; PG_DSN is never used")
+    return dsn
+
 def _remaining_seconds(deadline: float) -> float:
     return max(0.001, deadline - time.monotonic())
 
@@ -108,10 +118,7 @@ def _capacity_command(
         return None, None
     if inspected.returncode != 0:
         return None, None
-    container_dsn = environment.get(
-        "AGENT_RUNTIME_TEST_PG_DSN",
-        environment.get("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review"),
-    ).replace("@127.0.0.1:", "@host.docker.internal:").replace("@localhost:", "@host.docker.internal:")
+    container_dsn = _test_pg_dsn(environment).replace("@127.0.0.1:", "@host.docker.internal:").replace("@localhost:", "@host.docker.internal:")
     command = [
         docker, "run", "--rm",
         "--name", container_name,
@@ -180,10 +187,7 @@ def _start_capacity_gateway(
         cwd=ROOT,
         env={
             **environment,
-            "PHASE6_CAPACITY_PG_DSN": environment.get(
-                "AGENT_RUNTIME_TEST_PG_DSN",
-                environment.get("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review"),
-            ),
+            "PHASE6_CAPACITY_PG_DSN": _test_pg_dsn(environment),
         },
         text=True,
         stdout=subprocess.PIPE,
@@ -288,10 +292,7 @@ def _cleanup_capacity_schemas(
         import psycopg
         from psycopg import sql
 
-        dsn = environment.get(
-            "AGENT_RUNTIME_TEST_PG_DSN",
-            environment.get("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review"),
-        )
+        dsn = _test_pg_dsn(environment)
         with psycopg.connect(dsn, connect_timeout=3, autocommit=True) as conn:
             conn.execute("SET lock_timeout='5s'")
             conn.execute("SET statement_timeout='15s'")

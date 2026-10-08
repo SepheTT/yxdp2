@@ -174,7 +174,7 @@ def _resolve_reference_scope(
     readable_doc_ids = runtime_context.get("_accessible_kb_doc_ids")
     readable_set = (
         set(_dedupe_strings(readable_doc_ids))
-        if isinstance(readable_doc_ids, list) and readable_doc_ids
+        if isinstance(readable_doc_ids, list)
         else None
     )
     bound_docs = [

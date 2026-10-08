@@ -1,3 +1,4 @@
+import { cleanupTestResources, getPostgresTestDsn } from "./postgres-test-utils.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -5,8 +6,7 @@ import test from "node:test";
 import { Pool } from "pg";
 import { runtimeHttpErrorStatus } from "../http-error.js";
 import { AgentRuntimeService } from "../runtime/agent-runtime.js";
-const PG_DSN = process.env.AGENT_RUNTIME_TEST_PG_DSN ?? process.env.PG_DSN ??
-    "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review";
+const PG_DSN = getPostgresTestDsn();
 test("Phase 6 delete cursor fence maps to the frozen HTTP 412 contract", () => {
     assert.equal(runtimeHttpErrorStatus(new Error("agent_runtime_session_delete_precondition_failed")), 412);
     assert.equal(runtimeHttpErrorStatus(new Error("agent_runtime_session_delete_busy")), 409);
@@ -106,10 +106,7 @@ test("Phase 6 foundation projects committed messages and deletes a session idemp
         assert.match(service.metrics(), /yxdp_agent_runtime_pg_pool_waiting/);
     }
     finally {
-        await service.close();
-        await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-        await admin.end();
-        await new Promise((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error)));
+        await cleanupTestResources(() => service.close(), () => admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`), () => admin.end(), () => new Promise((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error))));
     }
 });
 //# sourceMappingURL=agent-runtime-phase6-foundation.test.js.map

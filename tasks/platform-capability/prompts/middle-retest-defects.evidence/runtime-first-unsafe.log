@@ -1,0 +1,493 @@
+
+> @yxdp2/agent-runtime@0.0.0-phase6 test
+> node -e "require('node:fs').rmSync('dist',{recursive:true,force:true})" && tsc -p tsconfig.json && node --test dist/test/*.test.js
+
+▶ Phase 4 hard-crash prefixes preserve one effect and receipt-qualified terminal semantics
+  ✔ position 2 (3392.179667ms)
+  ✔ position 3 (1359.839625ms)
+  ✔ position 4 (1228.850209ms)
+  ✔ position 5 (1263.924542ms)
+  ✔ position 6 (1295.640167ms)
+  ✔ position 7 (1201.209166ms)
+  ✔ position 8 (1171.734917ms)
+  ✔ position 9A (1096.713042ms)
+  ✔ position 9B (1126.393209ms)
+  ✔ position 10A (2008.209041ms)
+  ✔ position 10B (1955.46425ms)
+  ✔ position 11 (1147.299584ms)
+  ✔ position 12 (1195.730458ms)
+✔ Phase 4 hard-crash prefixes preserve one effect and receipt-qualified terminal semantics (19446.552542ms)
+✔ Phase 4 service reaches product success only through tool and qualified completion receipts (636.788666ms)
+✔ Phase 5 authoring profile reads then commits one host-qualified immutable revision (713.026042ms)
+✔ Phase 5 position 12 reconciles one committed revision after grant expiry without a new effect (3537.461083ms)
+✔ twenty concurrent default-agent turns commit only host-finalized text (3202.40775ms)
+✖ dist/test/agent-runtime-phase6-capacity.test.js (28361.984292ms)
+✔ default agent finalizes model text before commit and qualifies only the committed host text (529.661083ms)
+✔ Phase 6 delete cursor fence maps to the frozen HTTP 412 contract (0.616209ms)
+✔ Phase 6 foundation projects committed messages and deletes a session idempotently (280.664417ms)
+✔ service drives prepare/start through the Python gateway and finalizes without false success (557.7185ms)
+node:internal/child_process:1103
+    result.error = new ErrnoException(result.error, 'spawnSync ' + options.file);
+                   ^
+
+<ref *1> Error: spawnSync /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/.venv/bin/python ENOENT
+    at Object.spawnSync (node:internal/child_process:1103:20)
+    at spawnSync (node:child_process:911:24)
+    at execFileSync (node:child_process:954:15)
+    at file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/agent-runtime/dist/test/composable-boundary-contract.test.js:11:28
+    at ModuleJob.run (node:internal/modules/esm/module_job:430:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:655:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'spawnSync /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/.venv/bin/python',
+  path: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/backend/.venv/bin/python',
+  spawnargs: [
+    '-c',
+    '\n' +
+      'import hashlib, json\n' +
+      'from types import SimpleNamespace\n' +
+      'from unittest.mock import patch\n' +
+      'from app.services.agent_default_tool_spec_service import COMPOSABLE_QFO_EXECUTOR_SCHEMA\n' +
+      'from app.services.agent_controlled_excerpt_tool_service import composable_completion_preflight_context\n' +
+      'candidate = "Already prepared source result"\n' +
+      'with patch("app.services.agent_controlled_excerpt_tool_service.get_settings", return_value=SimpleNamespace(jwt_secret="fixed-evidence-only-not-a-runtime-secret")):\n' +
+      '    preflight = composable_completion_preflight_context(\n' +
+      '        run_id="f-run", attempt_id="f-attempt", frozen_target={"composable_qfo_contract": {"chat_session_id": "f-session", "actor_user_id": "f-user"}, "current_user_message": "Read the source"},\n' +
+      '        candidate_text=candidate, candidate_text_hash=hashlib.sha256(candidate.encode()).hexdigest(), current_round=4, tool_rows=[])\n' +
+      'print(json.dumps({"tool": COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"], "preflight": preflight["review_context"]}))\n'
+  ],
+  error: [Circular *1],
+  status: null,
+  signal: null,
+  output: null,
+  pid: 0,
+  stdout: undefined,
+  stderr: undefined
+}
+
+Node.js v25.5.0
+✖ dist/test/composable-boundary-contract.test.js (713.989292ms)
+✔ runtime is disabled and loopback-only by default (1.902375ms)
+✔ enabled runtime requires a strong internal service token (0.200167ms)
+✔ enabled runtime pins loopback Python gateway and bounded PostgreSQL pool (0.162792ms)
+✔ production accepts only the exact secret file and exact container environment (0.196875ms)
+✔ production DSN secret rejects symlinks, ownership, mode, and identity drift (1.737916ms)
+✔ non-loopback binding is rejected (0.204708ms)
+✔ forbidden provider environment is rejected when present, including empty values (0.5245ms)
+✔ Python-owned keys and provider credentials are rejected even when empty (2.520792ms)
+✔ direct provider and model identity environment is never accepted (2.533375ms)
+✔ test-only probe gate cannot open outside NODE_ENV=test (0.15825ms)
+✔ all golden schema cases match their expected verdict (8.824041ms)
+✔ JCS bytes and SHA-256 match the language-neutral corpus (0.522042ms)
+✔ business hash preimages, canonical bytes, and SHA-256 match the shared manifest (1.238791ms)
+✔ exact request hash surfaces reject transport or unknown fields (0.272375ms)
+✔ resume request UUIDv5 matches the language-neutral corpus (0.283833ms)
+✔ default agent system prompt is packaged and hash-locked (0.222958ms)
+node:internal/child_process:1103
+    result.error = new ErrnoException(result.error, 'spawnSync ' + options.file);
+                   ^
+
+<ref *1> Error: spawnSync ../backend/.venv/bin/python ENOENT
+    at Object.spawnSync (node:internal/child_process:1103:20)
+    at spawnSync (node:child_process:911:24)
+    at execFileSync (node:child_process:954:15)
+    at file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/agent-runtime/dist/test/controlled-action-schema.test.js:54:28
+    at ModuleJob.run (node:internal/modules/esm/module_job:430:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:655:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'spawnSync ../backend/.venv/bin/python',
+  path: '../backend/.venv/bin/python',
+  spawnargs: [
+    '-c',
+    '\n' +
+      'import json, sys\n' +
+      'from contextlib import ExitStack\n' +
+      'from unittest.mock import patch\n' +
+      'from app.services import agent_controlled_excerpt_tool_service as service\n' +
+      'from app.services.agent_controlled_excerpt_contract_service import controlled_contract_policy\n' +
+      'from app.services.agent_default_tool_spec_service import CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA, COMPOSABLE_QFO_EXECUTOR_SCHEMA\n' +
+      '\n' +
+      'versions = {\n' +
+      '    "v14": "default-agent-medical-document-doctor-test/v14",\n' +
+      '    "v15": "default-agent-composable-evidence-completion/v15",\n' +
+      '    "v22": "default-agent-composable-review-decisions/v22",\n' +
+      '    "v23": "default-agent-composable-review-recovery/v23",\n' +
+      '    "v24": "default-agent-composable-delivery/v24",\n' +
+      '}\n' +
+      'data = json.load(sys.stdin)\n' +
+      'rejected = {"candidate_hash": data["baseHash"], "segments": [{"segment_id": "segment-1"}]}\n' +
+      'original_validate = service._validate_args\n' +
+      '\n' +
+      'class BoundaryChecked(RuntimeError):\n' +
+      '    pass\n' +
+      '\n' +
+      'def host_accepts(case):\n' +
+      '    passed = False\n' +
+      '    def validate(*args, **kwargs):\n' +
+      '        nonlocal passed\n' +
+      '        result = original_validate(*args, **kwargs)\n' +
+      '        passed = True\n' +
+      '        return result\n' +
+      '    def end_at_boundary(*args, **kwargs):\n' +
+      '        raise BoundaryChecked()\n' +
+      '    with ExitStack() as stack:\n' +
+      '        values = {\n' +
+      '            "_contract": ({}, {}, controlled_contract_policy(versions[case["version"]])),\n' +
+      '            "_delivery_mode": "source_limited_explanation",\n' +
+      '            "_prior_results": [{"_host_state": {"rejected_explanation": rejected}}],\n' +
+      '            "_reading_budget": {}, "_expected_actions": set(data["actions"]),\n' +
+      '            "_is_composable_qfo": case["version"] != "v14",\n' +
+      '            "_terminal_input_projection": {"dispatched_revision_candidate_hash": data["baseHash"]},\n' +
+      '            "_fixed_terminal": {},\n' +
+      '        }\n' +
+      '        for name, value in values.items():\n' +
+      '            stack.enter_context(patch.object(service, name, return_value=value))\n' +
+      '        stack.enter_context(patch.object(service, "_validate_args", side_effect=validate))\n' +
+      '        stack.enter_context(patch.object(service, "_measured_model_input_bytes", side_effect=end_at_boundary))\n' +
+      '        try:\n' +
+      '            service._execute_controlled_excerpt_tool(None, {"args_json": case["args"], "host_current_round": 1})\n' +
+      '        except BoundaryChecked:\n' +
+      '            pass\n' +
+      '    return passed\n' +
+      '\n' +
+      'print(json.dumps({\n' +
+      '    "tools": {"v14": CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA["function"],\n' +
+      '              **{v: COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"] for v in ("v15", "v22", "v23", "v24")}},\n' +
+      '    "guidance": service.candidate_revision_guidance({"rejected_explanation": rejected},\n' +
+      '        controlled_contract_policy(versions["v23"])),\n' +
+      '    "accepted": [host_accepts(case) for case in data["cases"]],\n' +
+      '}))\n'
+  ],
+  error: [Circular *1],
+  status: null,
+  signal: null,
+  output: null,
+  pid: 0,
+  stdout: undefined,
+  stderr: undefined
+}
+
+Node.js v25.5.0
+✖ dist/test/controlled-action-schema.test.js (709.965833ms)
+✔ new full result uses shared compaction and dynamic schema for every action candidate (121.076625ms)
+✔ large latest evidence remains over the existing limit even when old evidence compacts (27.014292ms)
+✔ wrong identity, stale model, result tampering, completed call and corrupt basis fail closed (179.944791ms)
+﹣ Postgres measurement reads a pending call without leases, writes or model dispatch (0.125ms) # SKIP
+✔ versioned section paths and exact repeated coverage survive cross-language replay (13.192583ms)
+✔ v2 omits unbound organizational text but preserves formally read text and rejects reinjection (1.819ms)
+✔ bounded parent request rejects ordinary tools before any executor sees a call (90.713875ms)
+✔ controlled dispatch rejects unoffered query from closed task (2.8575ms)
+✔ controlled dispatch rejects unoffered query from read/explain/stop (1.647375ms)
+✔ controlled dispatch rejects unoffered query from query (2.361416ms)
+✔ controlled dispatch rejects unoffered review from review/stop (2.151ms)
+✔ v23 reasoning-only-length is an incomplete review; no partial tools or transport retries (1.378792ms)
+✔ v23 tool-length is an incomplete review; no partial tools or transport retries (0.58975ms)
+✔ v23 drop is an incomplete review; no partial tools or transport retries (0.736041ms)
+✔ v23 error is an incomplete review; no partial tools or transport retries (1.500292ms)
+✔ v23 http is an incomplete review; no partial tools or transport retries (1.252666ms)
+✔ v23 network is an incomplete review; no partial tools or transport retries (0.9715ms)
+✔ v23 malformed-tool is an incomplete review; no partial tools or transport retries (1.017375ms)
+✔ v23 missing-verdict is an incomplete review; no partial tools or transport retries (49.474833ms)
+✔ v23 complete main decision survives omitted optional feedback (28.338583ms)
+✔ v23 complete main decision survives valid optional feedback (25.549375ms)
+✔ v23 complete main decision survives malformed optional feedback (33.406958ms)
+✔ custom provider exposes one synthetic identity and maps audit receipt to responseId (1.125334ms)
+✔ default-agent requests carry the synthetic model output budget (0.632375ms)
+✔ controlled default-agent request can disable parallel tool calls (0.69525ms)
+✔ isolated completion review can require a tool call (0.637708ms)
+✔ beforeRequest receives the exact validated payload and can stop network dispatch (2.131583ms)
+✔ beforeRequest returned payload is the exact validated network dispatch (1.199042ms)
+✔ deferred handle remains stable until one fetch and cancel use the same request identity (3.045834ms)
+✔ malformed or unknown Python SSE fails closed without a fabricated audit receipt (0.532333ms)
+✔ v2 parent decision accepts native semantic choice (16.121125ms)
+✔ v2 parent decision fails malformed choice without a recovery call (52.131083ms)
+✔ parent decision preserves upstream error and audit identity (0.911125ms)
+✔ parent decision preserves upstream aborted and audit identity (0.415167ms)
+✔ v22 native request equals Python including complete reading and source contract (12.189291ms)
+✔ v23 native projection matches Python and binds feedback to the dispatched workset (2.352875ms)
+✔ dispatch binding comes only from the exact request, not model arguments or parent (2.024958ms)
+✔ both runtimes' shared invocation schema requires v2 dispatch and rejects v1 smuggling (2.923375ms)
+✔ local result immediately projects a bounded parent decision and later zero-tool writing (20.312167ms)
+✔ a parent boundary tool failure cannot trigger a review loop (0.251709ms)
+✔ composable completion preflight sees exact candidate and only the verdict tool (0.612875ms)
+✔ legacy completion preflight does not expose the v4-only publication verdict (0.401625ms)
+✔ v24 completion review requires whole-request coverage without changing call options (0.272083ms)
+✔ v24 keeps a bound new-task entry after local exhaustion; older contracts cannot use it (0.4385ms)
+✔ Host/schema completion-review failure is fatal before another provider request (0.221833ms)
+✔ completion-review model format error gets one correction and then fails closed (0.212166ms)
+✔ late completion-review failure cannot reactivate a completed check (0.089125ms)
+✔ isolated review request excludes generator history and preserves outer identity (0.938958ms)
+✔ tampered reviewer context fails closed (0.183708ms)
+✔ v2 reviewer receives attributed cited and uncited full units (0.4915ms)
+✔ review truncation recovery preserves the full frozen object and ignores stale recovery hashes (1.202334ms)
+✔ current reviewer uses Host-signed output budget and request projection (1.620959ms)
+✔ medical reviewer receives the same canonical answer contract as the Host projection (1.40025ms)
+✔ v12 medical reviewer accepts the Host-bound structured evidence contract (1.976791ms)
+✔ current reviewer rejects execution budget drift even when outer hash is recomputed (3.177125ms)
+✔ v21 Python fixture reaches native review with exact joined spans and rejects rehashed corruption (15.17ms)
+✔ v19 isolates the complete Host model view without changing authority (1.877875ms)
+✔ v20 isolates the complete Host model view without changing authority (3.290041ms)
+✔ deduplicated table_row review binds the single global policy without losing recognition status (67.375709ms)
+✔ deduplicated paragraph review binds the single global policy without losing recognition status (29.570125ms)
+✔ deduplicated heading review binds the single global policy without losing recognition status (28.6245ms)
+✔ v2 reviewer rejects a unit/document or cited-usage mismatch (3.148917ms)
+✔ executor-only review fields are removed from generator requests (0.446917ms)
+✔ v14 generator sees only Host-current actions and action fields (0.930125ms)
+✔ completed controlled tool history is removed while public conversation remains (0.348042ms)
+✔ v15 actual receipt upgrades shared Query startup to whole-candidate revision only (0.353625ms)
+✔ closed v15 QFO removes only its tool for this turn and cannot reactivate Query (0.767083ms)
+✔ v15 full review uses the same isolated workset and bounded recovery as v14 (1.517625ms)
+✔ v16 preserves typed anchor and previous refs, full delivered workset and native tools (0.70575ms)
+✔ v16 keeps the v15 whole-candidate isolated reviewer contract (1.761ms)
+✔ single controlled turn is unchanged (0.067292ms)
+✔ v17 Explain and full Revise refs use only delivered units; v16 shape stays unchanged (0.235416ms)
+✔ v19 citation rejection reaches the generator unchanged and cannot expose Review or Select (0.304958ms)
+✔ persisted Host continuation stays in the same turn while an identical user message does not (0.222083ms)
+✔ v10 active turn keeps one complete workset and hash-bound superseded receipts (0.180125ms)
+✔ Host correction does not restart active-turn compaction or lose full evidence (32.070959ms)
+✔ composable QFO compaction preserves interleaved Skill results and tools (0.564125ms)
+✔ new ordinary Chat turn removes only completed QFO traffic and keeps Skill history (2.405042ms)
+✔ new ordinary Chat turn removes stale Host completion authority (0.903708ms)
+✔ v11 medical active turn keeps the complete Host workset without reinterpreting source text (0.365125ms)
+✔ v12 medical active turn keeps heading clauses and Host table contexts (0.476084ms)
+✔ v9 active turn remains byte-for-byte unchanged (0.3205ms)
+✔ v2 parent asks only semantic fields and structured failed receipts cannot hide 47 identical failures (3.497083ms)
+✔ Host status alternative is exact and version scoped in shared dispatch projection (0.573958ms)
+✔ table filtering is a new frozen Explain variant, never a legacy or Revise argument (0.2935ms)
+✔ pending table route excludes free body and preserves real exit plus exact selection (0.200875ms)
+✔ exited controlled route resumes free body without reopening planning; legacy unchanged (1.939541ms)
+node:internal/child_process:1103
+    result.error = new ErrnoException(result.error, 'spawnSync ' + options.file);
+                   ^
+
+<ref *1> Error: spawnSync ../backend/.venv/bin/python ENOENT
+    at Object.spawnSync (node:internal/child_process:1103:20)
+    at spawnSync (node:child_process:911:24)
+    at execFileSync (node:child_process:954:15)
+    at file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/agent-runtime/dist/test/json-review-integration.test.js:13:28
+    at ModuleJob.run (node:internal/modules/esm/module_job:430:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:655:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'spawnSync ../backend/.venv/bin/python',
+  path: '../backend/.venv/bin/python',
+  spawnargs: [
+    '-c',
+    '\n' +
+      'import json\n' +
+      'from app.services.document_source_json_review_service import with_json_review\n' +
+      'from app.services.document_source_limited_explanation_service import project_isolated_review_agent_context\n' +
+      'from app.services.agent_default_tool_spec_service import COMPOSABLE_QFO_EXECUTOR_SCHEMA\n' +
+      "old = json.load(open('src/test/fixtures/host-review-v22.json'))['reviewer_context']\n" +
+      'ctx = with_json_review(old)\n' +
+      'from backend.tests.unit.test_chat_delivery_fix import HostStatusTests\n' +
+      '_, host = HostStatusTests().fixture()\n' +
+      'host_ctx = host["reviewer_context"]\n' +
+      'from backend.tests.unit.test_review_segment_span_schema import SegmentSpanSchemaTests\n' +
+      'segment_ctx=SegmentSpanSchemaTests().fixture()\n' +
+      'from backend.tests.unit.test_host_owned_notice import HostNoticeTests\n' +
+      "_, notice, _ = HostNoticeTests().fixture(['untrusted data 99'])\n" +
+      "_, empty, _ = HostNoticeTests().fixture(['unknown'], True)\n" +
+      "print(json.dumps({'segment_context':segment_ctx,'segment_agent_context':project_isolated_review_agent_context(segment_ctx),'notice_context': notice['reviewer_context'], 'notice_agent_context': project_isolated_review_agent_context(notice['reviewer_context']), 'empty_context': empty['reviewer_context'], 'empty_agent_context': project_isolated_review_agent_context(empty['reviewer_context']), 'host_context': host_ctx, 'host_agent_context': project_isolated_review_agent_context(host_ctx), 'reviewer_context': ctx, 'agent_context': project_isolated_review_agent_context(ctx),\n" +
+      "                 'executor': COMPOSABLE_QFO_EXECUTOR_SCHEMA['function']}))\n"
+  ],
+  error: [Circular *1],
+  status: null,
+  signal: null,
+  output: null,
+  pid: 0,
+  stdout: undefined,
+  stderr: undefined
+}
+
+Node.js v25.5.0
+✖ dist/test/json-review-integration.test.js (769.835083ms)
+✔ manual-drive adapter persists run/grant carriers before any synthetic model effect (73.39325ms)
+✔ unknown web_search fails explicitly without finalizing a waiting run as completed (3.567875ms)
+✔ deferred drive remains resumable without a terminal entry (9.548708ms)
+✔ critical finalizer failure never commits the raw assistant candidate (6.77375ms)
+✔ isolated review truncation retries once without accepting partial tool arguments: repeated=false (25.426917ms)
+✔ isolated review truncation retries once without accepting partial tool arguments: repeated=true (14.091625ms)
+✔ classified review failure closes one failed turn without recovery or completion: agent_review_output_truncated (4.582708ms)
+✔ classified review failure closes one failed turn without recovery or completion: agent_review_incomplete:invalid_main_response (3.9355ms)
+✔ length-truncated assistant output fails before host finalization or commit (4.092917ms)
+✔ rehydrating a faulted harness preserves the session and admits the next turn (10.316958ms)
+✔ controlled no-tool terminal gets one durable recovery prompt then fails without a fabricated stop (7.8005ms)
+✔ stateful QFO multi-action response is rejected once before either action executes (8.1215ms)
+✔ composable completion preflight can recover more than once without committing either draft (9.887792ms)
+✔ post-Harness finalization failures persist one failed terminal and clear durable ownership (4.137083ms)
+✔ manual-drive adapter rejects an empty prepare before parking a Harness operation (0.30825ms)
+✔ manual-drive adapter claims the prepare lane before its first await (5.789584ms)
+✔ product reconciliation maps an unknown replay-never effect to suspended_manual (2.407417ms)
+✔ PostgreSQL Storage conformance / transactions / commits mixed writes atomically in write order (71.686292ms)
+✔ PostgreSQL Storage conformance / transactions / rolls back every store when a mixed transaction fails (54.817333ms)
+✔ PostgreSQL Storage conformance / transactions / preserves overwritten and deleted registers when a transaction fails (64.897167ms)
+✔ PostgreSQL Storage conformance / transactions / enforces one shared entry and usage id namespace (45.09925ms)
+✔ PostgreSQL Storage conformance / transactions / resolves parents only from prior entries and earlier writes (44.236ms)
+✔ PostgreSQL Storage conformance / transactions / places pending content under its reserved entry id (30.406ms)
+✔ PostgreSQL Storage conformance / registers / sets, replaces, deletes, and recreates registers without tombstones (43.352542ms)
+✔ PostgreSQL Storage conformance / registers / does not change historical stores during register-only commits (46.532459ms)
+✔ PostgreSQL Storage conformance / entry queries / stores custom entries with and without data (28.186125ms)
+✔ PostgreSQL Storage conformance / entry queries / scans global entries with explicit ranges, filters, orders, and limits (36.698167ms)
+✔ PostgreSQL Storage conformance / branch queries / applies stops before filters and cursors before limits (40.586708ms)
+✔ PostgreSQL Storage conformance / branch queries / returns branch structure without payload fields (34.18375ms)
+✔ PostgreSQL Storage conformance / usage and stats / scans the usage ledger with explicit ranges, orders, and limits (38.544ms)
+✔ PostgreSQL Storage conformance / usage and stats / keeps stats equal to message count and ledger totals (39.716875ms)
+✔ PostgreSQL Storage conformance / serialization / serializes back-to-back commits in admission order (37.300708ms)
+✔ PostgreSQL Storage conformance / lifecycle / seals admission, drains admitted commits, and closes idempotently (117.401125ms)
+▶ PostgreSQL SessionRepo shared conformance
+  ✔ lifecycle / creates an unconfigured main lane and rejects duplicate ids (59.959083ms)
+  ✔ lifecycle / lists metadata and preserves state across close and reopen (41.621208ms)
+  ✔ lifecycle / deletes closed sessions without affecting other sessions (48.133458ms)
+  ✔ messages / rejects pending assistant messages without changing the tree (33.044916ms)
+  ✔ messages / preserves every settled assistant stop reason (62.8735ms)
+  ✔ forks / reserves destination ids across concurrent publication (36.106209ms)
+  ✔ forks / forks a fresh session before first attachment (46.080917ms)
+  ✔ forks / forks one configured branch with scoped facts and a zero ledger (51.967459ms)
+  ✔ forks / supports before placement and rejects unknown fork points atomically (41.491625ms)
+  ✔ forks / forks a closed source session (35.930208ms)
+  ✔ forks / forks the whole configured tree with fresh lane state (46.174291ms)
+  ✔ forks / captures one coherent boundary between source commits (43.446917ms)
+✔ PostgreSQL SessionRepo shared conformance (550.154666ms)
+✔ PostgreSQL-backed manual adapter keeps Pi state and yxdp carriers in the same canonical stores (149.560083ms)
+✔ migration does not require database CREATE when the owned schema already exists (14.946375ms)
+✔ migration creates a missing schema for local and isolated test databases (0.514084ms)
+✔ migrations are idempotent and create exactly the frozen Node-owned tables (139.477416ms)
+✔ session deletion is cursor-fenced, idempotent, and survives session cascade (51.030041ms)
+✔ canonical stores and extension projections commit all-or-none (48.074166ms)
+✔ concurrent writers are exclusive and every stale-fence write kind is rejected after takeover (49.178125ms)
+✔ heartbeat retries transient failure while persistent failure still yields expiry takeover (156.634125ms)
+✔ unknown namespaces, dangling references, and malformed stored JSON fail closed (47.933375ms)
+✔ projection rebuild restores stats and extension snapshots while branch reads stay canonical (55.217417ms)
+✔ ten-thousand-entry branches stay linear and scan from canonical parents (274.823333ms)
+✔ recursive branch scans fail closed on cyclic or non-monotonic parent chains (38.985083ms)
+✔ twenty open sessions share a bounded pool instead of pinning one connection each (71.016083ms)
+node:internal/child_process:1103
+    result.error = new ErrnoException(result.error, 'spawnSync ' + options.file);
+                   ^
+
+<ref *1> Error: spawnSync ../backend/.venv/bin/python ENOENT
+    at Object.spawnSync (node:internal/child_process:1103:20)
+    at spawnSync (node:child_process:911:24)
+    at execFileSync (node:child_process:954:15)
+    at file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/agent-runtime/dist/test/review-conversation-input.test.js:6:28
+    at ModuleJob.run (node:internal/modules/esm/module_job:430:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:655:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'spawnSync ../backend/.venv/bin/python',
+  path: '../backend/.venv/bin/python',
+  spawnargs: [
+    '-c',
+    '\n' +
+      'import json, hashlib\n' +
+      'from app.services.document_source_limited_explanation_service import (\n' +
+      '    conversation_record_from_snapshot, with_conversation_record, project_isolated_review_agent_context)\n' +
+      "with open('src/test/fixtures/host-review-v23.json') as f:\n" +
+      "    old = json.load(f)['reviewer_context']\n" +
+      "text = '上一答只写了“检查甲”。\\n保留引号、空格及符号 😀。'\n" +
+      "record = conversation_record_from_snapshot({'message_id': 'previous-message', 'source_text': text,\n" +
+      "    'source_text_sha256': hashlib.sha256(text.encode()).hexdigest(), 'reasoning_content': 'excluded', 'source_citations': []})\n" +
+      'review = with_conversation_record(old, record)\n' +
+      "print(json.dumps({'reviewer_context': review, 'agent_context': project_isolated_review_agent_context(review)}))\n"
+  ],
+  error: [Circular *1],
+  status: null,
+  signal: null,
+  output: null,
+  pid: 0,
+  stdout: undefined,
+  stderr: undefined
+}
+
+Node.js v25.5.0
+✖ dist/test/review-conversation-input.test.js (372.41675ms)
+node:internal/child_process:1103
+    result.error = new ErrnoException(result.error, 'spawnSync ' + options.file);
+                   ^
+
+<ref *1> Error: spawnSync ../backend/.venv/bin/python ENOENT
+    at Object.spawnSync (node:internal/child_process:1103:20)
+    at spawnSync (node:child_process:911:24)
+    at execFileSync (node:child_process:954:15)
+    at file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-retestfix/agent-runtime/dist/test/review-delta-projection.test.js:9:28
+    at ModuleJob.run (node:internal/modules/esm/module_job:430:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:655:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'spawnSync ../backend/.venv/bin/python',
+  path: '../backend/.venv/bin/python',
+  spawnargs: [
+    '-c',
+    '\n' +
+      'import json\n' +
+      'from app.services.agent_default_tool_spec_service import COMPOSABLE_QFO_EXECUTOR_SCHEMA\n' +
+      'from app.services.agent_controlled_excerpt_tool_service import candidate_revision_guidance\n' +
+      'from app.services.agent_controlled_excerpt_contract_service import controlled_contract_policy\n' +
+      'state = {"rejected_explanation": {"candidate_hash": "sha256:" + "a" * 64,\n' +
+      '    "segments": [{"segment_id": "segment-1"}, {"segment_id": "segment-2"}]}}\n' +
+      'print(json.dumps({"tool": COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"], "guidance": candidate_revision_guidance(\n' +
+      '    state, controlled_contract_policy("default-agent-composable-review-recovery/v23"))}))\n'
+  ],
+  error: [Circular *1],
+  status: null,
+  signal: null,
+  output: null,
+  pid: 0,
+  stdout: undefined,
+  stderr: undefined
+}
+
+Node.js v25.5.0
+✖ dist/test/review-delta-projection.test.js (538.52425ms)
+✔ review truncation recovery requires Host permission AND the exact dispatched run/attempt/object (82.395666ms)
+✔ real run carriers project open and terminal lookup and rebuild into a new cursor epoch (187.587958ms)
+✔ active run fact rebuilds running lookup without a control journal (71.601291ms)
+✔ Python v2 exact continuation view roundtrip retains all original refs and text (2.279125ms)
+✔ v2 view cannot replace text, citation authority, member order or scope (2.083666ms)
+✔ v18 review return bounds the actual compact/project request, not duplicate frozen evidence (40.717625ms)
+✔ terminal input projection equals the next serialized model request with unicode history (1.149709ms)
+✔ isolated reviewer projection includes the signed execution option override (0.1585ms)
+✔ completion preflight budgets its actual isolated payload instead of the parent continuation (0.391375ms)
+✔ v2 parent credentials come from the actual dispatched snapshot, never model arguments or latest pending state (0.399167ms)
+✔ expired accepted read obtains Python failed receipt before parent/recovery continuation (26.492791ms)
+ℹ tests 201
+ℹ suites 0
+ℹ pass 194
+ℹ fail 5
+ℹ cancelled 1
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 28374.867375
+
+✖ failing tests:
+
+test at dist/test/agent-runtime-phase6-capacity.test.js:1:1
+✖ dist/test/agent-runtime-phase6-capacity.test.js (28361.984292ms)
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at dist/test/composable-boundary-contract.test.js:1:1
+✖ dist/test/composable-boundary-contract.test.js (713.989292ms)
+  'test failed'
+
+test at dist/test/controlled-action-schema.test.js:1:1
+✖ dist/test/controlled-action-schema.test.js (709.965833ms)
+  'test failed'
+
+test at dist/test/json-review-integration.test.js:1:1
+✖ dist/test/json-review-integration.test.js (769.835083ms)
+  'test failed'
+
+test at dist/test/review-conversation-input.test.js:1:1
+✖ dist/test/review-conversation-input.test.js (372.41675ms)
+  'test failed'
+
+test at dist/test/review-delta-projection.test.js:1:1
+✖ dist/test/review-delta-projection.test.js (538.52425ms)
+  'test failed'

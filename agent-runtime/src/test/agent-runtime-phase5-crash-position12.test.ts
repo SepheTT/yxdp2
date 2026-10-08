@@ -1,3 +1,4 @@
+import { cleanupTestResources, getPostgresTestDsn } from "./postgres-test-utils.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -9,8 +10,7 @@ import { Pool } from "pg";
 
 import type { Phase2PreparedRun } from "../runtime/manual-drive-adapter.js";
 
-const PG_DSN = process.env.AGENT_RUNTIME_TEST_PG_DSN ?? process.env.PG_DSN ??
-  "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review";
+const PG_DSN = getPostgresTestDsn();
 const serviceToken = "python-service-token-at-least-32-characters";
 const grantToken = "C".repeat(43);
 const workerPath = fileURLToPath(new URL("./fixtures/phase4-crash-worker.js", import.meta.url));
@@ -64,6 +64,17 @@ interface ChildHandle {
   exit: Promise<{ code: number | null; signal: NodeJS.Signals | null; stderr: string }>;
 }
 
+const schemaWorkers = new Map<string, ChildHandle[]>();
+
+async function stopSchemaWorkers(schema: string): Promise<void> {
+  const workers = schemaWorkers.get(schema) ?? [];
+  await cleanupTestResources(...workers.map((worker) => async () => {
+    if (worker.child.exitCode === null && worker.child.signalCode === null) worker.child.kill("SIGKILL");
+    await worker.exit;
+  }));
+  schemaWorkers.delete(schema);
+}
+
 function launch(mode: string, environment: Record<string, string>): ChildHandle {
   const child = spawn(process.execPath, [workerPath], {
     env: { ...process.env, ...environment, PHASE4_WORKER_MODE: mode, NODE_ENV: "test" },
@@ -97,7 +108,7 @@ function launch(mode: string, environment: Record<string, string>): ChildHandle 
   const exit = new Promise<{ code: number | null; signal: NodeJS.Signals | null; stderr: string }>((resolve) => {
     child.once("exit", (code, signal) => resolve({ code, signal, stderr }));
   });
-  return {
+  const handle: ChildHandle = {
     child,
     next(predicate, label) {
       const found = values.findIndex(predicate);
@@ -106,6 +117,11 @@ function launch(mode: string, environment: Record<string, string>): ChildHandle 
     },
     exit,
   };
+  const schema = environment.PHASE4_PG_SCHEMA!;
+  const workers = schemaWorkers.get(schema) ?? [];
+  workers.push(handle);
+  schemaWorkers.set(schema, workers);
+  return handle;
 }
 
 function isoWithMicroseconds(value: number): string {
@@ -290,7 +306,7 @@ test("Phase 5 position 12 reconciles one committed revision after grant expiry w
     PHASE4_GRANT_EXPIRES_AT: activeGrantExpiry,
     PHASE4_GATEWAY_URL: `http://127.0.0.1:${address.port}`,
     PHASE4_PYTHON_SERVICE_TOKEN: serviceToken,
-    PHASE4_PG_DSN: PG_DSN,
+    AGENT_RUNTIME_TEST_PG_DSN: PG_DSN,
     PHASE4_PG_SCHEMA: schema,
     PHASE4_PROBE_ID: draftId,
     PHASE4_SCENARIO: "phase5-12",
@@ -368,8 +384,11 @@ test("Phase 5 position 12 reconciles one committed revision after grant expiry w
   } finally {
     if (crashing?.child.exitCode === null && crashing.child.signalCode === null) crashing.child.kill("SIGKILL");
     if (recovering?.child.exitCode === null && recovering.child.signalCode === null) recovering.child.kill("SIGKILL");
-    await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    await pool.end();
-    await new Promise<void>((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error)));
+    await cleanupTestResources(
+      () => stopSchemaWorkers(schema),
+      () => pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`),
+      () => pool.end(),
+      () => new Promise<void>((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error))),
+    );
   }
 });

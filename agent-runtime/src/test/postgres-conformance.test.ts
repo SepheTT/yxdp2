@@ -11,7 +11,13 @@ import { createPostgresTestDatabase, type PostgresTestDatabase } from "./postgre
 
 const storageCases = createStorageConformance(async () => {
   const database = await createPostgresTestDatabase();
-  const handle = await database.repository.createStorage({ id: "storage" });
+  let handle;
+  try {
+    handle = await database.repository.createStorage({ id: "storage" });
+  } catch (error) {
+    await database.cleanup();
+    throw error;
+  }
   return {
     storage: handle.storage,
     async [Symbol.asyncDispose]() {
@@ -26,6 +32,7 @@ for (const testCase of storageCases) {
 
 test("PostgreSQL SessionRepo shared conformance", async (context) => {
   let database: PostgresTestDatabase | undefined;
+  context.after(() => database?.cleanup());
   const cases = createSessionRepoConformance<PostgresSessionMetadata>(
     async () => {
       database = await createPostgresTestDatabase();
