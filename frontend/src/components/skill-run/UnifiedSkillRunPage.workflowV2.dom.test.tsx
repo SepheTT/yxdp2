@@ -63,6 +63,7 @@ require.cache[apiPath] = {
   loaded: true,
   exports: {
     ...realApi,
+    refreshPatientRecordBeforeRun: async (version_id: string) => ({ status: 'not_needed', version_id }),
     getSkillRunConfigV2: async (...args: unknown[]) => {
       calls.push({ name: "run-config", args });
       return runConfig;

@@ -1,7 +1,7 @@
 """Parse resources before prompt rendering; identity comes from the host actor."""
 from pydantic import ValidationError
 
-from app.core.database import loads_json
+from app.core.database import loads_json, fetch_one
 from app.schemas.skill_runs import EncounterInput
 from app.services import patient_record_run_context as contexts
 
@@ -41,7 +41,8 @@ def validate_declaration(input_schema, output_schema):
     return declared
 
 
-def parse_input(conn, version, inputs, *, user_id, input_files=None, case_id=None, supplementary_files=None):
+def parse_input(conn, version, inputs, *, user_id, input_files=None, case_id=None, supplementary_files=None,
+                refresh_source=True):
     """Return text fields and one validated resource. Never grants from options/is_admin."""
     definition = version.get('compiled_dsl') or loads_json(version.get('compiled_dsl_json'), {}) or {}
     if version.get('runtime_mode') == 'workflow' and definition.get('format') == 'general_workflow_v2':
@@ -52,6 +53,18 @@ def parse_input(conn, version, inputs, *, user_id, input_files=None, case_id=Non
         values = resource_start_inputs(definition, inputs, resolve_id=lambda eid: resolve(conn, eid))
         if contains_encounter(values) and (input_files or case_id):
             raise ValueError('PATIENT_RECORD_ENCOUNTER_MIXED_INPUT')
+        if refresh_source:
+            from app.services.general_workflow_v2_service import workflow_v2_start_fields
+            for field in workflow_v2_start_fields(definition):
+                if field['type'] not in ('encounter', 'list<encounter>') or values.get(field['key']) is None:
+                    continue
+                resources = values[field['key']] if field['type'] == 'list<encounter>' else [values[field['key']]]
+                for resource in resources:
+                    kind = fetch_one(conn, 'SELECT source_kind FROM encounter_versions WHERE version_id=%s',
+                                     (resource['version_id'],))
+                    # PDF batch admission remains owned by the existing per-item path.
+                    if kind and kind['source_kind'] == 'mda_medcase':
+                        refresh_resource(conn, resource, user_id)
         return values, None
     fields = schema_fields(version)
     declared = validate_declaration({'fields': fields}, {})
@@ -77,8 +90,15 @@ def parse_input(conn, version, inputs, *, user_id, input_files=None, case_id=Non
         raise ValueError('PATIENT_RECORD_ENCOUNTER_MIXED_INPUT')
     from app.services.launch_contract_service import validate_encounter_launch_contract
     validate_encounter_launch_contract(version)
-    contexts.authorized_version(conn, encounter.encounter_id, encounter.version_id,
-                                contexts.load_user(conn, user_id))
+    refresh_resource(conn, encounter.model_dump(), user_id, refresh_source=refresh_source)
     from app.services.patient_record_models import resolve_skill_run_model
     resolve_skill_run_model(conn)  # Missing/wrong routes fail before persistence.
     return {k: v for k, v in inputs.items() if k != key}, encounter.model_dump()
+
+
+def refresh_resource(conn, resource, user_id, *, refresh_source=True):
+    user = contexts.load_user(conn, user_id)
+    selected, _ = contexts.authorized_version(conn, resource['encounter_id'], resource['version_id'], user)
+    if refresh_source:
+        from app.services.patient_record_prerun_refresh import before_launch
+        before_launch(selected, user)

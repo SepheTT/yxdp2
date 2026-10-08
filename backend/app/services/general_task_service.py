@@ -880,6 +880,7 @@ def _create_general_task_internal(
         conn, version, raw_inputs, user_id=user_id,
         input_files=payload.get("input_files"), case_id=payload.get("case_id"),
         supplementary_files=payload.get("supplementary_files"),
+        refresh_source=not bool(parent_run_id),
     )
     if raw_inputs:
         from app.schemas.skill_runs import SkillRunCreateRequest

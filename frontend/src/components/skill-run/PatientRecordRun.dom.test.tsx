@@ -34,6 +34,7 @@ type RunConfig = import("@/lib/api").SkillRunConfigV2;
 /** Every host read the page makes, and every run it would submit. */
 const calls: Array<{ name: string; args: unknown[] }> = [];
 let runConfig: RunConfig;
+let refreshStatus: 'not_needed' | 'failed' | 'updated' = 'not_needed';
 
 const apiPath = require.resolve("@/lib/api");
 const realApi = require("@/lib/api") as Record<string, unknown>;
@@ -43,6 +44,8 @@ require.cache[apiPath] = {
   loaded: true,
   exports: {
     ...realApi,
+    refreshPatientRecordBeforeRun: async (version_id: string) => ({ status: refreshStatus, version_id,
+      read_at: '2026-10-01T03:04:00Z', ...(refreshStatus === 'updated' ? {new_version_id: 'new'} : {}) }),
     getSkillRunConfigV2: async (...args: unknown[]) => {
       calls.push({ name: "run-config", args });
       return runConfig;
@@ -88,6 +91,7 @@ require.cache[apiPath] = {
       { run_id: "partial", skill_name: "用药点评", version_label: "v0.3", upload_sequence: 1, status: "success", report_status: "partial", created_at: "2026-10-01", record_evidence_status: "partial", basis_status: "unverified", record_version_status: "voided" },
     ], total: 2 }),
     getBatchCheckReadiness: async (...args: unknown[]) => { calls.push({name:"batch-readiness",args}); return {ready:true}; },
+    createBatchCheck: async (...args: unknown[]) => { calls.push({name:'create-batch',args}); return {run_id:'batch'}; },
     getSkillRunsMaintenanceStatus: async () => null,
     getFeatureFlagsResult: async () => ({ flags: { chat: false } }),
   },
@@ -103,6 +107,7 @@ require.cache[authPath] = {
 
 let query = new URLSearchParams();
 const pushes: string[] = [];
+require('sonner').toast.warning = (...args: unknown[]) => calls.push({name:'refresh-toast',args});
 const navPath = require.resolve("next/navigation");
 require.cache[navPath] = {
   id: navPath,
@@ -180,12 +185,47 @@ async function run() {
   assert.equal(screen.queryByLabelText("附加文件"), null);
   cleanup(); calls.length = 0;
 
+  for (const status of ['updated', 'failed'] as const) {
+    refreshStatus = status;
+    render(React.createElement(UnifiedSkillRunPage, { skillId: 'skill_1', versionId: 'sv1', fixedEncounter: {encounter_id:'e1',version_id:'v1'} }));
+    await waitFor(() => assert.ok(screen.getByRole('button', {name:'创建运行'})));
+    fireEvent.click(screen.getByRole('button', {name:'创建运行'}));
+    await waitFor(() => assert.match(document.body.textContent || '', status === 'updated' ? /院内数据有更新/ : /未能刷新院内数据，本次使用/));
+    if (status === 'updated') {
+      assert.equal(calls.filter(c => c.name === 'create-run').length, 0);
+      assert.equal(screen.getByRole('link', {name:'查看新版本准备进度与确认'}).getAttribute('href'), '/patient-records/uploads/new');
+    } else {
+      await waitFor(() => assert.equal(calls.filter(c => c.name === 'create-run').length, 1));
+      assert.deepEqual((calls.find(c => c.name === 'create-run')!.args[0] as any).general_input.record, {encounter_id:'e1',version_id:'v1'});
+    }
+    cleanup(); calls.length = 0;
+  }
+  refreshStatus = 'not_needed';
+
   query = new URLSearchParams("skill_version_id=sv1&batch=1");
   render(React.createElement(SkillRunEntryPage, {params:{skillId:"skill_1"}}));
   await waitFor(() => assert.ok(screen.getByLabelText("搜索批量病历")));
   await waitFor(() => assert.deepEqual(calls.find((c) => c.name === "batch-readiness")!.args,["skill_1","sv1",false]));
   assert.ok(screen.getByLabelText("批量关注范围"));
   cleanup(); calls.length=0; query = new URLSearchParams();
+
+  for (const status of ['updated', 'failed'] as const) {
+    refreshStatus=status; query=new URLSearchParams('skill_version_id=sv1&batch=1');
+    render(React.createElement(SkillRunEntryPage, {params:{skillId:'skill_1'}}));
+    await waitFor(()=>assert.ok(screen.getByRole('checkbox',{name:/^选择 /})));
+    fireEvent.click(screen.getByRole('checkbox',{name:/^选择 /}));
+    await waitFor(()=>assert.equal((screen.getByRole('button',{name:'开始批量检查'}) as HTMLButtonElement).disabled,false));
+    fireEvent.click(screen.getByRole('button',{name:'开始批量检查'}));
+    await waitFor(()=>assert.match(document.body.textContent||'',status==='updated'?/院内数据有更新/:/未能刷新院内数据，本次使用/));
+    if(status==='updated') assert.equal(calls.filter(c=>c.name==='create-batch').length,0);
+    else {
+      await waitFor(()=>assert.equal(calls.filter(c=>c.name==='create-batch').length,1));
+      await waitFor(()=>assert.ok(pushes.includes('/skill-runs/batch')));
+      assert.match(String(calls.find(c=>c.name==='refresh-toast')!.args[0]),/未能刷新院内数据，本次使用 .*月.*日.*时/);
+    }
+    cleanup(); calls.length=0;
+  }
+  refreshStatus='not_needed'; query=new URLSearchParams();
 
   runConfig = { ...base, runtime_mode: "default", input_schema: { fields: [{ key: "focus", label: "关注范围", type: "text" }] } };
   render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1" }));

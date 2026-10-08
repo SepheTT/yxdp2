@@ -140,11 +140,11 @@ class ComparisonRecordTests(unittest.TestCase):
         def connection():
             yield conn
         context = {'qa_run_id': 'run', 'version_id': 'version', 'revision': 1}
-        version = {'upload_sequence': 2, 'created_at': 'today'}
+        version = {'version_id': 'version', 'source_kind': 'pdf', 'upload_sequence': 2, 'created_at': 'today'}
         request = SendMessageRequest(content='问题', client_message_id='client', patient_record_binding_revision=1)
         with patch.dict(os.environ, {'PATIENT_RECORD_QA_COMPARISON_MODEL': 'deepseek-v4-flash'}), \
              patch.object(store, 'get_conn', connection), patch.object(store.chat, 'session_owner'), \
-             patch.object(store.chat, 'binding'), patch.object(store.chat, 'start_context', return_value=(context, version, {})), \
+             patch.object(store.chat, 'binding', return_value=({}, version)), patch.object(store.chat, 'start_context', return_value=(context, version, {})), \
              patch.object(store, 'fetch_one', return_value=None), patch.object(store, 'fetch_all', return_value=[]), \
              patch.object(store, 'execute') as write, \
              patch('app.services.chat_service.append_message', side_effect=[{'message_id': 'user'}, {'message_id': 'answer'}]) as append, \

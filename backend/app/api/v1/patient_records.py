@@ -10,7 +10,7 @@ from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_db, require_role
@@ -666,6 +666,14 @@ def confirm_identity(version_id: str, body: identity.ConfirmationBody,
 
 
 # M2-B: upload-version-bound reads. A supplied run is validated, never substituted.
+
+@router.post('/versions/{version_id}/prerun-refresh')
+def prerun_refresh(version_id: str, user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
+    from app.services.patient_record_prerun_refresh import refresh
+    selected = _version(conn, version_id, user)
+    if selected['status'] != 'active':
+        raise HTTPException(409, 'PATIENT_RECORD_VERSION_VOIDED')
+    return JSONResponse(ok(refresh(selected, user)), headers=PRIVATE_HEADERS)
 
 
 

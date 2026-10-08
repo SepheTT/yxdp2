@@ -1,12 +1,16 @@
 "use client";
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { getBatchCheckReadiness, createBatchCheck } from '@/lib/api';
 import { BatchEncounterSelector } from './BatchEncounterSelector';
 import { useAuth } from '@/lib/auth-context';
 import type { BatchResource } from './batch-check-types';
+import { prepareRecordInputs, refreshNotice } from '@/lib/patient-record-refresh';
+import { RecordRefreshNotice } from '@/components/patient-records/RecordRefreshNotice';
+import type { PatientRecordRefresh } from '@/lib/api';
 
 export function BatchCheckLauncher({ skillId, versionId, selectionKey, initiallyOpen = false }: {
   skillId: string; versionId: string | null; selectionKey?: string | null; initiallyOpen?: boolean;
@@ -20,6 +24,7 @@ export function BatchCheckLauncher({ skillId, versionId, selectionKey, initially
   const [readiness, setReadiness] = useState<{ ready: boolean; reason?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [refreshResults, setRefreshResults] = useState<PatientRecordRefresh[]>([]);
   useEffect(() => {
     if (!selectionKey) return;
     try {
@@ -42,9 +47,15 @@ export function BatchCheckLauncher({ skillId, versionId, selectionKey, initially
     if (!versionId || !readiness?.ready || resources.length === 0 || resources.length > 50) return;
     setBusy(true); setError('');
     try {
+      const checked = await prepareRecordInputs(resources);
+      setRefreshResults(checked);
+      if (checked.some(r => r.status === 'updated')) return;
       const result = await createBatchCheck({ skill_id: skillId, skill_version_id: versionId, encounters: resources, focus, trial });
+      for (const checkedResult of checked) {
+        if (checkedResult.status === 'failed') toast.warning(refreshNotice(checkedResult), {duration:10000});
+      }
       router.push(`/skill-runs/${result.run_id}`);
-    } catch { setError('批次未创建，请核对病历权限、固定版本及已发布批量流程。'); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : '批次未创建，请核对病历权限、固定版本及已发布批量流程。'); }
     finally { setBusy(false); }
   }
   return <section className="space-y-4 rounded-md border border-border bg-card p-4">
@@ -55,6 +66,7 @@ export function BatchCheckLauncher({ skillId, versionId, selectionKey, initially
         onChange={(e) => setTrial(e.target.checked)} />管理员流程试跑（允许未发布的批量流程，子能力仍须已发布）</label> : null}
       {readiness && !readiness.ready ? <p role="status">{readiness.reason}</p> : null}
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
+      <RecordRefreshNotice results={refreshResults} />
       <BatchEncounterSelector value={resources} onChange={setResources} />
       <label className="block text-sm">关注范围<Textarea aria-label="批量关注范围" value={focus} maxLength={4000} onChange={(e) => setFocus(e.target.value)} /></label>
       <Button disabled={busy || !readiness?.ready || resources.length === 0 || resources.length > 50} onClick={() => void submit()}>{busy ? '正在创建…' : '开始批量检查'}</Button>

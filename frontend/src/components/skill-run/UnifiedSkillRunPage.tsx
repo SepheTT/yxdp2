@@ -3,6 +3,9 @@
 import SupplementaryFilesControl, { supplementaryRequest, type SupplementarySelection } from "./SupplementaryFilesControl";
 import { TableReviewPrepare } from './TableReviewPrepare';
 import { BatchCheckLauncher } from './BatchCheckLauncher';
+import { prepareRecordInputs } from '@/lib/patient-record-refresh';
+import { RecordRefreshNotice } from '@/components/patient-records/RecordRefreshNotice';
+import type { PatientRecordRefresh } from '@/lib/api';
 import { BatchEncounterSelector } from './BatchEncounterSelector';
 import type { WorkflowV2Resources } from './workflow-v2-run-form';
 import Link from "next/link";
@@ -499,6 +502,7 @@ export function UnifiedSkillRunPage({
   const [selectedCompanionSkillIds, setSelectedCompanionSkillIds] = useState<string[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
+  const [refreshResults, setRefreshResults] = useState<PatientRecordRefresh[]>([]);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<SkillRunDetail | null>(null);
   const [runEvents, setRunEvents] = useState<SkillRunProgressEvent[]>([]);
@@ -1208,6 +1212,9 @@ export function UnifiedSkillRunPage({
           ? await buildGeneralPayload()
           : await buildCasePayload();
 
+      const checked = await prepareRecordInputs(payload.general_input);
+      setRefreshResults(checked);
+      if (checked.some(r => r.status === 'updated')) return;
       const result = await createUnifiedSkillRun(payload);
       setActiveRunId(result.run_id);
       setRunDetail(null);
@@ -1771,6 +1778,7 @@ export function UnifiedSkillRunPage({
       <Main>
         <div className="space-y-6" data-testid="unified-skill-run-page">
           <SkillRunsMaintenanceNotice status={maintenanceStatus} />
+          <RecordRefreshNotice results={refreshResults} />
           {hasEncounterInput ? <BatchCheckLauncher skillId={skillId}
             versionId={config.selected_version_id || null} selectionKey={batchSelectionKey} initiallyOpen={batchInitiallyOpen} /> : null}
           <section className="rounded-md border border-faint bg-surface px-6 py-6">
