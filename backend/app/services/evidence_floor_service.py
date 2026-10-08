@@ -571,7 +571,8 @@ def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=(
     from app.services.check_items_contract import ROLES
     item = deepcopy(draft)
     code = item['conclusion_code']
-    required = (check['scope_basis_roles'] if code in ('not_applicable','out_of_scope') else
+    required = (check['no_concern_basis_roles'] if code == 'no_concern' and 'no_concern_basis_roles' in check else
+                check['scope_basis_roles'] if code in ('not_applicable','out_of_scope') else
                 check['assessed_basis_roles'] if code in ('issue','no_concern') else [])
     statuses = {}
     gaps = list(extra_gaps)

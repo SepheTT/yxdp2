@@ -33,6 +33,9 @@ class AuthoringSelectionTests(unittest.TestCase):
         self.assertEqual(brief['platform_gaps'], [])
         self.assertEqual(brief['route']['object_type'], 'skill')
         brief['confirmation'] = {'content_hash':brief['content_hash'],'brief_revision':1}
+        with self.assertRaises(ValueError):
+            build_table_reviewer_candidate({'brief':brief, 'resources':[]})
+        brief['table_checks'] = [dict(check_id='review',label='审核',instruction='逐行审核，不估算；无依据需人工。')]
         candidate = build_table_reviewer_candidate({'brief':brief, 'resources':[]})
         self.assertEqual(choice_errors(brief, candidate), [])
         self.assertEqual(candidate['skill_spec']['execution_protocol'], 'tool_runtime_v1')
@@ -140,8 +143,14 @@ class AuthoringGapsPG(unittest.TestCase):
                 brief_choices=dict(object='table',source='bound',result='json',multiple_steps=False,batch_child=None),resources=[{'file_id':fid,'role':'reference'}]),
                 user_id=self.user,is_admin=True,store=self.store)
             self.assertFalse(session['brief']['platform_gaps'])
-            generated=sessions.confirm_brief(conn,session_id=session['session_id'],payload=dict(expected_revision=0,expected_brief_revision=1,
+            self.model.call_structured_exact.return_value = (dict(turn_type='draft',skill_spec=dict(output_schema=dict(
+                result_contract=dict(checks=[dict(check_id='review',label='审核',instruction=REQUIREMENTS,source_quote=REQUIREMENTS)])))),{})
+            reviewed=sessions.confirm_brief(conn,session_id=session['session_id'],payload=dict(expected_revision=0,expected_brief_revision=1,
                 content_hash=session['brief']['content_hash'],turn_id=uuid.uuid4().hex),user_id=self.user,is_admin=True,store=self.store,llm_client=self.model)
+            self.assertEqual(reviewed['revision'],0)
+            self.assertEqual(reviewed['brief']['table_checks'][0]['source_quote'],REQUIREMENTS)
+            generated=sessions.confirm_brief(conn,session_id=session['session_id'],payload=dict(expected_revision=0,expected_brief_revision=2,
+                content_hash=reviewed['brief']['content_hash'],turn_id=uuid.uuid4().hex),user_id=self.user,is_admin=True,store=self.store,llm_client=self.model)
             self.assertEqual(generated['revision'],1,generated.get('turn_validation'))
             applied=sessions.apply_session(conn,session_id=session['session_id'],expected_revision=1,apply_request_id=uuid.uuid4().hex,
                 brief_review_hash=generated['coverage']['candidate_hash'],user_id=self.user,is_admin=True,store=self.store)

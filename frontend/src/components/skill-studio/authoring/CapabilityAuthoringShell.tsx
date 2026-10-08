@@ -105,10 +105,10 @@ export function CapabilityAuthoringShell({ onChooseClinical }: { onChooseClinica
       try { adoptSession(await getGeneralAuthoringSession(session.session_id)); } catch { /* Keep current view. */ }
     } finally { abortRef.current = null; setActiveTurnId(null); setBusy(null); }
   }
-  async function saveBrief(text: string) {
+  async function saveBrief(text: string, tableChecks?: import('@/lib/api').SkillBrief['table_checks']) {
     if (!session?.brief) return;
     setBusy("edit"); setError(null);
-    try { adoptSession(await editSkillBrief(session.session_id, { expected_revision: session.revision, expected_brief_revision: session.brief.revision, raw_text: text, choices: session.brief.choices })); setDescription(text); }
+    try { adoptSession(await editSkillBrief(session.session_id, { expected_revision: session.revision, expected_brief_revision: session.brief.revision, raw_text: text, choices: session.brief.choices, table_checks: tableChecks })); setDescription(text); }
     catch (e) { setError(generalAuthoringReasonMessage(e instanceof Error ? e.message : "request_failed")); }
     finally { setBusy(null); }
   }

@@ -8,6 +8,7 @@ import re
 MARKER = 'bound_document_items_v1'
 PER_OBJECT_MARKER = 'bound_document_items_per_object_v1'
 ITEM_MARKERS = (MARKER, PER_OBJECT_MARKER)
+TABLE_MARKER = 'frozen_table_items_v1'
 SCHEMA = 'check_items/v1'
 COLUMNS = ['object_id', 'check_id', 'conclusion_code', 'conclusion', 'reason', 'recommendation']
 ROLES = ('object_original', 'reference_original')
@@ -47,7 +48,8 @@ def item_prompt(contract):
         'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
         'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope。'
         '结论和原因非空，需人工、问题和未检查须有建议；不适用/范围外须说明理由，只需对象原文依据。'
-        '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。每批建议1至10项，start_row按saved_rows。'
+        + ('表格有问题须对象原文与规范原文；未见问题只须本项对象原文。' if contract['object_collection'] == 'table_objects' else
+         '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。') + '每批建议1至10项，start_row按saved_rows。'
         '单项依据失败已保存待人工，不要重发修改；最后仅输出{"complete":true}，不得整份报告JSON。'
         + json.dumps(contract['checks'], ensure_ascii=False))
 
@@ -127,18 +129,29 @@ def declaration(version):
     raw = version.get('output_schema') or version.get('output_schema_json') or {}
     raw = json.loads(raw) if isinstance(raw, str) else raw
     contract = raw.get('result_contract') or {}
-    marker = config(version).get('record_reading_contract')
+    cfg = config(version)
+    table_marker = cfg.get('table_review_contract')
+    if table_marker is not None:
+        if table_marker != TABLE_MARKER or contract.get('schema_version') != SCHEMA:
+            raise ValueError('mismatched_check_items_contract')
+        if cfg.get('record_reading_contract') in ITEM_MARKERS or contract.get('kind') != 'table_review_report':
+            raise ValueError('mismatched_check_items_domain')
+        return validate_declaration(contract)
+    marker = cfg.get('record_reading_contract')
     if marker not in (None, 'legacy', 'skill_loop_v1', 'bound_document_v1', *ITEM_MARKERS):
         raise ValueError('unsupported_record_reading_contract')
     if marker not in ITEM_MARKERS and contract.get('schema_version') != SCHEMA:
         return None
     if marker not in ITEM_MARKERS or contract.get('schema_version') != SCHEMA:
         raise ValueError('mismatched_check_items_contract')
+    if contract.get('kind') != 'patient_record_report':
+        raise ValueError('mismatched_check_items_domain')
     return validate_declaration(contract)
 
 
 def validate_declaration(contract):
-    if contract.get('kind') != 'patient_record_report' or contract.get('object_collection') != 'medication_entries':
+    table = contract.get('kind') == 'table_review_report' and contract.get('object_collection') == 'table_objects'
+    if not table and (contract.get('kind') != 'patient_record_report' or contract.get('object_collection') != 'medication_entries'):
         raise ValueError('check_items_collection_invalid')
     checks = contract.get('checks')
     if not isinstance(checks, list) or not 1 <= len(checks) <= 100:
@@ -156,6 +169,10 @@ def validate_declaration(contract):
             if (not isinstance(roles, list) or not roles or any(not isinstance(r,str) or r not in ROLES for r in roles)
                     or len(set(roles)) != len(roles) or 'object_original' not in roles):
                 raise ValueError('check_items_roles_invalid')
+        if not table and 'no_concern_basis_roles' in check:
+            raise ValueError('check_items_clinical_roles_required')
+        if table and check.get('no_concern_basis_roles') != ['object_original']:
+            raise ValueError('check_items_table_roles_invalid')
         if set(check['assessed_basis_roles']) != set(ROLES):
             raise ValueError('check_items_clinical_roles_required')
     return deepcopy(contract)
@@ -170,7 +187,8 @@ def freeze(contract, objects, *, complete, generation, context, version_id):
         check_ids=[c['check_id'] for c in contract['checks']], object_generation=deepcopy(generation),
         objects=[dict(object_id=k, **{n:deepcopy(v.get(n)) for n in ('name', 'source_role', 'sources')})
                  for k,v in objects.items()], checks=deepcopy(contract['checks']),
-        encounter_ref={k:context[k] for k in ('encounter_id', 'version_id')},
+        **({'table_ref':deepcopy(context['table_ref'])} if contract['object_collection'] == 'table_objects' else
+           {'encounter_ref':{k:context[k] for k in ('encounter_id', 'version_id')}}),
         run_id=context['general_run_id'], skill_version_id=version_id)
     snapshot['snapshot_hash'] = digest(snapshot)
     return snapshot
@@ -198,7 +216,7 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery):
             window = registry.delivery_windows.get(ref)
             if not window:
                 # Domain lookup distinguishes invented from genuine foreign receipts.
-                _, error = _record_ref(conn, run_id, dict(source_ref=ref), model_delivery=delivery)
+                _, error = (None, None) if context.get('table_ref') else _record_ref(conn, run_id, dict(source_ref=ref), model_delivery=delivery)
                 if error and error not in LOCAL_RECORD_ERRORS:
                     raise ItemIdentityError(error, source_ref=ref)
                 reason = 'source_ref_unknown'
@@ -226,7 +244,7 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery):
                             if position >= 0:
                                 resolved.update(start=lo+position,end=lo+position+len(quote))
                             selected = dict(resolved, quote=quote, role=role,
-                                kind='record' if role == 'object_original' else 'kb', origin_run_id=run_id)
+                                kind=('table_object' if source.get('source_kind') == 'table_object' else 'record') if role == 'object_original' else 'kb', origin_run_id=run_id)
                             break
                     if selected is None:
                         reason = 'quote_not_actually_sent'
@@ -253,7 +271,8 @@ def literal_gaps(draft, basis, computed=()):
 
 def render(report):
     c = report['completion']
-    lines = ['病历逐项检查报告', '临床状态：待药师审核',
+    table = report.get('table_review_contract') == TABLE_MARKER
+    lines = ['表格逐项检查报告' if table else '病历逐项检查报告', '临床状态：待药师审核',
         f"检查完成：{c['status']}；已交代 {c['addressed_pairs']}/{c['expected_pairs']}；已核对 {c['resolved_pairs']}；宿主补缺 {c['host_missing_pairs']}"]
     for item in report['items']:
         lines.extend([f"{item['object_name']} · {item['check_label']} · {LABELS[item['conclusion_code']]}",
@@ -261,14 +280,17 @@ def render(report):
         if item.get('proposed_conclusion'):
             lines.append('待核原判断：'+item['proposed_conclusion'])
         for b in item['basis']:
-            lines.append(f"{'病历对象原文' if b['role']=='object_original' else '规范资料原文'}：{b.get('document_name','')} 第{b.get('page_no','?')}页\n{b['quote']}")
+            lines.append(f"{('表格对象原文' if table else '病历对象原文') if b['role']=='object_original' else '规范资料原文'}：{b.get('document_name','')} 第{b.get('page_no','?')}页\n{b['quote']}")
     return '\n'.join(lines)
 
 
 def validate_saved(report, *, snapshot=None):
-    if not isinstance(report, dict) or report.get('schema_version') != SCHEMA or report.get('record_reading_contract') != MARKER:
+    if not isinstance(report, dict) or report.get('schema_version') != SCHEMA or not (report.get('record_reading_contract') == MARKER or report.get('table_review_contract') == TABLE_MARKER):
         raise ValueError('check_items_saved_contract_invalid')
     coverage = report['coverage_snapshot']
+    table = report.get('table_review_contract') == TABLE_MARKER
+    if table != (coverage.get('object_collection') == 'table_objects') or (table and report.get('table_ref') != coverage.get('table_ref')):
+        raise ValueError('check_items_saved_domain_invalid')
     validate_snapshot(coverage)
     if snapshot is not None and coverage != snapshot:
         raise ValueError('check_items_saved_snapshot_mismatch')
@@ -287,13 +309,20 @@ def validate_saved(report, *, snapshot=None):
             or completion['resolved_pairs'] != resolved
             or completion['status'] != ('complete' if resolved == len(expected) else 'partial' if resolved else 'not_completed')):
         raise ValueError('check_items_saved_completion_invalid')
+    if table and report.get('overall_verdict') != table_item_verdict(items):
+        raise ValueError('check_items_saved_verdict_invalid')
     return report
 
 
 def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
     from app.services.patient_record_result_contract import _record_ref
     kind=source.get('source_kind')
-    if kind=='record':
+    if kind == 'table_object':
+        if not context.get('table_ref') or source.get('table_ref') != context['table_ref'] or source.get('source_role') != 'object':
+            return 'table_object_identity_invalid'
+        if source.get('runtime_owner') != 'tool_runtime':
+            return 'table_object_identity_invalid'
+    elif kind=='record':
         keys = ('encounter_id','version_id','parse_run_id')
         mismatched = [k for k in keys if source.get(k) is not None and source[k] != context.get(k)]
         if mismatched:
@@ -411,7 +440,8 @@ def parent_item_gaps(report, parent_version):
             if check is None:
                 continue
             code=item.get('proposed_conclusion_code',item['conclusion_code'])
-            required=check['scope_basis_roles'] if code in ('not_applicable','out_of_scope') else check['assessed_basis_roles']
+            required=(check['no_concern_basis_roles'] if code=='no_concern' and 'no_concern_basis_roles' in check else
+                check['scope_basis_roles'] if code in ('not_applicable','out_of_scope') else check['assessed_basis_roles'])
             missing=[r for r in required if item['basis_status'].get(r)!='verified']
             if missing:
                 findings.append(dict(object_id=item['object_id'],check_id=item['check_id'],
@@ -452,3 +482,96 @@ def object_basis_present(snapshot, object_id, basis, registry, *, parent_snapsho
                 if not ambiguous:
                     return True
     return False
+
+
+def table_host_input(conn, run_id, user_input, binding=None):
+    """Read the parent's immutable table object, or freeze an entered-text object.
+
+    A batch selector is host supplied, never a model identity claim. For a direct
+    text run the input hash identifies an entered-text file; line numbers are
+    text coordinates, not fabricated spreadsheet coordinates.
+    """
+    from app.core.database import fetch_one, loads_json
+    if binding is None:
+        text = str(user_input or '')
+        if not text.strip():
+            raise ItemIdentityError('check_items_table_input_missing')
+        identity = digest(text)
+        return dict(item_key=identity, file_id='input:'+identity, file_hash=identity,
+            sheet='输入文字', source_type='entered_text', row_indices=[1],
+            rows=[dict(row=1, original_text=text)], gaps=[])
+    child = fetch_one(conn, 'SELECT parent_run_id,user_id FROM general_runs WHERE run_id=%s', (run_id,))
+    if not child or child['parent_run_id'] != binding['parent_run_id']:
+        raise ItemIdentityError('check_items_table_parent_invalid')
+    from app.services.table_review_service import read_access
+    _, error = read_access(conn, binding['parent_run_id'], child['user_id'])
+    if error:
+        raise ItemIdentityError('check_items_table_access_invalid')
+    row = fetch_one(conn, """SELECT * FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND profile='user_table_review/v1' AND item_key=%s""",
+        (binding['parent_run_id'], binding['item_key']))
+    if not row:
+        raise ItemIdentityError('check_items_table_object_missing')
+    saved_child = loads_json(row.get('result_json'), {}).get('child_run') or {}
+    if saved_child.get('run_id') != run_id:
+        raise ItemIdentityError('check_items_table_child_invalid')
+    obj = loads_json(row['frozen_input_json'], {})
+    refs = list(obj.get('cell_refs', {}).values())
+    identities = {(r['file_id'], r['file_hash'], r['sheet']) for r in refs}
+    if obj.get('item_key') != binding['item_key'] or len(identities) != 1:
+        raise ItemIdentityError('check_items_table_file_invalid')
+    file_id, file_hash, sheet = next(iter(identities))
+    return dict(obj, file_id=file_id, file_hash=file_hash, sheet=sheet, source_type='spreadsheet')
+
+
+def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_id, revalidate=None):
+    """Domain input adapter over the shared registry/delivery/accumulator."""
+    from types import SimpleNamespace
+    from app.services.tool_runtime.document_delivery import DocumentDelivery
+    from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
+    registry = accumulator.registry or HostReceiptRegistry(request_id=accumulator.run_id,
+        scope=SCOPE_SKILL_KB, run_id=accumulator.run_id)
+    registry.windowed_delivery = True
+    table_ref = {k:deepcopy(obj[k]) for k in ('file_id','file_hash','sheet','item_key','row_indices','source_type')}
+    delivery = DocumentDelivery(registry,budget,steps)
+    context = dict(general_run_id=accumulator.run_id,user_id=user_id,table_ref=table_ref)
+    originals, sources = [], []
+    for row in obj['rows']:
+        # Calculation receipts never masquerade as input originals.
+        text = row.get('original_text') or '；'.join(f'{k}：{v}' for k,v in row['fields'].items())
+        if not text:
+            continue
+        ref = 'table_'+digest([accumulator.run_id,table_ref,row['row'],text])
+        source = dict(source_ref=ref,source_kind='table_object',source_role='object',
+            runtime_owner='tool_runtime',origin_run_id=accumulator.run_id,general_run_id=accumulator.run_id,
+            table_ref=deepcopy(table_ref),object_id=obj['item_key'],unit_id=ref,
+            document_name=obj['sheet'],file_id=obj['file_id'],row=row['row'],
+            column_name='对象原文',value=text,location=dict(sheet=obj['sheet'],row=row['row']),start=0)
+        registry.prepare_window(ref,start=0,end=len(text),text=text,source=source)
+        registry.return_window(ref)
+        originals.append(dict(source=source,text=text))
+        sources.append(dict(unit_id=ref,page_no=None,char_start=0,char_end=len(text),row_no=row['row']))
+    delivery.expected={obj['item_key']:dict(name=obj.get('group_key') or obj['item_key'],source_role='table',sources=sources)}
+    delivery.expected_complete=True
+    accumulator.item_input=SimpleNamespace(conn=conn,context=context,delivery=delivery,registry=registry,input_gaps=deepcopy(obj.get('gaps') or []))
+    accumulator.registry=registry
+    accumulator.item_snapshot=freeze(accumulator.item_contract,delivery.expected,complete=True,
+        generation=dict(input_hash=digest(obj)),context=context,version_id=version_id)
+    frozen=deepcopy(obj)
+    def check_identity():
+        if revalidate is not None and revalidate() != frozen:
+            raise ItemIdentityError('check_items_table_input_changed')
+    accumulator.item_revalidate=check_identity
+    budget.bind_delivery(delivery)
+    accumulator.bind_budget(budget,steps)
+    return dict(role='user',content=json.dumps(dict(coverage_snapshot=accumulator.item_snapshot,
+        table_originals=originals,notice='仅table_originals是审核对象原文；检查清单和任务要求不是依据。'),ensure_ascii=False))
+
+
+def table_item_verdict(items):
+    """Project sealed enum decisions. Evidence qualification has already finished."""
+    if any(i['conclusion_code']=='issue' for i in items):
+        return '不合理'
+    if not items or any(i['conclusion_code'] in ('manual_required','not_checked') for i in items):
+        return '需人工'
+    return '合理'

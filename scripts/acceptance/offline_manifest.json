@@ -124,5 +124,8 @@
     "tests.unit.test_source_qa_structure.SourceStructureTests.test_old_freeze_and_unknown_version",
     "tests.unit.test_source_qa_model_view.ModelViewTests.test_old_frozen_prompt_is_byte_identical_to_baseline_shape",
     "tests.unit.test_patient_record_sourceqa_trial.SharedLoop.test_kb_and_patient_same_prompt_citations_and_call_count"
+  ],
+  "表格逐项合同冻结交付与封存投影": [
+    "tests.unit.test_table_check_items"
   ]
 }

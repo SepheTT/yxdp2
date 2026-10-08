@@ -17,6 +17,13 @@ def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
     if contract.get('export_formats') and (runtime_mode != 'deep_agent'
             or execution_protocol != 'tool_runtime_v1' or evidence_required is not True):
         raise ValueError('structured_table_export_requires_evidence_tool_runtime')
+    if contract.get('kind') == 'table_review_report':
+        from app.services.check_items_contract import validate_declaration as validate_items
+        validate_items(contract)
+        if runtime_mode != 'deep_agent' or execution_protocol != 'tool_runtime_v1' or evidence_required is not True:
+            raise ValueError('table_items_requires_evidence_tool_runtime')
+        if any(f.get('type')=='encounter' for f in input_schema.get('fields', [])):
+            raise ValueError('check_items_domain_binding_mismatch')
     from app.services.patient_record_skill_input import validate_declaration
     validate_declaration(input_schema, output_schema)
     inputs = input_schema.get('fields', [])

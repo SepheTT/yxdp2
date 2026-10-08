@@ -1874,9 +1874,12 @@ def get_skill_run_detail(
             from copy import deepcopy
             from app.services.patient_record_report_presentation import record_identity
             view=deepcopy(report)
-            view['record_identity']=record_identity(conn,report['encounter_ref']['version_id'])
-            normalized['analysis_result']['patient_record_report_view']=view
-            normalized['analysis_result']['patient_record_report']={'step':'check_items_contract','status':'success'}
+            if report.get('table_review_contract') == 'frozen_table_items_v1':
+                normalized['analysis_result']['output_object']=view
+            else:
+                view['record_identity']=record_identity(conn,report['encounter_ref']['version_id'])
+                normalized['analysis_result']['patient_record_report_view']=view
+                normalized['analysis_result']['patient_record_report']={'step':'check_items_contract','status':'success'}
         elif isinstance(report, dict) and report.get('encounter_ref') and 'facts' in report and 'issues' in report:
             from copy import deepcopy
             report = deepcopy(report)

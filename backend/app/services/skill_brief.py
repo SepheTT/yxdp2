@@ -114,7 +114,7 @@ def options_from_catalog(catalog):
                 workflow_available=any(n.get("selectable") and n.get("type") == "skill" for n in catalog.get("nodes", [])))
 
 
-def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collections=None, original_text=None):
+def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collections=None, original_text=None, table_checks=None):
     if not raw_text.strip() and choices["object"] != "batch":
         raise ValueError("请先写下你的需求。")
     paired_table = choices['object'] == 'table' and not choices.get('batch_child')
@@ -219,6 +219,9 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
         content["route"]["batch_proof"] = {k: child[k] for k in ("skill_id", "skill_version_id", "content_hash", "prompt_hash", "definition_hash")}
         content["route"]["batch_proof"]["quote"] = inherited_text(child)
         content["route"]["batch_proof"]["surface"] = "encounter_batch_summary_v1"
+    if paired_table and table_checks is not None:
+        content['table_checks'] = table_check_declaration(table_checks)['checks']
+        content['notices'].append('逐项检查清单按你的要求整理；请核对、修改后确认，未写明的专业标准不会补入。')
     content["content_hash"] = digest({k: v for k, v in content.items() if k != "confirmation"})
     return content
 
@@ -358,12 +361,13 @@ def build_table_reviewer_candidate(session):
         description='审核一个表格对象；发布后自动准备逐对象调用此版本的表格批量草稿。',
         skill_spec=dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1',
             input_schema=dict(source='prompt_editor', fields=[dict(key='input', label='一个审核对象的文字', type='text', required=True)]),
-            output_schema=dict(source='prompt_editor', fields=[], result_contract=dict(kind='text', description='单对象审核结论、问题和实际资料依据')),
+            output_schema=dict(source='prompt_editor', fields=[], result_contract=table_check_declaration(brief.get('table_checks'))),
             system_prompt='每次只审核输入的一个对象，严格按用户已确认的要求逐项审核，不补充专业标准。'
                 '需要资料依据时检索已绑定资料；无实际返回依据或不能判断时写需人工。'
-                '输出第一行：总体结论：合理、不合理或需人工。随后逐项说明问题、原因和实际引用；不省略用户要求的字段。'
+                '按宿主交付的对象ID与检查项ID，用append_table_rows逐项提交结论代码、说明和原文引用。'
+                '未见问题和不适用须该对象原文；问题须对象与资料原文。最后仅输出{"complete":true}。'
                 + retained_block(brief),
-            evidence_required=True, tool_runtime_tools=['search_skill_kb'],
+            evidence_required=True, tool_runtime_tools=['search_skill_kb','read_skill_kb_section'],
             bundle_files=[dict(path='references/method.md', content=retained_block(brief))]),
         resources=deepcopy(session.get('resources') or []), environment_requirements=[], open_questions=[])
 
@@ -442,7 +446,9 @@ def choice_errors(brief, candidate):
         if needs_runtime_input and not any(f.get("type") == required_type and f.get("required") for f in fields):
             errors.append("brief_input_not_connected")
         kind = ((spec.get("output_schema") or {}).get("result_contract") or {}).get("kind")
-        if kind != ('json' if document_table_choices(ch) else 'text' if paired_table else {"report": "patient_record_report"}.get(ch["result"], ch["result"])):
+        if paired_table and ((spec.get('output_schema') or {}).get('result_contract') or {}).get('checks') != table_check_declaration(brief.get('table_checks'))['checks']:
+            errors.append('brief_check_items_changed')
+        if kind != ('json' if document_table_choices(ch) else 'table_review_report' if paired_table else {"report": "patient_record_report"}.get(ch["result"], ch["result"])):
             errors.append("brief_result_not_connected")
         if document_table_choices(ch) and ((spec.get('output_schema') or {}).get('result_contract') or {}).get('export_formats') != ['xlsx']:
             errors.append('brief_result_not_connected')
@@ -580,3 +586,18 @@ def build_batch_candidate(conn, *, brief, user_id):
     return dict(object_type="workflow", display_name="逐份病历检查", description="按选定的已发布单份能力检查病历中心就诊清单。",
                 workflow_spec=dict(format="general_workflow_v2", workflow_definition=fixed_batch_definition(child)),
                 environment_requirements=[], resources=[], open_questions=[])
+
+
+def table_check_declaration(checks):
+    from app.services.check_items_contract import validate_declaration, SCHEMA
+    if not isinstance(checks,list) or not checks:
+        raise ValueError('请先核对并确认逐项检查清单')
+    normalized=[]
+    for check in checks:
+        if not isinstance(check,dict) or set(check)-{'check_id','label','instruction','source_quote',
+                'assessed_basis_roles','scope_basis_roles','no_concern_basis_roles'}:
+            raise ValueError('check_items_check_invalid')
+        normalized.append(dict(check,assessed_basis_roles=['object_original','reference_original'],
+            scope_basis_roles=['object_original'],no_concern_basis_roles=['object_original']))
+    return validate_declaration(dict(kind='table_review_report',description='逐项审核结论和原文依据',
+        schema_version=SCHEMA,object_collection='table_objects',checks=normalized,export_formats=['xlsx']))

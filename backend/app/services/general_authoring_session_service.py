@@ -1620,7 +1620,7 @@ def validate_candidate_for_session(
             selection_errors.extend(choice_errors(session["brief"], candidate))
             brief = session["brief"]
             refreshed = make_brief(brief["raw_text"], brief["choices"], brief_catalog, revision=brief["revision"],
-                resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"])
+                resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"],table_checks=brief.get("table_checks"))
             selection_errors.extend(route_errors(brief, refreshed))
             spec = candidate.get("skill_spec") or {}
             if brief["choices"]["object"] == "single" and (spec.get("template") or {}).get("variant") != brief["choices"].get("template_variant"):
@@ -2275,7 +2275,8 @@ def edit_brief(conn, *, session_id, payload, user_id, is_admin, store=None):
         raise AuthoringError("candidate_invalid", "旧会话没有需求确认流程，请新建。")
     catalog = _brief_catalog(conn, user_id=user_id, is_admin=is_admin)
     brief = make_brief(payload["raw_text"], payload["choices"], catalog, revision=session["brief"]["revision"]+1,
-                       resources=session.get("resources"), collections=session.get("collections"), original_text=session["brief"]["original_text"])
+                       resources=session.get("resources"), collections=session.get("collections"), original_text=session["brief"]["original_text"],
+                       table_checks=(payload.get('table_checks') if payload['raw_text'] == session['brief']['raw_text'] else None))
     updated = session_store.update_brief(user_id=user_id, session_id=session_id,
         expected_revision=payload["expected_revision"], expected_brief_revision=payload["expected_brief_revision"], brief=brief)
     return _public_session(updated)
@@ -2290,15 +2291,22 @@ def confirm_brief(conn, *, session_id, payload, user_id, is_admin, store=None, l
         raise AuthoringError("candidate_invalid", "需求已经变化，请重新核对确认。")
     catalog = _brief_catalog(conn, user_id=user_id, is_admin=is_admin)
     refreshed = make_brief(brief["raw_text"], brief["choices"], catalog, revision=brief["revision"],
-                           resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"])
+                           resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"],table_checks=brief.get("table_checks"))
     if refreshed["content_hash"] != brief["content_hash"]:
         refreshed["revision"] += 1
         refreshed = make_brief(brief["raw_text"], brief["choices"], catalog, revision=refreshed["revision"],
-            resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"])
+            resources=session.get("resources"), collections=session.get("collections"), original_text=brief["original_text"],table_checks=brief.get("table_checks"))
         return _public_session(session_store.update_brief(user_id=user_id, session_id=session_id,
             expected_revision=payload["expected_revision"], expected_brief_revision=payload["expected_brief_revision"], brief=refreshed))
     if brief["platform_gaps"]:
         raise AuthoringError("candidate_invalid", "所选路径还有平台缺口，请先修改需求。")
+    if brief['choices']['object']=='table' and session['object_type']=='skill' and not brief.get('table_checks'):
+        checks = _organize_table_checks(conn,session,user_id=user_id,llm_client=llm_client)
+        reviewed = make_brief(brief['raw_text'],brief['choices'],catalog,revision=brief['revision']+1,
+            resources=session.get('resources'),collections=session.get('collections'),original_text=brief['original_text'],
+            table_checks=checks)
+        return _public_session(session_store.update_brief(user_id=user_id,session_id=session_id,
+            expected_revision=payload['expected_revision'],expected_brief_revision=payload['expected_brief_revision'],brief=reviewed))
     # Re-resolve current bindings/ACL before giving the build permission.
     from app.services.general_authoring_service import _resolve_resources, _resolve_collections
     if session.get("resources"):
@@ -2801,3 +2809,34 @@ def apply_session(
         editor_url=result["editor_url"],
     )
     return _binding_readback(conn, _public_session(updated), user_id=user_id)
+
+
+def _organize_table_checks(conn, session, *, user_id, llm_client=None):
+    """Creation model organizes explicit requirements before the user confirms C.
+
+    Reuses the authoring route/schema; it cannot publish a skill or call runtime
+    tools. Failed/ambiguous output leaves the requirement card unchanged.
+    """
+    from app.schemas.general_authoring import GeneralAuthoringModelDraft
+    from app.services.skill_brief import table_check_declaration
+    client = llm_client or LLMClient()
+    raw = session['brief']['raw_text']
+    resolved = _assert_route_stable(conn, session)
+    draft, _ = client.call_structured_exact(task_name=GENERAL_AUTHORING_TASK,resolved=resolved,
+        output_model=GeneralAuthoringModelDraft,source_context=_turn_source_context(session['session_id'],user_id),
+        context=dict(object_type='skill',user_requirement=raw,
+            instruction='只整理用户明确写出的业务检查要点，语义归并成检查清单，不机械按换行切分。'
+                '不要把输出字段、资料来源、展示要求当作检查项，不新增专业标准或阈值。'
+                '返回general_authoring_draft_v1 skill草稿，deep_agent/tool_runtime_v1；'
+                'result_contract使用table_review_report、check_items/v1、table_objects；'
+                '每个checks含check_id、label、instruction和逐字复制需求的source_quote；'
+                'assessed_basis_roles固定object_original/reference_original，scope_basis_roles和no_concern_basis_roles固定object_original。'
+                '需要用户补写检查要点时返回ask；本轮仅提取清单用于需求卡，不创建能力。'))
+    if draft.get('turn_type') not in (None,'draft'):
+        raise AuthoringError('candidate_invalid', draft.get('assistant_text') or '请写明业务检查要点。')
+    checks = (((draft.get('skill_spec') or {}).get('output_schema') or {}).get('result_contract') or {}).get('checks')
+    contract = table_check_declaration(checks)
+    if any(not isinstance(c.get('source_quote'),str) or not c['source_quote'].strip() or c['source_quote'] not in raw
+           for c in contract['checks']):
+        raise AuthoringError('candidate_invalid','检查项必须对应你写出的检查要点原文，请重新整理。')
+    return contract['checks']

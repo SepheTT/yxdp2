@@ -2775,6 +2775,16 @@ def _validate_general_authoring_result_contract(version: dict[str, Any], result:
         if declaration(version) is not None:
             # Fatal item execution has no successful answer contract to validate.
             return
+    report = result.get('output_object')
+    if isinstance(report,dict) and report.get('table_review_contract') == 'frozen_table_items_v1':
+        from app.services.check_items_contract import declaration, validate_saved
+        from app.services.common_result_exit_service import verify_submission
+        contract = declaration(version)
+        validate_saved(report)
+        if (contract is None or contract['checks'] != report['coverage_snapshot']['checks']
+                or not verify_submission(result,run_id=report['coverage_snapshot']['run_id'],version_id=version.get('skill_version_id'))):
+            raise ValueError('authoring_table_items_submission_invalid')
+        return
     if result.get("patient_record_report_active") is True:
         # The encounter gate already validated the canonical JSON. Its rendered
         # output is prose and must not be parsed a second time as model JSON.
@@ -5326,6 +5336,7 @@ def _execute_deep_agent(
             system_prompt=system_prompt,
             user_input=input_text,
             evidence_input=original_run_input,
+            table_object_binding=(runtime_options or {}).get('_table_object_binding'),
             bound_files=bound_files,
             agent_policy=policy,
             version_meta=version_meta,
