@@ -200,27 +200,31 @@ class ToolLoopBudget:
                 self.message_compactor(messages, tools, final_kwargs, force=True)
             final_messages = copy.deepcopy(messages)
             final_messages.append(dict(role='system', content=(
-                f'[宿主仅提交收尾] 读取预算已耗尽（{reason}）。最多两轮，仅开放append_table_rows。'
-                '请立即提交此前实际读到且能下结论的项/行；长原文已压缩为回执，宿主保留完整交付记录。'
+                f'[宿主仅提交收尾] 已停止读取（{reason}）。最多两轮，仅开放append_table_rows。'
+                '请立即提交此前实际读到且能下结论的项/行；重复历史可能压缩，宿主保留完整交付记录。'
                 '只能引用此前实际交付的逐字原文，不能据回执猜测。不得继续读取。'
                 '尚无可提交项时提交rows=[]及no_entries_reason明确说明；未完成部分由宿主补缺，禁止编造。'
                 '已提交部分无需重发，完成提交后只输出{"complete":true}。')))
             # Unsent results must retain exact prefixes, never become receipts
             # that claim prior delivery. The transport observer grants only the
             # prefix actually sent in this reserved request.
-            protected = '\n'.join(str(m.get('content') or '') for m in messages if m.get('role') == 'assistant')
-            for limit in (2000, 1000, 400, 0):
-                for message in final_messages:
-                    if estimate_tokens(self.payload(final_messages, tools, final_kwargs)) <= self.max_input:
-                        break
-                    if message.get('role') == 'tool':
-                        reduced = _compact_result(message['content'], limit, protected)
-                        if reduced != message['content']:
-                            message['content'] = reduced
-                            audit['compressed_results'] += 1
-            for _ in range(2):
-                self.admit(self.payload(final_messages, tools, final_kwargs))
+            for round_index in range(2):
+                # Leave room for a rejected call and its actionable receipt in
+                # round two, without changing the request/time/attempt ceilings.
+                target = self.max_input - min(self.final_output_tokens + 1024, self.max_input // 4)
+                _deduplicate_tool_results(final_messages, audit)
+                protected = '\n'.join(str(m.get('content') or '') for m in final_messages if m.get('role') == 'assistant')
+                for limit in (2000, 1000, 400):
+                    for message in final_messages:
+                        if estimate_tokens(self.payload(final_messages, tools, final_kwargs)) <= target:
+                            break
+                        if message.get('role') == 'tool':
+                            reduced = _compact_result(message['content'], limit, protected)
+                            if len(reduced) < len(message['content']):
+                                message['content'] = reduced
+                                audit['compressed_results'] += 1
                 audit['input_tokens_after'] = estimate_tokens(self.payload(final_messages, tools, final_kwargs))
+                self.admit(self.payload(final_messages, tools, final_kwargs))
                 with self.activate():
                     before_attempts = self.attempts
                     response = call_model(final_messages, tools, **final_kwargs)
@@ -240,17 +244,25 @@ class ToolLoopBudget:
                         raise ToolLoopBudgetExceeded('finalize_empty_output')
                     break
                 final_messages.append(dict(role='assistant', content=response.get('content'), tool_calls=calls))
+                rejected = False
                 for call, args in zip(calls, response['parsed_tool_args']):
                     if call['function']['name'] != 'append_table_rows':
                         payload = dict(ok=False, error='submit_only_finalize', notice='仅允许提交，禁止读取。')
                     else:
                         payload = submit_tool(args)
                         audit['submitted_batches'] += int(bool(payload.get('ok')))
+                        rejected = rejected or not payload.get('ok') or bool(payload.get('rejected_rows'))
                         if payload.get('ok') and not preserve_submission_arguments:
                             call['function']['arguments'] = json.dumps(dict(start_row=args['start_row'],
                                 columns=args['columns'], rows=[], saved_rows=payload['saved_rows']))
                     final_messages.append(dict(role='tool', tool_call_id=call['id'],
                         content=json.dumps(payload, ensure_ascii=False)))
+                if rejected and round_index == 0:
+                    audit['correction_offered'] = True
+                    final_messages.append(dict(role='system', content=(
+                        '[宿主提交纠正] 提交合同拒绝了上批全部或部分项。仅剩一次收尾机会；'
+                        '按工具回执中的error、issues、rejected_rows、expected_columns与next_start_row纠正，'
+                        '只重交未保存项，禁止检索、编造依据或改写已保存项。')))
             return dict(output=content, audit=audit)
         except (ItemIdentityError, HTTPException):
             raise
@@ -264,6 +276,32 @@ class ToolLoopBudget:
             return result
         finally:
             self.finalizing = False
+
+
+def _deduplicate_tool_results(messages, audit):
+    """Keep protocol pairs and one exact result, including its original text."""
+    latest = {}
+    for message in reversed(messages):
+        if message.get('role') != 'tool':
+            continue
+        content = message.get('content')
+        if not isinstance(content, str):
+            continue
+        try:
+            payload = json.loads(content)
+        except ValueError:
+            continue
+        if (not isinstance(payload, dict) or not payload.get('ok')
+                or not (payload.get('results') or payload.get('items'))):
+            continue  # Submission/error receipts remain individually actionable.
+        if content in latest:
+            reduced = json.dumps(dict(same_result_as_tool_call_id=latest[content],
+                notice='结果完全相同，原文见该工具回执；请复用。'), ensure_ascii=False)
+            if len(reduced) < len(content):
+                message['content'] = reduced
+                audit['compressed_results'] += 1
+        else:
+            latest[content] = message.get('tool_call_id')
 
 
 def _compact_result(content, limit, protected):

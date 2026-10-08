@@ -5274,6 +5274,7 @@ def run_tool_runtime_agent(
                 # If LLM keeps calling the exact same tool with same args,
                 # it's stuck in a loop (e.g. ls on empty dir). Abort early.
                 _MAX_REPEATED_CALLS = 5
+                repeat_notice = None
                 if len(tool_calls) == 1:
                     _tc_sig = json.dumps(
                         {"n": tool_calls[0].get("function", {}).get("name"),
@@ -5287,10 +5288,23 @@ def run_tool_runtime_agent(
                         counters._tc_repeat_count = 1
                     if counters._tc_repeat_count >= _MAX_REPEATED_CALLS:
                         _stall_tool = tool_calls[0].get("function", {}).get("name", "unknown")
+                        if table_rows is not None and any(s['function']['name'] == 'append_table_rows' for s in tool_schemas):
+                            budget_stop_reason = 'tool_call_repeated'
+                            trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=_stall_tool,
+                                repeat_count=counters._tc_repeat_count, disposition='submit_only_finalize'))
+                            break
                         raise DeepAgentError(
                             f"工具调用陷入循环: {_stall_tool} 连续重复 {_MAX_REPEATED_CALLS} 次",
                             partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                         )
+                    if (table_rows is not None and counters._tc_repeat_count in (2, 3)
+                            and table_rows.is_read(tool_calls[0]['function']['name'])):
+                        repeat_notice = dict(role='system', content=(
+                            '[宿主重复检索提醒] 相同工具和参数已检索过，请复用已实际交付的原文，'
+                            '用append_table_rows提交能核对的项；依据不足明确说明缺口，禁止编造。'
+                            '继续重复将停止读取并进入仅提交收尾。'))
+                        trace_steps.append(dict(tool='tool_call_repeat_warning',
+                            repeated_tool=tool_calls[0]['function']['name'], repeat_count=counters._tc_repeat_count))
                 else:
                     counters._last_tc_sig = None
                     counters._tc_repeat_count = 0
@@ -5583,6 +5597,8 @@ def run_tool_runtime_agent(
                                     else (tool_payload.get("error") or "")[:200]),
                             payload=event_payload,
                         )
+                if repeat_notice is not None:
+                    messages.append(repeat_notice)
                 if budget_stop_reason:
                     break
                 if capability_discovery_diverted_this_round:
@@ -5700,7 +5716,8 @@ def run_tool_runtime_agent(
 
             if section_active and budget_stop_reason:
                 table_output_stop_reason = budget_stop_reason
-            if not section_active and budget_stop_reason and (not patient_report_bound or record_skill_loop):
+            if (budget_stop_reason and (not section_active or budget_stop_reason == 'tool_call_repeated')
+                    and (not patient_report_bound or record_skill_loop)):
                 def submit_closing_rows(args):
                     if _general_run_cancel_requested(host_conn, run_id):
                         raise HTTPException(409, 'PATIENT_RECORD_RUN_CANCELLED')

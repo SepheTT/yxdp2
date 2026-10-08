@@ -46,8 +46,8 @@ class SubmissionClosingTests(unittest.TestCase):
         self.assertEqual([t['function']['name'] for t in tools], ['append_table_rows'])
         if len(self.seen) == 1:
             payload = json.loads(messages[1]['content'])
-            self.assertNotIn('content', payload['results'][0])
-            self.assertIn('previously_delivered_original', payload['results'][0])
+            self.assertTrue(payload['results'][0]['content'].startswith('合成逐字原文。'))
+            self.assertNotIn('previously_delivered_original', payload['results'][0])
             return dict(tool_calls=[call('append_table_rows', deepcopy(self.args))])
         return dict(content='{"complete":true}')
 
