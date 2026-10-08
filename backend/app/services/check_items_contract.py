@@ -16,6 +16,21 @@ CODES = ('issue', 'no_concern', 'manual_required', 'not_checked', 'not_applicabl
 LABELS = dict(issue='问题提示', no_concern='未见可疑', manual_required='需人工', not_checked='未检查',
               not_applicable='不适用', out_of_scope='范围外')
 
+# A retry changes the submission, never the evidence validators or role policy.
+CORRECTABLE_ITEM_GAPS = frozenset({
+    'conclusion_reason_inconsistent', 'reference_original_basis_missing',
+    'object_original_basis_missing', 'citation_rejected',
+    'object_original_not_for_object', 'literal_claim_unverified',
+})
+
+CITATION_CORRECTION_REASONS = {
+    'quote_not_actually_sent': '引用不是本次实际交付原文中的连续片段；不可拼接或改变项号顺序',
+    'source_ref_unknown': '引用编号未在本次运行实际交付，请复制读原文工具返回的编号',
+    'source_page_mismatch': '引用页码与该编号原文页码不一致',
+    'invalid_basis_claim': '引用格式不合格，须提供source_ref与非空逐字quote，page_no可选且一致',
+    'basis_not_array': 'basis须为引用数组',
+}
+
 
 class ItemIdentityError(ValueError):
     """Fatal identity/lifecycle failure, never a local rejected row."""
@@ -51,7 +66,7 @@ def item_prompt(contract):
         '结论和原因非空，需人工、问题和未检查须有建议；不适用/范围外须说明理由，只需对象原文依据。'
         + ('表格有问题须对象原文与规范原文；未见问题按该项no_concern_basis_roles要求，默认仅对象原文，声明reference_original时还须资料原文。' if contract['object_collection'] == 'table_objects' else
          '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。') + '每批建议1至10项，start_row按saved_rows。'
-        '单项依据失败已保存待人工，不要重发修改；仅correction_rows列出的标签失败项允许一次纠正，start_row仍按saved_rows；最后仅输出{"complete":true}，不得整份报告JSON。'
+        '单项依据或标签失败先保存待人工；仅correction_rows列出的项允许一次完整重交并重新核验全部依据。可补读并引用对应原文，或改判需人工；仅提交收尾禁止补读。start_row仍按saved_rows；最后仅输出{"complete":true}，不得整份报告JSON。'
         + json.dumps(contract['checks'], ensure_ascii=False))
 
 

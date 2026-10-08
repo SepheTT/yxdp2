@@ -342,7 +342,7 @@ class CheckItemsRuntimePG(unittest.TestCase):
     connection=_base.connection;client=_base.client;upload=_base.upload;encounter=_base.encounter;readable=_base.readable
     setUp=_base.setUp;raw=_base.raw;launch=_base.launch;install_original=_base.install_original
 
-    def run_items(self, final='complete'):
+    def run_items(self, final='complete', *, basis_correction=False):
         from tempfile import TemporaryDirectory
         from app.services import deep_agent_tool_runtime_service as runtime,general_task_service as tasks
         from app.services.patient_record_run_context import start_run_context
@@ -378,7 +378,18 @@ class CheckItemsRuntimePG(unittest.TestCase):
                     name,args='append_table_rows',dict(start_row=0,columns=COLUMNS,rows=[dict(cells=dict(object_id='o0',check_id='c0',
                         conclusion_code='not_applicable',conclusion='本检查不适用',reason='【不适用】合成对象不在本检查范围',recommendation=''),
                         basis=[dict(source_ref=src['source']['source_ref'],quote=src['text'])])])
+                    if basis_correction: args['rows'][0]['basis']=[]
                 else:
+                    receipt=results[-1]
+                    # Ack once: the existing ending branch must open submit-only closing.
+                    if basis_correction and len(calls)>3 and receipt.get('correction_rows'):
+                        self.assertEqual(schemas, {'append_table_rows'})
+                        src=results[0]['items'][0]
+                        name,args='append_table_rows',dict(start_row=receipt['next_start_row'],columns=COLUMNS,rows=[dict(
+                            cells=dict(object_id='o0',check_id='c0',conclusion_code='not_applicable',conclusion='本检查不适用',
+                                reason='【不适用】合成对象不在本检查范围',recommendation=''),
+                            basis=[dict(source_ref=src['source']['source_ref'],quote=src['text'])])])
+                        return dict(tool_calls=[dict(id='correct',type='function',function=dict(name=name,arguments=json.dumps(args)))])
                     if final=='exception':raise RuntimeError('synthetic interruption')
                     if final=='cancelled':conn.execute("UPDATE general_runs SET cancel_requested_at=NOW() WHERE run_id=%s",(run,))
                     if final=='identity':conn.execute("UPDATE encounter_versions SET status='voided' WHERE version_id=%s",(context['version_id'],))
@@ -390,6 +401,9 @@ class CheckItemsRuntimePG(unittest.TestCase):
             self.assertEqual(result['status'],'cancelled' if final=='cancelled' else 'success',result.get('error'))
             report=result['output_object'];self.assertEqual(report['schema_version'],SCHEMA);self.assertEqual(report['completion']['model_submitted_pairs'],1)
             self.assertEqual(report['items'][0]['conclusion_code'],'not_applicable');self.assertTrue(result['patient_record_report_active'])
+            if basis_correction:
+                self.assertEqual(report['completion']['correction_counts']['object_original_basis_missing'],dict(offered=1,attempts=1,successes=1))
+                self.assertTrue(any(s.get('tool')=='check_item_correction' and s.get('success') for s in result['trace']['steps']))
             self.assertTrue(verify_submission(result,run_id=run,version_id=self.version['skill_version_id'],original_input=original_inputs,check_input=True))
             if final=='cancelled':
                 self.assertEqual(report['completion']['stop_reason'],'cancelled')
@@ -410,6 +424,9 @@ class CheckItemsRuntimePG(unittest.TestCase):
 
     def test_real_loop_reads_appends_without_whole_report_and_exports(self):
         report=self.run_items()['output_object'];self.assertEqual(report['completion']['status'],'complete');self.assertIsNone(report['completion']['stop_reason'])
+
+    def test_basis_correction_reuses_existing_record_ending_branch(self):
+        self.run_items(basis_correction=True)
 
     def test_real_loop_truncation_and_interruption_keep_complete_item(self):
         for final in ('truncated','exception'):

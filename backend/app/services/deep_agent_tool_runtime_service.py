@@ -4792,8 +4792,8 @@ def run_tool_runtime_agent(
                         messages.extend([dict(role='assistant',content=content),dict(role='user',content='请提交固定columns/rows，或保存行后输出{"complete":true}。无条目须rows=[]、no_entries_reason、checked_ranges。')])
                         continue
                 if table_rows is not None and not tool_calls:
-                    if items_contract is not None and table_rows.item_reason_pending:
-                        budget_stop_reason = 'item_reason_correction'
+                    if items_contract is not None and table_rows.item_correction_pending:
+                        budget_stop_reason = 'item_submission_correction'
                         break
                     # Table output is qualified by the host, including whole
                     # rows before a length stop. Never route it to file recovery.
