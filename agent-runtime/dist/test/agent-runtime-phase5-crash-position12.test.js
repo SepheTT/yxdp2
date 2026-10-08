@@ -1,3 +1,4 @@
+import { cleanupTestResources, getPostgresTestDsn } from "./postgres-test-utils.js";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -5,8 +6,7 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Pool } from "pg";
-const PG_DSN = process.env.AGENT_RUNTIME_TEST_PG_DSN ?? process.env.PG_DSN ??
-    "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review";
+const PG_DSN = getPostgresTestDsn();
 const serviceToken = "python-service-token-at-least-32-characters";
 const grantToken = "C".repeat(43);
 const workerPath = fileURLToPath(new URL("./fixtures/phase4-crash-worker.js", import.meta.url));
@@ -45,6 +45,16 @@ function timeout(promise, label, ms = 8_000) {
         });
     });
 }
+const schemaWorkers = new Map();
+async function stopSchemaWorkers(schema) {
+    const workers = schemaWorkers.get(schema) ?? [];
+    await cleanupTestResources(...workers.map((worker) => async () => {
+        if (worker.child.exitCode === null && worker.child.signalCode === null)
+            worker.child.kill("SIGKILL");
+        await worker.exit;
+    }));
+    schemaWorkers.delete(schema);
+}
 function launch(mode, environment) {
     const child = spawn(process.execPath, [workerPath], {
         env: { ...process.env, ...environment, PHASE4_WORKER_MODE: mode, NODE_ENV: "test" },
@@ -78,7 +88,7 @@ function launch(mode, environment) {
     const exit = new Promise((resolve) => {
         child.once("exit", (code, signal) => resolve({ code, signal, stderr }));
     });
-    return {
+    const handle = {
         child,
         next(predicate, label) {
             const found = values.findIndex(predicate);
@@ -88,6 +98,11 @@ function launch(mode, environment) {
         },
         exit,
     };
+    const schema = environment.PHASE4_PG_SCHEMA;
+    const workers = schemaWorkers.get(schema) ?? [];
+    workers.push(handle);
+    schemaWorkers.set(schema, workers);
+    return handle;
 }
 function isoWithMicroseconds(value) {
     return new Date(value).toISOString().replace(/(\.\d{3})Z$/, "$1000Z");
@@ -269,7 +284,7 @@ test("Phase 5 position 12 reconciles one committed revision after grant expiry w
         PHASE4_GRANT_EXPIRES_AT: activeGrantExpiry,
         PHASE4_GATEWAY_URL: `http://127.0.0.1:${address.port}`,
         PHASE4_PYTHON_SERVICE_TOKEN: serviceToken,
-        PHASE4_PG_DSN: PG_DSN,
+        AGENT_RUNTIME_TEST_PG_DSN: PG_DSN,
         PHASE4_PG_SCHEMA: schema,
         PHASE4_PROBE_ID: draftId,
         PHASE4_SCENARIO: "phase5-12",
@@ -338,9 +353,7 @@ test("Phase 5 position 12 reconciles one committed revision after grant expiry w
             crashing.child.kill("SIGKILL");
         if (recovering?.child.exitCode === null && recovering.child.signalCode === null)
             recovering.child.kill("SIGKILL");
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-        await pool.end();
-        await new Promise((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error)));
+        await cleanupTestResources(() => stopSchemaWorkers(schema), () => pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`), () => pool.end(), () => new Promise((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error))));
     }
 });
 //# sourceMappingURL=agent-runtime-phase5-crash-position12.test.js.map

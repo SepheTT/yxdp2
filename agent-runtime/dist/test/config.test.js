@@ -1,3 +1,4 @@
+import { getPostgresTestDsn } from "./postgres-test-utils.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadRuntimeConfig } from "../config.js";
@@ -10,7 +11,7 @@ const enabledEnvironment = {
     AGENT_RUNTIME_SERVICE_TOKEN: "node-service-token-at-least-32-characters",
     AGENT_RUNTIME_PYTHON_GATEWAY_URL: "http://127.0.0.1:8000",
     AGENT_RUNTIME_PYTHON_SERVICE_TOKEN: "python-service-token-at-least-32-characters",
-    AGENT_RUNTIME_PG_DSN: "postgresql://localhost/agent-runtime-test",
+    AGENT_RUNTIME_PG_DSN: getPostgresTestDsn(),
 };
 function stats(options = {}) {
     return {
@@ -42,6 +43,8 @@ const productionEnvironment = {
     NODE_VERSION: "22.19.0",
     YARN_VERSION: "1.22.22",
 };
+// These production DSNs are inert strings passed to fake file IO; no pool is created.
+// The production secret contract intentionally pins pharmacy_review.
 const productionIo = {
     lstat: () => stats(),
     stat: () => stats(),

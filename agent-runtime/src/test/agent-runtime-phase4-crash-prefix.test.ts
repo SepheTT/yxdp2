@@ -1,3 +1,4 @@
+import { cleanupTestResources, getPostgresTestDsn } from "./postgres-test-utils.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -9,8 +10,7 @@ import { Pool } from "pg";
 
 import type { Phase2PreparedRun } from "../runtime/manual-drive-adapter.js";
 
-const PG_DSN = process.env.AGENT_RUNTIME_TEST_PG_DSN ?? process.env.PG_DSN ??
-  "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review";
+const PG_DSN = getPostgresTestDsn();
 const serviceToken = "python-service-token-at-least-32-characters";
 const grantToken = "B".repeat(43);
 const workerPath = fileURLToPath(new URL("./fixtures/phase4-crash-worker.js", import.meta.url));
@@ -70,6 +70,17 @@ interface ChildHandle {
   exit: Promise<{ code: number | null; signal: NodeJS.Signals | null; stderr: string }>;
 }
 
+const schemaWorkers = new Map<string, ChildHandle[]>();
+
+async function stopSchemaWorkers(schema: string): Promise<void> {
+  const workers = schemaWorkers.get(schema) ?? [];
+  await cleanupTestResources(...workers.map((worker) => async () => {
+    if (worker.child.exitCode === null && worker.child.signalCode === null) worker.child.kill("SIGKILL");
+    await worker.exit;
+  }));
+  schemaWorkers.delete(schema);
+}
+
 function launch(mode: string, environment: Record<string, string>): ChildHandle {
   const child = spawn(process.execPath, [workerPath], {
     env: { ...process.env, ...environment, PHASE4_WORKER_MODE: mode, NODE_ENV: "test" },
@@ -103,7 +114,7 @@ function launch(mode: string, environment: Record<string, string>): ChildHandle 
   const exit = new Promise<{ code: number | null; signal: NodeJS.Signals | null; stderr: string }>((resolve) => {
     child.once("exit", (code, signal) => resolve({ code, signal, stderr }));
   });
-  return {
+  const handle: ChildHandle = {
     child,
     next(predicate, label) {
       const found = values.findIndex(predicate);
@@ -112,6 +123,11 @@ function launch(mode: string, environment: Record<string, string>): ChildHandle 
     },
     exit,
   };
+  const schema = environment.PHASE4_PG_SCHEMA!;
+  const workers = schemaWorkers.get(schema) ?? [];
+  workers.push(handle);
+  schemaWorkers.set(schema, workers);
+  return handle;
 }
 
 interface GatewayFixture {
@@ -377,7 +393,7 @@ async function uninterruptedCancellationOracle(
     PHASE4_GRANT_EXPIRES_AT: isoWithMicroseconds(Date.now() + 24 * 60 * 60 * 1_000),
     PHASE4_GATEWAY_URL: gateway.url,
     PHASE4_PYTHON_SERVICE_TOKEN: serviceToken,
-    PHASE4_PG_DSN: PG_DSN,
+    AGENT_RUNTIME_TEST_PG_DSN: PG_DSN,
     PHASE4_PG_SCHEMA: schema,
     PHASE4_PROBE_ID: probeId,
     PHASE4_SCENARIO: scenario,
@@ -409,8 +425,11 @@ async function uninterruptedCancellationOracle(
     return cancellationSnapshot(pool, schema, lookup, gateway.evidence());
   } finally {
     if (child?.child.exitCode === null && child.child.signalCode === null) child.child.kill("SIGKILL");
-    await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    await gateway.close();
+    await cleanupTestResources(
+      () => stopSchemaWorkers(schema),
+      () => pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`),
+      () => gateway.close(),
+    );
   }
 }
 
@@ -445,7 +464,7 @@ test("Phase 4 hard-crash prefixes preserve one effect and receipt-qualified term
           PHASE4_GRANT_EXPIRES_AT: grantExpiresAt,
           PHASE4_GATEWAY_URL: gateway.url,
           PHASE4_PYTHON_SERVICE_TOKEN: serviceToken,
-          PHASE4_PG_DSN: PG_DSN,
+          AGENT_RUNTIME_TEST_PG_DSN: PG_DSN,
           PHASE4_PG_SCHEMA: schema,
           PHASE4_PROBE_ID: probeId,
           PHASE4_SCENARIO: scenario,
@@ -615,8 +634,11 @@ test("Phase 4 hard-crash prefixes preserve one effect and receipt-qualified term
             assert.deepEqual(recoveredSnapshot, cancelOracle);
           }
         } finally {
-          await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-          await gateway.close();
+          await cleanupTestResources(
+            () => stopSchemaWorkers(schema),
+            () => pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`),
+            () => gateway.close(),
+          );
         }
       });
     }

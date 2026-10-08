@@ -1,11 +1,11 @@
+import { cleanupTestResources, getPostgresTestDsn } from "./postgres-test-utils.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import test from "node:test";
 import { Pool } from "pg";
 import { AgentRuntimeService } from "../runtime/agent-runtime.js";
-const PG_DSN = process.env.AGENT_RUNTIME_TEST_PG_DSN ?? process.env.PG_DSN ??
-    "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review";
+const PG_DSN = getPostgresTestDsn();
 const serviceToken = "python-service-token-at-least-32-characters";
 const grantToken = "G".repeat(43);
 async function jsonBody(request) {
@@ -206,10 +206,7 @@ test("default agent finalizes model text before commit and qualifies only the co
         assert.equal(JSON.stringify(durable).includes("unsafe model text"), false);
     }
     finally {
-        await service.close();
-        await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-        await admin.end();
-        await new Promise((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error)));
+        await cleanupTestResources(() => service.close(), () => admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`), () => admin.end(), () => new Promise((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error))));
     }
 });
 //# sourceMappingURL=agent-runtime-phase6-default-agent.test.js.map

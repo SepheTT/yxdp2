@@ -1,3 +1,4 @@
+import { cleanupTestResources, getPostgresTestDsn } from "./postgres-test-utils.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -9,8 +10,7 @@ import type { RuntimeConfig } from "../config.js";
 import { AgentRuntimeService } from "../runtime/agent-runtime.js";
 import type { Phase2RunPrepareBody } from "../runtime/manual-drive-adapter.js";
 
-const PG_DSN = process.env.AGENT_RUNTIME_TEST_PG_DSN ?? process.env.PG_DSN ??
-  "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review";
+const PG_DSN = getPostgresTestDsn();
 const serviceToken = "python-service-token-at-least-32-characters";
 const grantToken = "G".repeat(43);
 
@@ -219,9 +219,11 @@ test("default agent finalizes model text before commit and qualifies only the co
     assert.equal(durable.events.some((event) => event.event_type === "message.committed"), true);
     assert.equal(JSON.stringify(durable).includes("unsafe model text"), false);
   } finally {
-    await service.close();
-    await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    await admin.end();
-    await new Promise<void>((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error)));
+    await cleanupTestResources(
+      () => service.close(),
+      () => admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`),
+      () => admin.end(),
+      () => new Promise<void>((resolve, reject) => gateway.close((error) => error === undefined ? resolve() : reject(error))),
+    );
   }
 });

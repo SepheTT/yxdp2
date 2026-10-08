@@ -1,3 +1,4 @@
+import { getPostgresTestDsn } from "../postgres-test-utils.js";
 import type { RuntimeConfig } from "../../config.js";
 import { AgentRuntimeService } from "../../runtime/agent-runtime.js";
 import type {
@@ -57,7 +58,7 @@ const config: RuntimeConfig = {
   serviceToken: "node-service-token-at-least-32-characters",
   pythonGatewayUrl: required("PHASE4_GATEWAY_URL"),
   pythonServiceToken: required("PHASE4_PYTHON_SERVICE_TOKEN"),
-  pgDsn: required("PHASE4_PG_DSN"),
+  pgDsn: getPostgresTestDsn(),
   pgDsnSource: "environment",
   pgSchema: required("PHASE4_PG_SCHEMA"),
   pgPoolMax: 4,
