@@ -189,6 +189,7 @@ def review_failures(results):
     from app.services.patient_record_facts import REASONS
     failures = []
     for result in results:
+        supported={s['atom_id'] for fact in result['facts'] for s in fact['sources']}
         missing = [i for i in result.get('item_outcomes', []) if i['status']=='needs_review']
         item_atoms = {i['source']['atom_id'] for i in missing}
         for outcome in result['outcomes']:
@@ -196,7 +197,10 @@ def review_failures(results):
                 continue
             if outcome['reason_code']=='ITEM_OMITTED' and outcome['atom_id'] in item_atoms:
                 continue
-            failures.append({**outcome, 'message':REASONS.get(outcome['reason_code'], '需要核对原页')})
+            message=REASONS.get(outcome['reason_code'], '需要核对原页')
+            if outcome['status']=='failed' or outcome['atom_id'] not in supported:
+                message='该单元未提取：'+message
+            failures.append({**outcome, 'message':message})
         for item in missing:
             failures.append({**item['source'], 'item_id':item['item_id'],
                 'dimension':item['dimension'], 'status':'needs_review',
