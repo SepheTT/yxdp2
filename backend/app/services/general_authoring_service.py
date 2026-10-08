@@ -1282,6 +1282,18 @@ def _revise_deep_agent_skill(
 
     spec = dict(draft.get("skill_spec") or {})
     skill_id = str(base["skill_id"])
+    meta = _authoring_meta(draft)
+    contract = (spec.get("output_schema") or {}).get("result_contract") or {}
+    if (contract.get("schema_version") == "check_items/v1"
+            and contract.get("kind") == "table_review_report"
+            and contract.get("object_collection") == "table_objects"):
+        baseline = fetch_one(conn, """SELECT authoring_meta_json FROM skill_versions
+            WHERE skill_id=%s AND skill_version_id=%s""", (skill_id, base["version_id"]))
+        baseline_meta = loads_json((baseline or {}).get("authoring_meta_json"), {}) or {}
+        if baseline_meta.get("table_batch_intent"):
+            # Keep the confirmed two-entry intent, but never reuse the old
+            # batch entry: publication must bind this revision's exact version.
+            meta["table_batch_intent"] = {"draft_id": draft["draft_id"] + "_table"}
     package_id: str | None = None
     try:
         package_id, bundle_root = _stage_deep_agent_package(conn, draft=draft, user_id=user_id)
@@ -1295,7 +1307,7 @@ def _revise_deep_agent_skill(
                 "input_schema": _input_schema(spec.get("input_schema") or {}),
                 "output_schema": _output_schema(spec),
                 "skill_config": _draft_skill_config(draft),
-                "authoring_meta": _authoring_meta(draft),
+                "authoring_meta": meta,
                 "tool_runtime_tools": spec.get("tool_runtime_tools") or [],
                 "runtime_mode": "deep_agent",
                 "runtime_adapter": "deep_agent",
