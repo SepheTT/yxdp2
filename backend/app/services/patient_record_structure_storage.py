@@ -27,6 +27,7 @@ def manifest(conn,run):
 
 
 def schedule(conn,version):
+    if version.get('source_kind') == 'mda_medcase': return None
     try:
         run=parsing.bound_run(conn,version)
     except ValueError:
@@ -56,7 +57,7 @@ def pending():
     with get_conn() as conn:
         # Catch previously completed M2 uploads after deployment. No model work here.
         versions=fetch_all(conn,"""SELECT v.* FROM encounter_versions v JOIN document_parse_runs r ON r.parse_run_id=v.parse_run_id
-            WHERE r.parse_status IN ('success','partial','failed') AND NOT EXISTS
+            WHERE v.source_kind='pdf' AND r.parse_status IN ('success','partial','failed') AND NOT EXISTS
             (SELECT 1 FROM patient_record_structures s WHERE s.version_id=v.version_id AND s.parse_run_id=v.parse_run_id
              AND s.state_json::jsonb->>'ruleset'=%s)
             ORDER BY v.created_at LIMIT 10""",(structure.RULESET,))

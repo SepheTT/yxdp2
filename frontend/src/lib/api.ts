@@ -2911,7 +2911,8 @@ export type PatientRecordVersion = {
     directory?: { status: string };
     classification?: { status: string };
   };
-  page_count?: number; identifier_summary?: { identifier_type: string; raw_value: string }[];
+  source_kind?: "pdf" | "mda_medcase"; read_at?: string; processing_mode?: "readable_only";
+  page_count?: number | null; identifier_summary?: { identifier_type: string; raw_value: string }[];
   identity_candidates?: PatientRecordIdentityState;
 };
 export type PatientRecordEncounter = {
@@ -2937,6 +2938,8 @@ export type PatientRecordConfirmation = {
   modification_basis?: string; encounter_id?: string; encounter_revision?: number;
 };
 export type PatientRecordProgress = {
+  source_kind?: "pdf" | "mda_medcase"; total_details?: number; processed_details?: number; unit_count?: number;
+  read_at?: string; operation_id?: string; operation_status?: string; error_code?: string | null;
   version_id: string; parse_run_id: string; voided: boolean; total_pages: number;
   processed_pages: number; success_pages: number; failed_pages: number; pending_pages: number;
   low_confidence_pages: number; needs_review_pages: number; suspected_blank_pages: number;
@@ -13513,4 +13516,34 @@ export function mutateDocumentSourceVersion(fileId: string, revision: number, bo
   return requestJson(`/library/files/${encodeURIComponent(fileId)}/identity-version`, {
     method: 'POST', headers: { ...libraryHeaders(), 'If-Match': String(revision) }, body: JSON.stringify(body),
   });
+}
+
+
+export type HisSourceRecord = {
+  source_record_id: string; mc_code: string | null; visit_type: number; visit_date: string | null;
+  detail_count: number; last_read_at: string | null;
+};
+export function listHisSourceRecords(mcCode = "", visitDate = "", offset = 0) {
+  return requestJson<{items:HisSourceRecord[];total:number}>(patientRecordPath("his-records/query"), {
+    method:"POST", body:JSON.stringify({mc_code:mcCode || null,visit_date:visitDate || null,limit:50,offset}),
+  });
+}
+export function readHisSourceRecord(sourceId: string, key: string) {
+  return requestJson<{operation_id:string;status:string;version:PatientRecordVersion}>(
+    patientRecordPath("his-records/read"),
+    {method:"POST",headers:{"Idempotency-Key":key},body:JSON.stringify({source_record_id:sourceId})});
+}
+export function retryPatientRecordSnapshot(operationId: string) {
+  return requestJson<{status:string}>(patientRecordPath(`snapshot-imports/${recordId(operationId)}/retry`),{method:"POST"});
+}
+export function getPatientRecordIdentitySource(versionId: string, candidateId: string) {
+  return requestJson<{version_id:string;json_pointer:string;value:unknown;voided:boolean}>(
+    patientRecordPath(`versions/${recordId(versionId)}/identity-source/${recordId(candidateId)}`));
+}
+export async function downloadPatientRecordOriginal(versionId: string) {
+  const response=await fetch(`${API_BASE}/patient-records/versions/${recordId(versionId)}/original`,{headers:userHeaders(),cache:"no-store"});
+  if (!response.ok) throw new ApiRequestError(response.status,"原件下载失败");
+  const url=URL.createObjectURL(await response.blob());
+  const link=document.createElement("a"); link.href=url; link.download="hospital-record.json"; link.click();
+  URL.revokeObjectURL(url);
 }

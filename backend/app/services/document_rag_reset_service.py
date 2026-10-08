@@ -91,9 +91,11 @@ def _spec(
 # references hidden in JSON/text/artifacts that pg_catalog cannot discover.
 DEPENDENCY_REGISTRY: tuple[dict[str, Any], ...] = (
     # M2-B: patient transcription and its immutable artifacts survive KB resets.
-    _spec("document_parse_runs.patient_records", storage="postgres_fk", owner="encounter_versions|document_parse_pages|patient_record_parse_batches|patient_record_structures|encounter_fact_generations|terminology_occurrences", fields=("parse_run_id",), target=("document_parse_runs", "parse_run_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("document_parse_runs.patient_records", storage="postgres_fk", owner="encounter_versions|document_content_units|document_parse_pages|patient_record_parse_batches|patient_record_structures|encounter_fact_generations|terminology_occurrences", fields=("parse_run_id",), target=("document_parse_runs", "parse_run_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
     _spec("patient_record_content.page_run", storage="postgres_fk", owner="document_content_units", fields=("parse_run_id",), target=("document_parse_pages", "parse_run_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
     _spec("patient_record_content.page_number", storage="postgres_fk", owner="document_content_units", fields=("page_no",), target=("document_parse_pages", "page_no"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("patient_record_snapshots.version", storage="postgres_fk", owner="patient_record_snapshot_imports", fields=("version_id",), target=("encounter_versions", "version_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("artifact_paths.patient_record_snapshots", storage="artifact", owner="document_parse_runs", fields=("artifact_paths_json",), action="preserve", resolver="file_or_snapshot", restore_source="artifact_snapshot"),
     _spec("artifact_paths.patient_record_pages", storage="artifact", owner="document_parse_pages", fields=("artifact_path", "raw_response_path", "previous_artifact"), action="preserve", resolver="file_or_snapshot", restore_source="artifact_snapshot"),
     # M3: structure annotations and their frozen read input belong to uploads, never KB.
     _spec("patient_record_structures.version", storage="postgres_fk", owner="patient_record_structures", fields=("version_id",), target=("encounter_versions", "version_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
@@ -424,7 +426,7 @@ def build_reset_manifest(
     for category, records in inventory.items():
         for record in records:
             if (record.get('owner_kind') == 'encounter'
-                    or record.get('source_channel') == 'patient_record_upload'
+                    or record.get('source_channel') in {'patient_record_upload','patient_record_snapshot'}
                     or record.get('source_scope') in {'encounter', 'patient_record'}
                     or _record_id(category, record) in protected_ids.get(category, set())):
                 patient_contamination.append({'kind': 'patient_record_contamination',

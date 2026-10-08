@@ -9,6 +9,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SnapshotIdentityOriginal } from "@/components/patient-records/SnapshotIdentityOriginal";
 import { RecordReader } from "@/components/patient-records/RecordReader";
 import { RecordStatusBanner } from "@/components/patient-records/RecordStatusBanner";
 import { RecordProgress } from "@/components/patient-records/RecordProgress";
@@ -345,7 +346,7 @@ export default function PatientRecordUploadPage() {
           <div>
             <h1 className="text-2xl font-semibold">上传与确认</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              一次就诊上传一份完整 PDF。确认号码后可随时查看全部原页。
+              {version?.source_kind === "mda_medcase" ? "院内病案已读入。请核对原始字段并确认是哪次就诊。" : "一次就诊上传一份完整 PDF。确认号码后可随时查看全部原页。"}
             </p>
           </div>
           <Button variant="outline" onClick={() => router.push(from)}>
@@ -407,7 +408,7 @@ export default function PatientRecordUploadPage() {
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <p>
-                {version.original_name} · {version.page_count ?? "?"} 页 ·{" "}
+                {version.original_name} · {version.source_kind === "mda_medcase" ? `读取时间：${version.read_at}` : `${version.page_count ?? "?"} 页`} ·{" "}
                 {version.status === "voided" ? "已作废" : "已接收"}
               </p>
               {canWrite && version.status === "active" ? (
@@ -486,10 +487,10 @@ export default function PatientRecordUploadPage() {
                                 className="block text-primary underline"
                                 onClick={() => {
                                   setHighlight(candidate);
-                                  setPage(candidate.page_no);
+                                  if (candidate.page_no !== null) setPage(candidate.page_no);
                                 }}
                               >
-                                第 {candidate.page_no} 页 · 查看原文
+                                {candidate.locator ? "查看原始字段" : `第 ${candidate.page_no} 页 · 查看原文`}
                               </button>
                             </span>
                           </label>
@@ -745,13 +746,13 @@ export default function PatientRecordUploadPage() {
               </section>
               <div className="min-w-0">
                 <h2 className="mb-3 text-lg font-semibold">原件核对</h2>
-                <RecordReader
+                {version.source_kind === "mda_medcase" ? <SnapshotIdentityOriginal versionId={version.version_id} candidate={highlight} /> : <RecordReader
                   versionId={version.version_id}
                   page={Math.min(page, version.page_count ?? 1)}
                   pageCount={version.page_count ?? 1}
                   onPage={setPage}
                   candidate={highlight}
-                />
+                />}
               </div>
             </div>
           </>

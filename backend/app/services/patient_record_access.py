@@ -8,7 +8,7 @@ import unicodedata
 from pathlib import Path
 from fastapi import HTTPException
 from app.core.database import fetch_one, fetch_all
-from app.core.private_file_sources import PATIENT_RECORD_UPLOAD as SOURCE_CHANNEL
+from app.core.private_file_sources import patient_source_pair
 from app.schemas.auth import CurrentUser
 from app.services import patient_record_versions as versioning
 
@@ -20,15 +20,15 @@ def require_reader(user):
 
 def version(conn, version_id: str, user: CurrentUser, *, lock: bool = False) -> dict:
     require_reader(user)
-    row = fetch_one(conn, """
+    row = fetch_one(conn, f"""
         SELECT v.*, f.original_name, f.file_size_bytes, f.storage_backend,
                f.storage_key, f.stored_path, f.source_channel, d.owner_kind
         FROM encounter_versions v
         JOIN documents d ON d.document_id = v.document_id
         JOIN files f ON f.file_id = v.file_id
         WHERE v.version_id = %s AND d.owner_kind = 'encounter'
-          AND f.source_channel = %s
-    """ + (" FOR UPDATE OF v" if lock else ""), (version_id, SOURCE_CHANNEL))
+          AND {patient_source_pair()}
+    """ + (" FOR UPDATE OF v" if lock else ""), (version_id,))
     if not row or (not user.is_admin and row["uploaded_by"] != user.user_id):
         raise HTTPException(404, "PATIENT_RECORD_VERSION_NOT_FOUND")
     return row

@@ -5892,6 +5892,19 @@
     },
     {
       "binding_scope": "support",
+      "canonical_ref": "source.rag_dependencies/artifact_paths.patient_record_snapshots",
+      "decision_ref": "tasks/patient-record-platform/his-source-plan-2026-10-08.md#7; user-authorized-batch1-continuation",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "artifact_paths.patient_record_snapshots",
+        "source_id": "rag_dependencies"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "support",
       "canonical_ref": "source.rag_dependencies/artifact_paths.patient_record_structures",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
       "excluded_reason": null,
@@ -10897,6 +10910,19 @@
     },
     {
       "binding_scope": "support",
+      "canonical_ref": "source.rag_dependencies/patient_record_snapshots.version",
+      "decision_ref": "tasks/patient-record-platform/his-source-plan-2026-10-08.md#7; user-authorized-batch1-continuation",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "patient_record_snapshots.version",
+        "source_id": "rag_dependencies"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "support",
       "canonical_ref": "source.rag_dependencies/patient_record_structures.version",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
       "excluded_reason": null,
@@ -14015,6 +14041,9 @@
     "source.rag_dependencies/artifact_paths.patient_record_pages": {
       "scope": "support"
     },
+    "source.rag_dependencies/artifact_paths.patient_record_snapshots": {
+      "scope": "support"
+    },
     "source.rag_dependencies/artifact_paths.patient_record_structures": {
       "scope": "support"
     },
@@ -14187,6 +14216,9 @@
       "scope": "support"
     },
     "source.rag_dependencies/patient_record_merges.encounters": {
+      "scope": "support"
+    },
+    "source.rag_dependencies/patient_record_snapshots.version": {
       "scope": "support"
     },
     "source.rag_dependencies/patient_record_structures.version": {

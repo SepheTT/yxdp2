@@ -808,7 +808,7 @@ def get_file_or_raise(
               ON arp.projection_id = kd.active_retrieval_projection_id
             WHERE f.file_id = %s
               AND COALESCE(f.source_channel, '') <> 'sentinel'
-              AND COALESCE(f.source_channel, '') <> 'patient_record_upload'
+              AND {exclude_private_source_channels('f.source_channel')}
               AND {vis_sql}""",
         (file_id, *vis_params),
     )

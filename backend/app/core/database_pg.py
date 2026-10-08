@@ -23,6 +23,7 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     Column,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -40,7 +41,7 @@ from sqlalchemy import (
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.sql.elements import TextClause
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 
 from app.core.config import get_settings, normalize_stored_path
 from app.core.storage import derive_storage_key_from_stored_path
@@ -550,6 +551,18 @@ encounters = Table(
     Index("idx_encounters_uploader", "uploaded_by", "created_at"),
 )
 
+def _snapshot_location_check(column: str, *, unit=False) -> str:
+    loc = f"{column}::jsonb->'locator'"
+    present = ' AND '.join(f"COALESCE({loc}->>'{key}','') <> ''" for key in
+        ('version_id','parse_run_id','snapshot_sha256','manifest_sha256','detail_id','unit_id','field'))
+    present += f" AND {loc}->>'field'='data_content' AND COALESCE({loc}->>'snapshot_sha256','') ~ '^[0-9a-f]{{64}}$' AND COALESCE({loc}->>'manifest_sha256','') ~ '^[0-9a-f]{{64}}$'"
+    bounds = ' AND '.join(f"COALESCE({loc}->>'{key}','') ~ '^[0-9]+$'" for key in
+        ('segment_index','start','end','detail_start','detail_end'))
+    ranges = f"({loc}->>'end')::numeric > ({loc}->>'start')::numeric AND ({loc}->>'detail_end')::numeric > ({loc}->>'detail_start')::numeric"
+    membership = f" AND {loc}->>'parse_run_id'=parse_run_id AND {loc}->>'unit_id'=unit_id AND ({loc}->>'end')::numeric <= char_length(full_text) AND ({loc}->>'detail_end')::numeric-({loc}->>'detail_start')::numeric=char_length(full_text)" if unit else ''
+    return f"COALESCE((page_no > 0 AND COALESCE({loc}->>'kind','pdf_page')='pdf_page') OR (page_no IS NULL AND {loc}->>'kind'='snapshot_detail' AND {present} AND CASE WHEN {bounds} THEN {ranges}{membership} ELSE false END), false)"
+
+
 encounter_versions = Table(
     "encounter_versions", metadata,
     Column("version_id", String, primary_key=True),
@@ -562,6 +575,9 @@ encounter_versions = Table(
     Column("idempotency_key", String, nullable=False),
     Column("parse_run_id", String, ForeignKey("document_parse_runs.parse_run_id")),
     Column("current_fact_generation_id", String),
+    Column("source_kind", String, nullable=False, server_default="pdf"),
+    Column("source_metadata_json", JSONB, nullable=False, server_default="{}"),
+    CheckConstraint("source_kind IN ('pdf','mda_medcase')", name="ck_encounter_versions_source_kind"),
     Column("status", String, nullable=False, server_default="active"),
     Column("revision", Integer, nullable=False, server_default="1"),
     Column("created_at", String, nullable=False),
@@ -1737,9 +1753,10 @@ document_parse_pages = Table(
 
 document_content_units = Table(
     "document_content_units", metadata,
-    Column("parse_run_id", String, primary_key=True),
+    Column("parse_run_id", String, ForeignKey("document_parse_runs.parse_run_id", name="fk_content_units_parse_run"), primary_key=True),
     Column("unit_id", String, primary_key=True),
-    Column("page_no", Integer, nullable=False),
+    Column("page_no", Integer),
+    CheckConstraint(_snapshot_location_check("source_json", unit=True), name="ck_document_content_units_location"),
     Column("order_index", Integer, nullable=False),
     Column("unit_type", String, nullable=False),
     Column("full_text", Text, nullable=False),
@@ -1750,6 +1767,7 @@ document_content_units = Table(
     Column("source_json", Text, nullable=False),
     Column("content_json", Text, nullable=False),
     ForeignKeyConstraint(["parse_run_id", "page_no"], ["document_parse_pages.parse_run_id", "document_parse_pages.page_no"]),
+    Index("idx_content_units_order", "parse_run_id", "order_index", "unit_id"),
     Index("idx_content_units_page", "parse_run_id", "page_no", "order_index"),
 )
 
@@ -1869,7 +1887,8 @@ encounter_fact_sources = Table(
     Column("source_index", Integer, primary_key=True),
     Column("source_id", String, nullable=False, unique=True),
     Column("unit_id", String, nullable=False),
-    Column("page_no", Integer, nullable=False),
+    Column("page_no", Integer),
+    CheckConstraint(_snapshot_location_check("payload_json", unit=False), name="ck_encounter_fact_sources_location"),
     Column("row_no", Integer),
     Column("document_id", String),
     Column("payload_json", Text, nullable=False),
@@ -4813,6 +4832,11 @@ def _schema_object_exists(conn: Any, kind: str, relation: str, name: str) -> boo
             SELECT 1 FROM pg_constraint
             WHERE conrelid = to_regclass(:relation) AND conname = :name
         """), {"relation": relation, "name": name}).scalar())
+    if kind == "validated_constraint":
+        return bool(conn.execute(text("""
+            SELECT 1 FROM pg_constraint
+            WHERE conrelid = to_regclass(:relation) AND conname = :name AND convalidated
+        """), {"relation": relation, "name": name}).scalar())
     raise ValueError(f"Unsupported schema object kind: {kind}")
 
 
@@ -4974,6 +4998,80 @@ def _ensure_terminology_storage(conn: Any) -> None:
       WHERE scope_id='public' AND active_release_id IS NULL"""), values)
 
 
+# Colleague-owned source rows: only the development loader writes these tables.
+mda_medcase_info = Table(
+    "mda_medcase_info", metadata,
+    Column("id", String(40), primary_key=True), Column("userid", String(40)),
+    Column("platform_user_id", UUID), Column("instid", String(40)),
+    Column("patient_code", String(50)), Column("patient_name", String(100)),
+    Column("visit_type", Integer, nullable=False, server_default="1"),
+    Column("visit_number", String(100)), Column("visit_date", Date),
+    Column("mc_code", String(40)), Column("note", String(100)),
+    Column("created_at", DateTime(timezone=True)), Column("updated_at", DateTime(timezone=True)),
+)
+mda_medcase_data = Table(
+    "mda_medcase_data", metadata,
+    Column("id", String(36), primary_key=True), Column("mcid", String(40), nullable=False),
+    Column("data_source", String(50), nullable=False), Column("data_type", String(50), nullable=False),
+    Column("visit_date", Date), Column("keywords", ARRAY(Text), server_default="{}"),
+    Column("data_json", JSONB), Column("data_content", Text, nullable=False),
+    Column("reference_source", String(200)), Column("header_content", Text), Column("embedding_content", Text),
+    Column("created_at", DateTime(timezone=True)), Column("updated_at", DateTime(timezone=True)),
+    Index("idx_mda_medcase_data_mcid", "mcid"),
+)
+patient_record_snapshot_imports = Table(
+    "patient_record_snapshot_imports", metadata,
+    Column("operation_id", String, primary_key=True), Column("actor_id", String, nullable=False),
+    Column("trigger", String, nullable=False, server_default="his_read"),
+    Column("kind", String, nullable=False, server_default="mda_medcase"),
+    Column("idempotency_key", String, nullable=False), Column("request_hash", String),
+    Column("started_at", String, nullable=False), Column("completed_at", String),
+    Column("status", String, nullable=False), Column("error_code", String),
+    Column("version_id", String, ForeignKey("encounter_versions.version_id")),
+    Column("source_identity_json", JSONB, nullable=False, server_default="{}"),
+    Column("lease_token", String), Column("lease_until", Float, nullable=False, server_default="0"),
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    UniqueConstraint("actor_id", "idempotency_key", name="uq_snapshot_import_idempotency"),
+    CheckConstraint("status IN ('started','queued','running','succeeded','failed')", name="ck_snapshot_import_status"),
+    CheckConstraint("trigger='his_read' AND kind='mda_medcase' AND attempts>=0", name="ck_snapshot_import_kind"),
+    Index("idx_snapshot_import_dispatch", "actor_id", "status", "started_at"),
+)
+
+
+def _ensure_patient_record_snapshot_schema(conn: Any) -> None:
+    """Forward-only batch 1 migration, under the existing schema advisory lock."""
+    for name, definition in (
+        ('source_kind', "VARCHAR NOT NULL DEFAULT 'pdf'"),
+        ('source_metadata_json', "JSONB NOT NULL DEFAULT '{}'"),
+    ):
+        _ensure_schema_ddl(conn, f"ALTER TABLE encounter_versions ADD COLUMN {name} {definition}",
+                           kind='column', relation='encounter_versions', name=name)
+    for table in (mda_medcase_info, mda_medcase_data, patient_record_snapshot_imports):
+        table.create(conn, checkfirst=True)
+    # Use an installed vector type only; never install extensions in startup.
+    vector = conn.execute(text("SELECT n.nspname FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE t.typname='vector' AND t.typtype='b' ORDER BY n.nspname LIMIT 1")).scalar()
+    if vector:
+        quoted = conn.dialect.identifier_preparer.quote(vector)
+        _ensure_schema_ddl(conn, f"ALTER TABLE mda_medcase_data ADD COLUMN embedding {quoted}.vector",
+                           kind='column', relation='mda_medcase_data', name='embedding')
+    _execute_additive_migration(conn, "CREATE INDEX IF NOT EXISTS idx_mda_medcase_department ON mda_medcase_data ((data_json->>'department')) WHERE data_source='SUMMARY' AND data_type='CASE_INFO'")
+    for table in ('document_content_units','encounter_fact_sources'):
+        _ensure_schema_ddl(conn, f"ALTER TABLE {table} ALTER COLUMN page_no DROP NOT NULL",
+                           kind='nullable', relation=table, name='page_no')
+    constraints = [
+        ('encounter_versions','ck_encounter_versions_source_kind', "CHECK (source_kind IN ('pdf','mda_medcase'))"),
+        ('document_content_units','fk_content_units_parse_run', 'FOREIGN KEY (parse_run_id) REFERENCES document_parse_runs(parse_run_id)'),
+        ('document_content_units','ck_document_content_units_location', 'CHECK ('+_snapshot_location_check('source_json',unit=True)+')'),
+        ('encounter_fact_sources','ck_encounter_fact_sources_location', 'CHECK ('+_snapshot_location_check('payload_json')+')'),
+    ]
+    for relation, name, ddl in constraints:
+        _ensure_schema_ddl(conn, f"ALTER TABLE {relation} ADD CONSTRAINT {name} {ddl}",
+                           kind='constraint', relation=relation, name=name)
+        _ensure_schema_ddl(conn, f"ALTER TABLE {relation} VALIDATE CONSTRAINT {name}",
+                           kind='validated_constraint', relation=relation, name=name)
+    _execute_additive_migration(conn, "CREATE INDEX IF NOT EXISTS idx_content_units_order ON document_content_units(parse_run_id,order_index,unit_id)")
+
+
 def init_pg_tables() -> None:
     """Create all tables in the database if they don't exist."""
     engine = get_engine()
@@ -4982,7 +5080,7 @@ def init_pg_tables() -> None:
     _migrations = [
         """INSERT INTO encounter_identity_tasks(version_id,status,result_json,updated_at)
              SELECT version_id,'not_started','{}',now()::text FROM encounter_versions
-             WHERE encounter_id IS NULL AND status='active'
+             WHERE encounter_id IS NULL AND status='active' AND source_kind='pdf'
              ON CONFLICT(version_id) DO NOTHING""",
         """INSERT INTO system_settings(setting_key,setting_value_json,updated_at,updated_by)
              VALUES ('patient_record_identity_config',
@@ -6874,6 +6972,7 @@ def init_pg_tables() -> None:
         _ensure_terminology_storage(conn)
         _ensure_patient_record_sourceqa_schema(conn)
         _ensure_patient_record_run_schema(conn)
+        _ensure_patient_record_snapshot_schema(conn)
         _ensure_workflow_iteration_table_profile(conn)
         _ensure_schema_ddl(conn, "ALTER TABLE chat_patient_record_bindings ADD COLUMN is_bound BOOLEAN NOT NULL DEFAULT true",
                            kind="column", relation="chat_patient_record_bindings", name="is_bound")

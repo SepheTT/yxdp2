@@ -215,7 +215,7 @@ class PatientRecordPagesTests(unittest.TestCase):
                     p['text'] += '\n999999.123 mg'
             return result
         with patch.object(service, 'parse_ocr_batch', side_effect=conflict):
-            page = service.parse_patient_record(S1, policy=policy()).pages[27]
+            page = service.parse_patient_record(sample(1), policy=policy()).pages[27]
         self.assertEqual(page.selected_text, '\n'.join(b.text for b in page.blocks if b.source == 'text_layer'))
         self.assertTrue(any(s.code == 'numeric_conflict' and s.triggered for s in page.quality_signals))
         self.assertEqual(page.quality_grade, '较可靠')

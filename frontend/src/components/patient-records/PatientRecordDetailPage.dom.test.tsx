@@ -103,6 +103,7 @@ require.cache[authPath] = {
   loaded: true,
   exports: { useAuth: () => ({ user }) },
 } as never;
+let workspaceRenders=0;
 for (const [path, component] of [
   ["@/components/layout/header", "Header"],
   ["@/components/layout/main", "Main"],
@@ -120,7 +121,7 @@ for (const [path, component] of [
       [component]:
         component === "Main"
           ? ({ children }: { children: React.ReactNode }) => <main>{children}</main>
-          : () => null,
+          : () => {if(component === "RecordWorkspace")workspaceRenders++;return null;},
     },
   } as never;
 }
@@ -164,3 +165,19 @@ async function run() {
 }
 
 test("missing records render a clean state and version guidance needs multiple versions", run);
+
+
+test("confirmed HIS version exposes progress and original download with no PDF workspace or skill entry",async()=>{
+  const {render,screen,waitFor,cleanup}=await import("@testing-library/react");
+  const {default:Page}=await import("../../app/(reviewer)/patient-records/[encounterId]/page");
+  const old={...version};scenario="single";user.role="member";
+  version.source_kind="mda_medcase";version.page_count=null;
+  try {
+    const before=workspaceRenders;
+    render(<Page />);
+    await waitFor(()=>assert.ok(screen.getByRole("button",{name:"下载 JSON 原件"})));
+    assert.equal(workspaceRenders,before);
+    assert.equal(document.querySelectorAll("img").length,0);
+    assert.equal(screen.queryByRole("button",{name:"运行能力"}),null);
+  } finally {cleanup();Object.assign(version,old);delete version.source_kind;user.role="viewer";}
+});

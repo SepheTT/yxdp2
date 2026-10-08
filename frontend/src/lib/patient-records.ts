@@ -24,7 +24,8 @@ export type IdentityCandidate = {
   field: IdentityField;
   value: string;
   snippet: string;
-  page_no: number;
+  page_no: number | null;
+  locator?: { kind: "snapshot_field"; version_id: string; snapshot_sha256: string; json_pointer: string };
   locations?: { bbox: number[]; coordinate_space: string }[];
   page_geometry?: { width: number; height: number; rotation_matrix?: number[] } | null;
 };
@@ -158,6 +159,11 @@ export function voidVersionDescription(versionNo: number, activeVersionCount: nu
 
 export function versionStatusLabel(version: PatientRecordVersion): string {
   if (version.status === "voided") return "已作废";
+  if (version.source_kind === "mda_medcase") {
+    if (!version.encounter_id) return "待确认身份";
+    const status = version.processing?.recognition?.status ?? version.processing_status;
+    return status === "success" ? "转录已完成，查阅待开放" : status === "failed" ? "转录失败" : "等待转录";
+  }
   const recognition = version.processing?.recognition?.status ?? version.processing_status;
   if (recognition === "failed" || recognition === "missing") return "识别未完成";
   if (recognition === "queued" || recognition === "running") return "正在识别";
