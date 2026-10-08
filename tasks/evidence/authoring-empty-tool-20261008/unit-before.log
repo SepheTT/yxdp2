@@ -1,0 +1,112 @@
+test_a_second_unknown_name_fails_without_executor (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_a_second_unknown_name_fails_without_executor) ... ok
+test_cancellation_after_invalid_response_prevents_correction (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_cancellation_after_invalid_response_prevents_correction) ... ok
+test_correction_remains_inside_wall_clock_budget (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_correction_remains_inside_wall_clock_budget) ... FAIL
+test_empty_missing_and_unknown_names_get_one_safe_correction (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_empty_missing_and_unknown_names_get_one_safe_correction) ... 
+  test_empty_missing_and_unknown_names_get_one_safe_correction (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_empty_missing_and_unknown_names_get_one_safe_correction) (name='') ... ERROR
+  test_empty_missing_and_unknown_names_get_one_safe_correction (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_empty_missing_and_unknown_names_get_one_safe_correction) (name=None) ... ERROR
+  test_empty_missing_and_unknown_names_get_one_safe_correction (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_empty_missing_and_unknown_names_get_one_safe_correction) (name='invented_tool') ... ERROR
+test_executor_failure_after_an_edit_remains_strict (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_executor_failure_after_an_edit_remains_strict) ... ok
+test_invalid_names_consume_tool_and_round_budgets (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_invalid_names_consume_tool_and_round_budgets) ... FAIL
+test_prose_and_unknown_share_the_same_one_correction (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_prose_and_unknown_share_the_same_one_correction) ... FAIL
+test_protocol_correction_disabled_stays_strict (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_protocol_correction_disabled_stays_strict) ... ok
+test_unknown_batch_is_rejected_before_any_edit_or_finalize (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_unknown_batch_is_rejected_before_any_edit_or_finalize) ... ERROR
+test_workflow_context_keeps_all_authoring_contracts_once (tests.unit.test_authoring_empty_tool_name.WorkflowContextTests.test_workflow_context_keeps_all_authoring_contracts_once) ... FAIL
+
+======================================================================
+ERROR: test_empty_missing_and_unknown_names_get_one_safe_correction (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_empty_missing_and_unknown_names_get_one_safe_correction) (name='')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/tests/unit/test_authoring_empty_tool_name.py", line 41, in test_empty_missing_and_unknown_names_get_one_safe_correction
+    result = self.run_loop([response(name), response('edit'), response('finalize')])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/tests/unit/test_authoring_empty_tool_name.py", line 33, in run_loop
+    return loop.run(system_prompt='s', user_message='u', tool_names=['edit', 'finalize'],
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/app/services/general_authoring_agent_service.py", line 653, in run
+    raise AuthoringTurnError(
+app.services.general_authoring_agent_service.AuthoringTurnError: candidate_invalid: unknown tool: 
+
+======================================================================
+ERROR: test_empty_missing_and_unknown_names_get_one_safe_correction (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_empty_missing_and_unknown_names_get_one_safe_correction) (name=None)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/tests/unit/test_authoring_empty_tool_name.py", line 41, in test_empty_missing_and_unknown_names_get_one_safe_correction
+    result = self.run_loop([response(name), response('edit'), response('finalize')])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/tests/unit/test_authoring_empty_tool_name.py", line 33, in run_loop
+    return loop.run(system_prompt='s', user_message='u', tool_names=['edit', 'finalize'],
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/app/services/general_authoring_agent_service.py", line 653, in run
+    raise AuthoringTurnError(
+app.services.general_authoring_agent_service.AuthoringTurnError: candidate_invalid: unknown tool: 
+
+======================================================================
+ERROR: test_empty_missing_and_unknown_names_get_one_safe_correction (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_empty_missing_and_unknown_names_get_one_safe_correction) (name='invented_tool')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/tests/unit/test_authoring_empty_tool_name.py", line 41, in test_empty_missing_and_unknown_names_get_one_safe_correction
+    result = self.run_loop([response(name), response('edit'), response('finalize')])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/tests/unit/test_authoring_empty_tool_name.py", line 33, in run_loop
+    return loop.run(system_prompt='s', user_message='u', tool_names=['edit', 'finalize'],
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/app/services/general_authoring_agent_service.py", line 653, in run
+    raise AuthoringTurnError(
+app.services.general_authoring_agent_service.AuthoringTurnError: candidate_invalid: unknown tool: invented_tool
+
+======================================================================
+ERROR: test_unknown_batch_is_rejected_before_any_edit_or_finalize (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_unknown_batch_is_rejected_before_any_edit_or_finalize)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/tests/unit/test_authoring_empty_tool_name.py", line 51, in test_unknown_batch_is_rejected_before_any_edit_or_finalize
+    self.run_loop([response('edit', '', 'finalize'), response('edit'), response('finalize')])
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/tests/unit/test_authoring_empty_tool_name.py", line 33, in run_loop
+    return loop.run(system_prompt='s', user_message='u', tool_names=['edit', 'finalize'],
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/app/services/general_authoring_agent_service.py", line 653, in run
+    raise AuthoringTurnError(
+app.services.general_authoring_agent_service.AuthoringTurnError: candidate_invalid: unknown tool: 
+
+======================================================================
+FAIL: test_correction_remains_inside_wall_clock_budget (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_correction_remains_inside_wall_clock_budget)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/tests/unit/test_authoring_empty_tool_name.py", line 110, in test_correction_remains_inside_wall_clock_budget
+    self.assertEqual(caught.exception.reason_code, 'authoring_turn_budget_exceeded')
+AssertionError: 'candidate_invalid' != 'authoring_turn_budget_exceeded'
+- candidate_invalid
++ authoring_turn_budget_exceeded
+
+
+======================================================================
+FAIL: test_invalid_names_consume_tool_and_round_budgets (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_invalid_names_consume_tool_and_round_budgets)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/tests/unit/test_authoring_empty_tool_name.py", line 88, in test_invalid_names_consume_tool_and_round_budgets
+    self.assertEqual(caught.exception.reason_code, 'authoring_turn_budget_exceeded')
+AssertionError: 'candidate_invalid' != 'authoring_turn_budget_exceeded'
+- candidate_invalid
++ authoring_turn_budget_exceeded
+
+
+======================================================================
+FAIL: test_prose_and_unknown_share_the_same_one_correction (tests.unit.test_authoring_empty_tool_name.EmptyToolProtocolTests.test_prose_and_unknown_share_the_same_one_correction)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/tests/unit/test_authoring_empty_tool_name.py", line 66, in test_prose_and_unknown_share_the_same_one_correction
+    self.assertEqual(len(self.seen), 2)
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_workflow_context_keeps_all_authoring_contracts_once (tests.unit.test_authoring_empty_tool_name.WorkflowContextTests.test_workflow_context_keeps_all_authoring_contracts_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-emptytool/backend/tests/unit/test_authoring_empty_tool_name.py", line 128, in test_workflow_context_keeps_all_authoring_contracts_once
+    self.assertEqual(context['runtime_capability_catalog'], {k: runtime[k] for k in ('schema_version', 'catalog_revision', 'availability_scope', 'selection_policy')})
+AssertionError: {'sch[156 chars]: []}, 'entries': [{'audit': 'xxxxxxxxxxxxxxxx[307939 chars]l'}]} != {'sch[156 chars]: []}}
+Diff is 322191 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.011s
+
+FAILED (failures=4, errors=4)

@@ -1991,7 +1991,16 @@ def _workflow_v2_context_message(
         "current_display_name": (current or {}).get("display_name") if current else None,
         "current_description": (current or {}).get("description") if current else None,
         "current_graph": definition,
-        "runtime_capability_catalog": runtime_catalog,
+        # The workflow views below already carry every selectable node, exact
+        # capability pin and operation contract. Full entries duplicate those
+        # schemas plus unrelated Skill tools and acceptance audit metadata;
+        # large inventories can overwhelm the provider's function-call output.
+        # Keep the full catalog on the host for selection validation.
+        "runtime_capability_catalog": {
+            key: runtime_catalog[key]
+            for key in ("schema_version", "catalog_revision", "availability_scope", "selection_policy")
+            if key in (runtime_catalog or {})
+        },
         "node_catalog": node_catalog,
         "available_skills": skill_catalog,
         "available_documents": [

@@ -1,0 +1,85 @@
+{
+  "mode": "original",
+  "context_chars": 526579,
+  "wire": [
+    {
+      "finish_reason": "tool_calls",
+      "message": {
+        "content": "",
+        "reasoning_content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"display_name\": \"BMI计算结果回传\", \"description\": \"接收用户文本，调用已发布 BMI 计算能力；结果为空时返回未找到提示，否则原样返回能力文本。\"",
+              "name": ""
+            },
+            "id": "call_a6979a2eb36b48e497ceef62",
+            "index": 0,
+            "type": "function"
+          }
+        ]
+      },
+      "usage": {
+        "completion_tokens": 66,
+        "completion_tokens_details": {},
+        "prompt_tokens": 196431,
+        "prompt_tokens_details": {
+          "cached_tokens": 195456,
+          "text_tokens": 196431
+        },
+        "total_tokens": 196497
+      },
+      "request_hash": "172924caa2a9b94bf4bb0b62fe0196b06c5e655dec01478196da67929f8b5ee0"
+    }
+  ],
+  "response": {
+    "content": "",
+    "tool_calls": [
+      {
+        "id": "call_a6979a2eb36b48e497ceef62",
+        "name": "",
+        "arguments": "{\"display_name\": \"BMI计算结果回传\", \"description\": \"接收用户文本，调用已发布 BMI 计算能力；结果为空时返回未找到提示，否则原样返回能力文本。\""
+      }
+    ],
+    "raw_tool_calls": [
+      {
+        "function": {
+          "arguments": "{\"display_name\": \"BMI计算结果回传\", \"description\": \"接收用户文本，调用已发布 BMI 计算能力；结果为空时返回未找到提示，否则原样返回能力文本。\"",
+          "name": ""
+        },
+        "id": "call_a6979a2eb36b48e497ceef62",
+        "index": 0,
+        "type": "function"
+      }
+    ]
+  },
+  "attempts": [
+    {
+      "status_code": 200,
+      "elapsed_ms": 2227,
+      "usage": {
+        "completion_tokens": 66,
+        "completion_tokens_details": {},
+        "prompt_tokens": 196431,
+        "prompt_tokens_details": {
+          "cached_tokens": 195456,
+          "text_tokens": 196431
+        },
+        "total_tokens": 196497
+      },
+      "generation_controls": {
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": 0,
+        "deterministic": true,
+        "max_tokens": 8000,
+        "qwen36_thinking_mode": "disabled",
+        "qwen36_thinking_source": "system_settings",
+        "qwen36_thinking_injected": true,
+        "qwen36_thinking_transport": "top_level_enable_thinking"
+      },
+      "request_hash": "172924caa2a9b94bf4bb0b62fe0196b06c5e655dec01478196da67929f8b5ee0"
+    }
+  ]
+}

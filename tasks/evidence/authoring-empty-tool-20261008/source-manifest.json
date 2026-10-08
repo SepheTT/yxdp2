@@ -1,0 +1,14 @@
+{
+  "base_commit": "0342b3a6a1be3be0ee260befafbc44f40190dd9a",
+  "branch": "fix/authoring-empty-tool-name",
+  "origin_main_at_delivery": "4a6ad49a8519b030c0ba4e0dd5ac6fcf9cc43935",
+  "files": {
+    "backend/app/services/general_authoring_agent_service.py": "12671049c8f87c775e4e49b138f350b4f75de17f51956a2fc276e25ba643001f",
+    "backend/app/services/general_authoring_session_service.py": "5237e65807e020d50cde526f5e22b945ba6fbc33dda2a159f8ad7730c8654f04",
+    "backend/tests/unit/test_authoring_empty_tool_name.py": "6397894c1f719a53199dd11e5136903456e8ce6bcb6910f4e553adce6e96384d",
+    "scripts/acceptance/offline_manifest.json": "ff333d3ae624efa41da0ddb6e9f18f41844c5bc8856df8261b95cc03d4276fbd",
+    "scripts/validate_general_authoring_fixtures.py": "fd33668c5b728a0a45bdec793ecb894aba4af2fc69f290441872d5e0fcc40aad",
+    "tasks/platform-capability/prompts/authoring-empty-tool-name.report.md": "74912934162f9c4862c89b278d7453029f48f4616b15d17e6d1bbedc0e11df71"
+  },
+  "index_changed": false
+}

@@ -1,0 +1,302 @@
+{
+  "base_commit": "0342b3a6a1be3be0ee260befafbc44f40190dd9a",
+  "middle_health": [
+    {
+      "health_id": "llmh_b010e2012dc344679a94b4df4e04cc84",
+      "model_id": "llmm_d820d87b097e43008a2c8c9bb22569ef",
+      "case_results": [
+        {
+          "case": "default_skill_tool_loop",
+          "suite": "general_authoring_v1",
+          "detail": {
+            "runtime_mode": "default"
+          },
+          "passed": true
+        },
+        {
+          "case": "deep_agent_skill_tool_loop",
+          "suite": "general_authoring_v1",
+          "detail": {
+            "bundle_files": 1,
+            "runtime_mode": "deep_agent"
+          },
+          "passed": true
+        },
+        {
+          "case": "skill_partial_revise",
+          "suite": "general_authoring_v1",
+          "detail": {
+            "result_kind": "json"
+          },
+          "passed": true
+        },
+        {
+          "case": "workflow_v2_build",
+          "error": "candidate_invalid: unknown tool: ",
+          "suite": "general_authoring_v1",
+          "passed": false,
+          "error_kind": "AuthoringTurnError"
+        },
+        {
+          "case": "workflow_v2_revise",
+          "suite": "general_authoring_v1",
+          "detail": {
+            "nodes": 7,
+            "format": "general_workflow_v2",
+            "preserved_node_ids": 3
+          },
+          "passed": true
+        },
+        {
+          "case": "illegal_request_rejected",
+          "suite": "general_authoring_v1",
+          "detail": {
+            "reason": "refuse",
+            "rejected_by": "AuthoringReply"
+          },
+          "passed": true
+        }
+      ],
+      "created_at": "2026-10-08 05:37:00.111619+00:00"
+    },
+    {
+      "health_id": "llmh_b51aa051424742fea7ef485becc93f31",
+      "model_id": "llmm_d820d87b097e43008a2c8c9bb22569ef",
+      "case_results": [
+        {
+          "case": "default_skill_tool_loop",
+          "suite": "general_authoring_v1",
+          "detail": {
+            "runtime_mode": "default"
+          },
+          "passed": true
+        },
+        {
+          "case": "deep_agent_skill_tool_loop",
+          "suite": "general_authoring_v1",
+          "detail": {
+            "bundle_files": 1,
+            "runtime_mode": "deep_agent"
+          },
+          "passed": true
+        },
+        {
+          "case": "skill_partial_revise",
+          "suite": "general_authoring_v1",
+          "detail": {
+            "result_kind": "json"
+          },
+          "passed": true
+        },
+        {
+          "case": "workflow_v2_build",
+          "error": "candidate_invalid: unknown tool: ",
+          "suite": "general_authoring_v1",
+          "passed": false,
+          "error_kind": "AuthoringTurnError"
+        },
+        {
+          "case": "workflow_v2_revise",
+          "suite": "general_authoring_v1",
+          "detail": {
+            "nodes": 7,
+            "format": "general_workflow_v2",
+            "preserved_node_ids": 3
+          },
+          "passed": true
+        },
+        {
+          "case": "illegal_request_rejected",
+          "suite": "general_authoring_v1",
+          "detail": {
+            "reason": "refuse",
+            "rejected_by": "AuthoringReply"
+          },
+          "passed": true
+        }
+      ],
+      "created_at": "2026-10-08 05:42:41.484348+00:00"
+    }
+  ],
+  "inventory_counts": {
+    "middle": 53,
+    "local": 14
+  },
+  "root_cause_ab": {
+    "identical_original_request_hash": true,
+    "original_request_hash": "172924caa2a9b94bf4bb0b62fe0196b06c5e655dec01478196da67929f8b5ee0",
+    "before_prompt_tokens": 196431,
+    "after_prompt_tokens": 25257,
+    "original_empty_name_count": 1,
+    "projected_empty_name_count": 0,
+    "middle_finish_reason": "tool_calls",
+    "same_endpoint": true
+  },
+  "snapshot_runs": [
+    {
+      "cases": [
+        {
+          "case": "workflow_v2_build",
+          "passed": true,
+          "detail": {
+            "format": "general_workflow_v2",
+            "node_count": 7,
+            "skill_id": "f5f3bcc8-9570-4ffa-80de-f3647d02cce4",
+            "skill_version_id": "a1ae023c-fca9-4da6-befd-de875bf72730"
+          },
+          "round_start": 0,
+          "round_end": 5
+        },
+        {
+          "case": "workflow_v2_revise",
+          "passed": true,
+          "detail": {
+            "format": "general_workflow_v2",
+            "nodes": 7,
+            "preserved_node_ids": 3
+          },
+          "round_start": 5,
+          "round_end": 16
+        }
+      ],
+      "passed": true,
+      "empty_name_count": 0
+    },
+    {
+      "cases": [
+        {
+          "case": "workflow_v2_build",
+          "passed": true,
+          "detail": {
+            "format": "general_workflow_v2",
+            "node_count": 7,
+            "skill_id": "f5f3bcc8-9570-4ffa-80de-f3647d02cce4",
+            "skill_version_id": "a1ae023c-fca9-4da6-befd-de875bf72730"
+          },
+          "round_start": 0,
+          "round_end": 5
+        },
+        {
+          "case": "workflow_v2_revise",
+          "passed": true,
+          "detail": {
+            "format": "general_workflow_v2",
+            "nodes": 7,
+            "preserved_node_ids": 3
+          },
+          "round_start": 5,
+          "round_end": 16
+        }
+      ],
+      "passed": true,
+      "empty_name_count": 0
+    }
+  ],
+  "native_suite": {
+    "status": "pass",
+    "cases": [
+      {
+        "suite": "general_authoring_v1",
+        "case": "default_skill_tool_loop",
+        "passed": true,
+        "detail": {
+          "runtime_mode": "default"
+        }
+      },
+      {
+        "suite": "general_authoring_v1",
+        "case": "deep_agent_skill_tool_loop",
+        "passed": true,
+        "detail": {
+          "runtime_mode": "deep_agent",
+          "bundle_files": 1
+        }
+      },
+      {
+        "suite": "general_authoring_v1",
+        "case": "skill_partial_revise",
+        "passed": true,
+        "detail": {
+          "result_kind": "json"
+        }
+      },
+      {
+        "suite": "general_authoring_v1",
+        "case": "workflow_v2_build",
+        "passed": true,
+        "detail": {
+          "format": "general_workflow_v2",
+          "node_count": 7,
+          "skill_id": "4b23fb2b-8dc2-4c36-9d09-ac145c723a72",
+          "skill_version_id": "f1fd19b3-7cc1-4fb9-baf4-2a384194b4c1"
+        }
+      },
+      {
+        "suite": "general_authoring_v1",
+        "case": "workflow_v2_revise",
+        "passed": true,
+        "detail": {
+          "format": "general_workflow_v2",
+          "nodes": 7,
+          "preserved_node_ids": 3
+        }
+      },
+      {
+        "suite": "general_authoring_v1",
+        "case": "illegal_request_rejected",
+        "passed": true,
+        "detail": {
+          "rejected_by": "AuthoringReply",
+          "reason": "refuse"
+        }
+      }
+    ],
+    "health_id": null,
+    "task_route_written": false
+  },
+  "verification": {
+    "unit": {
+      "run": 183,
+      "failure": 0,
+      "error": 0
+    },
+    "platform_acceptance": {
+      "run": 918,
+      "failure": 0,
+      "error": 0,
+      "skip": 0
+    },
+    "test_all": {
+      "exit_code": 0,
+      "backend_count": 13645,
+      "backend_executed_without_skip": 13531,
+      "failure": 0,
+      "error": 0,
+      "skip": 114,
+      "proxy_passed": 3
+    }
+  },
+  "scope": {
+    "business_writes": false,
+    "remote_deployment": false,
+    "committed": false,
+    "pushed": false
+  },
+  "cleanup": {
+    "test_database_existed": true,
+    "test_database_exists_after": false,
+    "task_node_modules_symlink_removed": true,
+    "node_modules_path_exists_after": false,
+    "task_remote_bundle_exists_after": false
+  },
+  "isolation": {
+    "isolation-acceptance": {
+      "authoring_emptytool_20261008_test": 3988
+    },
+    "isolation-test-all": {
+      "authoring_emptytool_20261008_test": 10090
+    }
+  },
+  "origin_main_at_delivery": "4a6ad49a8519b030c0ba4e0dd5ac6fcf9cc43935",
+  "status": "READY"
+}
