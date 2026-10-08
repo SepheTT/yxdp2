@@ -162,11 +162,17 @@ def case_default_skill_tool_loop(conn, client, resolved) -> dict[str, Any]:
         operation="create",
         resources=resources,
     )
-    if candidate["skill_spec"]["runtime_mode"] != "default":
-        raise RuntimeError("expected_default_runtime")
-    if candidate["skill_spec"].get("bundle_files"):
+    # A bound-guideline Q&A skill is valid as a prompt skill (default) or as a
+    # tool-loop skill (deep_agent, the platform's main executor). Both shapes
+    # have already passed the host validator and finalize above; the case
+    # tests building a valid grounded skill, not one execution style (user
+    # decision 2026-10-08).
+    runtime_mode = candidate["skill_spec"]["runtime_mode"]
+    if runtime_mode not in {"default", "deep_agent"}:
+        raise RuntimeError("unexpected_runtime:" + str(runtime_mode))
+    if runtime_mode == "default" and candidate["skill_spec"].get("bundle_files"):
         raise RuntimeError("default_skill_must_not_carry_bundle")
-    return {"runtime_mode": "default"}
+    return {"runtime_mode": runtime_mode}
 
 
 def case_deep_agent_skill_tool_loop(conn, client, resolved) -> dict[str, Any]:
