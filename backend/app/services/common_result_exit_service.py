@@ -76,14 +76,14 @@ def verify_submission(result, *, run_id, version_id=None, original_input=None, c
 
 def _item_marker(version):
     from app.services.material_blocks.skill_input import config
-    return (config(version or {}).get('record_reading_contract')
+    return (config(version or {}).get('table_review_contract') or config(version or {}).get('record_reading_contract')
             or ((version or {}).get('_material_plan_snapshot') or {}).get('record_reading_contract'))
 
 
 def submission_input(version, fallback, *, conn, run_id):
     """Item reports bind the full frozen input, not the model's display text."""
     from app.services.document_section_organize import section_version
-    if (_item_marker(version) not in ('bound_document_items_v1', 'bound_document_items_per_object_v1')
+    if (_item_marker(version) not in ('bound_document_items_v1', 'bound_document_items_per_object_v1', 'frozen_table_items_v1')
             and not section_version(version)):
         return fallback
     from contextlib import nullcontext
@@ -180,7 +180,7 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
     """
     result = deepcopy(result)
     from app.services.check_items_contract import declaration, SCHEMA, render, validate_saved
-    if (_item_marker(version) in ('bound_document_items_v1', 'bound_document_items_per_object_v1')
+    if (_item_marker(version) in ('bound_document_items_v1', 'bound_document_items_per_object_v1', 'frozen_table_items_v1')
             and item_accumulator is None and terminal_status(result) == 'failed' and result.get('output_object') is None):
         # A fatal run still needs durable error/audit writeback, never a valid item report.
         trace=result.setdefault('trace',{})
@@ -203,13 +203,14 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
         report,floor = item_accumulator.finish(getattr(item_accumulator,'item_final_ack',result.get('output')),
             reason=item_stop_reason or getattr(item_accumulator,'item_final_stop_reason',None))
         validate_saved(report,snapshot=item_accumulator.item_snapshot)
-        result.update(output=render(report),output_object=report,patient_record_report_active=True,evidence_floor_active=True)
+        table_domain = report.get('table_review_contract') == 'frozen_table_items_v1'
+        result.update(output=render(report),output_object=report,patient_record_report_active=not table_domain,evidence_floor_active=True)
         result.setdefault('trace',{}).update(evidence_floor=deepcopy(floor),
             check_items_snapshot=deepcopy(item_accumulator.item_snapshot),
             document_delivery_snapshot=item_accumulator.registry.export_delivery_windows(),
             patient_record_report=dict(step='check_items_contract',status='success'))
         from app.services.material_blocks.supplements import PRIVATE_KEY, private_area
-        if item_accumulator.item_input.conn is not None:
+        if not table_domain and item_accumulator.item_input.conn is not None:
             result['trace'][PRIVATE_KEY]=private_area(item_accumulator.item_input.delivery,item_accumulator.item_input.conn,run_id)
         result.setdefault('warnings',[])
         result['verification_status']='needs_manual' if floor['needs_manual'] else 'verified'

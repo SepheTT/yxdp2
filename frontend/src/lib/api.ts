@@ -4534,6 +4534,7 @@ export type SkillBrief = {
   raw_text_hash: string;
   content_hash: string;
   choices: SkillBriefChoices;
+  table_checks?: Array<{check_id: string; label: string; instruction: string; source_quote?: string}>;
   inherited_requirements?: { text: string; skill_id: string; skill_version_id: string; display_name: string; content_hash: string; prompt_hash: string };
   points: Array<{ id: string; text: string; source_spans: Array<{ start: number; end: number; quote: string }>; origin?: "published_child" | "user"; assessment?: "inherited" | "supported" | "unsupported" | "needs_confirmation" | "professional_change"; message?: string; supported_fields?: string[] }>;
   notices: string[];
@@ -4559,7 +4560,7 @@ export type SkillBriefOptions = {
 export function getSkillBriefOptions(): Promise<SkillBriefOptions> {
   return requestJson("/general-authoring/brief-options");
 }
-export function editSkillBrief(sessionId: string, payload: { expected_revision: number; expected_brief_revision: number; raw_text: string; choices: SkillBriefChoices }): Promise<GeneralAuthoringSession> {
+export function editSkillBrief(sessionId: string, payload: { expected_revision: number; expected_brief_revision: number; raw_text: string; choices: SkillBriefChoices; table_checks?: SkillBrief['table_checks'] }): Promise<GeneralAuthoringSession> {
   return requestJson(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/brief`, { method: "PUT", body: JSON.stringify(payload) });
 }
 export function confirmSkillBrief(sessionId: string, payload: { expected_revision: number; expected_brief_revision: number; content_hash: string; turn_id: string }, signal?: AbortSignal): Promise<GeneralAuthoringSession> {

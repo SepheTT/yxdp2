@@ -53,7 +53,7 @@ def _new_deep_agent_policy(spec: dict[str, Any]) -> dict[str, Any]:
     contract = (spec.get("output_schema") or {}).get("result_contract") or {}
     policy = {
         "sandbox_image": "skill-runtime:latest",
-        "allow_code_execution": spec.get("execution_protocol") != "tool_runtime_v1" or contract.get("kind") not in {"text", "json"},
+        "allow_code_execution": spec.get("execution_protocol") != "tool_runtime_v1" or contract.get("kind") not in {"text", "json", "table_review_report"},
         "allowed_paths": ["/input", "/work", "/output"],
         "network_enabled": False,
     }
@@ -756,6 +756,12 @@ def _draft_skill_config(draft):
     spec = draft.get("skill_spec") or {}
     from app.services.material_blocks.templates import normalize_material_config
     config = {k:spec[k] for k in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format") if spec.get(k)}
+    contract = (spec.get('output_schema') or {}).get('result_contract') or {}
+    if contract.get('schema_version') == 'check_items/v1':
+        from app.services.check_items_contract import validate_declaration, TABLE_MARKER, MARKER
+        validate_declaration(contract)
+        config['table_review_contract' if contract['kind']=='table_review_report' else 'record_reading_contract'] = (
+            TABLE_MARKER if contract['kind']=='table_review_report' else MARKER)
     config["external_operations"] = _draft_external_operations(draft)
     return normalize_material_config(config, _input_schema(spec.get("input_schema")),
         runtime_mode=spec.get("runtime_mode"), execution_protocol=spec.get("execution_protocol") or "")

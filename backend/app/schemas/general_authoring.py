@@ -48,19 +48,43 @@ class AuthoringOutputField(AuthoringField):
     type: Literal["text", "number", "textarea", "select", "date", "switch"]
 
 
+class CheckDeclaration(BaseModel):
+    model_config = {'extra':'forbid'}
+    check_id: str = Field(pattern=r'^[A-Za-z][A-Za-z0-9_.-]{0,99}$')
+    label: str = Field(min_length=1)
+    instruction: str = Field(min_length=1)
+    source_quote: str | None = None
+    assessed_basis_roles: list[Literal['object_original','reference_original']]
+    scope_basis_roles: list[Literal['object_original','reference_original']]
+    no_concern_basis_roles: list[Literal['object_original']] | None = None
+
+    @model_serializer(mode='wrap')
+    def serialize(self,handler):
+        value=handler(self)
+        for key in ('source_quote','no_concern_basis_roles'):
+            if value.get(key) is None: value.pop(key,None)
+        return value
+
+
 class ResultContract(BaseModel):
     model_config = {"extra": "forbid"}
 
-    kind: Literal["text", "json", "file", "patient_record_report"]
+    kind: Literal["text", "json", "file", "patient_record_report", "table_review_report"]
     description: str = Field(min_length=1)
     required_keys: list[str] = Field(default_factory=list)
     export_formats: list[Literal["xlsx"]] | None = None
+    schema_version: Literal['check_items/v1'] | None = None
+    object_collection: Literal['medication_entries', 'table_objects'] | None = None
+    checks: list[CheckDeclaration] | None = Field(default=None,min_length=1,max_length=100)
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         result = handler(self)
         if not self.export_formats:
             result.pop('export_formats', None)
+        for key in ('schema_version','object_collection','checks'):
+            if result.get(key) is None:
+                result.pop(key,None)
         return result
 
     @model_validator(mode="after")
@@ -73,7 +97,12 @@ class ResultContract(BaseModel):
         if self.kind != "json" and normalized:
             raise ValueError("required_keys is only valid for json results")
         self.required_keys = normalized
-        if self.export_formats and (self.kind != "json" or set(normalized) != {"columns", "rows"}):
+        if self.schema_version is not None:
+            from app.services.check_items_contract import validate_declaration
+            validate_declaration(self.model_dump())
+        elif self.kind == 'table_review_report' or self.object_collection is not None or self.checks is not None:
+            raise ValueError('check_items_schema_required')
+        if self.export_formats and self.schema_version is None and (self.kind != "json" or set(normalized) != {"columns", "rows"}):
             raise ValueError("table export requires json columns and rows")
         return self
 
@@ -488,6 +517,7 @@ class SkillBriefEditRequest(BaseModel):
     expected_brief_revision: int = Field(ge=1)
     raw_text: AuthoringMessage
     choices: SkillBriefChoices
+    table_checks: list[dict[str, Any]] | None = None
 
     @model_validator(mode="after")
     def require_text_except_batch(self) -> "SkillBriefEditRequest":
