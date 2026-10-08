@@ -109,13 +109,95 @@ def failed_table_candidates(*, document_ir: dict, structured_content: dict | Non
     return candidates
 
 
+def _identified_matrix_draft(document_ir: dict, table: dict) -> dict | None:
+    """Copy detected cells for editing only; never assert that this grid is safe."""
+    from app.services.document_structure_repair_service import (
+        DocumentStructureRepairError, normalize_table_repair_payload,
+    )
+    rows, columns = table.get("row_count"), table.get("column_count")
+    if type(rows) is not int or type(columns) is not int or not (2 <= rows <= 200 and 2 <= columns <= 20):
+        return None
+    matrix = [[None for _ in range(columns)] for _ in range(rows)]
+    for cell in document_ir.get("table_cells") or []:
+        if cell.get("table_id") != table.get("table_id"):
+            continue
+        r, c = cell.get("row_index"), cell.get("column_index")
+        rs, cs = cell.get("rowspan", 1), cell.get("colspan", 1)
+        if any(type(v) is not int or v < 1 for v in (r, c, rs, cs)) or r + rs - 1 > rows or c + cs - 1 > columns:
+            return None
+        for y in range(r - 1, r - 1 + rs):
+            for x in range(c - 1, c - 1 + cs):
+                if matrix[y][x] is not None:
+                    return None
+                # The editor supports vertical inheritance; horizontal merged
+                # values are repeated in the unverified editing draft.
+                matrix[y][x] = str(cell.get("text") or "") if y == r - 1 else "^"
+    if any(value is None for row in matrix for value in row):
+        return None
+    try:
+        payload = normalize_table_repair_payload({"matrix": matrix,
+            "caption": table.get("caption") or [], "footnote": table.get("footnote") or []})
+    except DocumentStructureRepairError:
+        return None
+    return {"draft_origin": "identified_matrix_unverified", **payload}
+
+
+def untrusted_table_candidates(*, document_ir: dict, structured_content: dict | None,
+                               raw_artifact_hash: str) -> list[dict]:
+    """Locate a single-page IR table in its immutable provider artifact."""
+    raw_items = {}
+    if isinstance(structured_content, dict) and structured_content.get("schema_version") == "mineru_structured_content/v1":
+        for page in structured_content.get("pages") or []:
+            for order, item in enumerate(page.get("items") or []):
+                raw_items.setdefault(str(item.get("item_id") or ""), []).append((page.get("page_idx"), order, item))
+    tables = document_ir.get("tables") or []
+    counts = Counter(str(value) for table in tables
+                     for value in (table.get("source_item_ids") or [table.get("source_item_id")]) if value)
+    candidates = []
+    for table in tables:
+        if table.get("structure_status") != "needs_human_review" and table.get("matrix_status") != "untrusted":
+            continue
+        ids = list(dict.fromkeys(table.get("source_item_ids") or [table.get("source_item_id")]))
+        item_id = str(ids[0] or "") if len(ids) == 1 else ""
+        matches = raw_items.get(item_id, [])
+        idx, order, item = matches[0] if len(matches) == 1 else (None, 0, {})
+        bbox = item.get("bbox")
+        valid_bbox = (isinstance(bbox, list) and len(bbox) == 4
+            and all(type(v) in (int, float) and math.isfinite(v) and 0 <= v <= 1000 for v in bbox)
+            and bbox[0] < bbox[2] and bbox[1] < bbox[3])
+        reason = ("untrusted_table_identity_ambiguous" if not item_id or counts[item_id] != 1 or len(matches) != 1
+            else "untrusted_table_location_unavailable" if item.get("type") != "table" or not valid_bbox
+                or type(idx) is not int or idx + 1 != table.get("page_no")
+                or len(table.get("page_numbers") or [table.get("page_no")]) != 1 else None)
+        identity = {"detector_version": "untrusted-table-image/v1",
+            "source_document_id": document_ir.get("source_document_id") or document_ir.get("source_id"),
+            "source_file_sha256": document_ir.get("source_file_sha256"),
+            "parse_run_id": document_ir.get("parse_run_id"), "document_ir_hash": document_ir.get("ir_hash"),
+            "raw_artifact_hash": raw_artifact_hash, "source_item_id": item_id,
+            "source_item_content_hash": canonical_hash(item), "table_id": table.get("table_id"),
+            "table_content_hash": canonical_hash(table), "page_no": table.get("page_no"), "bbox": bbox}
+        candidates.append({**identity, "candidate_hash": canonical_hash(identity),
+            "candidate_kind": "table", "repair_origin": "untrusted_table", "status": "review_required",
+            "repair_unavailable_reason": reason, "source_item_type": "table",
+            "bbox_space": "mineru_normalized_1000", "text": str((item.get("content") or {}).get("text") or ""),
+            "raw_ocr_draft": _identified_matrix_draft(document_ir, table),
+            "reason_codes": ["table_structure_untrusted"], "derived_blocks": [],
+            "page_order_index": table.get("page_order_index") if table.get("page_order_index") is not None else order,
+            "display_block_id": table.get("table_id")})
+    return candidates
+
+
 def table_repair_candidates(*, document_ir: dict, structured_content: dict | None,
                             raw_artifact_hash: str = "", table_page_safety: dict | None = None) -> list[dict]:
     from app.services.document_mineru_ir_service import detect_suspected_table_candidates
+    untrusted = untrusted_table_candidates(document_ir=document_ir, structured_content=structured_content,
+                                         raw_artifact_hash=raw_artifact_hash)
+    untrusted_ids = {c["source_item_id"] for c in untrusted if c["source_item_id"]}
     return [*detect_suspected_table_candidates(document_ir=document_ir, structured_content=structured_content,
                                               raw_artifact_hash=raw_artifact_hash),
-            *failed_table_candidates(document_ir=document_ir, structured_content=structured_content,
-                                     raw_artifact_hash=raw_artifact_hash, table_page_safety=table_page_safety)]
+            *[c for c in failed_table_candidates(document_ir=document_ir, structured_content=structured_content,
+                raw_artifact_hash=raw_artifact_hash, table_page_safety=table_page_safety)
+                if c["source_item_id"] not in untrusted_ids], *untrusted]
 
 
 def verify_source_file(path: Path, expected: str) -> None:

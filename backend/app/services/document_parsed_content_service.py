@@ -237,6 +237,7 @@ def _canonical_items(
                 "column_count": table.get("column_count"),
                 "slot_map_hash": table.get("slot_map_hash"),
                 "slot_map_unknown_reasons": table.get("slot_map_unknown_reasons") or [],
+                "structure_candidate": candidates_by_block.get(str(table.get("table_id") or "")),
                 "hydrate_url": f"/api/v1/library/files/{{file_id}}/parsed-content/tables/{table.get('table_id')}",
                 "source_ref": {
                     "source_type": "document_table",
@@ -472,6 +473,16 @@ def list_parsed_content(
             ),
         },
         "limitations": limitations,
+        # Full-document navigation metadata, independent of pagination/filtering.
+        # The client additionally applies the current user's existing permissions.
+        "review_items": [
+            {key: item.get(key) for key in ("kind", "id", "page_no", "caption",
+                "structure_candidate", "graph_extraction_status", "graph_review_status", "graph_hash", "qa_eligible")}
+            for item in all_items
+            if item.get("structure_candidate") or item.get("kind") == "figure"
+        ],
+        "unextracted_figure_count": sum(1 for item in all_items if item.get("kind") == "figure"
+            and item.get("graph_extraction_status") not in GRAPH_REVIEWABLE_STATUSES),
         "suspected_table_candidate_count": sum(
             1 for item in all_items if item.get("structure_candidate")
         ),

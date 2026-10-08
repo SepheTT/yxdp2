@@ -9058,10 +9058,10 @@ export type LibraryFileListResponse = {
 export type ParsedContentKind = "all" | "text" | "table" | "figure";
 
 export type LibraryStructureCandidate = {
-  repair_origin?: "failed_table";
+  repair_origin?: "failed_table" | "untrusted_table";
   repair_unavailable_reason?: string | null;
   raw_ocr_draft?: {
-    draft_origin: "mineru_raw_unverified";
+    draft_origin: "mineru_raw_unverified" | "identified_matrix_unverified";
     caption: string[];
     matrix: string[][];
     footnote: string[];
@@ -9252,6 +9252,8 @@ export type LibraryParsedContentPage = {
   };
   limitations: string[];
   suspected_table_candidate_count?: number;
+  review_items?: LibraryParsedContentItem[];
+  unextracted_figure_count?: number;
   total: number;
   items: LibraryParsedContentItem[];
   next_cursor: string | null;

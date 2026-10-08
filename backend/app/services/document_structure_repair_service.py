@@ -404,7 +404,7 @@ def create_table_structure_repair(
         source_path = require_local_path(file_row)
     except FileResolverError as exc:
         raise DocumentStructureRepairError("source_file_unavailable", status=422) from exc
-    image_repair = candidate.get("repair_origin") == "failed_table"
+    image_repair = candidate.get("repair_origin") in {"failed_table", "untrusted_table"}
     if image_repair:
         if (str(candidate.get("source_document_id") or "") != str(file_row.get("doc_id") or "")
             or str(candidate.get("source_file_sha256") or "") != str(file_row.get("file_sha256") or "")):
@@ -961,7 +961,7 @@ def build_repaired_ir_bundle(
         )
         if not candidate or str(candidate.get("candidate_hash") or "") != str(repair.get("candidate_hash") or ""):
             raise DocumentStructureRepairError("structure_repair_stale_candidate", status=409)
-        image_repair = candidate.get("repair_origin") == "failed_table"
+        image_repair = candidate.get("repair_origin") in {"failed_table", "untrusted_table"}
         if image_repair:
             receipts = loads_json(repair.get("source_span_receipts_json"), []) or []
             if len(receipts) != 1:
@@ -996,6 +996,12 @@ def build_repaired_ir_bundle(
             for block in repaired_ir.get("blocks") or []
             if str(block.get("block_id") or "") not in remove_ids
         ]
+        replaced_table_id = candidate.get("table_id") if candidate.get("repair_origin") == "untrusted_table" else None
+        if replaced_table_id:
+            # Replace only this table in the new version; the base IR is immutable.
+            for key in ("tables", "table_cells", "table_rows"):
+                repaired_ir[key] = [value for value in repaired_ir.get(key) or []
+                                    if value.get("table_id") != replaced_table_id]
         repaired_ir["tables"] = [*(repaired_ir.get("tables") or []), table]
         repaired_ir["table_cells"] = [*(repaired_ir.get("table_cells") or []), *cells]
     elif repair_kind == "figure_graph":
@@ -1026,7 +1032,7 @@ def build_repaired_ir_bundle(
         if remaining:
             raise DocumentStructureRepairError("structure_repair_residual_source_item", status=409)
     table_page_safety = copy.deepcopy(loaded.get("table_page_safety"))
-    if image_repair:
+    if image_repair and table_page_safety:
         from app.services.document_table_page_safety_service import allow_confirmed_table
         table_page_safety = allow_confirmed_table(table_page_safety, repaired_ir, table["table_id"])
     coverage_ledger = build_source_coverage_ledger(repaired_ir)

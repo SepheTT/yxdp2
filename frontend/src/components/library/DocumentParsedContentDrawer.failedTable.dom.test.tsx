@@ -71,8 +71,8 @@ Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (i
   throw new Error(`unexpected URL ${url}`);
 }});
 async function run() {
-  const { render, fireEvent, waitFor, cleanup } = await import("@testing-library/react");
-  const { TableStructureRepairSheet } = await import("./DocumentParsedContentDrawer");
+  const { render, fireEvent, waitFor, cleanup } = require("@testing-library/react") as typeof import("@testing-library/react");
+  const { TableStructureRepairSheet } = require("./DocumentParsedContentDrawer") as typeof import("./DocumentParsedContentDrawer");
   const candidate = { candidate_kind:"table", repair_origin:"failed_table", status:"review_required",
     candidate_hash:"current",detector_version:"failed-table-image/v1",parse_run_id:"parse",source_item_id:"one",
     source_item_type:"table",source_item_content_hash:"rawitem",page_no:1,bbox:[100,200,800,600],
