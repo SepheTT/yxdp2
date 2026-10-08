@@ -143,8 +143,7 @@ class AuthoringGapsPG(unittest.TestCase):
                 brief_choices=dict(object='table',source='bound',result='json',multiple_steps=False,batch_child=None),resources=[{'file_id':fid,'role':'reference'}]),
                 user_id=self.user,is_admin=True,store=self.store)
             self.assertFalse(session['brief']['platform_gaps'])
-            self.model.call_structured_exact.return_value = (dict(turn_type='draft',skill_spec=dict(output_schema=dict(
-                result_contract=dict(checks=[dict(check_id='review',label='审核',instruction=REQUIREMENTS,source_quote=REQUIREMENTS)])))),{})
+            self.model.call_structured_exact.return_value = (dict(turn_type='checks',checks=[dict(label='审核',instruction=REQUIREMENTS,source_quote=REQUIREMENTS)]),{})
             reviewed=sessions.confirm_brief(conn,session_id=session['session_id'],payload=dict(expected_revision=0,expected_brief_revision=1,
                 content_hash=session['brief']['content_hash'],turn_id=uuid.uuid4().hex),user_id=self.user,is_admin=True,store=self.store,llm_client=self.model)
             self.assertEqual(reviewed['revision'],0)
