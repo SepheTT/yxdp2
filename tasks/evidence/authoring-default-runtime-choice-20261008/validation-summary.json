@@ -1,0 +1,31 @@
+{
+  "unit": {
+    "tests": 82,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "exit_code": 0
+  },
+  "platform_acceptance": {
+    "tests": 920,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "exit_code": 0
+  },
+  "test_all": {
+    "reported_backend_tests": 13647,
+    "executed_backend_tests": 13533,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 114,
+    "backend_seconds": 684.695,
+    "proxy_passed": 3,
+    "exit_code": 0
+  },
+  "live_model_runs": 10,
+  "live_model_rounds": 50,
+  "production_files_changed": false,
+  "gate_changed": false,
+  "health_written": false
+}

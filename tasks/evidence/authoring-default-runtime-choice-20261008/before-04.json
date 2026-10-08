@@ -1,0 +1,423 @@
+{
+  "label": "before-04",
+  "case": "default_skill_tool_loop",
+  "source_root": "/private/tmp/yxdp2-authoring-0342b3a6a",
+  "model_alias": "qwen3.8-27b",
+  "record_health": false,
+  "task_route_written": false,
+  "transaction_read_only": "on",
+  "route": {
+    "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+    "model_name": "qwen3.8-27b",
+    "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+    "config_version": 57
+  },
+  "detail": {
+    "runtime_mode": "default"
+  },
+  "passed": true,
+  "elapsed_seconds": 14.169,
+  "model_inputs": [
+    {
+      "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+      "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+      "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+      "host_corrections": []
+    },
+    {
+      "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+      "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+      "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+      "host_corrections": []
+    },
+    {
+      "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+      "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+      "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+      "host_corrections": []
+    },
+    {
+      "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+      "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+      "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+      "host_corrections": []
+    },
+    {
+      "system_sha256": "eb777cf1da13fa28c9735105248be73a47a10e3e861c969458deb3c1f4707436",
+      "initial_context_sha256": "f49bdaf9e07010efa5d63d16e79ad3b945d35a2de587591f68d4bab1876acefd",
+      "tools_sha256": "3725f0ed0973ff94b5523d3e871b90b04eb03e6afa6607be082c47973cb9a7e2",
+      "host_corrections": []
+    }
+  ],
+  "model_rounds": [
+    {
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_d6615eaad90a478c86075f78",
+          "name": "set_skill_identity",
+          "arguments": "{\"display_name\": \"临床用药指南问答\", \"description\": \"基于已绑定的临床用药指南或说明书回答用户提出的临床用药问题，输出自然语言回答。\"}"
+        }
+      ],
+      "raw_tool_calls": [
+        {
+          "function": {
+            "arguments": "{\"display_name\": \"临床用药指南问答\", \"description\": \"基于已绑定的临床用药指南或说明书回答用户提出的临床用药问题，输出自然语言回答。\"}",
+            "name": "set_skill_identity"
+          },
+          "id": "call_d6615eaad90a478c86075f78",
+          "index": 0,
+          "type": "function"
+        }
+      ],
+      "host_feedback": []
+    },
+    {
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_65a9d70e80e847639ea4efd9",
+          "name": "set_skill_spec",
+          "arguments": "{\"runtime_mode\": \"default\", \"input_schema\": {\"fields\": [{\"key\": \"question\", \"label\": \"临床用药问题\", \"type\": \"textarea\", \"required\": true, \"description\": \"需要基于绑定指南回答的临床用药问题文本\"}]}, \"output_schema\": {\"result_contract\": {\"kind\": \"text\", \"description\": \"自然语言回答，仅依据已交付的绑定指南原文作答；资料未覆盖时明确说明。\"}}, \"prompt_template\": \"你是临床用药问答助手。请只根据本次运行实际交付、可引用的绑定指南/说明书原文回答用户提出的临床用药问题。\\n\\n要求：\\n1. 先理解用户问题（字段 question），围绕该问题作答。\\n2. 只使用本次实际返回并可引用的指南原文内容；引用要能对应到具体来源片段。不得凭记忆或常识补充指南之外的剂量、适应证、禁忌等结论。\\n3. 若绑定资料中没有覆盖该问题的相关内容，直接说明“当前绑定资料未覆盖此问题”，不要编造答案。\\n4. 用清晰、简洁的自然语言组织回答，必要时分点说明；涉及关键数值（如剂量、疗程）须与原文一致并注明出处。\\n5. 结尾注明：本回答基于所绑定指南资料，供参考，具体用药请以临床药师/医师意见为准。\\n\\n用户问题：\\n{question}\", \"evidence_required\": true, \"use_bound_references_when_relevant\": true}"
+        }
+      ],
+      "raw_tool_calls": [
+        {
+          "function": {
+            "arguments": "{\"runtime_mode\": \"default\", \"input_schema\": {\"fields\": [{\"key\": \"question\", \"label\": \"临床用药问题\", \"type\": \"textarea\", \"required\": true, \"description\": \"需要基于绑定指南回答的临床用药问题文本\"}]}, \"output_schema\": {\"result_contract\": {\"kind\": \"text\", \"description\": \"自然语言回答，仅依据已交付的绑定指南原文作答；资料未覆盖时明确说明。\"}}, \"prompt_template\": \"你是临床用药问答助手。请只根据本次运行实际交付、可引用的绑定指南/说明书原文回答用户提出的临床用药问题。\\n\\n要求：\\n1. 先理解用户问题（字段 question），围绕该问题作答。\\n2. 只使用本次实际返回并可引用的指南原文内容；引用要能对应到具体来源片段。不得凭记忆或常识补充指南之外的剂量、适应证、禁忌等结论。\\n3. 若绑定资料中没有覆盖该问题的相关内容，直接说明“当前绑定资料未覆盖此问题”，不要编造答案。\\n4. 用清晰、简洁的自然语言组织回答，必要时分点说明；涉及关键数值（如剂量、疗程）须与原文一致并注明出处。\\n5. 结尾注明：本回答基于所绑定指南资料，供参考，具体用药请以临床药师/医师意见为准。\\n\\n用户问题：\\n{question}\", \"evidence_required\": true, \"use_bound_references_when_relevant\": true}",
+            "name": "set_skill_spec"
+          },
+          "id": "call_65a9d70e80e847639ea4efd9",
+          "index": 0,
+          "type": "function"
+        }
+      ],
+      "host_feedback": [
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        }
+      ]
+    },
+    {
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_a351e04a3ea34fd5a9b6bd7e",
+          "name": "set_resource_plan",
+          "arguments": "{\"resources\": \n[{\"file_id\": \"ac5624e7-ba1d-4c06-a325-ce3d9a15d66a\", \"role\": \"reference\"}]\n\n}"
+        }
+      ],
+      "raw_tool_calls": [
+        {
+          "function": {
+            "arguments": "{\"resources\": \n[{\"file_id\": \"ac5624e7-ba1d-4c06-a325-ce3d9a15d66a\", \"role\": \"reference\"}]\n\n}",
+            "name": "set_resource_plan"
+          },
+          "id": "call_a351e04a3ea34fd5a9b6bd7e",
+          "index": 0,
+          "type": "function"
+        }
+      ],
+      "host_feedback": [
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        }
+      ]
+    },
+    {
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_04a3b0a8fd044789ad126af4",
+          "name": "validate_skill_candidate",
+          "arguments": "{}"
+        }
+      ],
+      "raw_tool_calls": [
+        {
+          "function": {
+            "arguments": "{}",
+            "name": "validate_skill_candidate"
+          },
+          "id": "call_04a3b0a8fd044789ad126af4",
+          "index": 0,
+          "type": "function"
+        }
+      ],
+      "host_feedback": [
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"resource_count\": 1}"
+        }
+      ]
+    },
+    {
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_24f89dc475604984906801dc",
+          "name": "finalize_skill_candidate",
+          "arguments": "{\"summary\": \"已创建“临床用药指南问答”能力：输入为临床用药问题文本，输出自然语言回答。采用 default 运行方式，绑定已授权的瑞舒伐他汀钙片 FDA 说明书作为参考依据（evidence_required=true），提示词限定只依据实际交付的绑定资料原文作答、未覆盖时明确说明并附药师/医师意见提示。\", \"open_questions\": \n[\"当前仅绑定了瑞舒伐他汀钙片 FDA 说明书一份资料；如需覆盖更广的临床用药问题，可在发布前补充其他指南/说明书作为 reference。\", \"本草稿尚未真实运行或验收，建议试跑核对引用与缺口处理后再发布。\"]\n\n}"
+        }
+      ],
+      "raw_tool_calls": [
+        {
+          "function": {
+            "arguments": "{\"summary\": \"已创建“临床用药指南问答”能力：输入为临床用药问题文本，输出自然语言回答。采用 default 运行方式，绑定已授权的瑞舒伐他汀钙片 FDA 说明书作为参考依据（evidence_required=true），提示词限定只依据实际交付的绑定资料原文作答、未覆盖时明确说明并附药师/医师意见提示。\", \"open_questions\": \n[\"当前仅绑定了瑞舒伐他汀钙片 FDA 说明书一份资料；如需覆盖更广的临床用药问题，可在发布前补充其他指南/说明书作为 reference。\", \"本草稿尚未真实运行或验收，建议试跑核对引用与缺口处理后再发布。\"]\n\n}",
+            "name": "finalize_skill_candidate"
+          },
+          "id": "call_24f89dc475604984906801dc",
+          "index": 0,
+          "type": "function"
+        }
+      ],
+      "host_feedback": [
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"resource_count\": 1}"
+        },
+        {
+          "name": null,
+          "content": "{\"ok\": true, \"valid\": true, \"blocking\": []}"
+        }
+      ]
+    }
+  ],
+  "attempts": [
+    {
+      "status_code": 200,
+      "elapsed_ms": 1724,
+      "usage": {
+        "completion_tokens": 63,
+        "completion_tokens_details": {},
+        "prompt_tokens": 89876,
+        "prompt_tokens_details": {
+          "cached_tokens": 88960,
+          "text_tokens": 89876
+        },
+        "total_tokens": 89939
+      },
+      "generation_controls": {
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": 0,
+        "deterministic": true,
+        "max_tokens": 8000,
+        "qwen36_thinking_mode": "disabled",
+        "qwen36_thinking_source": "system_settings",
+        "qwen36_thinking_injected": true,
+        "qwen36_thinking_transport": "top_level_enable_thinking"
+      },
+      "request_hash": "cbf5d1ed9bc188c6f9fcbd962be44d5ed9871c30e73607a8bfd7fe099cfa9f4d"
+    },
+    {
+      "status_code": 200,
+      "elapsed_ms": 5570,
+      "usage": {
+        "completion_tokens": 359,
+        "completion_tokens_details": {},
+        "prompt_tokens": 89961,
+        "prompt_tokens_details": {
+          "cached_tokens": 88960,
+          "text_tokens": 89961
+        },
+        "total_tokens": 90320
+      },
+      "generation_controls": {
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": 0,
+        "deterministic": true,
+        "max_tokens": 8000,
+        "qwen36_thinking_mode": "disabled",
+        "qwen36_thinking_source": "system_settings",
+        "qwen36_thinking_injected": true,
+        "qwen36_thinking_transport": "top_level_enable_thinking"
+      },
+      "request_hash": "4c7f1ba037ac161aa8c05df6bedf36b50ac23a183c3e932051c2dae27218a5d6"
+    },
+    {
+      "status_code": 200,
+      "elapsed_ms": 1715,
+      "usage": {
+        "completion_tokens": 71,
+        "completion_tokens_details": {},
+        "prompt_tokens": 90341,
+        "prompt_tokens_details": {
+          "cached_tokens": 88960,
+          "text_tokens": 90341
+        },
+        "total_tokens": 90412
+      },
+      "generation_controls": {
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": 0,
+        "deterministic": true,
+        "max_tokens": 8000,
+        "qwen36_thinking_mode": "disabled",
+        "qwen36_thinking_source": "system_settings",
+        "qwen36_thinking_injected": true,
+        "qwen36_thinking_transport": "top_level_enable_thinking"
+      },
+      "request_hash": "6e78e5d784f13a92137a5cc6d395ddea4266ca7d5ad75d9496583305e5edfb15"
+    },
+    {
+      "status_code": 200,
+      "elapsed_ms": 1213,
+      "usage": {
+        "completion_tokens": 16,
+        "completion_tokens_details": {},
+        "prompt_tokens": 90441,
+        "prompt_tokens_details": {
+          "cached_tokens": 88960,
+          "text_tokens": 90441
+        },
+        "total_tokens": 90457
+      },
+      "generation_controls": {
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": 0,
+        "deterministic": true,
+        "max_tokens": 8000,
+        "qwen36_thinking_mode": "disabled",
+        "qwen36_thinking_source": "system_settings",
+        "qwen36_thinking_injected": true,
+        "qwen36_thinking_transport": "top_level_enable_thinking"
+      },
+      "request_hash": "bf4a548e45f2bd0ffe34b8a6567245e09c6b8e7268d831d54b70dcc012d05c25"
+    },
+    {
+      "status_code": 200,
+      "elapsed_ms": 2752,
+      "usage": {
+        "completion_tokens": 172,
+        "completion_tokens_details": {},
+        "prompt_tokens": 90489,
+        "prompt_tokens_details": {
+          "cached_tokens": 88960,
+          "text_tokens": 90489
+        },
+        "total_tokens": 90661
+      },
+      "generation_controls": {
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "seed": 0,
+        "deterministic": true,
+        "max_tokens": 8000,
+        "qwen36_thinking_mode": "disabled",
+        "qwen36_thinking_source": "system_settings",
+        "qwen36_thinking_injected": true,
+        "qwen36_thinking_transport": "top_level_enable_thinking"
+      },
+      "request_hash": "e964113f3b1ba1ef15b4637fbb2427b9a47efde9d86468f0117e6b0bada3011f"
+    }
+  ],
+  "candidates": [
+    {
+      "candidate": {
+        "object_type": "skill",
+        "display_name": "临床用药指南问答",
+        "description": "基于已绑定的临床用药指南或说明书回答用户提出的临床用药问题，输出自然语言回答。",
+        "skill_spec": {
+          "runtime_mode": "default",
+          "evidence_required": true,
+          "tool_runtime_tools": [],
+          "input_schema": {
+            "fields": [
+              {
+                "key": "question",
+                "label": "临床用药问题",
+                "type": "textarea",
+                "required": true,
+                "description": "需要基于绑定指南回答的临床用药问题文本"
+              }
+            ],
+            "source": "prompt_editor"
+          },
+          "output_schema": {
+            "result_contract": {
+              "kind": "text",
+              "description": "自然语言回答，仅依据已交付的绑定指南原文作答；资料未覆盖时明确说明。"
+            },
+            "source": "prompt_editor",
+            "fields": []
+          },
+          "prompt_template": "你是临床用药问答助手。请只根据本次运行实际交付、可引用的绑定指南/说明书原文回答用户提出的临床用药问题。\n\n要求：\n1. 先理解用户问题（字段 question），围绕该问题作答。\n2. 只使用本次实际返回并可引用的指南原文内容；引用要能对应到具体来源片段。不得凭记忆或常识补充指南之外的剂量、适应证、禁忌等结论。\n3. 若绑定资料中没有覆盖该问题的相关内容，直接说明“当前绑定资料未覆盖此问题”，不要编造答案。\n4. 用清晰、简洁的自然语言组织回答，必要时分点说明；涉及关键数值（如剂量、疗程）须与原文一致并注明出处。\n5. 结尾注明：本回答基于所绑定指南资料，供参考，具体用药请以临床药师/医师意见为准。\n\n用户问题：\n{question}",
+          "bundle_files": [],
+          "knowledge_policy": {
+            "use_bound_references_when_relevant": true
+          }
+        },
+        "environment_requirements": [],
+        "resources": [
+          {
+            "file_id": "ac5624e7-ba1d-4c06-a325-ce3d9a15d66a",
+            "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+            "role": "reference",
+            "display_name": "Crestor_瑞舒伐他汀钙片_FDA说明书_2023.pdf",
+            "searchable": true,
+            "owner_user_id": "system"
+          }
+        ],
+        "open_questions": [
+          "当前仅绑定了瑞舒伐他汀钙片 FDA 说明书一份资料；如需覆盖更广的临床用药问题，可在发布前补充其他指南/说明书作为 reference。",
+          "本草稿尚未真实运行或验收，建议试跑核对引用与缺口处理后再发布。"
+        ]
+      },
+      "summary": "已创建“临床用药指南问答”能力：输入为临床用药问题文本，输出自然语言回答。采用 default 运行方式，绑定已授权的瑞舒伐他汀钙片 FDA 说明书作为参考依据（evidence_required=true），提示词限定只依据实际交付的绑定资料原文作答、未覆盖时明确说明并附药师/医师意见提示。",
+      "trace": [
+        {
+          "tool": "set_skill_identity",
+          "ok": true
+        },
+        {
+          "tool": "set_skill_spec",
+          "ok": true
+        },
+        {
+          "tool": "set_resource_plan",
+          "ok": true
+        },
+        {
+          "tool": "validate_skill_candidate",
+          "ok": true
+        },
+        {
+          "tool": "finalize_skill_candidate",
+          "ok": true
+        }
+      ]
+    }
+  ],
+  "runtime_choices": [
+    {
+      "round": 2,
+      "runtime_mode": "default"
+    }
+  ]
+}
