@@ -1,6 +1,6 @@
 # PPI 普通技能与通用表格路线验收
 
-状态：**BLOCKED — 需要用户合并部署通用修复后续跑。** 当前技能未发布，不能视为可用验收版本；历史成绩不计作本轮通过。
+状态：**BLOCKED — #782 部署后首张逐项封存已通过；续跑发现版本改造丢失自动批量意图，新增通用修复待合并部署。** 当前技能未发布，尚无可交付批量版本或110张验收成绩。最新情况见末尾“续跑结果”；前文为上一轮记录。
 
 ## 冻结目标与边界
 
@@ -146,3 +146,88 @@
 4. 写入指定目录的逐张Excel及最终身份；最后保存正文、完整authoring配置和8份资料原文件/映射，按迁移步骤准备中间机交付包。
 
 Now：通用运行修复、离线回归、部署交接。Later：部署后的110张真实验收、技能文字迭代、最终迁移文件。Not needed：PPI专用平台代码、恢复旧固定流程、扩展临床portable协议、大范围模型/架构变化。
+
+## 续跑结果（2026-10-08，#782 部署后）
+
+### 部署与验收边界
+
+本工作区和运行主目录均现场核对为 `3bb7e25cba5581d675a253d4508477e7be4ce58a`。开始时只有原有未跟踪 `.codex-out/`；本节的改动仅在本工作区。原任务全部限制继续遵守，整表运行上限改为90分钟、单张上限20分钟。本次全部真实试跑均在20分钟内结束，无需取消。
+
+重新查询了产品、method-types、capabilities、packages、规则库存、技能版本及KB绑定；8份启用reference均索引成功。单对象仍用 `deep_agent` / `tool_runtime_v1` / `frozen_table_items_v1` / `check_items/v1`；批量owner仍为 `authoring_table_batch_service.materialize_table_batch_after_publish`，生成 `user_table_review/v1` 草稿并冻结精确单对象版本。临床case preset继续为N/A。本次真实任务运行没有选择或调用退役PPI流程；要求执行的总测试脚本包含已有历史流程的合成回归。
+
+### Studio真实试跑与文字迭代
+
+以下均通过正式保存版本的 `POST /api/v1/skill-editor/{skill_id}/versions/{version_id}/preview-stream` 启动，并回读 `GET /api/v1/skill-editor/previews/{run_id}`。未发布草稿没有走生产入口。持久化脱敏证据见 `ppi-general-path.continuation.json`，只含索引、身份、检查项代码、覆盖计数、耗时和摘要，不含患者原文。
+
+单对象skill继续为 `3bf06e57-fdab-41a1-9e67-190650b90d08`。
+
+| 草稿 | 旧60索引 / 类型 | run_id | 时长 | 真实结果 |
+|---|---|---|---|---|
+| v1 `fcfa29f5-04a0-4143-ae27-d7d131c21779` | 1 / 口服、食管炎 | `e06b5b1e-9f42-4d93-8cc1-4e7fb425cfbe` | 73.400秒 | success；8/8由模型保存、resolved=8，completion=complete；合理；与暂定标签一致 |
+| 同v1 | 8 / 抗血小板合并用药 | `ed379308-6922-4efd-bb55-b0e4853f6d7e` | 62.338秒 | API status=success，但输入预算耗尽、模型提交0项；宿主补齐8个not_checked，completion=not_completed；不能算完成点评，也不能冒充临床需人工的成功样本 |
+| 同v1 | 26 / 儿童注射剂 | `19134b2b-7444-49f3-9c18-178946d4f7ce` | 89.826秒 | 8项由模型提交，5个no_concern、1个not_applicable、2个manual_required；需人工；与暂定“不合理”标签有分歧 |
+| 同v1 | 20 / 慢性胃炎口服 | `140b169e-62ad-40f5-8d78-26aad84f01b1` | 136.030秒 | success；8/8由模型保存、resolved=8，completion=complete；合理；与暂定标签一致 |
+| v2 `0a6c581d-eaf7-425a-9df5-bd4af3c4954a` | 8 / 同一处方复跑 | `606b17ff-2bcb-4685-945b-023f0274687f` | 144.734秒 | success；3批保存8/8、resolved=8，completion=complete；合理；与暂定标签一致 |
+
+所有上述返回均含 `common_result_exit/v1` 逐项封存摘要和1个结果附件。第1张只有1次实际append保存，上一轮外层签封失败及齐项后重复提交问题本次未再现。签封成功不等于各项专业判断已完成，第8张v1的“宿主补齐未检查”单独计为技术未完成。
+
+v2通过正式authoring改造会话 `gas_b04d5f132bb74cb59e2a16bba386eb1e` 手工提交candidate并apply，静态blocking为空。只增加“查证与保存顺序”文字：当前项能判断就分批保存；优先小范围检索与按实际chunk补读；已有可引用原文不重复整页续读；常规未写信息按原口径处理；实际触发儿童/严重肝病/相互作用时仍查对应资料，缺依据据实需人工。原8项、本院业务口径、依据要求及8份绑定均保留，没有用新50预期调优。
+
+第8张v1实测为10次检索、6次读资料、0次保存，最终input_cap；v2为7次检索、1次读资料、3次保存，8项完整完成。这只是该张的执行改善；单张用时变长，尚无全量延迟或准确率结论。第26张的2项人工原因是儿童剂量缺体重、该次未取得可引用的对应规范原文；暂定标签认为注射途径不适宜。不能因为暂定标签不同就将途径判断升级为硬判，后续须用绑定资料与本院口径逐项复核。
+
+### 阻断：改造版本丢失自动批量意图
+
+现场API回读：v1 `authoring_meta` 含 `brief/coverage/table_batch_intent`；v2保留了8项 `table_review_report` 合同和8份reference，但meta只剩普通authoring来源字段，没有 `table_batch_intent`。未发布v2，没有伪称已触发或验收自动批量入口。
+
+因果链：`create_session(operation=revise)` 将精确基线投影为candidate，会话无新建brief → `_session_draft_payload` 不带原brief → `_revise_deep_agent_skill` 用 `_authoring_meta(draft)` 全新构造meta，而自动批量意图只从新建brief推导 → `materialize_table_batch_after_publish` 读不到intent直接返回None。此缺陷不限PPI，也会发生于基线已发布后仅编辑普通逐项审核文字的场景。
+
+最小通用修复：在 `_revise_deep_agent_skill` 写新版本前，从精确基线读取宿主保存的批量意图；只有新candidate仍保留 `check_items/v1` / `table_review_report` / `table_objects` 合同时继承意图，使用**本次改造会话**生成新draft_id。绝不复制旧 `table_batch_entry`，不发布新版本或批量入口，不改变绑定、模型、预算、逐项证据门或流程资格判定。删除逐项合同的改造不继承意图；原本无意图的普通技能不凭空增加批量能力。
+
+| 本次修改文件 | 内容 |
+|---|---|
+| `backend/app/services/general_authoring_service.py` | 14行内的基线意图继承，仍由原publish owner自动创建引用新精确版本的批量草稿 |
+| `backend/tests/unit/test_authoring_gaps_batch1.py` | 新增3项PG回归；分别覆盖未发布/已发布基线改造后发布、普通技能不新增意图、删除逐项合同不继承；验证未发布批量、精确冻结、重复发布owner幂等、旧版本内容和资料绑定保留 |
+
+修复前先执行2项新回归：普通技能阴性通过；逐项改造在未发布和已发布基线两个子情形都因缺 `table_batch_intent` 报错（共2个errors，2 tests，3.340秒）。修复后本模块14项全部通过，0跳过，4.721秒。两套必需脚本结果见下方验证记录。
+
+用户第5条明确要求遇到通用缺陷后修复、离线验收、记录并停下交合并部署；据此停止发布和扩大真实运行。没有以手工新建批量绕过这个正式路径缺陷。
+
+### 最终身份与成绩状态
+
+- 当前试验单对象v2：`0a6c581d-eaf7-425a-9df5-bd4af3c4954a`，仍未发布、不是最终可交付版本。
+- 最终可交付单对象版本：**尚无**。
+- 自动批量skill/version：**尚无**；本轮未发布任何批量入口。
+- 新50主验收：**0/50执行，明确问题漏判数、判不合理数、需人工数、技术失败数均未建立**，不能报为0或达标。
+- 旧60整表验收：**尚未执行**，不统计全量一致数/需人工数/误判数。4张不同处方的最新试跑为3张合理且与暂定标签一致、1张需人工与标签不一致；混合版本smoke不能当作60张性能成绩。
+- 对比Excel：**未生成**。既因整表未执行，也因沙箱未开放 `~/.yxdp2/ppi-general/` 写权限；患者明细未写进仓库或临时目录。
+
+部署后必须从仍带意图的原v1 `fcfa29f5-04a0-4143-ae27-d7d131c21779` 重新发起正式改造，重用v2已验证的完整candidate文字，创建新版本；修复不会自动修补已经落库且丢失意图的v2，不直接改数据库。核对新版本具有新intent，再试跑、发布、回读自动批量草稿及其精确依赖，试跑并发布批量入口。随后先新50、再旧60，按用户90分钟/20分钟上限监控；输出目录开放后保存逐张Excel。仍不得把宿主not_checked或技术失败计成临床合理/需人工的成功结果。
+
+### 导出导入方案复核
+
+本次8份PDF均再次通过正式download API取到原文件，SHA256与大小全部匹配 `ppi-general-path.references.json`。本轮SKILL.md导出HTTP 200；普通技能portable package再次实测HTTP 422 `missing required portable package field: section_schema`。现场owner复核：skill asset export仍先调用该临床portable导出器；content deployment仍未提供普通deep_agent技能family。`import-local/materialize`虽可导入文件包，本次未证实它能独立保全逐项合同、8份KB身份及自动批量意图，不能替代完整迁移闭包。
+
+因此沿用前文正式authoring API重建方案：资料原文件＋身份清单＋**最终确认需求卡和完整candidate**＋最终版本快照。目标端新建table需求并确认8项，替换全部资料身份后提交最终candidate、apply、试跑及发布，再由平台生成目标精确版本的批量入口。本次新增修复也应部署到目标端，以保证以后编辑版本仍会自动产生对应批量草稿。目标端保持独立UUID映射；不得复制源的 `table_batch_entry`、冻结依赖UUID或服务路径。当前没有最终版本/批量闭包，因此仍不是可部署交付包；不连接中间机。
+
+Now：此通用修复的离线验收与部署交接。Later：部署后重新改造和110张验收、按实际分歧继续文字迭代、Excel和最终迁移文件。Not needed：扩大预算或全局模型政策、PPI专用代码、强行补临床portable字段、数据库补行。
+
+### 续跑修复的离线验收与清理（已完成）
+
+| 已实际执行 | 结果 |
+|---|---|
+| 新回归修复前 | 2 tests，1项通过；另1项的两个基线子情形各报missing intent错误；3.340秒；退出码1 |
+| 修复后 `tests.unit.test_authoring_gaps_batch1` | 14项全部通过，0失败/错误/跳过；4.721秒；退出码0 |
+| 平台离线验收首次 | 897项，1失败、0错误/跳过；181.015秒；失败是本工作区缺少Node依赖ajv |
+| 缺依赖项单独复核 | 1项通过；0.255秒；退出码0 |
+| 完整平台离线验收重跑 | 897项全部通过，0失败/错误/跳过；180.326秒；退出码0 |
+| `scripts/test-all.sh` 后端 | 收集13624项，13510通过、114跳过，0失败/错误；690.129秒 |
+| 同脚本HMAC代理 | 3项通过；0.12秒；整套脚本退出码0（wall time 707.883秒） |
+| `git diff --check` | 通过 |
+
+两套脚本显式使用独立数据库 `ppi_general_20261008_continue_test`、mock模型与测试隔离；前端依赖仍为用户指定主目录node_modules。为执行本轮main新增的Node合同检查，临时在本工作区链接主目录已有 `agent-runtime/node_modules`；两边lockfile SHA256均为 `c7ec0936bccf1c9ad6e2a5d37909b9ad86f9cbc01b003a81478d470c6340d2de`。仅准备测试依赖，没有修改主目录、package-lock或运行配置；测试结束后已删除本次临时链接。
+
+114项跳过全部为现有独立PG opt-in、真实/私有夹具、已退役入口、Docker/OS进程元数据条件及独立Node投影器门控；没有新增skip或放宽测试门。逐项原因计数、日志SHA256、生产和测试代码SHA256保存在 `ppi-general-path.continuation.json`。
+
+独立测试库已删除；删除前连接数为0，删除后 `pg_database` 不存在且连接数为0。没有操作业务库。真实Studio试跑均已结束；登录token仅驻留已结束的脚本进程内，未写到文件。
+
+结束时工作区与主目录HEAD仍为 `3bb7e25cba5581d675a253d4508477e7be4ce58a`。交付改动仅为上述生产owner、测试模块、本报告与脱敏续跑证据JSON。未stage/commit/push、未改主目录/重启服务、未发布。原有 `.codex-out/` 保留。**停止于通用修复部署交接；本轮临床整表验收仍为BLOCKED。**

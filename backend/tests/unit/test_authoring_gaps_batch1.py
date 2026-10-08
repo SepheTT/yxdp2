@@ -134,26 +134,30 @@ class AuthoringGapsPG(unittest.TestCase):
                 apply_session_candidate(conn,session=session,user_id=self.user,is_admin=True)
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM skills').fetchone()['n'],before)
 
+    def create_table_reviewer(self, conn):
+        fid, did = self.guide(conn)
+        session=sessions.create_session(conn,payload=dict(request_id=uuid.uuid4().hex,object_type='skill',operation='create',description=REQUIREMENTS + '保留用户原文。' * 1200,
+            brief_choices=dict(object='table',source='bound',result='json',multiple_steps=False,batch_child=None),resources=[{'file_id':fid,'role':'reference'}]),
+            user_id=self.user,is_admin=True,store=self.store)
+        self.assertFalse(session['brief']['platform_gaps'])
+        self.model.call_structured_exact.return_value = (dict(turn_type='checks',checks=[dict(label='审核',instruction=REQUIREMENTS,source_quote=REQUIREMENTS)]),{})
+        reviewed=sessions.confirm_brief(conn,session_id=session['session_id'],payload=dict(expected_revision=0,expected_brief_revision=1,
+            content_hash=session['brief']['content_hash'],turn_id=uuid.uuid4().hex),user_id=self.user,is_admin=True,store=self.store,llm_client=self.model)
+        self.assertEqual(reviewed['revision'],0)
+        self.assertEqual(reviewed['brief']['table_checks'][0]['source_quote'],REQUIREMENTS)
+        generated=sessions.confirm_brief(conn,session_id=session['session_id'],payload=dict(expected_revision=0,expected_brief_revision=2,
+            content_hash=reviewed['brief']['content_hash'],turn_id=uuid.uuid4().hex),user_id=self.user,is_admin=True,store=self.store,llm_client=self.model)
+        self.assertEqual(generated['revision'],1,generated.get('turn_validation'))
+        applied=sessions.apply_session(conn,session_id=session['session_id'],expected_revision=1,apply_request_id=uuid.uuid4().hex,
+            brief_review_hash=generated['coverage']['candidate_hash'],user_id=self.user,is_admin=True,store=self.store)
+        result=applied['apply_result'];sid,vid=result['skill_id'],result['skill_version_id']
+        return sid, vid, did
+
     def test_one_brief_creates_reviewer_then_exact_batch_at_publish_idempotently(self):
         from app.services import skill_service, user_table_review
         from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
         with self.connection() as conn:
-            fid, did = self.guide(conn)
-            session=sessions.create_session(conn,payload=dict(request_id=uuid.uuid4().hex,object_type='skill',operation='create',description=REQUIREMENTS + '保留用户原文。' * 1200,
-                brief_choices=dict(object='table',source='bound',result='json',multiple_steps=False,batch_child=None),resources=[{'file_id':fid,'role':'reference'}]),
-                user_id=self.user,is_admin=True,store=self.store)
-            self.assertFalse(session['brief']['platform_gaps'])
-            self.model.call_structured_exact.return_value = (dict(turn_type='checks',checks=[dict(label='审核',instruction=REQUIREMENTS,source_quote=REQUIREMENTS)]),{})
-            reviewed=sessions.confirm_brief(conn,session_id=session['session_id'],payload=dict(expected_revision=0,expected_brief_revision=1,
-                content_hash=session['brief']['content_hash'],turn_id=uuid.uuid4().hex),user_id=self.user,is_admin=True,store=self.store,llm_client=self.model)
-            self.assertEqual(reviewed['revision'],0)
-            self.assertEqual(reviewed['brief']['table_checks'][0]['source_quote'],REQUIREMENTS)
-            generated=sessions.confirm_brief(conn,session_id=session['session_id'],payload=dict(expected_revision=0,expected_brief_revision=2,
-                content_hash=reviewed['brief']['content_hash'],turn_id=uuid.uuid4().hex),user_id=self.user,is_admin=True,store=self.store,llm_client=self.model)
-            self.assertEqual(generated['revision'],1,generated.get('turn_validation'))
-            applied=sessions.apply_session(conn,session_id=session['session_id'],expected_revision=1,apply_request_id=uuid.uuid4().hex,
-                brief_review_hash=generated['coverage']['candidate_hash'],user_id=self.user,is_admin=True,store=self.store)
-            result=applied['apply_result'];sid,vid=result['skill_id'],result['skill_version_id']
+            sid, vid, did = self.create_table_reviewer(conn)
             with self.assertRaisesRegex(ValueError,'not_published'):
                 materialize_table_batch_after_publish(conn,skill_id=sid,version_id=vid)
             skill_service.publish_version(conn,sid,vid,None,user_id=self.user,is_admin=True)
@@ -171,6 +175,83 @@ class AuthoringGapsPG(unittest.TestCase):
             self.assertEqual(conn.execute('SELECT doc_id FROM skill_kb_bindings WHERE skill_id=%s',(sid,)).fetchone()['doc_id'],did)
             self.assertEqual(materialize_table_batch_after_publish(conn,skill_id=sid,version_id=vid),entry)
             self.model.chat_tools_exact.assert_not_called()
+
+
+    def test_revised_table_reviewer_publish_creates_own_exact_batch(self):
+        from app.services import skill_service, user_table_review
+        from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
+        for published_base in (False, True):
+            with self.subTest(published_base=published_base), self.connection() as conn:
+                sid, base_vid, did = self.create_table_reviewer(conn)
+                if published_base:
+                    skill_service.publish_version(conn,sid,base_vid,None,user_id=self.user,is_admin=True)
+                before = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(base_vid,)).fetchone()
+                revision_store = _store()
+                revised = sessions.create_session(conn,payload=dict(request_id=uuid.uuid4().hex,
+                    object_type='skill',operation='revise',base=dict(skill_id=sid,version_id=base_vid)),
+                    user_id=self.user,is_admin=True,store=revision_store)
+                candidate = revised['current']
+                candidate['skill_spec']['system_prompt'] += '\n完成一项即保存，再查下一项。'
+                edited = sessions.submit_candidate(conn,session_id=revised['session_id'],expected_revision=1,
+                    candidate=candidate,user_id=self.user,is_admin=True,store=revision_store)
+                applied = sessions.apply_session(conn,session_id=revised['session_id'],expected_revision=edited['revision'],
+                    apply_request_id=uuid.uuid4().hex,user_id=self.user,is_admin=True,store=revision_store)
+                vid = applied['apply_result']['skill_version_id']
+                row = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(vid,)).fetchone()
+                meta = json.loads(row['authoring_meta_json'])
+                self.assertEqual(meta['table_batch_intent'], {'draft_id':revised['session_id']+'_table'})
+                self.assertNotIn('table_batch_entry',meta)
+                self.assertFalse(row['is_published'])
+                with self.assertRaisesRegex(ValueError,'not_published'):
+                    materialize_table_batch_after_publish(conn,skill_id=sid,version_id=vid)
+                self.assertEqual(conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
+                    (base_vid,)).fetchone(),before)
+                skill_service.publish_version(conn,sid,vid,None,user_id=self.user,is_admin=True)
+                entry = json.loads(conn.execute('SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(vid,)).fetchone()['authoring_meta_json'])['table_batch_entry']
+                wrapper = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(entry['skill_version_id'],)).fetchone()
+                graph = json.loads(wrapper['compiled_dsl_json'])
+                self.assertTrue(user_table_review.qualified_definition(graph))
+                self.assertFalse(wrapper['is_published'])
+                child = graph['frozen_dependencies']['skills']['judge']
+                self.assertEqual((child['skill_id'],child['skill_version_id']),(sid,vid))
+                self.assertEqual(materialize_table_batch_after_publish(conn,skill_id=sid,version_id=vid),entry)
+                after = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(base_vid,)).fetchone()
+                self.assertFalse(after['is_published'])
+                self.assertEqual({k:v for k,v in after.items() if k != 'is_published'},
+                                 {k:v for k,v in before.items() if k != 'is_published'})
+                self.assertEqual(conn.execute('SELECT doc_id FROM skill_kb_bindings WHERE skill_id=%s',(sid,)).fetchone()['doc_id'],did)
+
+    def test_revised_ordinary_skill_does_not_gain_table_batch_intent(self):
+        with self.connection() as conn:
+            _, _, base = self.create_confirm_apply(conn,'question')
+            revision_store = _store()
+            revised = sessions.create_session(conn,payload=dict(request_id=uuid.uuid4().hex,
+                object_type='skill',operation='revise',base=dict(skill_id=base['skill_id'],version_id=base['skill_version_id'])),
+                user_id=self.user,is_admin=True,store=revision_store)
+            applied = sessions.apply_session(conn,session_id=revised['session_id'],expected_revision=1,
+                apply_request_id=uuid.uuid4().hex,user_id=self.user,is_admin=True,store=revision_store)
+            meta = json.loads(conn.execute('SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',
+                (applied['apply_result']['skill_version_id'],)).fetchone()['authoring_meta_json'])
+            self.assertNotIn('table_batch_intent',meta)
+
+    def test_revision_removing_table_contract_drops_batch_intent(self):
+        with self.connection() as conn:
+            sid, base_vid, _ = self.create_table_reviewer(conn)
+            revision_store = _store()
+            revised = sessions.create_session(conn,payload=dict(request_id=uuid.uuid4().hex,
+                object_type='skill',operation='revise',base=dict(skill_id=sid,version_id=base_vid)),
+                user_id=self.user,is_admin=True,store=revision_store)
+            candidate = revised['current']
+            candidate['skill_spec']['output_schema']['result_contract'] = {
+                'kind':'text','description':'仅输出用户要求的文字'}
+            edited = sessions.submit_candidate(conn,session_id=revised['session_id'],expected_revision=1,
+                candidate=candidate,user_id=self.user,is_admin=True,store=revision_store)
+            applied = sessions.apply_session(conn,session_id=revised['session_id'],expected_revision=edited['revision'],
+                apply_request_id=uuid.uuid4().hex,user_id=self.user,is_admin=True,store=revision_store)
+            row = conn.execute('SELECT authoring_meta_json,skill_config_json FROM skill_versions WHERE skill_version_id=%s',
+                (applied['apply_result']['skill_version_id'],)).fetchone()
+            self.assertNotIn('table_batch_intent',json.loads(row['authoring_meta_json']))
+            self.assertNotIn('table_review_contract',json.loads(row['skill_config_json']))
 
 
 class AuthoringResourceBoundaryTests(unittest.TestCase):
