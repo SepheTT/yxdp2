@@ -530,7 +530,7 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
     if answerability is not None:
         payload["answerability"] = answerability
     system = generation_system(frozen["version"], frozen.get("operation_notice_policy"),
-        frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"))
+        frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"), frozen.get("self_contained_policy"))
     payload = compact_model_payload(frozen, payload, system)
     messages = [{"role": "system", "content": system},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
@@ -639,9 +639,10 @@ def name_citation_outcome(answer, frozen, sources, *, can_correct):
 def parse_with_name_fallback(raw, sources, frozen, fallback):
     """A malformed name-only correction cannot erase a previously valid answer."""
     try:
-        from app.services.source_qa_contract import CITATION_FORMAT_POLICY
+        from app.services.source_qa_contract import CITATION_FORMAT_POLICY, SELF_CONTAINED_POLICY
         answer = parse_answer(raw, sources, transport_complete=True,
-            normalize_citation_ranges=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY)
+            normalize_citation_ranges=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY,
+            allow_self_contained=frozen.get("self_contained_policy") == SELF_CONTAINED_POLICY)
     except ValueError:
         if fallback is None:
             raise
@@ -696,6 +697,8 @@ def finish(turn_id, token, answer, *, error=None):
             "message_id": message_id, "source_ids": (answer or {}).get("source_ids", []),
             "frozen_hash": frozen["hash"], "body_hash": digest(body),
             "source_hash": digest(sources), "calls": state.get("calls", 0)}
+        if answer and answer.get("basis"):
+            result["basis"] = answer["basis"]
         if answer and answer.get("name_citation_violations"):
             result["name_citation_violations"] = answer["name_citation_violations"]
         if answer and answer.get("citation_normalizations"):
@@ -762,13 +765,16 @@ async def execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
         if requirement.get("needs_clarification"):
             finish(turn_id, token, {"body": "当前指定的资料名称或版本与可用范围不能唯一对应，请明确选择所指资料。", "completeness": "insufficient", "source_ids": []})
             return {"completed": True}
-        if not frozen["context"].get("documents"):
+        from app.services.source_qa_contract import SELF_CONTAINED_POLICY
+        has_documents = bool(frozen["context"].get("documents"))
+        if not has_documents and frozen.get("self_contained_policy") != SELF_CONTAINED_POLICY:
             finish(turn_id, token, {"body": "本次没有可用的授权资料，无法给出有依据的资料回答。请选择可访问资料。", "completeness": "insufficient", "source_ids": []})
             return {"completed": True}
         query = retrieval_query(frozen["question"], frozen["history"], frozen.get("retrieval_policy"))
         # Previous USER text supplies only referential context, never factual evidence.
         retrieval_started = time.monotonic()
-        units, trace = await asyncio.to_thread(retrieve, frozen, query, budget, deadline, lambda: checkpoint(turn_id, token), progress=progress)
+        units, trace = (await asyncio.to_thread(retrieve, frozen, query, budget, deadline, lambda: checkpoint(turn_id, token), progress=progress)
+                        if has_documents else ([], {"reads": []}))
         if enhanced is not None:
             trace["elapsed_seconds"] = time.monotonic() - retrieval_started
         traces.append(trace)
@@ -792,11 +798,12 @@ async def execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
         for index in range(frozen["max_calls"]):
             with get_conn() as conn:
                 revalidate(conn, frozen, sources, deadline=deadline)
-            can_lookup = not supplemented and index < 2
+            can_lookup = has_documents and not supplemented and index < 2
             lookup_reason = None
             if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES:
                 can_lookup, lookup_reason = lookup_capacity(budget, deadline,
                     supplemented=supplemented, call_index=index)
+            can_lookup = can_lookup and has_documents
             messages, input_bytes = generation_messages(frozen, sources, traces, feedback, can_lookup, answerability=answerability)
             if input_bytes > frozen["max_input_bytes"]:
                 raise ValueError("source_qa_input_capacity_exceeded")
@@ -851,6 +858,8 @@ async def execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                 progress(label="核对名称与引用", detail="名称未见于该句引用的原文；进行一次原生纠正。")
                 continue
             if answer["kind"] == "lookup":
+                if not has_documents:
+                    raise ValueError("source_qa_lookup_unavailable")
                 if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES:
                     available, reason = lookup_capacity(budget, deadline,
                         supplemented=supplemented, call_index=index)

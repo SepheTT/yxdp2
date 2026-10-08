@@ -31,6 +31,8 @@ SUPPLEMENT_INPUT_POLICY = "source-qa-supplement-input-capacity/v2"
 SUPPLEMENT_INPUT_POLICIES = {LEGACY_SUPPLEMENT_INPUT_POLICY, SUPPLEMENT_INPUT_POLICY}
 from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY, SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, COMBINED_POLICY, COMBINED_POLICIES
 
+SELF_CONTAINED_POLICY = "source-qa-self-contained/v1"
+
 MODES = {"source_qa", "enhanced"}
 MAX_CALLS = 3
 MAX_BYTES = 24000
@@ -81,7 +83,7 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "history": history, "scope": scope, "allowed_effect": "read_text",
         "max_calls": MAX_CALLS, "max_supplements": 1, "max_corrections": 1,
         "max_read_bytes": MAX_BYTES, "max_input_bytes": 96000, "deadline_seconds": DEADLINE_SECONDS,
-        "semantic_review": "not_performed", "operation_notice_policy": OPERATION_NOTICE_POLICY,
+        "semantic_review": "not_performed", "self_contained_policy": SELF_CONTAINED_POLICY, "operation_notice_policy": OPERATION_NOTICE_POLICY,
         "retrieval_policy": RETRIEVAL_POLICY, "evidence_policy": EVIDENCE_POLICY,
         "parent_sibling_policy": PARENT_SIBLING_POLICY_V2,
         "answer_fidelity_policy": ANSWER_FIDELITY_POLICY, "recognition_policy": RECOGNITION_POLICY,
@@ -99,6 +101,8 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
 
 
 def validate_frozen(value: dict) -> None:
+    if value.get("self_contained_policy") not in {None, SELF_CONTAINED_POLICY} or (value.get("self_contained_policy") and value.get("version") != VERSION):
+        raise ValueError("source_qa_self_contained_policy_invalid")
     if value.get("model_view_policy") not in {None, MODEL_VIEW_POLICY} or (value.get("model_view_policy") and value.get("version") != VERSION):
         raise ValueError("source_qa_model_view_policy_invalid")
     if (value.get("supplement_input_policy") not in {None, *SUPPLEMENT_INPUT_POLICIES}
@@ -130,7 +134,8 @@ def validate_frozen(value: dict) -> None:
 
 
 def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
-                 normalize_citation_ranges: bool = False) -> dict:
+                 normalize_citation_ranges: bool = False,
+                 allow_self_contained: bool = False) -> dict:
     from app.services.document_source_json_review_service import json_review_body, _unique_object
     if not transport_complete:
         raise ValueError("source_qa_transport_incomplete")
@@ -153,7 +158,9 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
         if re.search(r"https?://|\b(?:SELECT|INSERT|DELETE|UPDATE)\b", value["query"], re.I):
             raise ValueError("source_qa_lookup_not_text")
         return value
-    if set(value) != {"kind", "body", "completeness"} or value.get("kind") != "answer":
+    self_contained = value.get("basis") == "self_contained"
+    expected_keys = {"kind", "body", "completeness"} | ({"basis"} if self_contained and allow_self_contained else set())
+    if set(value) != expected_keys or value.get("kind") != "answer":
         raise ValueError("source_qa_answer_shape")
     body = value.get("body")
     if not isinstance(body, str) or not body.strip() or len(body.encode()) > 24000:
@@ -176,6 +183,19 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
             normalizations.append({"original": match.group(), "replacement": replacement})
             return replacement
         body = re.sub(r"\[S([1-9][0-9]*)\s*[-–—]\s*S([1-9][0-9]*)\]", expand, body)
+        def page_citation(match):
+            ref, page = match.groups()
+            source = sources.get(ref)
+            if source is None:
+                raise ValueError("source_qa_unknown_citation")
+            # This S identifies one delivered unit, never the entire document.
+            actual = source.get("page_no", source.get("page"))
+            if isinstance(actual, bool) or str(actual) != page:
+                raise ValueError("source_qa_citation_page_mismatch")
+            replacement = "[" + ref + "]"
+            normalizations.append({"original": match.group(), "replacement": replacement})
+            return replacement
+        body = re.sub(r"\[(S[1-9][0-9]*)\s*,\s*P([1-9][0-9]*)\]", page_citation, body)
         if len(body.encode()) > 24000:
             raise ValueError("source_qa_answer_size")
     tokens = re.findall(r"\[S[^\]]*\]", body)
@@ -184,7 +204,9 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
     refs = list(dict.fromkeys(re.findall(r"\[S(\d+)\]", body)))
     if any("S" + x not in sources for x in refs):
         raise ValueError("source_qa_unknown_citation")
-    if value["completeness"] == "answered" and not refs:
+    if self_contained and refs:
+        raise ValueError("source_qa_self_contained_has_citation")
+    if value["completeness"] == "answered" and not refs and not self_contained:
         raise ValueError("source_qa_answer_requires_source")
     # No URL-generated authority: citations resolve only through this bundle.
     if re.search(r"\[[^\]]*\]\([^)]*\)", body):
@@ -269,7 +291,7 @@ SYSTEM += "\n明确单表的原值相等筛选/枚举可返回{\"kind\":\"table\
 
 
 def generation_system(version, operation_notice_policy=None, evidence_policy=None,
-                      answer_fidelity_policy=None, recognition_policy=None):
+                      answer_fidelity_policy=None, recognition_policy=None, self_contained_policy=None):
     if answer_fidelity_policy not in {None, *ANSWER_FIDELITY_POLICIES}:
         raise ValueError("source_qa_frozen_mismatch")
     if evidence_policy not in {None, *SUPPORTED_EVIDENCE_POLICIES}:
@@ -283,6 +305,8 @@ def generation_system(version, operation_notice_policy=None, evidence_policy=Non
     if version != VERSION:
         raise ValueError("source_qa_frozen_mismatch")
     system = SYSTEM
+    if self_contained_policy == SELF_CONTAINED_POLICY:
+        system += "\n引用仅输出[S数字]，页码由来源显示，不另写页码或混合格式。\n无需资料类别：仅当完整问题是无需外部事实的非临床计算、逻辑推导、语言改写或普通交谈时，可直接回答，输出answer并添加basis=\"self_contained\"，不引用资料。理解追问时使用历史上下文，但历史医学回答不是证据。所有医学/药学结论、剂量、适应证、风险、患者判断，以及依赖文档或外部事实的问题均不得使用此类别，仍用原answer契约并引用本次来源；缺必要依据则partial或insufficient，不伪造引用。没有资料不代表问题无需资料。"
     if operation_notice_policy == OPERATION_NOTICE_POLICY:
         system = system.replace(
             "本模式不能执行Skill、文件生成、临床个体决策或外部操作；请求包含这些义务时明确说明未执行，并提示切换现有任务入口，不得声称已完成。",

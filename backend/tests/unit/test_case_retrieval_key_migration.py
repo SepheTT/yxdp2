@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 class TestCaseRetrievalKeyMigration(unittest.TestCase):
     @patch("app.retrieval.pg_qdrant_stack.upsert_semantic_chunks")
     @patch("app.retrieval.pg_qdrant_stack.upsert_retrieval_chunks")
-    @patch("app.retrieval.pg_qdrant_stack.ensure_pg_schema")
+    @patch("app.retrieval.pg_fts.ensure_pg_schema", side_effect=AssertionError("runtime DDL"))
     def test_index_case_chunks_uses_case_snapshot_key(
         self,
         mock_ensure_schema,
@@ -19,7 +19,6 @@ class TestCaseRetrievalKeyMigration(unittest.TestCase):
     ) -> None:
         from app.retrieval.pg_qdrant_stack import index_case_chunks
 
-        mock_ensure_schema.return_value = True
 
         count = index_case_chunks(
             case_id="case-1",

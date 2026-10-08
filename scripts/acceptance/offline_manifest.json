@@ -118,5 +118,11 @@
   ],
   "父调度统一失败隔离与病历工具参数修正": [
     "tests.unit.test_per_object_failure_isolation"
+  ],
+  "中间机运行期DDL、StateGraph、路由与问答契约回归": [
+    "tests.unit.test_middle_test_defects",
+    "tests.unit.test_source_qa_structure.SourceStructureTests.test_old_freeze_and_unknown_version",
+    "tests.unit.test_source_qa_model_view.ModelViewTests.test_old_frozen_prompt_is_byte_identical_to_baseline_shape",
+    "tests.unit.test_patient_record_sourceqa_trial.SharedLoop.test_kb_and_patient_same_prompt_citations_and_call_count"
   ]
 }

@@ -42,7 +42,7 @@ class ModelViewTests(unittest.TestCase):
             compact_payload({'sources':[{'recognition_policy':'changed'}], 'reading_scope':[]})
 
     def test_old_frozen_prompt_is_byte_identical_to_baseline_shape(self):
-        f = frozen(); f.pop('model_view_policy')
+        f = frozen(); f.pop('model_view_policy'); f.pop('self_contained_policy')
         sources = {}; qa.admit_units(f, sources, [unit(1, '原文')])
         traces = [{'reads':[{'document_id':'d', 'complete':False}]}]
         saved = copy.deepcopy((f, sources, traces))

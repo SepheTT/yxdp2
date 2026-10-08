@@ -208,10 +208,6 @@ def upsert_retrieval_chunks(
         if raise_on_error:
             raise RuntimeError("PostgreSQL retrieval index is not available")
         return 0
-    if not ensure_pg_schema(conn):
-        if raise_on_error:
-            raise RuntimeError("retrieval_chunks schema is not available")
-        return 0
 
     table_name = _table_name()
     sql = f"""
@@ -426,11 +422,6 @@ def search_retrieval_chunks_fts(
         return []
     if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
         return []
-    # App startup/indexing owns schema creation. A read using a caller transaction
-    # must not run ALTER TABLE and wait on locks held by that same request.
-    if conn is None and not ensure_pg_schema():
-        return []
-
     # Query-term budgeting and facet-based candidate scoring are separate
     # policies.  Fast Answer opts into the existing literal-priority selector
     # without enabling any facet bonus or changing the SQL ordering contract.
@@ -961,8 +952,6 @@ def _descending_timestamp_key(value: Any) -> float:
 def count_retrieval_chunks(*, source_scope: str | None = None) -> int:
     if not pg_available():
         return 0
-    if not ensure_pg_schema():
-        return 0
     table_name = _table_name()
     sql = f"SELECT COUNT(1) AS count_value FROM {table_name}"
     params: tuple[Any, ...] = ()
@@ -990,7 +979,7 @@ def delete_retrieval_chunks_by_doc(
     Used by reparse/reindex to clear stale remote index entries before re-writing.
     Returns number of deleted rows.
     """
-    if not pg_available() or not ensure_pg_schema(conn):
+    if not pg_available():
         return 0
     table_name = _table_name()
     sql = f"DELETE FROM {table_name} WHERE doc_id = %s AND source_scope = %s"
@@ -1029,7 +1018,7 @@ def delete_retrieval_chunks_by_run(
     run_key = str(run_id or "").strip()
     if not run_key:
         raise ValueError("retrieval_run_scope_required")
-    if not pg_available() or not ensure_pg_schema(conn):
+    if not pg_available():
         return 0
     table_name = _table_name()
     sql = f"DELETE FROM {table_name} WHERE run_id = %s AND source_scope = %s"
@@ -1075,7 +1064,7 @@ def list_retrieval_chunk_identities_by_run(
     run_key = str(run_id or "").strip()
     if not run_key:
         return []
-    if not pg_available() or not ensure_pg_schema(conn):
+    if not pg_available():
         return []
     table_name = _table_name()
     sql = (
@@ -1125,7 +1114,7 @@ def summarize_retrieval_chunk_scope_by_run(
     token = str(projection_write_token or "").strip()
     if not run_key or not projection_key or not token:
         raise ValueError("retrieval_projection_scope_required")
-    if not pg_available() or not ensure_pg_schema(conn):
+    if not pg_available():
         return []
     table_name = _table_name()
     sql = (
@@ -1177,7 +1166,7 @@ def set_retrieval_chunks_searchable_by_run(
             raise ValueError("retrieval_lifecycle_searchability_mismatch")
         if requested_lifecycle == "superseded" and not projection_key:
             raise ValueError("retrieval_projection_scope_required")
-    if not pg_available() or not ensure_pg_schema(conn):
+    if not pg_available():
         return 0
     table_name = _table_name()
     target_lifecycle = requested_lifecycle or ("active" if searchable else "staged")
@@ -1230,8 +1219,6 @@ def replace_retrieval_chunks_by_run(
         raise RuntimeError("PostgreSQL retrieval index is not available")
 
     with _connect() as owned_conn:
-        if not ensure_pg_schema(owned_conn):
-            raise RuntimeError("retrieval_chunks schema is not available")
         table_name = _table_name()
         with owned_conn.cursor() as cur:
             cur.execute(
