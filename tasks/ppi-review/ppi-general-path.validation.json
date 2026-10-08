@@ -1,0 +1,142 @@
+{
+  "status": "BLOCKED: deployment required before live acceptance",
+  "skill_id": "3bf06e57-fdab-41a1-9e67-190650b90d08",
+  "skill_version_id": "fcfa29f5-04a0-4143-ae27-d7d131c21779",
+  "published": false,
+  "live_failure": {
+    "run_id": "ae71c02b-fc2c-4187-a3c2-f14a2d9d3315",
+    "duration_ms": 411477,
+    "seal_input_is_display_text": true,
+    "seal_input_is_saved_inputs": false,
+    "append_calls": 18,
+    "first_receipts": [
+      {
+        "ok": true,
+        "saved_rows": 8,
+        "remaining_pairs": 0,
+        "next_start_row": 8
+      },
+      {
+        "ok": false,
+        "error": "check_items_envelope_invalid",
+        "saved_rows": 8,
+        "remaining_pairs": 0,
+        "next_start_row": 8
+      },
+      {
+        "ok": false,
+        "error": "check_items_envelope_invalid",
+        "saved_rows": 8,
+        "remaining_pairs": 0,
+        "next_start_row": 8
+      },
+      {
+        "ok": false,
+        "error": "check_items_envelope_invalid",
+        "saved_rows": 8,
+        "remaining_pairs": 0,
+        "next_start_row": 8
+      }
+    ],
+    "final_error": "check_items_host_submission_required"
+  },
+  "checks": {
+    "regression_before": {
+      "tests": 3,
+      "failures": 3,
+      "errors": 0,
+      "seconds": 0.867
+    },
+    "focused_after": {
+      "tests": 23,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 6.063
+    },
+    "platform_acceptance_first": {
+      "tests": 861,
+      "failures": 0,
+      "errors": 1,
+      "skipped": 0,
+      "seconds": 177.284,
+      "error": "test schema cleanup exhausted PostgreSQL shared locks"
+    },
+    "platform_acceptance_final": {
+      "exit_code": 0,
+      "tests": 861,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 170.081
+    },
+    "test_all_backend": {
+      "exit_code": 0,
+      "discovered": 13588,
+      "passed": 13474,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 114,
+      "seconds": 702.841
+    },
+    "test_all_proxy": {
+      "exit_code": 0,
+      "passed": 3,
+      "seconds": 0.11
+    }
+  },
+  "test_all_skip_reasons": {
+    "'Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools'": 6,
+    "'OS ps lstart is unavailable in this sandbox; real process receipt binding cannot be proven'": 1,
+    "'OS ps lstart is unavailable; live cross-process receipt binding requires host process metadata'": 1,
+    "'Set KB_REPAIR_PG_INTEGRATION=1 + PG available'": 2,
+    "'Set LIBRARY_PR1_INTEGRATION=1 + PG available'": 24,
+    "'Set LIVENESS_PG_INTEGRATION=1 + PG available'": 6,
+    "'Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available'": 11,
+    "'Set SKILL_ASSET_IMPORT_PG_INTEGRATION=1 + PG available'": 2,
+    "'Set SKILL_REGRESSION_SUITE_PG_INTEGRATION=1 + PG available'": 1,
+    "'Skipped: set RUN_DB_TESTS=1 and ensure PostgreSQL is available'": 1,
+    "'Skipped: set RUN_DB_TESTS=1 to run database tests'": 5,
+    "'compile Node projection and set NODE_REVIEW_PROJECTOR'": 1,
+    "'explicit isolated PG opt-in required'": 2,
+    "'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'": 31,
+    "'local external model capture packs are not delivered by Git; real-run qualification needs both original packs'": 1,
+    "'opt-in temp-table PostgreSQL tests'": 4,
+    "'optional frozen L7 snapshot'": 1,
+    "'private historical evidence remains outside source repository'": 1,
+    "'real sandbox image smoke requires PPI_V2_SANDBOX_INTEGRATION=1 and an available Docker daemon/image'": 1,
+    "'requires dedicated test database'": 1,
+    "'retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests'": 6,
+    "'set DEFAULT_AGENT_KB_RETRIEVAL_PG_INTEGRATION=1'": 1,
+    "'set RUN_PG_INTEGRATION_TESTS=1'": 1,
+    "'本地真实数据缺失，跳过 sanity'": 1,
+    "'真实病历夹具不在仓库内：private_patient_fixture.json'": 2
+  },
+  "test_database_cleanup": {
+    "database": "ppi_general_20261008_1210_test",
+    "existed_before": true,
+    "exists_after": false,
+    "connections_after": 0
+  },
+  "modified_code_sha256": {
+    "backend/app/services/deep_agent_tool_runtime_service.py": "84482e022b895aad4b7afe6b77062fba2b313b2bb872e70af8e19ce0294357f7",
+    "backend/app/services/structured_table_result_service.py": "bb8b5225f4ba9684f29dc00adf745a40e96786a852d7f2f44f395b5d8c9b8086",
+    "backend/app/services/tool_runtime/table_rows_tool.py": "6c62b5ce88d417b1debe43f2a2234a64969fbe3f0441de84640878d2ff7729e5",
+    "backend/tests/unit/test_table_check_items.py": "786655d0c8185915fbb6f7c5fb046c4b642e5bf6301e3992f0651d7c57297776",
+    "backend/tests/unit/test_patient_record_api.py": "ba0b4ae3a9f75ce934c8a5bbfe7c6514b32caaadf8076e24b91aa2f95805a087"
+  },
+  "evidence_log_sha256": {
+    "before-fix-tests.log": "62df3bcd7d2aa803b4373d0b1f523df247b7d268aea11c2e48250e8657d50b73",
+    "after-fix-tests.log": "8c16cc8d564870f7922e8b10e814257bc5a43c2259b0d109a258050ededaf36b",
+    "platform-acceptance.log": "a0d7ed651799a1d9cefe01ed29e4de4d314d74cd2d910d0eb7cff4ead7265c25",
+    "platform-acceptance-final.log": "bdfcc1de2a97d8943499f78c840d168a7d27a064f1ad0f3571b0f47e3b03fa60",
+    "test-all.log": "96b8bda364b2a6d73e92e81c86ac5788420b69ed9149f5fb06f8c5028c421408"
+  },
+  "clinical_acceptance": {
+    "new50_executed": 0,
+    "old60_attempted": 1,
+    "accepted_final_reports": 0,
+    "full_comparison_metrics": null,
+    "excel_created": false
+  }
+}
