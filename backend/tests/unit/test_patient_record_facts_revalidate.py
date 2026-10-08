@@ -43,7 +43,7 @@ class RevalidationTests(unittest.TestCase):
         candidate.update(uncertain=False,field_columns={},additional_sources=[
             {k:s[k] for k in ('atom_id','unit_id','page_no','row_no','excerpt','field_spans')} for s in bad['sources'][1:]])
         sizes=[]
-        def extracted(atoms,*args):
+        def extracted(atoms,*args,**kwargs):
             sizes.append(len(atoms));c=copy.deepcopy(candidate)
             if len(atoms)==len(full):c['fields']['name']='不存在'
             used={'a0','a1'}
@@ -149,7 +149,7 @@ class IsolatedPublicationTests(storage_tests.FactStorageTests):
         with patch.object(f,'RULESET','patient_record_facts/27'):
             v,run,old=self.create_facts()
             self.assertEqual(self.drain_facts(old)['status'],'published')
-        self.assertEqual(f.RULESET,'patient_record_facts/33')
+        self.assertEqual(f.RULESET,'patient_record_facts/34')
         with self.connection() as conn:
             before=[dict(row) for row in conn.execute('SELECT * FROM encounter_facts WHERE generation_id=%s',(old,)).fetchall()]
             new=store.schedule_version(conn,v)
