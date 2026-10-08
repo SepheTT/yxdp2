@@ -33,7 +33,9 @@ class AgentRuntimeReconcilerTests(unittest.TestCase):
             result,
         )
         self.assertIn("error_code='agent_chat_reconcile_failed'", fetch.call_args.args[1])
-        reconcile.assert_called_once_with(chat_session_id="chat-1", node=node)
+        reconcile.assert_called_once_with(
+            chat_session_id="chat-1", node=node, runtime_projection_only=True,
+        )
 
     def test_sync_owner_uses_durable_default_loader_and_closes_node_client(self) -> None:
         settings = SimpleNamespace(
