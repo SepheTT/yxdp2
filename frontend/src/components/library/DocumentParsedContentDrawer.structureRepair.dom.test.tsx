@@ -95,8 +95,8 @@ Object.defineProperty(globalThis, "fetch", {
 });
 
 async function run() {
-  const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
-  const { FigureItem, TableStructureRepairSheet } = await import("./DocumentParsedContentDrawer");
+  const { cleanup, fireEvent, render, waitFor } = require("@testing-library/react") as typeof import("@testing-library/react");
+  const { FigureItem, TableStructureRepairSheet } = require("./DocumentParsedContentDrawer") as typeof import("./DocumentParsedContentDrawer");
   const { DocumentTableMatrixEditor } = await import("./DocumentTableMatrixEditor");
 
   function MatrixHarness() {
@@ -184,6 +184,7 @@ async function run() {
   let figureRepaired = 0;
   const figureView = render(
     <FigureItem
+      canReviewStructure
       fileId="file-1"
       item={{
         kind: "figure", id: "figure-1", page_no: 9, figure_kind: "flowchart",

@@ -280,7 +280,7 @@ async function run() {
     assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /左侧选择章节，右侧查看层级、页码和完整性状态/);
     assert.ok(view.getByText("检索证据正文"));
     assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /结构覆盖.*95%/);
-    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /3 处需核对/);
+    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /3 处边界限制/);
     assert.equal(parsedContentUrls.length, 0);
     assert.ok(view.getByTestId("parsed-content-ask-document"));
     fireEvent.click(view.getByTestId("parsed-content-ask-document"));
@@ -296,7 +296,7 @@ async function run() {
     assert.equal(parsedContentUrls.length, 1);
     assert.match(parsedContentUrls[0], /\/library\/files\/file-1\/parsed-content/);
     const tableCard = view.getByTestId("parsed-content-table");
-    assert.match(tableCard.textContent || "", /available_with_limits|untrusted/);
+    assert.match(tableCard.textContent || "", /结构不可信/);
     assert.match(tableCard.textContent || "", /表注.*低危≤7分.*急性和慢性肝炎/);
     const matrixStatusButton = view.getByRole("button", { name: "查看矩阵状态" });
     fireEvent.click(matrixStatusButton);
