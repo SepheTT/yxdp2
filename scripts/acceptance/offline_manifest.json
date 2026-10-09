@@ -301,5 +301,8 @@
   "创建能力PR4试跑指针精确版本恢复与既有发布门和离线DOM": [
     "tests.unit.test_authoring_form_trial_pg",
     "tests.unit.test_authoring_form_trial_frontend"
+  ],
+  "病历合并第4步只读迁移准备与运行版本冻结": [
+    "tests.unit.test_record_merge_step4"
   ]
 }
