@@ -1,0 +1,15 @@
+{
+  "head": "1bc0c3c777bfbdafb60971feea6b46d8eb66c682",
+  "frozen_files_unchanged": {
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": true,
+    "backend/tests/fixtures/deep_retrieval_reviewer_reserve_baseline.txt": true,
+    "backend/tests/unit/test_deep_retrieval_reviewer_reserve.py": true,
+    "scripts/validation/deep_retrieval_reviewer_reserve_perf.py": true,
+    "scripts/acceptance/offline_manifest.json": true
+  },
+  "only_isolated_test_database": true,
+  "test_all_exit_code": 0,
+  "real_model_calls": 0,
+  "dependency_links_removed": true,
+  "test_database_absent": true
+}

@@ -1,0 +1,17 @@
+{"connections": 55, "other_test_connections": 22, "ready": false}
+{"connections": 55, "other_test_connections": 22, "ready": false}
+{"connections": 42, "other_test_connections": 10, "ready": false}
+{"connections": 46, "other_test_connections": 12, "ready": false}
+{"connections": 52, "other_test_connections": 19, "ready": false}
+{"connections": 49, "other_test_connections": 16, "ready": false}
+{"connections": 47, "other_test_connections": 19, "ready": false}
+{"connections": 43, "other_test_connections": 20, "ready": true}
+{"at": "2026-10-09T18:36:01.908607+00:00", "suite": "targeted-recheck", "connections": 49, "other_test_connections": 21, "ready": false}
+{"at": "2026-10-09T18:37:36.918116+00:00", "suite": "timing-recheck", "connections": 46, "other_test_connections": 21, "ready": false}
+{"at": "2026-10-09T18:39:04.639922+00:00", "suite": "timing-recheck", "connections": 44, "other_test_connections": 18, "ready": true}
+{"at": "2026-10-09T18:39:40.129689+00:00", "suite": "platform", "connections": 43, "other_test_connections": 17, "ready": true}
+{"at": "2026-10-09T18:48:45.427018+00:00", "suite": "test-all", "connections": 49, "other_test_connections": 24, "ready": false}
+{"at": "2026-10-09T18:51:01.357064+00:00", "suite": "test-all", "connections": 52, "other_test_connections": 27, "ready": false}
+{"at": "2026-10-09T18:52:32.253067+00:00", "suite": "test-all", "connections": 46, "other_test_connections": 22, "ready": false}
+{"at": "2026-10-09T18:53:51.293371+00:00", "suite": "test-all", "connections": 46, "other_test_connections": 22, "ready": false}
+{"at": "2026-10-09T18:56:05.956569+00:00", "suite": "test-all", "connections": 38, "other_test_connections": 15, "ready": true}

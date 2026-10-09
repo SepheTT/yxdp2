@@ -267,6 +267,7 @@ def build_workflow_v2_publish_readiness(
 
     from app.services.general_workflow_v2_service import (
         assert_workflow_v2_publish_proof,
+        match_workflow_v2_proof_runs,
         compile_workflow_v2_for_version,
         is_workflow_v2_definition,
         require_workflow_v2_enabled,
@@ -277,7 +278,7 @@ def build_workflow_v2_publish_readiness(
         conn,
         """
         SELECT sv.skill_version_id, sv.skill_id, sv.version_label, sv.is_published,
-               sv.compiled_dsl_json, s.owner_user_id, s.updated_by, s.skill_name
+               sv.compiled_dsl_json, sv.authoring_meta_json, s.owner_user_id, s.updated_by, s.skill_name
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
         WHERE sv.skill_id = %s AND sv.skill_version_id = %s
@@ -341,6 +342,7 @@ def build_workflow_v2_publish_readiness(
         dependencies = _project_dependencies(frozen)
 
     proof_ok = False
+    proof_run_id = None
     if status != "error":
         try:
             assert_workflow_v2_publish_proof(
@@ -351,6 +353,9 @@ def build_workflow_v2_publish_readiness(
                 owner_user_id=owner,
             )
             proof_ok = True
+            if (loads_json(row.get('authoring_meta_json'), {}) or {}).get('workflow_cards'):
+                proof_run_id = next(iter(match_workflow_v2_proof_runs(conn, skill_id=skill_id, version_id=version_id,
+                    workflow_definition=normalized, owner_user_id=owner).get('matched_runs') or []), None)
         except ValueError as exc:
             blocking.append({"code": _stable_publish_code(str(exc))})
 
@@ -365,6 +370,7 @@ def build_workflow_v2_publish_readiness(
         "publishable": bool(status != "error" and proof_ok and not row.get("is_published") and not admin_required),
         "dependencies": dependencies,
         "blocking": blocking[:20],
+        **_cards_publish_display(conn, row, normalized if status != 'error' else stored, proof_run_id),
     }
 
 
@@ -803,7 +809,7 @@ def build_workflow_v2_publish_result(
         conn,
         """
         SELECT sv.skill_version_id, sv.version_label, sv.is_published, sv.release_note,
-               sv.compiled_dsl_json, s.owner_user_id, s.updated_by, s.skill_name
+               sv.compiled_dsl_json, sv.authoring_meta_json, s.owner_user_id, s.updated_by, s.skill_name
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
         WHERE sv.skill_id = %s AND sv.skill_version_id = %s
@@ -897,7 +903,21 @@ def build_workflow_v2_publish_result(
         "dependencies": _project_dependencies(frozen) if frozen else None,
         "dependencies_frozen": bool(frozen),
         "has_external_writes": bool(workflow_v2_write_node_ids(definition)),
+        **_cards_publish_display(conn, row, definition, (test_record or {}).get("run_id")),
     }
+
+
+def _cards_publish_display(conn, row, definition, proof_run_id):
+    from app.services.workflow_cards_service import workflow_cards_display_snapshot
+    display = workflow_cards_display_snapshot(dict(row, compiled_dsl=definition), conn=conn)
+    if not display:
+        return {}
+    warnings = []
+    if proof_run_id:
+        run = fetch_one(conn, "SELECT warnings_json FROM general_runs WHERE run_id=%s", (proof_run_id,)) or {}
+        warnings = loads_json(run.get('warnings_json'), []) or []
+    return dict(workflow_cards_display_snapshot=display, test_run_id=proof_run_id,
+                warnings=[w for w in warnings if isinstance(w, str)][:50])
 
 
 def _project_dependencies(frozen: dict[str, Any]) -> dict[str, Any]:

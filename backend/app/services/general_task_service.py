@@ -402,7 +402,7 @@ def _sanitize_text(text: str, max_len: int) -> str:
     return cleaned
 
 
-def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
+def build_skill_version_snapshot(version: dict[str, Any], *, conn=None) -> dict[str, Any]:
     """Snapshot the skill_version row at run-creation time.
 
     Frozen so detail views and reruns can render even if the underlying
@@ -426,6 +426,10 @@ def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
         "clinical_intent": version.get("clinical_intent"),
         "published_at": version.get("published_at"),
     }
+    from app.services.workflow_cards_service import workflow_cards_display_snapshot
+    cards_display = workflow_cards_display_snapshot(version, conn=conn)
+    if cards_display:
+        snapshot['workflow_cards_display_snapshot'] = cards_display
     from app.services.patient_record_publish_service import has_encounter_input, version_fingerprint
     if has_encounter_input(version):
         snapshot["encounter_trial_content_hash"] = version_fingerprint(version)
@@ -1038,7 +1042,7 @@ def _create_general_task_internal(
         if _u:
             _dept_id = _u.get("department") or None
 
-    version_snapshot = build_skill_version_snapshot(version)
+    version_snapshot = build_skill_version_snapshot(version, conn=conn)
     version_snapshot["_runtime_limits_enabled"] = True
     if not resource_workflow and runtime_mode in ("default", "deep_agent"):
         from app.services.runtime_limits import freeze_version
@@ -1722,7 +1726,7 @@ def run_skill_sync(
         prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
         options_json = dumps_json(options_override) if options_override else None
 
-        version_snapshot = build_skill_version_snapshot(version)
+        version_snapshot = build_skill_version_snapshot(version, conn=conn)
         if not frozen_row:
             version_snapshot["_runtime_limits_enabled"] = True
             from app.services.runtime_limits import freeze_version

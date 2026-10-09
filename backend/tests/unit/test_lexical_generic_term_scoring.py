@@ -14,6 +14,7 @@ from app.retrieval import pg_fts, pg_qdrant_stack as stack
 from app.retrieval.deadline import RetrievalDeadlineExceeded
 from app.services.document_retrieval_gateway import _DeadlineBudget, _deadline_connection
 from app.services.document_version_scope_service import DocumentVersionScope
+from tests.support.timing import assert_warm_min_duration
 
 FIXTURES = Path(__file__).parents[1] / 'fixtures'
 
@@ -67,13 +68,14 @@ class LargeScopeRecallTests(unittest.TestCase):
         with patch.object(pg_fts, '_table_name', return_value='generic_lexical'):
             for case in self.queries:
                 with self.subTest(query=case['query']):
-                    started = time.monotonic()
-                    hits = stack._grouped_lexical_candidates(case['query'], scope=scope,
-                        candidate_limit=180, require_searchable=True, prioritize_query_terms=True,
-                        query_facet_ranking=True, query_facet_doc_ids=[], conn=self.conn,
-                        deadline_monotonic=None)
-                    self.assertEqual([h['chunk_id'] for h in hits[:12]], case['grouped_ids'][:12])
-                    self.assertLess(time.monotonic()-started, 4.0)
+                    def search():
+                        return stack._grouped_lexical_candidates(case['query'], scope=scope,
+                            candidate_limit=180, require_searchable=True, prioritize_query_terms=True,
+                            query_facet_ranking=True, query_facet_doc_ids=[], conn=self.conn,
+                            deadline_monotonic=None)
+                    assert_warm_min_duration(self, search, threshold=4.0,
+                        check_result=lambda hits: self.assertEqual(
+                            [h['chunk_id'] for h in hits[:12]], case['grouped_ids'][:12]))
     def test_original_bigrams_preserve_drug_and_clause_hits_from_before_top12(self):
         scope = SimpleNamespace(canonical_triples=tuple(self.triples), canonical_pairs=(),
                                 lifecycle_scopes=(), legacy_doc_ids=(), is_empty=lambda:False)
@@ -101,11 +103,8 @@ class LargeScopeRecallTests(unittest.TestCase):
         self.assertIn('明书',capture.params[0])
     def test_300_document_performance_and_bounded_scoring_without_disk_sort(self):
         query = self.queries[0]['query']
-        self.search(query)  # Warm dictionary/corpus; cold time is separately reported.
-        started = time.monotonic()
-        hits, capture = self.search(query)
-        self.assertLess(time.monotonic()-started, 2.5)
-        self.assertEqual(len(hits),180)
+        hits, capture = assert_warm_min_duration(self, lambda: self.search(query),
+            threshold=2.5, check_result=lambda result: self.assertEqual(len(result[0]),180))
         plan = self.conn.execute('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '+capture.sql,capture.params).fetchone()['QUERY PLAN'][0]['Plan']
         nodes=[]
         def walk(n):
@@ -127,13 +126,11 @@ class LargeScopeRecallTests(unittest.TestCase):
             query=self.queries[0]['query']
             with patch.object(pg_fts,'_table_name',return_value='toast_perf'):
                 # Warm pages, not the query result; every call executes real SQL.
-                pg_fts.search_retrieval_chunks_fts(query,source_scope='kb',doc_projection_triples=self.triples,
-                    conn=self.conn,limit=180,require_searchable=True)
-                started=time.monotonic()
-                hits=pg_fts.search_retrieval_chunks_fts(query,source_scope='kb',doc_projection_triples=self.triples,
-                    conn=self.conn,limit=180,require_searchable=True)
-                self.assertLess(time.monotonic()-started,4.0)
-                self.assertEqual(len(hits),180)
+                def search():
+                    return pg_fts.search_retrieval_chunks_fts(query,source_scope='kb',doc_projection_triples=self.triples,
+                        conn=self.conn,limit=180,require_searchable=True)
+                assert_warm_min_duration(self, search, threshold=4.0,
+                    check_result=lambda hits: self.assertEqual(len(hits),180))
         finally:
             self.conn.execute('DROP TABLE toast_perf')
     def test_wrong_version_inactive_hidden_and_helper_rows_never_admitted(self):

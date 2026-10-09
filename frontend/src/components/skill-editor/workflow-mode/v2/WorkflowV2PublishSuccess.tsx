@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getWorkflowV2PublishResult, type WorkflowV2PublishResult } from "@/lib/api";
 import { versionLabelDisplay } from "@/lib/version-label";
+import { WorkflowCardDetail } from '@/components/skill-studio/authoring/workflow-cards/WorkflowCardDetail';
 
 import { publishedRunEntries, type RunEntryKey } from "./workflow-v2-publish";
 import { externalWriteDisclosure } from "./workflow-v2-publish";
@@ -70,7 +71,10 @@ export function WorkflowV2PublishSuccess({
     setResult(null);
     setLoadFailed(false);
     void getWorkflowV2PublishResult(skillId, versionId)
-      .then((next) => { if (alive) setResult(next); })
+      .then((next) => { if (alive) {
+        if (next.skill_id === skillId && next.version_id === versionId) setResult(next);
+        else setLoadFailed(true);
+      } })
       .catch(() => { if (alive) setLoadFailed(true); });
     return () => { alive = false; };
   }, [skillId, versionId]);
@@ -88,6 +92,7 @@ export function WorkflowV2PublishSuccess({
       )
     : null;
   const testRecordId = result?.test_record?.run_id ?? null;
+  const published = result?.is_published === true;
 
   return (
     <div className="space-y-4">
@@ -96,7 +101,7 @@ export function WorkflowV2PublishSuccess({
           <ArrowLeft className="mr-1 size-4" aria-hidden="true" />返回编辑
         </Button>
         <h2 className="text-base font-semibold">{name}</h2>
-        <Badge variant="outline" className="border-success-border bg-success-bg text-success-fg">已发布</Badge>
+        <Badge variant="outline">{published ? '已发布' : result ? '未发布' : '正在确认发布结果'}</Badge>
         <Badge variant="secondary">{label}</Badge>
       </header>
 
@@ -105,8 +110,8 @@ export function WorkflowV2PublishSuccess({
           <div className="flex items-start gap-3 rounded-lg border border-border bg-card p-5">
             <CheckCircle2 className="size-10 shrink-0 text-success-fg" aria-hidden="true" />
             <div>
-              <h3 className="text-lg font-semibold">发布成功</h3>
-              <p className="mt-1 text-sm text-muted-foreground">已将测试通过的当前草稿发布为 {label}</p>
+              <h3 className="text-lg font-semibold">{published ? '发布成功' : '发布结果待确认'}</h3>
+              <p className="mt-1 text-sm text-muted-foreground">{published ? `已发布精确版本 ${label}，请核对下面的试跑记录与警告。` : '读取服务器保存的精确版本发布状态。'}</p>
             </div>
           </div>
 
@@ -114,7 +119,7 @@ export function WorkflowV2PublishSuccess({
             <li className="flex items-start gap-2">
               <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success-fg" aria-hidden="true" />
               {testRecordId
-                ? `整个流程已测试通过 · 测试记录 ${testRecordId.slice(0, 8)}`
+                  ? `发布门采用的完整试跑 · 测试记录 ${testRecordId.slice(0, 8)}`
                 : `支持本次发布的测试记录：${UNPROVEN_FIELD_TEXT}`}
             </li>
             <li className="flex items-start gap-2">
@@ -140,8 +145,11 @@ export function WorkflowV2PublishSuccess({
               </li>
             ) : null}
           </ul>
+          <WorkflowCardDetail snapshot={result?.workflow_cards_display_snapshot} />
+          {result?.warnings?.map((warning, i) => <p role="alert" className="text-sm text-warning-fg" key={i}>{warning}</p>)}
+          <Link className="text-sm text-primary underline" href={`/skills/${encodeURIComponent(skillId)}?version_id=${encodeURIComponent(versionId)}`}>查看这个版本的详情与运行记录</Link>
 
-          <section className="space-y-2" aria-label="现在如何使用">
+          {published && <section className="space-y-2" aria-label="现在如何使用">
             <h3 className="text-base font-semibold">现在如何使用</h3>
             <Button asChild className="h-12 w-full text-base">
               <Link href={primary.href} data-run-entry={primary.key}>
@@ -173,7 +181,7 @@ export function WorkflowV2PublishSuccess({
             >
               <ArrowLeft className="size-4" aria-hidden="true" />{back.label}
             </Link>
-          </section>
+          </section>}
         </section>
 
         <aside className="space-y-3 rounded-lg border border-border bg-card p-4">

@@ -1,0 +1,567 @@
+{
+  "count": 114,
+  "groups": [
+    {
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack",
+      "count": 31
+    },
+    {
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available",
+      "count": 24
+    },
+    {
+      "reason": "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available",
+      "count": 11
+    },
+    {
+      "reason": "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests",
+      "count": 6
+    },
+    {
+      "reason": "Set LIVENESS_PG_INTEGRATION=1 + PG available",
+      "count": 6
+    },
+    {
+      "reason": "Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools",
+      "count": 6
+    },
+    {
+      "reason": "Skipped: set RUN_DB_TESTS=1 to run database tests",
+      "count": 5
+    },
+    {
+      "reason": "opt-in temp-table PostgreSQL tests",
+      "count": 4
+    },
+    {
+      "reason": "Set KB_REPAIR_PG_INTEGRATION=1 + PG available",
+      "count": 2
+    },
+    {
+      "reason": "Set SKILL_ASSET_IMPORT_PG_INTEGRATION=1 + PG available",
+      "count": 2
+    },
+    {
+      "reason": "explicit isolated PG opt-in required",
+      "count": 2
+    },
+    {
+      "reason": "set RUN_PG_INTEGRATION_TESTS=1",
+      "count": 1
+    },
+    {
+      "reason": "set DEFAULT_AGENT_KB_RETRIEVAL_PG_INTEGRATION=1",
+      "count": 1
+    },
+    {
+      "reason": "OS ps lstart is unavailable; live cross-process receipt binding requires host process metadata",
+      "count": 1
+    },
+    {
+      "reason": "real sandbox image smoke requires PPI_V2_SANDBOX_INTEGRATION=1 and an available Docker daemon/image",
+      "count": 1
+    },
+    {
+      "reason": "本地真实数据缺失，跳过 sanity",
+      "count": 1
+    },
+    {
+      "reason": "local external model capture packs are not delivered by Git; real-run qualification needs both original packs",
+      "count": 1
+    },
+    {
+      "reason": "OS ps lstart is unavailable in this sandbox; real process receipt binding cannot be proven",
+      "count": 1
+    },
+    {
+      "reason": "optional frozen L7 snapshot",
+      "count": 1
+    },
+    {
+      "reason": "真实病历夹具不在仓库内：patient_record_medication_f9a81953-1c07-4de8-bbce-78ae9feaecd8.json",
+      "count": 1
+    },
+    {
+      "reason": "真实病历夹具不在仓库内：patient_record_medication_3ee31eea-2c07-4795-ab39-1b12b2ecb8c2.json",
+      "count": 1
+    },
+    {
+      "reason": "requires dedicated test database",
+      "count": 1
+    },
+    {
+      "reason": "Skipped: set RUN_DB_TESTS=1 and ensure PostgreSQL is available",
+      "count": 1
+    },
+    {
+      "reason": "Set SKILL_REGRESSION_SUITE_PG_INTEGRATION=1 + PG available",
+      "count": 1
+    },
+    {
+      "reason": "private historical evidence remains outside source repository",
+      "count": 1
+    },
+    {
+      "reason": "compile Node projection and set NODE_REVIEW_PROJECTOR",
+      "count": 1
+    }
+  ],
+  "tests": [
+    {
+      "test": "test_fresh_and_existing_rows_remain_null_and_runs_are_unchanged (tests.integration.test_agent_product_profile_migration.AgentProductProfileMigrationIntegrationTests.test_fresh_and_existing_rows_remain_null_and_runs_are_unchanged)",
+      "reason": "set RUN_PG_INTEGRATION_TESTS=1"
+    },
+    {
+      "test": "test_pg_statement_is_cancelled_and_connection_remains_usable (tests.integration.test_default_agent_kb_retrieval_deadline_pg.DefaultAgentKbRetrievalDeadlinePgTests.test_pg_statement_is_cancelled_and_connection_remains_usable)",
+      "reason": "set DEFAULT_AGENT_KB_RETRIEVAL_PG_INTEGRATION=1"
+    },
+    {
+      "test": "Import-time resolution, proven per process, with a live receipt.",
+      "reason": "OS ps lstart is unavailable; live cross-process receipt binding requires host process metadata"
+    },
+    {
+      "test": "test_full_parse_queries_filter_distribution_rows_and_page_past_unknowns (tests.integration.test_kb_repair_candidates_pg.TestKbRepairCandidateQueriesPg.test_full_parse_queries_filter_distribution_rows_and_page_past_unknowns)",
+      "reason": "Set KB_REPAIR_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_stale_query_keeps_reindex_only_but_filters_parse_without_local_source (tests.integration.test_kb_repair_candidates_pg.TestKbRepairCandidateQueriesPg.test_stale_query_keeps_reindex_only_but_filters_parse_without_local_source)",
+      "reason": "Set KB_REPAIR_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_daily_scenario_change_does_not_require_unchanged_authoring_qualification (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_daily_scenario_change_does_not_require_unchanged_authoring_qualification)",
+      "reason": "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_document_answer_route_missing_bootstrap_target_uses_runtime_fallback (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_document_answer_route_missing_bootstrap_target_uses_runtime_fallback)",
+      "reason": "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_document_answer_route_preserves_existing_enabled_chat_model (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_document_answer_route_preserves_existing_enabled_chat_model)",
+      "reason": "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_document_answer_route_preserves_manual_operator_selection (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_document_answer_route_preserves_manual_operator_selection)",
+      "reason": "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_document_answer_route_provisioning_is_single_route_and_idempotent (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_document_answer_route_provisioning_is_single_route_and_idempotent)",
+      "reason": "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_manual_seed_route_edit_survives_global_switch_roundtrip (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_manual_seed_route_edit_survives_global_switch_roundtrip)",
+      "reason": "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_sync_is_idempotent_and_does_not_revive_archived_deepseek (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_sync_is_idempotent_and_does_not_revive_archived_deepseek)",
+      "reason": "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_task_route_batch_is_all_validated_then_single_version_write (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_task_route_batch_is_all_validated_then_single_version_write)",
+      "reason": "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_visual_qa_route_is_exact_and_idempotent (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_visual_qa_route_is_exact_and_idempotent)",
+      "reason": "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_visual_route_refuses_to_overwrite_an_existing_route (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_visual_route_refuses_to_overwrite_an_existing_route)",
+      "reason": "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_visual_route_upgrades_qwen_capability_and_is_idempotent (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_visual_route_upgrades_qwen_capability_and_is_idempotent)",
+      "reason": "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "A3.5: search-kb must run inside the real runtime image (skill-runtime:latest).",
+      "reason": "real sandbox image smoke requires PPI_V2_SANDBOX_INTEGRATION=1 and an available Docker daemon/image"
+    },
+    {
+      "test": "test_import_activate_restores_kb_table_interface_and_publishes_real_code (tests.integration.test_skill_asset_import_service.SkillAssetImportServiceIntegrationTests.test_import_activate_restores_kb_table_interface_and_publishes_real_code)",
+      "reason": "Set SKILL_ASSET_IMPORT_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_installed_checkpoint_retry_does_not_duplicate_imported_version (tests.integration.test_skill_asset_import_service.SkillAssetImportServiceIntegrationTests.test_installed_checkpoint_retry_does_not_duplicate_imported_version)",
+      "reason": "Set SKILL_ASSET_IMPORT_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_adapter_persisted_audit_and_review_gate_with_rejection_controls (tests.integration.test_targeted_grounded_audit_isolated.TargetedGroundedAuditIsolatedTests.test_adapter_persisted_audit_and_review_gate_with_rejection_controls)",
+      "reason": "explicit isolated PG opt-in required"
+    },
+    {
+      "test": "test_legacy_scope_receipt_still_requires_raw_output_and_persisted_audit (tests.integration.test_targeted_grounded_audit_isolated.TargetedGroundedAuditIsolatedTests.test_legacy_scope_receipt_still_requires_raw_output_and_persisted_audit)",
+      "reason": "explicit isolated PG opt-in required"
+    },
+    {
+      "test": "test_caixin_compliant_and_daily_count (tests.skill_templates.yibao_audit.test_real_data_sanity.TestRealDataSanity.test_caixin_compliant_and_daily_count)",
+      "reason": "本地真实数据缺失，跳过 sanity"
+    },
+    {
+      "test": "test_contains_inline_css_rule (tests.unit.test_artifact_prompts.TestChatArtifactInstruction.test_contains_inline_css_rule)",
+      "reason": "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests"
+    },
+    {
+      "test": "test_contains_no_external_url_rule (tests.unit.test_artifact_prompts.TestChatArtifactInstruction.test_contains_no_external_url_rule)",
+      "reason": "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests"
+    },
+    {
+      "test": "test_contains_slide_protocol (tests.unit.test_artifact_prompts.TestChatArtifactInstruction.test_contains_slide_protocol)",
+      "reason": "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests"
+    },
+    {
+      "test": "test_claim_commits_before_model_and_replay_never_generates_again (tests.unit.test_chat_model_reference_pg.ReferencePostgresTests.test_claim_commits_before_model_and_replay_never_generates_again)",
+      "reason": "opt-in temp-table PostgreSQL tests"
+    },
+    {
+      "test": "test_cross_user_forged_source_busy_and_failed_read_cannot_call_model (tests.unit.test_chat_model_reference_pg.ReferencePostgresTests.test_cross_user_forged_source_busy_and_failed_read_cannot_call_model)",
+      "reason": "opt-in temp-table PostgreSQL tests"
+    },
+    {
+      "test": "test_failed_generation_is_durable_and_not_retried (tests.unit.test_chat_model_reference_pg.ReferencePostgresTests.test_failed_generation_is_durable_and_not_retried)",
+      "reason": "opt-in temp-table PostgreSQL tests"
+    },
+    {
+      "test": "test_scope_validation_preserves_authenticated_admin_role (tests.unit.test_chat_model_reference_pg.ReferencePostgresTests.test_scope_validation_preserves_authenticated_admin_role)",
+      "reason": "opt-in temp-table PostgreSQL tests"
+    },
+    {
+      "test": "Both active: keep the one with more recent updated_at.",
+      "reason": "Skipped: set RUN_DB_TESTS=1 to run database tests"
+    },
+    {
+      "test": "Active record preserved over inactive one.",
+      "reason": "Skipped: set RUN_DB_TESTS=1 to run database tests"
+    },
+    {
+      "test": "All fields equal: binding_id DESC is the final tie-break.",
+      "reason": "Skipped: set RUN_DB_TESTS=1 to run database tests"
+    },
+    {
+      "test": "Single record per group: dedup is a no-op.",
+      "reason": "Skipped: set RUN_DB_TESTS=1 to run database tests"
+    },
+    {
+      "test": "Both active, same updated_at: fall back to created_at.",
+      "reason": "Skipped: set RUN_DB_TESTS=1 to run database tests"
+    },
+    {
+      "test": "test_legacy_agent_trace_is_used_when_unified_trace_is_absent (tests.unit.test_default_agent_chat_failure_projection.DefaultAgentChatFailureProjectionTests.test_legacy_agent_trace_is_used_when_unified_trace_is_absent)",
+      "reason": "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests"
+    },
+    {
+      "test": "test_unified_trace_is_preferred_over_legacy_agent_trace (tests.unit.test_default_agent_chat_failure_projection.DefaultAgentChatFailureProjectionTests.test_unified_trace_is_preferred_over_legacy_agent_trace)",
+      "reason": "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests"
+    },
+    {
+      "test": "test_unpersisted_or_wrong_run_is_not_recovered (tests.unit.test_default_agent_chat_failure_projection.DefaultAgentChatFailureProjectionTests.test_unpersisted_or_wrong_run_is_not_recovered)",
+      "reason": "retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests"
+    },
+    {
+      "test": "test_local_only_real_run_validates_and_summary_is_redacted (tests.unit.test_document_distillation_distillation0_real_run.DocumentDistillation0RealRunTests.test_local_only_real_run_validates_and_summary_is_redacted)",
+      "reason": "local external model capture packs are not delivered by Git; real-run qualification needs both original packs"
+    },
+    {
+      "test": "test_receipt_written_by_a_fresh_subprocess_binds_to_that_process (tests.unit.test_document_distillation_process_identity.LiveSubprocessBindingTests.test_receipt_written_by_a_fresh_subprocess_binds_to_that_process)",
+      "reason": "OS ps lstart is unavailable in this sandbox; real process receipt binding cannot be proven"
+    },
+    {
+      "test": "test_file_id (tests.unit.test_library_pr1_schema.TestRetrievalChunksLibraryColumns.test_file_id)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_folder_id (tests.unit.test_library_pr1_schema.TestRetrievalChunksLibraryColumns.test_folder_id)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_is_searchable (tests.unit.test_library_pr1_schema.TestRetrievalChunksLibraryColumns.test_is_searchable)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_lifecycle_status (tests.unit.test_library_pr1_schema.TestRetrievalChunksLibraryColumns.test_lifecycle_status)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_owner_user_id (tests.unit.test_library_pr1_schema.TestRetrievalChunksLibraryColumns.test_owner_user_id)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_visibility_scope (tests.unit.test_library_pr1_schema.TestRetrievalChunksLibraryColumns.test_visibility_scope)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_files_folder_id (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_folder_id)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_files_lifecycle_index (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_lifecycle_index)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_files_lifecycle_status (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_lifecycle_status)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_files_owner_scope_index (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_owner_scope_index)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_files_owner_user_id (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_owner_user_id)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_files_source_channel (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_source_channel)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_files_visibility_scope (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_visibility_scope)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_kb_docs_graph_built_at (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_graph_built_at)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_kb_docs_graph_status (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_graph_status)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_kb_docs_is_searchable (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_is_searchable)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_kb_docs_owner_user_id (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_owner_user_id)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_kb_docs_parse_sources_json (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_parse_sources_json)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_kb_docs_searchable_index (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_searchable_index)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_kb_docs_source_channel (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_source_channel)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_kb_docs_visibility_scope (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_visibility_scope)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_library_folders_has_folder_name (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_library_folders_has_folder_name)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_library_folders_has_visibility_scope (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_library_folders_has_visibility_scope)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_library_folders_table_exists (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_library_folders_table_exists)",
+      "reason": "Set LIBRARY_PR1_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "mark_run_terminal appends exactly one run_progress terminal event,",
+      "reason": "Set LIVENESS_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "Canonical race: chat cancels first, worker finishes second.",
+      "reason": "Set LIVENESS_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "R7 / F2 regression: when chat.py wins the cancel race, a late",
+      "reason": "Set LIVENESS_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "Sanity: when no one races, worker's UPDATE goes through normally.",
+      "reason": "Set LIVENESS_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "Outer-finally 'stream abandoned' safety net race.",
+      "reason": "Set LIVENESS_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "Timeout path: chat marks failed, worker also tries to mark failed.",
+      "reason": "Set LIVENESS_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "setUpClass (tests.unit.test_patient_record_facts_fix1.ParallelDiagnosisReplayTests)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "setUpClass (tests.unit.test_patient_record_facts_replay.FactReplayTests)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_sample1_frozen_dispatch (tests.unit.test_patient_record_ledger_coverage.CompactTests.test_sample1_frozen_dispatch)",
+      "reason": "optional frozen L7 snapshot"
+    },
+    {
+      "test": "test_old_42_thick_rows_decided (tests.unit.test_patient_record_medication_projection.RealFixtureTests.test_old_42_thick_rows_decided)",
+      "reason": "真实病历夹具不在仓库内：patient_record_medication_f9a81953-1c07-4de8-bbce-78ae9feaecd8.json"
+    },
+    {
+      "test": "test_s4_all_rows_and_sources_kept (tests.unit.test_patient_record_medication_projection.RealFixtureTests.test_s4_all_rows_and_sources_kept)",
+      "reason": "真实病历夹具不在仓库内：patient_record_medication_3ee31eea-2c07-4795-ab39-1b12b2ecb8c2.json"
+    },
+    {
+      "test": "setUpClass (tests.unit.test_patient_record_pages.PatientRecordPagesTests)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_backoff_and_transport_failure_are_bounded (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_backoff_and_transport_failure_are_bounded)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_byte_limit_split_keeps_physical_page_mapping (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_byte_limit_split_keeps_physical_page_mapping)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_concurrent_delivery_has_one_owner (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_concurrent_delivery_has_one_owner)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_dispatch_queue_and_worker_isolation (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_dispatch_queue_and_worker_isolation)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_empty_page_singleton_retry_and_exhaustion (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_empty_page_singleton_retry_and_exhaustion)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_expired_lease_fences_old_writer_and_recovers (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_expired_lease_fences_old_writer_and_recovers)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_long_record_resume_duplicate_and_complete_units (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_long_record_resume_duplicate_and_complete_units)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_manual_retry_scope_and_permissions (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_manual_retry_scope_and_permissions)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_native_short_text_blank_and_source_hash_guard (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_native_short_text_blank_and_source_hash_guard)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_page_text_without_layout_is_still_a_full_text_unit (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_page_text_without_layout_is_still_a_full_text_unit)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_repeated_worker_exit_is_visible_failure_and_manual_recoverable (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_repeated_worker_exit_is_visible_failure_and_manual_recoverable)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_transaction_failure_does_not_publish_partial_progress (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_transaction_failure_does_not_publish_partial_progress)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_uploads_without_parse_run_are_backfilled_active_only (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_uploads_without_parse_run_are_backfilled_active_only)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_version_binding_void_restore_and_artifact_integrity (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_version_binding_void_restore_and_artifact_integrity)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "setUpClass (tests.unit.test_patient_record_reading.PatientRecordReadingTests)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "setUpClass (tests.unit.test_patient_record_search_table.SearchTableTests)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_saved_real_answer_bodies (tests.unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q05-r1')",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_saved_real_answer_bodies (tests.unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q05-r2')",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_saved_real_answer_bodies (tests.unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q07-r1')",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_saved_real_answer_bodies (tests.unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q07-r2')",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_saved_real_answer_bodies (tests.unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q10-r1')",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_saved_real_answer_bodies (tests.unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q10-r2')",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_saved_real_answer_bodies (tests.unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q24-r1')",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_saved_real_answer_bodies (tests.unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q24-r2')",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_saved_real_answer_bodies (tests.unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q20-r2')",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "setUpClass (tests.unit.test_patient_record_structure.RealReplayStructureTests)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "setUpClass (tests.unit.test_patient_record_structure_fix1.RealHeaderRegressionTests)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "setUpClass (tests.unit.test_patient_record_structure_fix2.BlankPageAndFormTests)",
+      "reason": "historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack"
+    },
+    {
+      "test": "test_committed_switch_is_visible_to_another_process_and_stale_save_rejected (tests.unit.test_reranker_settings_storage.StorageTests.test_committed_switch_is_visible_to_another_process_and_stale_save_rejected)",
+      "reason": "requires dedicated test database"
+    },
+    {
+      "test": "test_failed_audit_insert_does_not_abort_outer_transaction (tests.unit.test_review_evidence_preview_service_db.TestReviewEvidencePreviewServiceDb.test_failed_audit_insert_does_not_abort_outer_transaction)",
+      "reason": "Skipped: set RUN_DB_TESTS=1 and ensure PostgreSQL is available"
+    },
+    {
+      "test": "test_dirty_legacy_rows_are_normalized_before_constraints (tests.unit.test_skill_regression_suite_schema_migration.SkillRegressionSuiteSchemaMigrationTests.test_dirty_legacy_rows_are_normalized_before_constraints)",
+      "reason": "Set SKILL_REGRESSION_SUITE_PG_INTEGRATION=1 + PG available"
+    },
+    {
+      "test": "test_execute_create_skill_fails_closed_when_data_source_import_returns_empty (tests.unit.test_skill_studio_api.TestStudioToolExecutors.test_execute_create_skill_fails_closed_when_data_source_import_returns_empty)",
+      "reason": "Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools"
+    },
+    {
+      "test": "test_execute_create_skill_imports_data_source_file (tests.unit.test_skill_studio_api.TestStudioToolExecutors.test_execute_create_skill_imports_data_source_file)",
+      "reason": "Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools"
+    },
+    {
+      "test": "test_execute_create_skill_returns_publish_warnings (tests.unit.test_skill_studio_api.TestStudioToolExecutors.test_execute_create_skill_returns_publish_warnings)",
+      "reason": "Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools"
+    },
+    {
+      "test": "test_execute_create_skill_workflow_returns_flow_editor_url (tests.unit.test_skill_studio_api.TestStudioToolExecutors.test_execute_create_skill_workflow_returns_flow_editor_url)",
+      "reason": "Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools"
+    },
+    {
+      "test": "test_eval_tool_description_mentions_all_runtime_modes (tests.unit.test_skill_studio_api.TestStudioToolSchemas.test_eval_tool_description_mentions_all_runtime_modes)",
+      "reason": "Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools"
+    },
+    {
+      "test": "test_update_tool_exposes_runtime_fields (tests.unit.test_skill_studio_api.TestStudioToolSchemas.test_update_tool_exposes_runtime_fields)",
+      "reason": "Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools"
+    },
+    {
+      "test": "test_historical_real_frozen_prompt_is_byte_identical (tests.unit.test_source_qa_evidence_boundary.EvidenceBoundaryTests.test_historical_real_frozen_prompt_is_byte_identical)",
+      "reason": "private historical evidence remains outside source repository"
+    },
+    {
+      "test": "test_python_and_actual_compiled_node_consume_same_host_issued_view (tests.unit.test_ten_drug_frozen_review_ab.FrozenReviewFixtureTests.test_python_and_actual_compiled_node_consume_same_host_issued_view)",
+      "reason": "compile Node projection and set NODE_REVIEW_PROJECTOR"
+    }
+  ]
+}

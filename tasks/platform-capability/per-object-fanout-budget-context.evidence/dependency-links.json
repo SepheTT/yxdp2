@@ -1,0 +1,10 @@
+[
+  {
+    "path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/frontend/node_modules",
+    "target": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules"
+  },
+  {
+    "path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/agent-runtime/node_modules",
+    "target": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/agent-runtime/node_modules"
+  }
+]

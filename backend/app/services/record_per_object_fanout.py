@@ -17,6 +17,12 @@ from app.services.workflow_item_dispatch import ItemTask, dispatch_items, remain
 PROFILE = 'record_per_object/v1'
 NODE = 'check_medication_objects'
 MAX_OBJECTS = 50
+CONCURRENCY = 3
+
+
+def dispatch_concurrency(frozen):
+    # Recovery honors the admitted run's policy, including old q=1 snapshots.
+    return frozen['concurrency'] if frozen else CONCURRENCY
 
 
 def enabled(version):
@@ -500,7 +506,7 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
             return True
         status = 'success'
         try:
-            dispatch_items(rows,concurrency=3,start=start,observe=observe,cancel=cancelled,check=check,
+            dispatch_items(rows,concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
                 timeout_seconds=seconds,grace_seconds=1,on_item_error=failed)
         except (InterruptedError,TimeoutError) as exc:
             status = 'cancelled' if isinstance(exc,InterruptedError) else 'success'

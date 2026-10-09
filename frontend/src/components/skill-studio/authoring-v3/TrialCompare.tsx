@@ -62,7 +62,7 @@ function resultDetail(detail: SavedVersionPreviewDetail): SkillRunDetail {
     } : null };
 }
 const TEXT_SAMPLE = /\.(md|markdown|txt|csv|tsv|json|yaml|yml)$/i;
-function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
+export function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
   const [text, setText] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [open, setOpen] = useState(false);

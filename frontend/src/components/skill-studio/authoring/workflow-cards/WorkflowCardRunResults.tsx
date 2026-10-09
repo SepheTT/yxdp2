@@ -1,0 +1,78 @@
+"use client";
+import { useState } from 'react';
+import { getSavedVersionPreview, type SavedVersionPreviewDetail } from '@/lib/api';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { RunResultRenderer } from '@/components/skill-run/RunResultRenderer';
+import { stepGrounding, stepInputFields, stepOutputEntries, readWorkflowV2Trace, type WorkflowV2TraceNode } from '@/components/skill-editor/workflow-mode/v2/workflow-v2-run';
+import { workflowV2ReasonMessage } from '@/components/skill-editor/workflow-mode/v2/workflow-v2-copy';
+import { AnswerSourcesWithPreview } from '@/components/knowledge-sources/AnswerSourcesWithPreview';
+import type { KnowledgeSourceOwner } from '@/lib/knowledge-source-preview';
+import { generalRunKnowledgeSourceOwner } from '@/lib/knowledge-source-preview';
+import { cardRunStatusLabel, projectCardRunResults } from './workflow-card-run-projection';
+
+function NodeResult({ entry, purpose, grounding, sourceOwner }: {
+  entry: WorkflowV2TraceNode; purpose?: string; grounding?: unknown; sourceOwner?: KnowledgeSourceOwner | null;
+}) {
+  const inputs = stepInputFields(entry);
+  const outputs = stepOutputEntries(entry, key => ({ text: '文字结果', object: '数据结果', items: '逐项结果', item_statuses: '逐项状态', values: '整合结果' }[key] || '结果'));
+  const ownGrounding = stepGrounding(entry, grounding);
+  const child = typeof entry.child_run_id === 'string' ? entry.child_run_id : null;
+  const [detail, setDetail] = useState<SavedVersionPreviewDetail | null>(null);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
+  async function openChild() {
+    if (!child) return;
+    setOpen(true); setDetail(null); setError('');
+    try {
+      const result = await getSavedVersionPreview(child);
+      if (result.run_id !== child || result.run_purpose !== 'studio_eval') throw new Error('mismatch');
+      setDetail(result);
+    } catch { setError('无法读取这个子运行，或你没有访问权限。'); }
+  }
+  return <div className="space-y-2 rounded-md border p-3 text-sm">
+    <p>{entry.label || '处理步骤'} · {entry.status === 'success' ? '已完成' : entry.status === 'failed' ? '失败' : '未完成'}</p>
+    {entry.error_code && <p role="alert">{workflowV2ReasonMessage(entry.error_code, '这一步未能完成，请核对输入及该次运行。')}</p>}
+    <p className="text-xs text-muted-foreground">输入与输出为运行记录中的有界摘要；完整结果请打开子运行。</p>
+    {inputs.map(i => <p key={i.label}>{i.label}：{i.value}</p>)}
+    {outputs.map((o, i) => <p className="whitespace-pre-wrap" key={i}>{o.label}{o.count !== null ? ` · ${o.count} 条` : ''}：{o.preview || '仅数量摘要'}</p>)}
+    {!outputs.length && <p className="text-muted-foreground">未记录可展示的输出摘要。</p>}
+    {child && (purpose === 'studio_eval' ? <Button size="sm" variant="outline" onClick={() => void openChild()}>打开子运行完整结果</Button>
+      : <a className="text-primary underline" href={`/skill-runs/${encodeURIComponent(child)}`}>打开子运行完整结果</a>)}
+    {ownGrounding && <AnswerSourcesWithPreview grounding={ownGrounding} owner={sourceOwner || null} />}
+    <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>子运行完整结果</DialogTitle><DialogDescription>按该次运行保存的精确版本读取，访问权限由原结果接口检查。</DialogDescription></DialogHeader>
+      {error ? <p role="alert">{error}</p> : detail ? <><p className="text-sm">运行版本：{detail.skill_version_snapshot?.version_label || '名称未记录'} · {detail.skill_version_id}</p>
+        <RunResultRenderer runPurpose="studio_eval" detail={{ run_id: detail.run_id, runner_scope: 'general', status: detail.status, events: [], error: detail.error_text,
+          skill_version_snapshot: detail.skill_version_snapshot, workflow_trace: detail.workflow_trace,
+          warnings: detail.warnings, knowledge_grounding: detail.knowledge_grounding, analysis_result: { output: detail.output, output_object: detail.output_object, artifacts: detail.artifacts } }} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} /></> : <p role="status">正在读取子运行…</p>}
+    </DialogContent></Dialog>
+  </div>;
+}
+
+export function WorkflowCardRunResults({ snapshot, trace, status, purpose, grounding, runId }: {
+  snapshot?: unknown; trace?: unknown; status: string; purpose?: string; grounding?: unknown; runId: string;
+}) {
+  const results = projectCardRunResults(snapshot, trace, status);
+  const historical = readWorkflowV2Trace(trace);
+  const owner = generalRunKnowledgeSourceOwner(runId);
+  if (!results && !historical) return null;
+  return <section aria-label="流程分步结果" className="space-y-3">
+    <h3 className="font-semibold">流程分步结果</h3>
+    {results ? <ol className="space-y-3">{results.map((result, index) => <li key={result.step.step_id}>
+      <details className="rounded-md border p-3" data-card-result={result.step.step_id}>
+        <summary className="cursor-pointer text-sm">{index + 1}. {result.step.label} · {cardRunStatusLabel[result.status]}</summary>
+        <div className="mt-3 space-y-3"><p className="text-sm">{result.step.skill_name} · 固定版本 {result.step.version_label || '名称未记录'} · {result.step.skill_version_id}</p>
+          {result.status === 'partial' && <p role="alert" className="text-sm">部分对象未完成。下游可能继续执行，请同时核对逐项状态和最终输出。</p>}
+          {result.incompleteRange && <p role="status" className="text-sm">逐项记录不完整，无法证明全部对象完成。</p>}
+          {result.entries.filter(e => e.iteration_index == null).map(e => <NodeResult key={e.node_id} entry={e} purpose={purpose} grounding={grounding} sourceOwner={owner} />)}
+          {result.items.map(item => <details key={item.index} className="rounded-md border p-3"><summary className="cursor-pointer text-sm">对象 {item.index + 1} · {cardRunStatusLabel[item.status]}</summary>
+            <div className="mt-2 space-y-2">{item.entries.map(e => <NodeResult key={e.node_id} entry={e} purpose={purpose} grounding={grounding} sourceOwner={owner} />)}{!item.entries.length && <p className="text-sm">没有可查看的处理记录。</p>}</div></details>)}
+          {!result.entries.length && <p className="text-sm">这一步没有执行记录。</p>}
+        </div>
+      </details>
+    </li>)}</ol> : <>
+      <p className="text-sm text-muted-foreground">此历史运行没有卡片映射，按当次保存的节点结构展示。</p>
+      {historical?.nodes.map((entry, i) => <NodeResult key={`${entry.node_id}:${entry.iteration_index}:${i}`} entry={entry} purpose={purpose} grounding={grounding} sourceOwner={owner} />)}
+    </>}
+  </section>;
+}
