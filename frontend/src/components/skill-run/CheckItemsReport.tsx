@@ -10,6 +10,7 @@ import { useState } from 'react';
 export type CheckItem = {
   object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
   conclusion_code: 'issue' | 'no_concern' | 'manual_required' | 'not_checked' | 'not_applicable' | 'out_of_scope';
+  completion_state?: 'done' | 'manual_required' | 'not_checked';
   conclusion: string; proposed_conclusion?: string; proposed_conclusion_code?: string; reason: string; recommendation: string;
   basis: (OriginalSource & { quote: string; role: 'object_original' | 'reference_original'; general_run_id?: string; channel?: string; row?: number })[];
   basis_status: { object_original: string; reference_original: string }; evidence_floor_verdict: string;
@@ -43,18 +44,21 @@ function Supplement({ source }: { source: CheckItem['basis'][number] }) {
 }
 export function CheckItemsReport({ report }: { report: CheckItemsReportValue }) {
   const c=report.completion;
+  const reasons = [...new Set(report.items.filter(i=>i.conclusion_code==='manual_required'||i.conclusion_code==='not_checked').map(i=>i.reason||'尚未形成可核对结论'))];
   const table = report.table_review_contract === 'frozen_table_items_v1';
   return <div className="space-y-4" data-testid="patient-record-report">
+    <p role="status">完成 {c.resolved_pairs}/{c.expected_pairs} 项，未完成原因：{reasons.join('；') || '无'}</p>
     <p className="font-medium">{table ? `表格对象 · ${report.table_ref?.sheet} · 原行 ${report.table_ref?.row_indices.join('、')}` : report.record_identity?.label || '病案号未确认'}</p>
     {table && <p>总体结论：{report.overall_verdict}</p>}
     <p>临床：待药师审核</p>
     <p>检查{({ complete:'已完成',partial:'部分完成',not_completed:'未完成' }[c.status] || c.status)} · 已交代 {c.addressed_pairs}/{c.expected_pairs} 组合 · 已核对 {c.resolved_pairs} 组合 · 模型提交 {c.model_submitted_pairs} · 宿主补缺 {c.host_missing_pairs}</p>
     <p>{Object.entries(labels).map(([code,label])=>`${label} ${c.counts[code] || 0} 项`).join(' · ')}</p>
-    <ReportNotes notes={c.stop_reason ? [`停止原因：${c.stop_reason}`] : []} />
+    <ReportNotes notes={c.stop_reason ? [`停止原因：${({input_cap:'单次输入已达到模型的有效容量',cumulative_input_cap:'本次累计输入额度已用完',time_cap:'本次检查时间已用完'} as Record<string,string>)[c.stop_reason] || '本次已停止，请查看逐项未完成原因'}`] : []} />
     <section className="space-y-3" aria-label="逐项检查结果">
       {!report.items.length && <p>无对象</p>}
       {report.items.map(item=><article key={`${item.object_id}:${item.check_id}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
         <h3 className="font-medium">{item.object_name} · {item.check_label} · {labels[item.conclusion_code]}</h3>
+        {item.completion_state && <p>完成状态：{{done:'已完成',manual_required:'需人工',not_checked:'未检查'}[item.completion_state]}</p>}
         <p>依据核对：{item.evidence_floor_verdict} · 待药师审核</p>
         <p className="whitespace-pre-wrap">结论：{item.conclusion}</p>
         {item.proposed_conclusion && <p className="whitespace-pre-wrap">待核原判断：{item.proposed_conclusion}</p>}

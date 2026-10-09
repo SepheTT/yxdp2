@@ -970,6 +970,8 @@ def list_skill_runs(
     date_from: str | None = None,
     date_to: str | None = None,
     keyword: str | None = None,
+    skill_id: str | None = None,
+    skill_version_id: str | None = None,
     page: int = 1,
     page_size: int = 20,
     user_id: str,
@@ -1008,6 +1010,12 @@ def list_skill_runs(
     ]
     params: list[Any] = [*case_vis_params, *general_vis_params]
 
+    if skill_id:
+        where_clauses.append("srv.skill_id = %s")
+        params.append(skill_id)
+    if skill_version_id:
+        where_clauses.append("srv.skill_version_id = %s")
+        params.append(skill_version_id)
     if status:
         where_clauses.append("srv.status = %s")
         params.append(status)

@@ -158,3 +158,17 @@ assert.equal(
 );
 
 console.log(`product capability registry tests passed (${PRODUCT_CAPABILITIES.length} routes)`);
+
+for (const context of [member, admin]) {
+  for (const route of ["/skill-studio/create", "/skill-studio/ai-create"]) {
+    const entry = matchProductCapability(route)!;
+    assert.equal(canAccessProductCapability(entry, { ...context, featureFlags: { skill_studio: true } }), true);
+    assert.equal(canAccessProductCapability(entry, { ...context, featureFlags: { skill_studio: false } }), false);
+  }
+  assert.equal(canAccessProductCapability(matchProductCapability("/skills/s/edit")!, context), true);
+}
+assert.equal(canAccessProductCapability(matchProductCapability("/skills/s")!, viewer), true);
+assert.equal(canAccessProductCapability(matchProductCapability("/skills/s/edit")!, viewer), false);
+assert.equal(canAccessProductCapability(matchProductCapability("/skill-studio/create")!, viewer), false);
+assert.equal(matchProductCapability("/skill-studio/ai-create")!.label, "专业模式");
+assert.equal(matchProductCapability("/skill-studio/create")!.label, "创建能力");

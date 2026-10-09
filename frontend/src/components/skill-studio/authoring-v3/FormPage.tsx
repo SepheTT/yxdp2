@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FileText, Upload, X } from "lucide-react";
@@ -21,7 +22,7 @@ import { TrialCompare } from "./TrialCompare";
 import { SectionFields } from "./SectionFields";
 import { assetPath, processingOptions, sections } from "./form-content";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { workflowChildFormHref, workflowSavedVersionHref, workflowParentFormHref, workflowCardEditingHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
+import { normalizeStudioReturnHref, workflowChildFormHref, workflowSavedVersionHref, workflowParentFormHref, workflowCardEditingHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
 import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
 import { WorkflowCardDraftPreview } from "./workflow-cards/WorkflowCardDraftPreview";
 import { useWorkflowReturn } from "./workflow-cards/use-workflow-return";
@@ -37,6 +38,11 @@ export function FormPage({ savedVersion }: { savedVersion?: { skillId: string; v
 function FormEntryPage() {
   const router = useRouter();
   const state = useAuthoringForm();
+  const [returnTo, setReturnTo] = useState("/skill-studio");
+  useEffect(() => {
+    const params = new URL(window.location.href).searchParams;
+    setReturnTo(normalizeStudioReturnHref(params.get("return_to") || params.get("returnTo")));
+  }, []);
   const returning = useWorkflowReturn(state.draft, state.save, href => router.push(href));
   const { form, prepared, busy, loading, dirty, conflict } = state;
   const analysis = useAuthoringAnalysis(form, state.draft, dirty);
@@ -99,11 +105,11 @@ function FormEntryPage() {
   const missing = workflow ? [] : sections.filter(item => item.required && !form[item.key].trim());
 
   return <>
-    <Header breadcrumbs={[{ label: "能力", href: "/skills" }, { label: "创建能力" }]} />
+    <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: "创建能力" }]} />
     <Main className="min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h1 className="text-xl font-semibold">{workflow ? "把几个能力串成流程" : "创建能力"}</h1><p className="mt-1 text-sm text-muted-foreground">把你的工作方法写下来，随时保存、回来继续。</p></div>
-        <Button variant="outline" disabled={busy || loading || uploading || pending.length > 0 || publishing} onClick={() => setResumeOpen(true)}>继续填写</Button>
+        <div className="flex flex-wrap gap-2"><Button asChild variant="ghost"><Link href={returnTo}>返回</Link></Button><Button variant="outline" disabled={busy || loading || uploading || pending.length > 0 || publishing} onClick={() => setResumeOpen(true)}>继续填写</Button></div>
       </div>
       {loading && <p role="status">正在加载保存的填写内容…</p>}
       {state.error && <div role="alert" className="space-y-3 rounded-md border p-4 text-sm">

@@ -66,6 +66,7 @@ class ModelCreate(BaseModel):
     model_name: str
     display_name: Optional[str] = None
     capabilities: list[str] = Field(default_factory=lambda: ["chat", "reasoning"])
+    model_capacity: Optional[dict[str, Any]] = None
     is_default_chat: bool = False
     sort_order: int = 0
 
@@ -75,6 +76,7 @@ class ModelUpdate(BaseModel):
     model_name: Optional[str] = None
     display_name: Optional[str] = None
     capabilities: Optional[list[str]] = None
+    model_capacity: Optional[dict[str, Any]] = None
     status: Optional[str] = None
     sort_order: Optional[int] = None
 

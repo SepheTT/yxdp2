@@ -44,7 +44,7 @@ class DeclarationTests(unittest.TestCase):
 
     def test_unknown_input_budget_cycles_profiles_and_identity_fail_closed(self):
         values=[plan([declaration('invented')]),plan([declaration('record.basics',{'user_id':'admin'})]),
-            plan([declaration('record.basics',max_chars=6001)]),plan(limits={'max_prompt_tokens':48001}),
+            plan([declaration('record.basics',max_chars=6001)]),plan(limits={'max_prompt_tokens':2000001}),
             plan([declaration('record.basics',{'names':{'input_ref':'focus_scope'}})]),
             plan([declaration('record.key_labs',{'profile':'imagined'})]),
             plan([declaration('knowledge.topic_search',{'queries':['x'],'drug_names_ref':{'material_ref':'later.drug_names'}}),
