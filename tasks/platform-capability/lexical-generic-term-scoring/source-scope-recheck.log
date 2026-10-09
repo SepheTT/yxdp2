@@ -1,0 +1,7 @@
+test_pg_source_search_requires_and_pushes_exact_run_ids (tests.unit.test_document_source_retrieval_service.DocumentSourceRetrievalServiceTests.test_pg_source_search_requires_and_pushes_exact_run_ids) ... ok
+test_pg_source_search_reuses_the_caller_connection (tests.unit.test_document_source_retrieval_service.DocumentSourceRetrievalServiceTests.test_pg_source_search_reuses_the_caller_connection) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+OK

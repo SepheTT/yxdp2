@@ -171,81 +171,94 @@ def _grouped_lexical_candidates(
     conn: Any | None,
     deadline_monotonic: float | None,
 ) -> list[dict[str, Any]]:
-    """Union of per-batch lexical candidates, truncated by the global key (D15)."""
+    """Union of exact lexical scope shapes, truncated by the global key (D15).
+
+    PostgreSQL accepts each scope as a few array parameters. Query one complete
+    shape so frequency-based admission has one corpus and one scoring cap;
+    Qdrant's transport batching must not multiply SQL statistics/scoring work.
+    """
     from app.retrieval.pg_fts import lexical_candidate_sort_key
 
     if scope.is_empty():
         return []
     collected: list[dict[str, Any]] = []
-    for batch in _triple_batches(scope.canonical_triples):
-        collected.extend(
-            search_retrieval_chunks_fts(
-                query,
-                source_scope="kb",
-                doc_projection_triples=batch,
-                limit=candidate_limit,
-                require_searchable=require_searchable,
-                prioritize_query_terms=prioritize_query_terms,
-                query_facet_ranking=query_facet_ranking,
-                **({"query_title_context": True} if query_title_context else {}),
-                query_facet_doc_ids=query_facet_doc_ids,
-                conn=conn,
-                deadline_monotonic=deadline_monotonic,
+    try:
+        for batch in ([list(scope.canonical_triples)] if scope.canonical_triples else []):
+            collected.extend(
+                search_retrieval_chunks_fts(
+                    query,
+                    source_scope="kb",
+                    doc_projection_triples=batch,
+                    limit=candidate_limit,
+                    require_searchable=require_searchable,
+                    prioritize_query_terms=prioritize_query_terms,
+                    query_facet_ranking=query_facet_ranking,
+                    **({"query_title_context": True} if query_title_context else {}),
+                    query_facet_doc_ids=query_facet_doc_ids,
+                    conn=conn,
+                    deadline_monotonic=deadline_monotonic,
+                )
             )
-        )
-    for batch in _lifecycle_batches(scope.lifecycle_scopes):
-        collected.extend(
-            search_retrieval_chunks_fts(
-                query,
-                source_scope="kb",
-                lifecycle_scopes=batch,
-                limit=candidate_limit,
-                require_searchable=require_searchable,
-                prioritize_query_terms=prioritize_query_terms,
-                query_facet_ranking=query_facet_ranking,
-                **({"query_title_context": True} if query_title_context else {}),
-                query_facet_doc_ids=query_facet_doc_ids,
-                conn=conn,
-                deadline_monotonic=deadline_monotonic,
+        for batch in ([list(scope.lifecycle_scopes)] if scope.lifecycle_scopes else []):
+            collected.extend(
+                search_retrieval_chunks_fts(
+                    query,
+                    source_scope="kb",
+                    lifecycle_scopes=batch,
+                    limit=candidate_limit,
+                    require_searchable=require_searchable,
+                    prioritize_query_terms=prioritize_query_terms,
+                    query_facet_ranking=query_facet_ranking,
+                    **({"query_title_context": True} if query_title_context else {}),
+                    query_facet_doc_ids=query_facet_doc_ids,
+                    conn=conn,
+                    deadline_monotonic=deadline_monotonic,
+                )
             )
-        )
-    projected_pairs = {
-        (doc_id, run_id) for doc_id, run_id, _projection_id in scope.canonical_triples
-    }
-    for batch in _pair_batches(
-        tuple(pair for pair in scope.canonical_pairs if pair not in projected_pairs)
-    ):
-        collected.extend(
-            search_retrieval_chunks_fts(
-                query,
-                source_scope="kb",
-                doc_run_pairs=batch,
-                limit=candidate_limit,
-                require_searchable=require_searchable,
-                prioritize_query_terms=prioritize_query_terms,
-                query_facet_ranking=query_facet_ranking,
-                **({"query_title_context": True} if query_title_context else {}),
-                query_facet_doc_ids=query_facet_doc_ids,
-                conn=conn,
-                deadline_monotonic=deadline_monotonic,
+        projected_pairs = {
+            (doc_id, run_id) for doc_id, run_id, _projection_id in scope.canonical_triples
+        }
+        unprojected_pairs = [pair for pair in scope.canonical_pairs if pair not in projected_pairs]
+        for batch in ([unprojected_pairs] if unprojected_pairs else []):
+            collected.extend(
+                search_retrieval_chunks_fts(
+                    query,
+                    source_scope="kb",
+                    doc_run_pairs=batch,
+                    limit=candidate_limit,
+                    require_searchable=require_searchable,
+                    prioritize_query_terms=prioritize_query_terms,
+                    query_facet_ranking=query_facet_ranking,
+                    **({"query_title_context": True} if query_title_context else {}),
+                    query_facet_doc_ids=query_facet_doc_ids,
+                    conn=conn,
+                    deadline_monotonic=deadline_monotonic,
+                )
             )
-        )
-    if scope.legacy_doc_ids:
-        collected.extend(
-            search_retrieval_chunks_fts(
-                query,
-                source_scope="kb",
-                legacy_doc_ids=list(scope.legacy_doc_ids),
-                limit=candidate_limit,
-                require_searchable=require_searchable,
-                prioritize_query_terms=prioritize_query_terms,
-                query_facet_ranking=query_facet_ranking,
-                **({"query_title_context": True} if query_title_context else {}),
-                query_facet_doc_ids=query_facet_doc_ids,
-                conn=conn,
-                deadline_monotonic=deadline_monotonic,
+        if scope.legacy_doc_ids:
+            collected.extend(
+                search_retrieval_chunks_fts(
+                    query,
+                    source_scope="kb",
+                    legacy_doc_ids=list(scope.legacy_doc_ids),
+                    limit=candidate_limit,
+                    require_searchable=require_searchable,
+                    prioritize_query_terms=prioritize_query_terms,
+                    query_facet_ranking=query_facet_ranking,
+                    **({"query_title_context": True} if query_title_context else {}),
+                    query_facet_doc_ids=query_facet_doc_ids,
+                    conn=conn,
+                    deadline_monotonic=deadline_monotonic,
+                )
             )
-        )
+    except Exception as exc:
+        # A later batch cannot erase earlier completed SQL snapshots. The
+        # provider retains these hits with explicit degraded-stage telemetry;
+        # gateway scope/evidence validation still decides whether to admit them.
+        completed = _dedupe_by_chunk_id(collected)
+        completed.sort(key=lexical_candidate_sort_key)
+        exc.lexical_candidates = completed[:candidate_limit]
+        raise
     deduped = _dedupe_by_chunk_id(collected)
     deduped.sort(key=lexical_candidate_sort_key)
     return deduped[:candidate_limit]
@@ -688,14 +701,17 @@ def search_kb_hybrid(
                         conn=sql_conn, deadline_monotonic=sql_deadline,
                     ) if lexical_doc_ids else []
                 if time.monotonic() >= sql_deadline:
-                    raise RetrievalDeadlineExceeded("lexical_sql")
-            except RetrievalDeadlineExceeded:
-                lexical = []
+                    trace["lexical_deadline_exceeded"] = True
+                    trace["lexical_failure_stage"] = "lexical_sql"
+            except RetrievalDeadlineExceeded as exc:
+                lexical = getattr(exc, "lexical_candidates", [])
                 trace["lexical_deadline_exceeded"] = True
+                trace["lexical_failure_stage"] = "lexical_sql"
             except Exception as exc:
                 logger.exception("Lexical retrieval failed; retaining semantic results")
-                lexical = []
+                lexical = getattr(exc, "lexical_candidates", [])
                 trace["lexical_error"] = type(exc).__name__
+                trace["lexical_failure_stage"] = "lexical_sql"
             finally:
                 trace["lexical_ms"] = round((time.monotonic() - lexical_started) * 1000, 1)
             if future is not None:
@@ -736,6 +752,16 @@ def search_kb_hybrid(
                     if lexical_doc_ids
                     else []
                 )
+        except RetrievalDeadlineExceeded as exc:
+            trace["lexical_deadline_exceeded"] = True
+            trace["lexical_failure_stage"] = "lexical_sql"
+            lexical = getattr(exc, "lexical_candidates", [])
+            if not lexical:
+                raise
+        except Exception as exc:
+            trace["lexical_error"] = type(exc).__name__
+            trace["lexical_failure_stage"] = "lexical_sql"
+            lexical = getattr(exc, "lexical_candidates", [])
         finally:
             trace["lexical_ms"] = round((time.monotonic() - lexical_started) * 1000, 1)
 

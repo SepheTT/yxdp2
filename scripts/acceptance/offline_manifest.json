@@ -291,6 +291,9 @@
   "AI批注PR4已保存表单API与确定性生成复查": [
     "tests.unit.test_authoring_form_analysis_pg"
   ],
+  "全文检索泛词候选粗筛、300份范围性能与阶段失败": [
+    "tests.unit.test_lexical_generic_term_scoring"
+  ],
   "二进制继承 PR2 精确基线完整继承与正式Apply故障恢复": [
     "tests.unit.test_authoring_binary_inheritance",
     "tests.unit.test_authoring_binary_inheritance_pg"

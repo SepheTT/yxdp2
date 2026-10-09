@@ -1,0 +1,27 @@
+test_8_to_total (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_8_to_total) ... ok
+test_autocommit_cancel_restores_and_outer_can_read (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_autocommit_cancel_restores_and_outer_can_read) ... ok
+test_cancel_restores_and_outer_can_read (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_cancel_restores_and_outer_can_read) ... ok
+test_cancelled_outer_is_not_revived (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_cancelled_outer_is_not_revived) ... ok
+test_equal_deadlines (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_equal_deadlines) ... ok
+test_existing_shorter_statement_timeout_is_preserved (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_existing_shorter_statement_timeout_is_preserved) ... ok
+test_expired_inner_does_not_expire_outer (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_expired_inner_does_not_expire_outer) ... ok
+test_expired_outer_remains_expired (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_expired_outer_remains_expired) ... ok
+test_native_connection_uses_requested_budget (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_native_connection_uses_requested_budget) ... ok
+test_success_restores_and_savepoint_names_differ (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_success_restores_and_savepoint_names_differ) ... ok
+test_total_to_8 (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_total_to_8) ... ok
+test_or_prefix_pruning_preserves_cover_density_exactly (tests.unit.test_source_qa_lexical_deadline.LexicalEquivalenceTests.test_or_prefix_pruning_preserves_cover_density_exactly) ... ok
+test_sql_matches_baseline_including_floats_ties_title_and_scope (tests.unit.test_source_qa_lexical_deadline.LexicalEquivalenceTests.test_sql_matches_baseline_including_floats_ties_title_and_scope) ... ok
+test_fts_propagates_deadline_instead_of_empty_results (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_fts_propagates_deadline_instead_of_empty_results) ... ok
+test_hydration_timeout_does_not_blame_semantic (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_hydration_timeout_does_not_blame_semantic) ... ok
+test_lexical_timeout_records_duration_and_never_starts_semantic (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_lexical_timeout_records_duration_and_never_starts_semantic) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_qdrant_time_and_timeout_recorded_without_network (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_qdrant_time_and_timeout_recorded_without_network) ... ok
+test_qdrant_timeout_is_distinct (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_qdrant_timeout_is_distinct) ... ok
+test_skipped_semantic_is_not_qdrant_timeout (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_skipped_semantic_is_not_qdrant_timeout) ... ok
+test_transport_timeout_has_an_explicit_cause (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_transport_timeout_has_an_explicit_cause) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 0.563s
+
+OK
