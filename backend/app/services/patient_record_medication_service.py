@@ -182,7 +182,7 @@ def compute_medication_list(snapshot, catalog, *, computed_at=None):
     if frozen.get('terminology_context') is not None:
         stable['terminology_context'] = frozen['terminology_context']
     if his: stable.update({k:frozen[k] for k in ('source_kind','manifest_ref','details','mapping_version','processing_mode')})
-    result['list_id'] = identity([stable, COMPLETE_PROJECTION_VERSION, catalog['ref']])
+    result['list_id'] = identity([stable, result['projection_version'] if his else COMPLETE_PROJECTION_VERSION, catalog['ref']])
     # Normalize optional fields without filling clinical values. Source identity
     # from the known snapshot is added only where the existing fact locator omits it.
     for bucket in ('items', 'unresolved_items', 'excluded_items'):

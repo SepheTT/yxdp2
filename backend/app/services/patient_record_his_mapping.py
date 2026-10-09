@@ -6,6 +6,7 @@ from app.schemas.patient_record_snapshots import SourceLocator
 from app.services.patient_record_fact_schema import SCHEMAS
 
 MAPPING_VERSION = 'mda-medication-treatment/v1'
+MEDICATION_PROJECTION_VERSION = 'mda-medication-treatment/v2'
 LABELS = {
     'drug_name': ('药品名称',), 'dose': ('剂量',), 'route': ('给药途径',),
     'frequency': ('给药频次', '频次'), 'order_start_date': ('医嘱开始日期', '医嘱开始时间'),
@@ -206,7 +207,7 @@ def project_medications(snapshot, catalog):
     from app.services.patient_record_medication_projection import identity, compact, SEMANTIC_FIELDS
     output = {k:snapshot[k] for k in ('encounter_id','version_id','parse_run_id','structure_id','generation_id','file_sha256')}
     output.update(source_kind='mda_medcase',manifest_ref=snapshot['manifest_ref'],
-        expected_detail_count=snapshot['expected_detail_count'],projection_version=MAPPING_VERSION,
+        expected_detail_count=snapshot['expected_detail_count'],projection_version=MEDICATION_PROJECTION_VERSION,
         catalog_ref=catalog['ref'],items=[],unresolved_items=[],excluded_items=[],row_decisions=[],span_decisions=[],
         unit_decisions=[],detail_decisions=[],partitions={k:[] for k in
             ('order','discharge_medication','administration_record','narrative_mention','billing','prior','planned','negated','consented')},
@@ -264,11 +265,18 @@ def project_medications(snapshot, catalog):
         payload=fact.get('payload',fact); sources=fact.get('sources',payload.get('sources',[]))
         if payload.get('his_mapping') or not sources or sources[0].get('source_role')!='narrative_mention':continue
         fields=payload['fields']; name=fields.get('name'); canonical=catalog['entries'].get(compact(name or ''))
+        field_sources={k:[copy.deepcopy(s) for s in sources if k in s.get('field_spans',{})] for k in fields}
+        # Like PDF projection's contextual semantic fields, order_type is a
+        # classification of validated source context, not a verbatim value.
+        # validate_fact deliberately removes it from field_spans. Only this
+        # classification may use context; clinical fields still need literal spans.
+        if fields.get('order_type') is not None:
+            field_sources['order_type']=[{**copy.deepcopy(s), 'rule':'fact_context_classification'} for s in sources]
         item={**{k:None for k in SEMANTIC_FIELDS},**fields,'item_id':identity([snapshot['generation_id'],fact.get('occurrence_id'),payload['fact_id']]),
             'name_raw':name,'source_role':'narrative_mention','classification':'drug' if canonical else 'undetermined',
             'classification_reason':'catalog_exact' if canonical else 'catalog_gap','quality':'needs_review',
             'issues':[],'fact_quality':[payload['quality']],'sources':copy.deepcopy(sources),
-            'field_sources':{k:[copy.deepcopy(s) for s in sources if k in s.get('field_spans',{})] for k in fields},
+            'field_sources':field_sources,
             'group_id':None,'daily_expansions':[]}
         output['items' if canonical else 'unresolved_items'].append(item)
         output['partitions']['narrative_mention'].append(item['item_id'])

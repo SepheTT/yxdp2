@@ -219,5 +219,9 @@
   ],
   "院内病案叙述抽取启用与同版升级": [
     "tests.unit.test_his_narrative_extraction_pg"
+  ],
+  "院内 full 叙述用药字段来源与消费闭环": [
+    "tests.unit.test_his_narrative_medication_sources",
+    "tests.unit.test_his_narrative_medication_sources_pg"
   ]
 }
