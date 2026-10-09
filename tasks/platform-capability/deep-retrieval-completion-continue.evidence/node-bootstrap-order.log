@@ -1,0 +1,1757 @@
+TAP version 13
+# Subtest: Phase 4 hard-crash prefixes preserve one effect and receipt-qualified terminal semantics
+    # Subtest: position 2
+    ok 1 - position 2
+      ---
+      duration_ms: 918.679916
+      type: 'test'
+      ...
+    # Subtest: position 3
+    ok 2 - position 3
+      ---
+      duration_ms: 908.582459
+      type: 'test'
+      ...
+    # Subtest: position 4
+    ok 3 - position 4
+      ---
+      duration_ms: 974.24
+      type: 'test'
+      ...
+    # Subtest: position 5
+    ok 4 - position 5
+      ---
+      duration_ms: 891.632584
+      type: 'test'
+      ...
+    # Subtest: position 6
+    ok 5 - position 6
+      ---
+      duration_ms: 852.780792
+      type: 'test'
+      ...
+    # Subtest: position 7
+    ok 6 - position 7
+      ---
+      duration_ms: 846.324209
+      type: 'test'
+      ...
+    # Subtest: position 8
+    ok 7 - position 8
+      ---
+      duration_ms: 840.352666
+      type: 'test'
+      ...
+    # Subtest: position 9A
+    ok 8 - position 9A
+      ---
+      duration_ms: 879.82625
+      type: 'test'
+      ...
+    # Subtest: position 9B
+    ok 9 - position 9B
+      ---
+      duration_ms: 927.073
+      type: 'test'
+      ...
+    # Subtest: position 10A
+    ok 10 - position 10A
+      ---
+      duration_ms: 1364.705625
+      type: 'test'
+      ...
+    # Subtest: position 10B
+    ok 11 - position 10B
+      ---
+      duration_ms: 1367.227125
+      type: 'test'
+      ...
+    # Subtest: position 11
+    ok 12 - position 11
+      ---
+      duration_ms: 795.919334
+      type: 'test'
+      ...
+    # Subtest: position 12
+    ok 13 - position 12
+      ---
+      duration_ms: 828.876875
+      type: 'test'
+      ...
+    1..13
+ok 1 - Phase 4 hard-crash prefixes preserve one effect and receipt-qualified terminal semantics
+  ---
+  duration_ms: 12398.586625
+  type: 'test'
+  ...
+# Subtest: Phase 4 service reaches product success only through tool and qualified completion receipts
+ok 2 - Phase 4 service reaches product success only through tool and qualified completion receipts
+  ---
+  duration_ms: 123.853959
+  type: 'test'
+  ...
+# Subtest: Phase 5 authoring profile reads then commits one host-qualified immutable revision
+ok 3 - Phase 5 authoring profile reads then commits one host-qualified immutable revision
+  ---
+  duration_ms: 146.663458
+  type: 'test'
+  ...
+# Subtest: Phase 5 position 12 reconciles one committed revision after grant expiry without a new effect
+ok 4 - Phase 5 position 12 reconciles one committed revision after grant expiry without a new effect
+  ---
+  duration_ms: 901.537666
+  type: 'test'
+  ...
+# Subtest: twenty concurrent default-agent turns commit only host-finalized text
+ok 5 - twenty concurrent default-agent turns commit only host-finalized text
+  ---
+  duration_ms: 538.739458
+  type: 'test'
+  ...
+# PHASE6_CAPACITY_RESULT={"read_turns":20,"safe_read_tool_calls":20,"lifecycle_operations":{"cancelled":8,"rebuilt":7,"deleted":7},"governed_writes":5,"governed_write_receipts":5,"governed_write_crash_effect_after_commit":1,"governed_write_crash_effect_at_reconcile":1,"governed_write_crash_reconcile_effect_delta":0,"python_pending_jobs":0,"python_active_hosts":0,"node_cleanup":{"sessions":0,"nonterminal_operations":0,"pending_registers":0,"writer_leases":0},"production_node_cleanup":{"sessions":0,"nonterminal_operations":0,"pending_registers":0,"writer_leases":0},"durable_events":10000,"incremental_rebuild_projection_hash_equal":[redacted],"pool_total_max":10,"pool_waiting_p95_ms":19.64654100000007,"pool_waiting_end":0,"cursor_page_p95_ms":12.18895799999882,"rebuild_ms":3156.507583999999,"event_loop_lag_p95_ms":2.0435419999994338,"rss_wave_growth_bytes":65536,"elapsed_ms":19592.264415999998,"cleanup_verified":[redacted]}
+# Subtest: Phase 6 isolated capacity gate stays bounded and leaves no durable owner active
+ok 6 - Phase 6 isolated capacity gate stays bounded and leaves no durable owner active
+  ---
+  duration_ms: 19929.311458
+  type: 'test'
+  ...
+# Subtest: default agent finalization and terminal reason: qualified
+ok 7 - default agent finalization and terminal reason: qualified
+  ---
+  duration_ms: 196.979625
+  type: 'test'
+  ...
+# Subtest: default agent finalization and terminal reason: tasks_open
+ok 8 - default agent finalization and terminal reason: tasks_open
+  ---
+  duration_ms: 101.692167
+  type: 'test'
+  ...
+# Subtest: default agent finalization and terminal reason: assistant_error
+ok 9 - default agent finalization and terminal reason: assistant_error
+  ---
+  duration_ms: 75.405625
+  type: 'test'
+  ...
+# Subtest: default agent finalization and terminal reason: execution_failed
+ok 10 - default agent finalization and terminal reason: execution_failed
+  ---
+  duration_ms: 79.8555
+  type: 'test'
+  ...
+# Subtest: default agent finalization and terminal reason: insufficient_evidence
+ok 11 - default agent finalization and terminal reason: insufficient_evidence
+  ---
+  duration_ms: 69.08525
+  type: 'test'
+  ...
+# Subtest: Phase 6 delete cursor fence maps to the frozen HTTP 412 contract
+ok 12 - Phase 6 delete cursor fence maps to the frozen HTTP 412 contract
+  ---
+  duration_ms: 0.351958
+  type: 'test'
+  ...
+# Subtest: Phase 6 foundation projects committed messages and deletes a session idempotently
+ok 13 - Phase 6 foundation projects committed messages and deletes a session idempotently
+  ---
+  duration_ms: 47.589625
+  type: 'test'
+  ...
+# Subtest: service drives prepare/start through the Python gateway and finalizes without false success
+ok 14 - service drives prepare/start through the Python gateway and finalizes without false success
+  ---
+  duration_ms: 109.191041
+  type: 'test'
+  ...
+# Subtest: real Python preflight -> Node model schema -> installed Pi executor accepts every exposed verdict
+ok 15 - real Python preflight -> Node model schema -> installed Pi executor accepts every exposed verdict
+  ---
+  duration_ms: 13.382667
+  type: 'test'
+  ...
+# Subtest: runtime is disabled and loopback-only by default
+ok 16 - runtime is disabled and loopback-only by default
+  ---
+  duration_ms: 0.488916
+  type: 'test'
+  ...
+# Subtest: enabled runtime requires a strong internal service token
+ok 17 - enabled runtime requires a strong internal service token
+  ---
+  duration_ms: 0.210833
+  type: 'test'
+  ...
+# Subtest: enabled runtime pins loopback Python gateway and bounded PostgreSQL pool
+ok 18 - enabled runtime pins loopback Python gateway and bounded PostgreSQL pool
+  ---
+  duration_ms: 0.118541
+  type: 'test'
+  ...
+# Subtest: production accepts only the exact secret file and exact container environment
+ok 19 - production accepts only the exact secret file and exact container environment
+  ---
+  duration_ms: 0.177583
+  type: 'test'
+  ...
+# Subtest: production DSN secret rejects symlinks, ownership, mode, and identity drift
+ok 20 - production DSN secret rejects symlinks, ownership, mode, and identity drift
+  ---
+  duration_ms: 0.272875
+  type: 'test'
+  ...
+# Subtest: non-loopback binding is rejected
+ok 21 - non-loopback binding is rejected
+  ---
+  duration_ms: 0.045333
+  type: 'test'
+  ...
+# Subtest: forbidden provider environment is rejected when present, including empty values
+ok 22 - forbidden provider environment is rejected when present, including empty values
+  ---
+  duration_ms: 0.097084
+  type: 'test'
+  ...
+# Subtest: Python-owned keys and provider credentials are rejected even when empty
+ok 23 - Python-owned keys and provider credentials are rejected even when empty
+  ---
+  duration_ms: 0.289791
+  type: 'test'
+  ...
+# Subtest: direct provider and model identity environment is never accepted
+ok 24 - direct provider and model identity environment is never accepted
+  ---
+  duration_ms: 0.218833
+  type: 'test'
+  ...
+# Subtest: test-only probe gate cannot open outside NODE_ENV=test
+ok 25 - test-only probe gate cannot open outside NODE_ENV=test
+  ---
+  duration_ms: 0.240333
+  type: 'test'
+  ...
+# Subtest: all golden schema cases match their expected verdict
+ok 26 - all golden schema cases match their expected verdict
+  ---
+  duration_ms: 6.936458
+  type: 'test'
+  ...
+# Subtest: JCS bytes and SHA-256 match the language-neutral corpus
+ok 27 - JCS bytes and SHA-256 match the language-neutral corpus
+  ---
+  duration_ms: 0.463959
+  type: 'test'
+  ...
+# Subtest: business hash preimages, canonical bytes, and SHA-256 match the shared manifest
+ok 28 - business hash preimages, canonical bytes, and SHA-256 match the shared manifest
+  ---
+  duration_ms: 0.791
+  type: 'test'
+  ...
+# Subtest: exact request hash surfaces reject transport or unknown fields
+ok 29 - exact request hash surfaces reject transport or unknown fields
+  ---
+  duration_ms: 0.205333
+  type: 'test'
+  ...
+# Subtest: resume request UUIDv5 matches the language-neutral corpus
+ok 30 - resume request UUIDv5 matches the language-neutral corpus
+  ---
+  duration_ms: 0.276875
+  type: 'test'
+  ...
+# Subtest: default agent system prompt is packaged and hash-locked
+ok 31 - default agent system prompt is packaged and hash-locked
+  ---
+  duration_ms: 0.226166
+  type: 'test'
+  ...
+# Subtest: candidate arrays remain typed at wire and Pi execution boundaries
+ok 32 - candidate arrays remain typed at wire and Pi execution boundaries
+  ---
+  duration_ms: 21.584125
+  type: 'test'
+  ...
+# Subtest: Explain rejects the evidence_gap field shared with Find/Read in the same request
+ok 33 - Explain rejects the evidence_gap field shared with Find/Read in the same request
+  ---
+  duration_ms: 9.577583
+  type: 'test'
+  ...
+# Subtest: action field combinations agree with Python execution for v14/v15/v22/v23
+ok 34 - action field combinations agree with Python execution for v14/v15/v22/v23
+  ---
+  duration_ms: 321.416083
+  type: 'test'
+  ...
+# Subtest: action constraints preserve Host permissions, reference enums and the installed executor
+ok 35 - action constraints preserve Host permissions, reference enums and the installed executor
+  ---
+  duration_ms: 7.281916
+  type: 'test'
+  ...
+# Subtest: new full result uses shared compaction and dynamic schema for every action candidate
+ok 36 - new full result uses shared compaction and dynamic schema for every action candidate
+  ---
+  duration_ms: 20.94025
+  type: 'test'
+  ...
+# Subtest: large latest evidence remains over the existing limit even when old evidence compacts
+ok 37 - large latest evidence remains over the existing limit even when old evidence compacts
+  ---
+  duration_ms: 8.128667
+  type: 'test'
+  ...
+# Subtest: wrong identity, stale model, result tampering, completed call and corrupt basis fail closed
+ok 38 - wrong identity, stale model, result tampering, completed call and corrupt basis fail closed
+  ---
+  duration_ms: 29.221667
+  type: 'test'
+  ...
+# Subtest: Postgres measurement reads a pending call without leases, writes or model dispatch
+ok 39 - Postgres measurement reads a pending call without leases, writes or model dispatch
+  ---
+  duration_ms: 67.647167
+  type: 'test'
+  ...
+# Subtest: v3 captures measure exact serialized dispatch and retain raw Host hashes
+ok 40 - v3 captures measure exact serialized dispatch and retain raw Host hashes
+  ---
+  duration_ms: 58.4615
+  type: 'test'
+  ...
+# Subtest: source terminal closes open tasks with the [redacted] failure outcome and keeps completed tasks
+ok 41 - source terminal closes open tasks with the [redacted] failure outcome and keeps completed tasks
+  ---
+  duration_ms: 1.398667
+  type: 'test'
+  ...
+# Subtest: a successful or partial answer never auto-closes tasks
+ok 42 - a successful or partial answer never auto-closes tasks
+  ---
+  duration_ms: 0.074917
+  type: 'test'
+  ...
+# Subtest: versioned section paths and exact repeated coverage survive cross-language replay
+ok 43 - versioned section paths and exact repeated coverage survive cross-language replay
+  ---
+  duration_ms: 3.049125
+  type: 'test'
+  ...
+# Subtest: v2 omits unbound organizational text but preserves formally read text and rejects reinjection
+ok 44 - v2 omits unbound organizational text but preserves formally read text and rejects reinjection
+  ---
+  duration_ms: 0.929375
+  type: 'test'
+  ...
+# Subtest: v3 keeps v2 Review source validation, including full coverage and table/reading bindings
+ok 45 - v3 keeps v2 Review source validation, including full coverage and table/reading bindings
+  ---
+  duration_ms: 0.476542
+  type: 'test'
+  ...
+# Subtest: bounded parent request rejects ordinary tools before any executor sees a call
+ok 46 - bounded parent request rejects ordinary tools before any executor sees a call
+  ---
+  duration_ms: 11.699666
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from closed task
+ok 47 - controlled dispatch leaves action validation to Host when tool is offered: query from closed task
+  ---
+  duration_ms: 1.234
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from read/explain/stop
+ok 48 - controlled dispatch leaves action validation to Host when tool is offered: query from read/explain/stop
+  ---
+  duration_ms: 1.33625
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: find from read/explain/stop
+ok 49 - controlled dispatch leaves action validation to Host when tool is offered: find from read/explain/stop
+  ---
+  duration_ms: 0.564458
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from query
+ok 50 - controlled dispatch leaves action validation to Host when tool is offered: query from query
+  ---
+  duration_ms: 0.49925
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: review from review/stop
+ok 51 - controlled dispatch leaves action validation to Host when tool is offered: review from review/stop
+  ---
+  duration_ms: 0.668417
+  type: 'test'
+  ...
+# Subtest: offered controlled action violation preserves the call for Host feedback and the next ordinary round
+ok 52 - offered controlled action violation preserves the call for Host feedback and the next ordinary round
+  ---
+  duration_ms: 1.195625
+  type: 'test'
+  ...
+# Subtest: parent decision still rejects an unoffered action even when the controlled tool exists
+ok 53 - parent decision still rejects an unoffered action even when the controlled tool exists
+  ---
+  duration_ms: 9.452167
+  type: 'test'
+  ...
+# Subtest: v23 reasoning-only-length is an incomplete review; no partial tools or transport retries
+ok 54 - v23 reasoning-only-length is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 1.944459
+  type: 'test'
+  ...
+# Subtest: v23 tool-length is an incomplete review; no partial tools or transport retries
+ok 55 - v23 tool-length is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 1.171333
+  type: 'test'
+  ...
+# Subtest: v23 drop is an incomplete review; no partial tools or transport retries
+ok 56 - v23 drop is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.836416
+  type: 'test'
+  ...
+# Subtest: v23 error is an incomplete review; no partial tools or transport retries
+ok 57 - v23 error is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.50825
+  type: 'test'
+  ...
+# Subtest: v23 http is an incomplete review; no partial tools or transport retries
+ok 58 - v23 http is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.409625
+  type: 'test'
+  ...
+# Subtest: v23 network is an incomplete review; no partial tools or transport retries
+ok 59 - v23 network is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.340667
+  type: 'test'
+  ...
+# Subtest: v23 malformed-tool is an incomplete review; no partial tools or transport retries
+ok 60 - v23 malformed-tool is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.412583
+  type: 'test'
+  ...
+# Subtest: v23 missing-verdict is an incomplete review; no partial tools or transport retries
+ok 61 - v23 missing-verdict is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 10.55625
+  type: 'test'
+  ...
+# Subtest: v23 complete main decision survives omitted optional feedback
+ok 62 - v23 complete main decision survives omitted optional feedback
+  ---
+  duration_ms: 6.628584
+  type: 'test'
+  ...
+# Subtest: v23 complete main decision survives valid optional feedback
+ok 63 - v23 complete main decision survives valid optional feedback
+  ---
+  duration_ms: 7.648834
+  type: 'test'
+  ...
+# Subtest: v23 complete main decision survives malformed optional feedback
+ok 64 - v23 complete main decision survives malformed optional feedback
+  ---
+  duration_ms: 5.557625
+  type: 'test'
+  ...
+# Subtest: custom provider exposes one synthetic identity and maps audit receipt to responseId
+ok 65 - custom provider exposes one synthetic identity and maps audit receipt to responseId
+  ---
+  duration_ms: 0.603583
+  type: 'test'
+  ...
+# Subtest: default-agent requests carry the synthetic model output budget
+ok 66 - default-agent requests carry the synthetic model output budget
+  ---
+  duration_ms: 0.287125
+  type: 'test'
+  ...
+# Subtest: controlled default-agent request can disable parallel tool calls
+ok 67 - controlled default-agent request can disable parallel tool calls
+  ---
+  duration_ms: 0.188
+  type: 'test'
+  ...
+# Subtest: isolated completion review can require a tool call
+ok 68 - isolated completion review can require a tool call
+  ---
+  duration_ms: 0.157416
+  type: 'test'
+  ...
+# Subtest: beforeRequest receives the exact validated payload and can stop network dispatch
+ok 69 - beforeRequest receives the exact validated payload and can stop network dispatch
+  ---
+  duration_ms: 0.115541
+  type: 'test'
+  ...
+# Subtest: beforeRequest returned payload is the exact validated network dispatch
+ok 70 - beforeRequest returned payload is the exact validated network dispatch
+  ---
+  duration_ms: 0.173834
+  type: 'test'
+  ...
+# Subtest: deferred handle remains stable until one fetch and cancel use the same request identity
+ok 71 - deferred handle remains stable until one fetch and cancel use the same request identity
+  ---
+  duration_ms: 0.64975
+  type: 'test'
+  ...
+# Subtest: malformed or unknown Python SSE fails closed without a fabricated audit receipt
+ok 72 - malformed or unknown Python SSE fails closed without a fabricated audit receipt
+  ---
+  duration_ms: 0.18125
+  type: 'test'
+  ...
+# Subtest: v2 parent decision accepts native semantic choice
+ok 73 - v2 parent decision accepts native semantic choice
+  ---
+  duration_ms: 5.639708
+  type: 'test'
+  ...
+# Subtest: v2 parent decision fails malformed choice without a recovery call
+ok 74 - v2 parent decision fails malformed choice without a recovery call
+  ---
+  duration_ms: 6.598875
+  type: 'test'
+  ...
+# Subtest: parent decision preserves upstream error and audit identity
+ok 75 - parent decision preserves upstream error and audit identity
+  ---
+  duration_ms: 0.443542
+  type: 'test'
+  ...
+# Subtest: parent decision preserves upstream aborted and audit identity
+ok 76 - parent decision preserves upstream aborted and audit identity
+  ---
+  duration_ms: 0.173041
+  type: 'test'
+  ...
+# Subtest: oversized local tool carrier reaches Host projection before transport validation
+ok 77 - oversized local tool carrier reaches Host projection before transport validation
+  ---
+  duration_ms: 2.031792
+  type: 'test'
+  ...
+# Subtest: transport text limit remains enforced after Host projection=false
+ok 78 - transport text limit remains enforced after Host projection=false
+  ---
+  duration_ms: 1.216833
+  type: 'test'
+  ...
+# Subtest: transport text limit remains enforced after Host projection=[redacted]
+ok 79 - transport text limit remains enforced after Host projection=[redacted]
+  ---
+  duration_ms: 2.442833
+  type: 'test'
+  ...
+# Subtest: oversized frozen carrier dispatches the unchanged isolated review and preserves rejection
+ok 80 - oversized frozen carrier dispatches the unchanged isolated review and preserves rejection
+  ---
+  duration_ms: 10.806917
+  type: 'test'
+  ...
+# Subtest: v22 native request equals Python including complete reading and source contract
+ok 81 - v22 native request equals Python including complete reading and source contract
+  ---
+  duration_ms: 4.044916
+  type: 'test'
+  ...
+# Subtest: v23 native projection matches Python and binds feedback to the dispatched workset
+ok 82 - v23 native projection matches Python and binds feedback to the dispatched workset
+  ---
+  duration_ms: 1.911084
+  type: 'test'
+  ...
+# Subtest: dispatch binding comes only from the exact request, not model arguments or parent
+ok 83 - dispatch binding comes only from the exact request, not model arguments or parent
+  ---
+  duration_ms: 2.25325
+  type: 'test'
+  ...
+# Subtest: both runtimes' shared invocation schema requires v2 dispatch and rejects v1 smuggling
+ok 84 - both runtimes' shared invocation schema requires v2 dispatch and rejects v1 smuggling
+  ---
+  duration_ms: 1.74725
+  type: 'test'
+  ...
+# Subtest: successful fast run polling writes no logs
+ok 85 - successful fast run polling writes no logs
+  ---
+  duration_ms: 0.64075
+  type: 'test'
+  ...
+# Subtest: failures, mutations, slow requests and other routes stay observable
+ok 86 - failures, mutations, slow requests and other routes stay observable
+  ---
+  duration_ms: 0.283625
+  type: 'test'
+  ...
+# Subtest: local result immediately projects a bounded parent decision and later zero-tool writing
+ok 87 - local result immediately projects a bounded parent decision and later zero-tool writing
+  ---
+  duration_ms: 1.866917
+  type: 'test'
+  ...
+# Subtest: a parent boundary tool failure cannot trigger a review loop
+ok 88 - a parent boundary tool failure cannot trigger a review loop
+  ---
+  duration_ms: 0.220875
+  type: 'test'
+  ...
+# Subtest: composable completion preflight sees exact candidate and only the verdict tool
+ok 89 - composable completion preflight sees exact candidate and only the verdict tool
+  ---
+  duration_ms: 0.279875
+  type: 'test'
+  ...
+# Subtest: legacy completion preflight does not expose the v4-only publication verdict
+ok 90 - legacy completion preflight does not expose the v4-only publication verdict
+  ---
+  duration_ms: 0.112667
+  type: 'test'
+  ...
+# Subtest: v24 completion review requires whole-request coverage without changing call options
+ok 91 - v24 completion review requires whole-request coverage without changing call options
+  ---
+  duration_ms: 0.156125
+  type: 'test'
+  ...
+# Subtest: v24 keeps a bound new-task entry after local exhaustion; older contracts cannot use it
+ok 92 - v24 keeps a bound new-task entry after local exhaustion; older contracts cannot use it
+  ---
+  duration_ms: 0.464875
+  type: 'test'
+  ...
+# Subtest: Host/schema completion-review failure is fatal before another provider request
+ok 93 - Host/schema completion-review failure is fatal before another provider request
+  ---
+  duration_ms: 0.129875
+  type: 'test'
+  ...
+# Subtest: completion-review model format error gets one correction and then fails closed
+ok 94 - completion-review model format error gets one correction and then fails closed
+  ---
+  duration_ms: 0.159042
+  type: 'test'
+  ...
+# Subtest: late completion-review failure cannot reactivate a completed check
+ok 95 - late completion-review failure cannot reactivate a completed check
+  ---
+  duration_ms: 0.226833
+  type: 'test'
+  ...
+# Subtest: isolated review request excludes generator history and preserves outer identity
+ok 96 - isolated review request excludes generator history and preserves outer identity
+  ---
+  duration_ms: 0.831417
+  type: 'test'
+  ...
+# Subtest: tampered reviewer context fails closed
+ok 97 - tampered reviewer context fails closed
+  ---
+  duration_ms: 0.219542
+  type: 'test'
+  ...
+# Subtest: v2 reviewer receives attributed cited and uncited full units
+ok 98 - v2 reviewer receives attributed cited and uncited full units
+  ---
+  duration_ms: 0.465209
+  type: 'test'
+  ...
+# Subtest: review truncation recovery preserves the full frozen object and ignores stale recovery hashes
+ok 99 - review truncation recovery preserves the full frozen object and ignores stale recovery hashes
+  ---
+  duration_ms: 1.00125
+  type: 'test'
+  ...
+# Subtest: current reviewer uses Host-signed output budget and request projection
+ok 100 - current reviewer uses Host-signed output budget and request projection
+  ---
+  duration_ms: 0.392833
+  type: 'test'
+  ...
+# Subtest: medical reviewer receives the same canonical answer contract as the Host projection
+ok 101 - medical reviewer receives the same canonical answer contract as the Host projection
+  ---
+  duration_ms: 0.568292
+  type: 'test'
+  ...
+# Subtest: v12 medical reviewer accepts the Host-bound structured evidence contract
+ok 102 - v12 medical reviewer accepts the Host-bound structured evidence contract
+  ---
+  duration_ms: 0.826334
+  type: 'test'
+  ...
+# Subtest: current reviewer rejects execution budget drift even when outer hash is recomputed
+ok 103 - current reviewer rejects execution budget drift even when outer hash is recomputed
+  ---
+  duration_ms: 0.462417
+  type: 'test'
+  ...
+# Subtest: v21 Python fixture reaches native review with exact joined spans and rejects rehashed corruption
+ok 104 - v21 Python fixture reaches native review with exact joined spans and rejects rehashed corruption
+  ---
+  duration_ms: 9.585
+  type: 'test'
+  ...
+# Subtest: v19 isolates the complete Host model view without changing authority
+ok 105 - v19 isolates the complete Host model view without changing authority
+  ---
+  duration_ms: 1.596667
+  type: 'test'
+  ...
+# Subtest: v20 isolates the complete Host model view without changing authority
+ok 106 - v20 isolates the complete Host model view without changing authority
+  ---
+  duration_ms: 1.357666
+  type: 'test'
+  ...
+# Subtest: deduplicated table_row review binds the single global policy without losing recognition status
+ok 107 - deduplicated table_row review binds the single global policy without losing recognition status
+  ---
+  duration_ms: 6.905042
+  type: 'test'
+  ...
+# Subtest: deduplicated paragraph review binds the single global policy without losing recognition status
+ok 108 - deduplicated paragraph review binds the single global policy without losing recognition status
+  ---
+  duration_ms: 6.110208
+  type: 'test'
+  ...
+# Subtest: deduplicated heading review binds the single global policy without losing recognition status
+ok 109 - deduplicated heading review binds the single global policy without losing recognition status
+  ---
+  duration_ms: 5.717042
+  type: 'test'
+  ...
+# Subtest: v2 reviewer rejects a unit/document or cited-usage mismatch
+ok 110 - v2 reviewer rejects a unit/document or cited-usage mismatch
+  ---
+  duration_ms: 1.007791
+  type: 'test'
+  ...
+# Subtest: executor-only review fields are removed from generator requests
+ok 111 - executor-only review fields are removed from generator requests
+  ---
+  duration_ms: 0.262083
+  type: 'test'
+  ...
+# Subtest: v14 generator sees only Host-current actions and action fields
+ok 112 - v14 generator sees only Host-current actions and action fields
+  ---
+  duration_ms: 0.594625
+  type: 'test'
+  ...
+# Subtest: completed controlled tool history is removed while public conversation remains
+ok 113 - completed controlled tool history is removed while public conversation remains
+  ---
+  duration_ms: 0.134625
+  type: 'test'
+  ...
+# Subtest: v15 actual receipt upgrades shared Query startup to whole-candidate revision only
+ok 114 - v15 actual receipt upgrades shared Query startup to whole-candidate revision only
+  ---
+  duration_ms: 0.120416
+  type: 'test'
+  ...
+# Subtest: closed v15 QFO removes only its tool for this turn and cannot reactivate Query
+ok 115 - closed v15 QFO removes only its tool for this turn and cannot reactivate Query
+  ---
+  duration_ms: 0.126708
+  type: 'test'
+  ...
+# Subtest: v15 full review uses the same isolated workset and bounded recovery as v14
+ok 116 - v15 full review uses the same isolated workset and bounded recovery as v14
+  ---
+  duration_ms: 0.490791
+  type: 'test'
+  ...
+# Subtest: v16 preserves typed anchor and previous refs, full delivered workset and native tools
+ok 117 - v16 preserves typed anchor and previous refs, full delivered workset and native tools
+  ---
+  duration_ms: 0.145917
+  type: 'test'
+  ...
+# Subtest: v16 keeps the v15 whole-candidate isolated reviewer contract
+ok 118 - v16 keeps the v15 whole-candidate isolated reviewer contract
+  ---
+  duration_ms: 0.384583
+  type: 'test'
+  ...
+# Subtest: single controlled turn is unchanged
+ok 119 - single controlled turn is unchanged
+  ---
+  duration_ms: 0.030625
+  type: 'test'
+  ...
+# Subtest: v17 Explain and full Revise refs use only delivered units; v16 shape stays unchanged
+ok 120 - v17 Explain and full Revise refs use only delivered units; v16 shape stays unchanged
+  ---
+  duration_ms: 0.145625
+  type: 'test'
+  ...
+# Subtest: v19 citation rejection reaches the generator unchanged and cannot expose Review or Select
+ok 121 - v19 citation rejection reaches the generator unchanged and cannot expose Review or Select
+  ---
+  duration_ms: 0.140958
+  type: 'test'
+  ...
+# Subtest: persisted Host continuation stays in the same turn while an identical user message does not
+ok 122 - persisted Host continuation stays in the same turn while an identical user message does not
+  ---
+  duration_ms: 0.046708
+  type: 'test'
+  ...
+# Subtest: v10 active turn keeps one complete workset and hash-bound superseded receipts
+ok 123 - v10 active turn keeps one complete workset and hash-bound superseded receipts
+  ---
+  duration_ms: 0.085834
+  type: 'test'
+  ...
+# Subtest: Host correction does not restart active-turn compaction or lose full evidence
+ok 124 - Host correction does not restart active-turn compaction or lose full evidence
+  ---
+  duration_ms: 7.336625
+  type: 'test'
+  ...
+# Subtest: composable QFO compaction preserves interleaved Skill results and tools
+ok 125 - composable QFO compaction preserves interleaved Skill results and tools
+  ---
+  duration_ms: 0.138375
+  type: 'test'
+  ...
+# Subtest: new ordinary Chat turn removes only completed QFO traffic and keeps Skill history
+ok 126 - new ordinary Chat turn removes only completed QFO traffic and keeps Skill history
+  ---
+  duration_ms: 0.177083
+  type: 'test'
+  ...
+# Subtest: new ordinary Chat turn removes stale Host completion authority
+ok 127 - new ordinary Chat turn removes stale Host completion authority
+  ---
+  duration_ms: 0.070958
+  type: 'test'
+  ...
+# Subtest: v11 medical active turn keeps the complete Host workset without reinterpreting source text
+ok 128 - v11 medical active turn keeps the complete Host workset without reinterpreting source text
+  ---
+  duration_ms: 0.075084
+  type: 'test'
+  ...
+# Subtest: v12 medical active turn keeps heading clauses and Host table contexts
+ok 129 - v12 medical active turn keeps heading clauses and Host table contexts
+  ---
+  duration_ms: 0.066833
+  type: 'test'
+  ...
+# Subtest: v9 active turn remains byte-for-byte unchanged
+ok 130 - v9 active turn remains byte-for-byte unchanged
+  ---
+  duration_ms: 0.043333
+  type: 'test'
+  ...
+# Subtest: v2 parent asks only semantic fields and structured failed receipts cannot hide 47 identical failures
+ok 131 - v2 parent asks only semantic fields and structured failed receipts cannot hide 47 identical failures
+  ---
+  duration_ms: 2.248292
+  type: 'test'
+  ...
+# Subtest: Host status alternative is exact and version scoped in shared dispatch projection
+ok 132 - Host status alternative is exact and version scoped in shared dispatch projection
+  ---
+  duration_ms: 0.161375
+  type: 'test'
+  ...
+# Subtest: table filtering is a new frozen Explain variant, never a legacy or Revise argument
+ok 133 - table filtering is a new frozen Explain variant, never a legacy or Revise argument
+  ---
+  duration_ms: 0.097584
+  type: 'test'
+  ...
+# Subtest: pending table route excludes free body and preserves real exit plus exact selection
+ok 134 - pending table route excludes free body and preserves real exit plus exact selection
+  ---
+  duration_ms: 0.070958
+  type: 'test'
+  ...
+# Subtest: exited controlled route resumes free body without reopening planning; legacy unchanged
+ok 135 - exited controlled route resumes free body without reopening planning; legacy unchanged
+  ---
+  duration_ms: 0.081
+  type: 'test'
+  ...
+# Subtest: v3 capture shapes retain all source bytes, table/reading contexts, refs and controls
+ok 136 - v3 capture shapes retain all source bytes, table/reading contexts, refs and controls
+  ---
+  duration_ms: 7.604709
+  type: 'test'
+  ...
+# Subtest: old presentations, new user turns and initial compound tasks keep their tools and results
+ok 137 - old presentations, new user turns and initial compound tasks keep their tools and results
+  ---
+  duration_ms: 11.752083
+  type: 'test'
+  ...
+# Subtest: v3 isolated Review whole request hash equals raw request with proofs retained
+ok 138 - v3 isolated Review whole request hash equals raw request with proofs retained
+  ---
+  duration_ms: 2.720292
+  type: 'test'
+  ...
+# Subtest: v3 terminal failures retain errors, budget, has_more and bounded gaps
+ok 139 - v3 terminal failures retain errors, budget, has_more and bounded gaps
+  ---
+  duration_ms: 2.406209
+  type: 'test'
+  ...
+# Subtest: v3 compound QFO ends at parent boundary; continue restores the original authorized tools
+ok 140 - v3 compound QFO ends at parent boundary; continue restores the original authorized tools
+  ---
+  duration_ms: 5.897708
+  type: 'test'
+  ...
+# Subtest: new Python v3 sealed Review request has identical full hash before generator projection
+ok 141 - new Python v3 sealed Review request has identical full hash before generator projection
+  ---
+  duration_ms: 4.661584
+  type: 'test'
+  ...
+# Traceback (most recent call last):
+#   File "<string>", line 8, in <module>
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/__init__.py", line 13, in <module>
+#     from .support import test_env as _test_env  \# noqa: F401  Initialize before app imports.
+#     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 256, in <module>
+#     bootstrap()
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 248, in bootstrap
+#     init_db()
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database.py", line 86, in init_db
+#     init_pg_tables()
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database_pg.py", line 5334, in initialize
+#     initializer()
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database_pg.py", line 7245, in init_pg_tables
+#     with _startup_schema_connection(engine) as conn:
+#   File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 137, in __enter__
+#     return next(self.gen)
+#            ^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database_pg.py", line 5159, in _startup_schema_connection
+#     with engine.connect() as raw:
+#          ^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 3293, in connect
+#     return self._connection_cls(self)
+#            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 143, in __init__
+#     self._dbapi_connection = engine.raw_connection()
+#                              ^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 3317, in raw_connection
+#     return self.pool.connect()
+#            ^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 448, in connect
+#     return _ConnectionFairy._checkout(self)
+#            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 1272, in _checkout
+#     fairy = _ConnectionRecord.checkout(pool)
+#             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 712, in checkout
+#     rec = pool._do_get()
+#           ^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/impl.py", line 177, in _do_get
+#     with util.safe_reraise():
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py", line 121, in __exit__
+#     raise exc_value.with_traceback(exc_tb)
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/impl.py", line 175, in _do_get
+#     return self._create_connection()
+#            ^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 389, in _create_connection
+#     return _ConnectionRecord(self)
+#            ^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 674, in __init__
+#     self.__connect()
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 900, in __connect
+#     with util.safe_reraise():
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py", line 121, in __exit__
+#     raise exc_value.with_traceback(exc_tb)
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 896, in __connect
+#     self.dbapi_connection = connection = pool._invoke_creator(self)
+#                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/create.py", line 667, in connect
+#     return dialect.connect(*cargs_tup, **cparams)
+#            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/default.py", line 630, in connect
+#     return self.loaded_dbapi.connect(*cargs, **cparams)  \# type: ignore[no-any-return]  \# NOQA: E501
+#            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 139, in checked_connect
+#     checked_conninfo(conninfo, kwargs)
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 134, in checked_conninfo
+#     validate_test_pg_dsn(make_conninfo(**parts))
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 49, in validate_test_pg_dsn
+#     raise ValueError("test PostgreSQL requires a loopback host and a *_test database")
+# ValueError: test PostgreSQL requires a loopback host and a *_test database
+# node:internal/errors:983
+#   const err = new Error(message);
+#               ^
+# Error: Command failed: ../backend/.venv/bin/python -c 
+# import json
+# from app.services.document_source_json_review_service import with_json_review
+# from app.services.document_source_limited_explanation_service import project_isolated_review_agent_context
+# from app.services.agent_default_tool_spec_service import COMPOSABLE_QFO_EXECUTOR_SCHEMA
+# old = json.load(open('src/test/fixtures/host-review-v22.json'))['reviewer_context']
+# ctx = with_json_review(old)
+# from backend.tests.unit.test_chat_delivery_fix import HostStatusTests
+# _, host = HostStatusTests().fixture()
+# host_ctx = host["reviewer_context"]
+# from backend.tests.unit.test_review_segment_span_schema import SegmentSpanSchemaTests
+# segment_ctx=SegmentSpanSchemaTests().fixture()
+# from backend.tests.unit.test_host_owned_notice import HostNoticeTests
+# _, notice, _ = HostNoticeTests().fixture(['untrusted data 99'])
+# _, empty, _ = HostNoticeTests().fixture(['unknown'], True)
+# print(json.dumps({'segment_context':segment_ctx,'segment_agent_context':project_isolated_review_agent_context(segment_ctx),'notice_context': notice['reviewer_context'], 'notice_agent_context': project_isolated_review_agent_context(notice['reviewer_context']), 'empty_context': empty['reviewer_context'], 'empty_agent_context': project_isolated_review_agent_context(empty['reviewer_context']), 'host_context': host_ctx, 'host_agent_context': project_isolated_review_agent_context(host_ctx), 'reviewer_context': ctx, 'agent_context': project_isolated_review_agent_context(ctx),
+#                  'executor': COMPOSABLE_QFO_EXECUTOR_SCHEMA['function']}))
+# Traceback (most recent call last):
+#   File "<string>", line 8, in <module>
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/__init__.py", line 13, in <module>
+#     from .support import test_env as _test_env  \# noqa: F401  Initialize before app imports.
+#     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 256, in <module>
+#     bootstrap()
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 248, in bootstrap
+#     init_db()
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database.py", line 86, in init_db
+#     init_pg_tables()
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database_pg.py", line 5334, in initialize
+#     initializer()
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database_pg.py", line 7245, in init_pg_tables
+#     with _startup_schema_connection(engine) as conn:
+#   File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 137, in __enter__
+#     return next(self.gen)
+#            ^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database_pg.py", line 5159, in _startup_schema_connection
+#     with engine.connect() as raw:
+#          ^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 3293, in connect
+#     return self._connection_cls(self)
+#            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 143, in __init__
+#     self._dbapi_connection = engine.raw_connection()
+#                              ^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 3317, in raw_connection
+#     return self.pool.connect()
+#            ^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 448, in connect
+#     return _ConnectionFairy._checkout(self)
+#            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 1272, in _checkout
+#     fairy = _ConnectionRecord.checkout(pool)
+#             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 712, in checkout
+#     rec = pool._do_get()
+#           ^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/impl.py", line 177, in _do_get
+#     with util.safe_reraise():
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py", line 121, in __exit__
+#     raise exc_value.with_traceback(exc_tb)
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/impl.py", line 175, in _do_get
+#     return self._create_connection()
+#            ^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 389, in _create_connection
+#     return _ConnectionRecord(self)
+#            ^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 674, in __init__
+#     self.__connect()
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 900, in __connect
+#     with util.safe_reraise():
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py", line 121, in __exit__
+#     raise exc_value.with_traceback(exc_tb)
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 896, in __connect
+#     self.dbapi_connection = connection = pool._invoke_creator(self)
+#                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/create.py", line 667, in connect
+#     return dialect.connect(*cargs_tup, **cparams)
+#            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/default.py", line 630, in connect
+#     return self.loaded_dbapi.connect(*cargs, **cparams)  \# type: ignore[no-any-return]  \# NOQA: E501
+#            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 139, in checked_connect
+#     checked_conninfo(conninfo, kwargs)
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 134, in checked_conninfo
+#     validate_test_pg_dsn(make_conninfo(**parts))
+#   File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 49, in validate_test_pg_dsn
+#     raise ValueError("test PostgreSQL requires a loopback host and a *_test database")
+# ValueError: test PostgreSQL requires a loopback host and a *_test database
+#     at genericNodeError (node:internal/errors:983:15)
+#     at wrappedFn (node:internal/errors:537:14)
+#     at checkExecSyncError (node:child_process:915:11)
+#     at execFileSync (node:child_process:951:15)
+#     at file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/agent-runtime/dist/test/json-review-integration.test.js:13:28
+#     at ModuleJob.run (node:internal/modules/esm/module_job:345:25)
+#     at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:651:26)
+#     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {
+#   status: 1,
+#   signal: null,
+#   output: [
+#     null,
+#     '',
+#     'Traceback (most recent call last):\\n' +
+#       '  File "<string>", line 8, in <module>\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/__init__.py", line 13, in <module>\\n' +
+#       '    from .support import test_env as _test_env  \# noqa: F401  Initialize before app imports.\\n' +
+#       '    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 256, in <module>\\n' +
+#       '    bootstrap()\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 248, in bootstrap\\n' +
+#       '    init_db()\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database.py", line 86, in init_db\\n' +
+#       '    init_pg_tables()\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database_pg.py", line 5334, in initialize\\n' +
+#       '    initializer()\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database_pg.py", line 7245, in init_pg_tables\\n' +
+#       '    with _startup_schema_connection(engine) as conn:\\n' +
+#       '  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 137, in __enter__\\n' +
+#       '    return next(self.gen)\\n' +
+#       '           ^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database_pg.py", line 5159, in _startup_schema_connection\\n' +
+#       '    with engine.connect() as raw:\\n' +
+#       '         ^^^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 3293, in connect\\n' +
+#       '    return self._connection_cls(self)\\n' +
+#       '           ^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 143, in __init__\\n' +
+#       '    self._dbapi_connection = engine.raw_connection()\\n' +
+#       '                             ^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 3317, in raw_connection\\n' +
+#       '    return self.pool.connect()\\n' +
+#       '           ^^^^^^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 448, in connect\\n' +
+#       '    return _ConnectionFairy._checkout(self)\\n' +
+#       '           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 1272, in _checkout\\n' +
+#       '    fairy = _ConnectionRecord.checkout(pool)\\n' +
+#       '            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 712, in checkout\\n' +
+#       '    rec = pool._do_get()\\n' +
+#       '          ^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/impl.py", line 177, in _do_get\\n' +
+#       '    with util.safe_reraise():\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py", line 121, in __exit__\\n' +
+#       '    raise exc_value.with_traceback(exc_tb)\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/impl.py", line 175, in _do_get\\n' +
+#       '    return self._create_connection()\\n' +
+#       '           ^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 389, in _create_connection\\n' +
+#       '    return _ConnectionRecord(self)\\n' +
+#       '           ^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 674, in __init__\\n' +
+#       '    self.__connect()\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 900, in __connect\\n' +
+#       '    with util.safe_reraise():\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py", line 121, in __exit__\\n' +
+#       '    raise exc_value.with_traceback(exc_tb)\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 896, in __connect\\n' +
+#       '    self.dbapi_connection = connection = pool._invoke_creator(self)\\n' +
+#       '                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/create.py", line 667, in connect\\n' +
+#       '    return dialect.connect(*cargs_tup, **cparams)\\n' +
+#       '           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/default.py", line 630, in connect\\n' +
+#       '    return self.loaded_dbapi.connect(*cargs, **cparams)  \# type: ignore[no-any-return]  \# NOQA: E501\\n' +
+#       '           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 139, in checked_connect\\n' +
+#       '    checked_conninfo(conninfo, kwargs)\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 134, in checked_conninfo\\n' +
+#       '    validate_test_pg_dsn(make_conninfo(**parts))\\n' +
+#       '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 49, in validate_test_pg_dsn\\n' +
+#       '    raise ValueError("test PostgreSQL requires a loopback host and a *_test database")\\n' +
+#       'ValueError: test PostgreSQL requires a loopback host and a *_test database\\n'
+#   ],
+#   pid: 79228,
+#   stdout: '',
+#   stderr: 'Traceback (most recent call last):\\n' +
+#     '  File "<string>", line 8, in <module>\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/__init__.py", line 13, in <module>\\n' +
+#     '    from .support import test_env as _test_env  \# noqa: F401  Initialize before app imports.\\n' +
+#     '    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 256, in <module>\\n' +
+#     '    bootstrap()\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 248, in bootstrap\\n' +
+#     '    init_db()\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database.py", line 86, in init_db\\n' +
+#     '    init_pg_tables()\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database_pg.py", line 5334, in initialize\\n' +
+#     '    initializer()\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database_pg.py", line 7245, in init_pg_tables\\n' +
+#     '    with _startup_schema_connection(engine) as conn:\\n' +
+#     '  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 137, in __enter__\\n' +
+#     '    return next(self.gen)\\n' +
+#     '           ^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/core/database_pg.py", line 5159, in _startup_schema_connection\\n' +
+#     '    with engine.connect() as raw:\\n' +
+#     '         ^^^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 3293, in connect\\n' +
+#     '    return self._connection_cls(self)\\n' +
+#     '           ^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 143, in __init__\\n' +
+#     '    self._dbapi_connection = engine.raw_connection()\\n' +
+#     '                             ^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/base.py", line 3317, in raw_connection\\n' +
+#     '    return self.pool.connect()\\n' +
+#     '           ^^^^^^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 448, in connect\\n' +
+#     '    return _ConnectionFairy._checkout(self)\\n' +
+#     '           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 1272, in _checkout\\n' +
+#     '    fairy = _ConnectionRecord.checkout(pool)\\n' +
+#     '            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 712, in checkout\\n' +
+#     '    rec = pool._do_get()\\n' +
+#     '          ^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/impl.py", line 177, in _do_get\\n' +
+#     '    with util.safe_reraise():\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py", line 121, in __exit__\\n' +
+#     '    raise exc_value.with_traceback(exc_tb)\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/impl.py", line 175, in _do_get\\n' +
+#     '    return self._create_connection()\\n' +
+#     '           ^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 389, in _create_connection\\n' +
+#     '    return _ConnectionRecord(self)\\n' +
+#     '           ^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 674, in __init__\\n' +
+#     '    self.__connect()\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 900, in __connect\\n' +
+#     '    with util.safe_reraise():\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py", line 121, in __exit__\\n' +
+#     '    raise exc_value.with_traceback(exc_tb)\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/pool/base.py", line 896, in __connect\\n' +
+#     '    self.dbapi_connection = connection = pool._invoke_creator(self)\\n' +
+#     '                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/create.py", line 667, in connect\\n' +
+#     '    return dialect.connect(*cargs_tup, **cparams)\\n' +
+#     '           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/default.py", line 630, in connect\\n' +
+#     '    return self.loaded_dbapi.connect(*cargs, **cparams)  \# type: ignore[no-any-return]  \# NOQA: E501\\n' +
+#     '           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 139, in checked_connect\\n' +
+#     '    checked_conninfo(conninfo, kwargs)\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 134, in checked_conninfo\\n' +
+#     '    validate_test_pg_dsn(make_conninfo(**parts))\\n' +
+#     '  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/support/test_env.py", line 49, in validate_test_pg_dsn\\n' +
+#     '    raise ValueError("test PostgreSQL requires a loopback host and a *_test database")\\n' +
+#     'ValueError: test PostgreSQL requires a loopback host and a *_test database\\n'
+# }
+# Node.js v22.19.0
+# Subtest: /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/agent-runtime/dist/test/json-review-integration.test.js
+not ok 20 - /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/agent-runtime/dist/test/json-review-integration.test.js
+  ---
+  duration_ms: 1026.106542
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/agent-runtime/dist/test/json-review-integration.test.js:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: manual-drive adapter persists run/grant carriers before any synthetic model effect
+ok 143 - manual-drive adapter persists run/grant carriers before any synthetic model effect
+  ---
+  duration_ms: 12.209
+  type: 'test'
+  ...
+# Subtest: unknown web_search fails explicitly without finalizing a waiting run as completed
+ok 144 - unknown web_search fails explicitly without finalizing a waiting run as completed
+  ---
+  duration_ms: 5.345667
+  type: 'test'
+  ...
+# Subtest: deferred drive remains resumable without a terminal entry
+ok 145 - deferred drive remains resumable without a terminal entry
+  ---
+  duration_ms: 4.622
+  type: 'test'
+  ...
+# Subtest: critical finalizer failure never commits the raw assistant candidate
+ok 146 - critical finalizer failure never commits the raw assistant candidate
+  ---
+  duration_ms: 2.408375
+  type: 'test'
+  ...
+# Subtest: isolated review truncation retries once without accepting partial tool arguments: repeated=false
+ok 147 - isolated review truncation retries once without accepting partial tool arguments: repeated=false
+  ---
+  duration_ms: 6.453208
+  type: 'test'
+  ...
+# Subtest: isolated review truncation retries once without accepting partial tool arguments: repeated=[redacted]
+ok 148 - isolated review truncation retries once without accepting partial tool arguments: repeated=[redacted]
+  ---
+  duration_ms: 2.98075
+  type: 'test'
+  ...
+# Subtest: classified review failure closes one failed turn without recovery or completion: agent_review_output_truncated
+ok 149 - classified review failure closes one failed turn without recovery or completion: agent_review_output_truncated
+  ---
+  duration_ms: 1.71725
+  type: 'test'
+  ...
+# Subtest: classified review failure closes one failed turn without recovery or completion: agent_review_incomplete:invalid_main_response
+ok 150 - classified review failure closes one failed turn without recovery or completion: agent_review_incomplete:invalid_main_response
+  ---
+  duration_ms: 1.441917
+  type: 'test'
+  ...
+# Subtest: length-truncated assistant output fails before host finalization or commit
+ok 151 - length-truncated assistant output fails before host finalization or commit
+  ---
+  duration_ms: 2.615333
+  type: 'test'
+  ...
+# Subtest: rehydrating a faulted harness preserves the session and admits the next turn
+ok 152 - rehydrating a faulted harness preserves the session and admits the next turn
+  ---
+  duration_ms: 6.975125
+  type: 'test'
+  ...
+# Subtest: controlled no-tool terminal gets one durable recovery prompt then fails without a fabricated stop
+ok 153 - controlled no-tool terminal gets one durable recovery prompt then fails without a fabricated stop
+  ---
+  duration_ms: 1.935125
+  type: 'test'
+  ...
+# Subtest: stateful QFO multi-action response is rejected once before either action executes
+ok 154 - stateful QFO multi-action response is rejected once before either action executes
+  ---
+  duration_ms: 1.93275
+  type: 'test'
+  ...
+# Subtest: composable completion preflight can recover more than once without committing either draft
+ok 155 - composable completion preflight can recover more than once without committing either draft
+  ---
+  duration_ms: 1.972083
+  type: 'test'
+  ...
+# Subtest: post-Harness finalization failures persist one failed terminal and clear durable ownership
+ok 156 - post-Harness finalization failures persist one failed terminal and clear durable ownership
+  ---
+  duration_ms: 2.588875
+  type: 'test'
+  ...
+# Subtest: manual-drive adapter rejects an empty prepare before parking a Harness operation
+ok 157 - manual-drive adapter rejects an empty prepare before parking a Harness operation
+  ---
+  duration_ms: 0.181125
+  type: 'test'
+  ...
+# Subtest: manual-drive adapter claims the prepare lane before its first await
+ok 158 - manual-drive adapter claims the prepare lane before its first await
+  ---
+  duration_ms: 0.580291
+  type: 'test'
+  ...
+# Subtest: product reconciliation maps an unknown replay-never effect to suspended_manual
+ok 159 - product reconciliation maps an unknown replay-never effect to suspended_manual
+  ---
+  duration_ms: 1.825708
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / transactions / commits mixed writes atomically in write order
+ok 160 - PostgreSQL Storage conformance / transactions / commits mixed writes atomically in write order
+  ---
+  duration_ms: 38.12975
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / transactions / rolls back every store when a mixed transaction fails
+ok 161 - PostgreSQL Storage conformance / transactions / rolls back every store when a mixed transaction fails
+  ---
+  duration_ms: 28.705083
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / transactions / preserves overwritten and deleted registers when a transaction fails
+ok 162 - PostgreSQL Storage conformance / transactions / preserves overwritten and deleted registers when a transaction fails
+  ---
+  duration_ms: 25.58825
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / transactions / enforces one shared entry and usage id namespace
+ok 163 - PostgreSQL Storage conformance / transactions / enforces one shared entry and usage id namespace
+  ---
+  duration_ms: 25.951041
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / transactions / resolves parents only from prior entries and earlier writes
+ok 164 - PostgreSQL Storage conformance / transactions / resolves parents only from prior entries and earlier writes
+  ---
+  duration_ms: 28.462333
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / transactions / places pending content under its reserved entry id
+ok 165 - PostgreSQL Storage conformance / transactions / places pending content under its reserved entry id
+  ---
+  duration_ms: 25.066458
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / registers / sets, replaces, deletes, and recreates registers without tombstones
+ok 166 - PostgreSQL Storage conformance / registers / sets, replaces, deletes, and recreates registers without tombstones
+  ---
+  duration_ms: 32.547542
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / registers / does not change historical stores during register-only commits
+ok 167 - PostgreSQL Storage conformance / registers / does not change historical stores during register-only commits
+  ---
+  duration_ms: 26.556792
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / entry queries / stores custom entries with and without data
+ok 168 - PostgreSQL Storage conformance / entry queries / stores custom entries with and without data
+  ---
+  duration_ms: 24.881583
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / entry queries / scans global entries with explicit ranges, filters, orders, and limits
+ok 169 - PostgreSQL Storage conformance / entry queries / scans global entries with explicit ranges, filters, orders, and limits
+  ---
+  duration_ms: 24.80075
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / branch queries / applies stops before filters and cursors before limits
+ok 170 - PostgreSQL Storage conformance / branch queries / applies stops before filters and cursors before limits
+  ---
+  duration_ms: 27.122209
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / branch queries / returns branch structure without payload fields
+ok 171 - PostgreSQL Storage conformance / branch queries / returns branch structure without payload fields
+  ---
+  duration_ms: 24.181459
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / usage and stats / scans the usage ledger with explicit ranges, orders, and limits
+ok 172 - PostgreSQL Storage conformance / usage and stats / scans the usage ledger with explicit ranges, orders, and limits
+  ---
+  duration_ms: 21.951625
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / usage and stats / keeps stats equal to message count and ledger totals
+ok 173 - PostgreSQL Storage conformance / usage and stats / keeps stats equal to message count and ledger totals
+  ---
+  duration_ms: 25.159625
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / serialization / serializes back-to-back commits in admission order
+ok 174 - PostgreSQL Storage conformance / serialization / serializes back-to-back commits in admission order
+  ---
+  duration_ms: 26.007166
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / lifecycle / seals admission, drains admitted commits, and closes idempotently
+ok 175 - PostgreSQL Storage conformance / lifecycle / seals admission, drains admitted commits, and closes idempotently
+  ---
+  duration_ms: 21.676375
+  type: 'test'
+  ...
+# Subtest: PostgreSQL SessionRepo shared conformance
+    # Subtest: lifecycle / creates an unconfigured main lane and rejects duplicate ids
+    ok 1 - lifecycle / creates an unconfigured main lane and rejects duplicate ids
+      ---
+      duration_ms: 24.937333
+      type: 'test'
+      ...
+    # Subtest: lifecycle / lists metadata and preserves state across close and reopen
+    ok 2 - lifecycle / lists metadata and preserves state across close and reopen
+      ---
+      duration_ms: 22.772042
+      type: 'test'
+      ...
+    # Subtest: lifecycle / deletes closed sessions without affecting other sessions
+    ok 3 - lifecycle / deletes closed sessions without affecting other sessions
+      ---
+      duration_ms: 26.95325
+      type: 'test'
+      ...
+    # Subtest: messages / rejects pending assistant messages without changing the tree
+    ok 4 - messages / rejects pending assistant messages without changing the tree
+      ---
+      duration_ms: 32.86025
+      type: 'test'
+      ...
+    # Subtest: messages / preserves every settled assistant stop reason
+    ok 5 - messages / preserves every settled assistant stop reason
+      ---
+      duration_ms: 35.805084
+      type: 'test'
+      ...
+    # Subtest: forks / reserves destination ids across concurrent publication
+    ok 6 - forks / reserves destination ids across concurrent publication
+      ---
+      duration_ms: 30.546209
+      type: 'test'
+      ...
+    # Subtest: forks / forks a fresh session before first attachment
+    ok 7 - forks / forks a fresh session before first attachment
+      ---
+      duration_ms: 29.556042
+      type: 'test'
+      ...
+    # Subtest: forks / forks one configured branch with scoped facts and a zero ledger
+    ok 8 - forks / forks one configured branch with scoped facts and a zero ledger
+      ---
+      duration_ms: 42.131458
+      type: 'test'
+      ...
+    # Subtest: forks / supports before placement and rejects unknown fork points atomically
+    ok 9 - forks / supports before placement and rejects unknown fork points atomically
+      ---
+      duration_ms: 34.462209
+      type: 'test'
+      ...
+    # Subtest: forks / forks a closed source session
+    ok 10 - forks / forks a closed source session
+      ---
+      duration_ms: 25.530708
+      type: 'test'
+      ...
+    # Subtest: forks / forks the whole configured tree with fresh lane state
+    ok 11 - forks / forks the whole configured tree with fresh lane state
+      ---
+      duration_ms: 29.594
+      type: 'test'
+      ...
+    # Subtest: forks / captures one coherent boundary between source commits
+    ok 12 - forks / captures one coherent boundary between source commits
+      ---
+      duration_ms: 30.010333
+      type: 'test'
+      ...
+    1..12
+ok 176 - PostgreSQL SessionRepo shared conformance
+  ---
+  duration_ms: 366.739292
+  type: 'test'
+  ...
+# Subtest: PostgreSQL-backed manual adapter keeps Pi state and yxdp carriers in the same canonical stores
+ok 177 - PostgreSQL-backed manual adapter keeps Pi state and yxdp carriers in the same canonical stores
+  ---
+  duration_ms: 73.823625
+  type: 'test'
+  ...
+# Subtest: migration does not require database CREATE when the owned schema already exists
+ok 178 - migration does not require database CREATE when the owned schema already exists
+  ---
+  duration_ms: 0.502125
+  type: 'test'
+  ...
+# Subtest: migration creates a missing schema for local and isolated test databases
+ok 179 - migration creates a missing schema for local and isolated test databases
+  ---
+  duration_ms: 0.094709
+  type: 'test'
+  ...
+# Subtest: migrations are idempotent and create exactly the frozen Node-owned tables
+ok 180 - migrations are idempotent and create exactly the frozen Node-owned tables
+  ---
+  duration_ms: 34.98775
+  type: 'test'
+  ...
+# Subtest: session deletion is cursor-fenced, idempotent, and survives session cascade
+ok 181 - session deletion is cursor-fenced, idempotent, and survives session cascade
+  ---
+  duration_ms: 35.449083
+  type: 'test'
+  ...
+# Subtest: canonical stores and extension projections commit all-or-none
+ok 182 - canonical stores and extension projections commit all-or-none
+  ---
+  duration_ms: 28.09075
+  type: 'test'
+  ...
+# Subtest: concurrent writers are exclusive and every stale-fence write kind is rejected after takeover
+ok 183 - concurrent writers are exclusive and every stale-fence write kind is rejected after takeover
+  ---
+  duration_ms: 28.159084
+  type: 'test'
+  ...
+# Subtest: heartbeat retries transient failure while persistent failure still yields expiry takeover
+ok 184 - heartbeat retries transient failure while persistent failure still yields expiry takeover
+  ---
+  duration_ms: 24.057625
+  type: 'test'
+  ...
+# Subtest: unknown namespaces, dangling references, and malformed stored JSON fail closed
+ok 185 - unknown namespaces, dangling references, and malformed stored JSON fail closed
+  ---
+  duration_ms: 43.228
+  type: 'test'
+  ...
+# Subtest: projection rebuild restores stats and extension snapshots while branch reads stay canonical
+ok 186 - projection rebuild restores stats and extension snapshots while branch reads stay canonical
+  ---
+  duration_ms: 28.941917
+  type: 'test'
+  ...
+# Subtest: ten-thousand-entry branches stay linear and scan from canonical parents
+ok 187 - ten-thousand-entry branches stay linear and scan from canonical parents
+  ---
+  duration_ms: 206.661625
+  type: 'test'
+  ...
+# Subtest: recursive branch scans fail closed on cyclic or non-monotonic parent chains
+ok 188 - recursive branch scans fail closed on cyclic or non-monotonic parent chains
+  ---
+  duration_ms: 23.797334
+  type: 'test'
+  ...
+# Subtest: twenty open sessions share a bounded pool instead of pinning one connection each
+ok 189 - twenty open sessions share a bounded pool instead of pinning one connection each
+  ---
+  duration_ms: 37.414292
+  type: 'test'
+  ...
+# Subtest: test DSN requires its dedicated environment variable and rejects business/override URLs
+ok 190 - test DSN requires its dedicated environment variable and rejects business/override URLs
+  ---
+  duration_ms: 0.917125
+  type: 'test'
+  ...
+# Subtest: teardown attempts schema drop and pool shutdown after an earlier cleanup failure
+ok 191 - teardown attempts schema drop and pool shutdown after an earlier cleanup failure
+  ---
+  duration_ms: 0.331292
+  type: 'test'
+  ...
+# Subtest: partial migration failure drops its schema before setup rejects
+ok 192 - partial migration failure drops its schema before setup rejects
+  ---
+  duration_ms: 15.343541
+  type: 'test'
+  ...
+# Subtest: repository close failure still drops the owned schema and ends its pool
+ok 193 - repository close failure still drops the owned schema and ends its pool
+  ---
+  duration_ms: 25.422
+  type: 'test'
+  ...
+# Subtest: setup refuses an existing schema without dropping another owner's tables
+ok 194 - setup refuses an existing schema without dropping another owner's tables
+  ---
+  duration_ms: 8.661458
+  type: 'test'
+  ...
+# Subtest: both projections preserve the exact prior final answer, independently from document evidence
+ok 195 - both projections preserve the exact prior final answer, independently from document evidence
+  ---
+  duration_ms: 3.159292
+  type: 'test'
+  ...
+# Subtest: record identity/authority cannot be smuggled with a recomputed outer context hash
+ok 196 - record identity/authority cannot be smuggled with a recomputed outer context hash
+  ---
+  duration_ms: 2.527083
+  type: 'test'
+  ...
+# Subtest: delta projection binds current segments, base and delivered refs and excludes reviewer fields
+ok 197 - delta projection binds current segments, base and delivered refs and excludes reviewer fields
+  ---
+  duration_ms: 20.039333
+  type: 'test'
+  ...
+# Subtest: delta fields are absent in old contracts and non-revision requests
+ok 198 - delta fields are absent in old contracts and non-revision requests
+  ---
+  duration_ms: 0.468792
+  type: 'test'
+  ...
+# Subtest: revision dispatch identity belongs to exact model input, not model echo or parent continuation
+ok 199 - revision dispatch identity belongs to exact model input, not model echo or parent continuation
+  ---
+  duration_ms: 2.135209
+  type: 'test'
+  ...
+# Subtest: revision binding is v23-only and cannot use an older active workset or malformed identity
+ok 200 - revision binding is v23-only and cannot use an older active workset or malformed identity
+  ---
+  duration_ms: 0.367792
+  type: 'test'
+  ...
+# Subtest: review truncation recovery requires Host permission AND the exact dispatched run/attempt/object
+ok 201 - review truncation recovery requires Host permission AND the exact dispatched run/attempt/object
+  ---
+  duration_ms: 9.152708
+  type: 'test'
+  ...
+# Subtest: real run carriers project open and terminal lookup and rebuild into a new cursor epoch
+ok 202 - real run carriers project open and terminal lookup and rebuild into a new cursor epoch
+  ---
+  duration_ms: 102.908792
+  type: 'test'
+  ...
+# Subtest: active run fact rebuilds running lookup without a control journal
+ok 203 - active run fact rebuilds running lookup without a control journal
+  ---
+  duration_ms: 59.492708
+  type: 'test'
+  ...
+# Subtest: Python v2 exact continuation view roundtrip retains all original refs and text
+ok 204 - Python v2 exact continuation view roundtrip retains all original refs and text
+  ---
+  duration_ms: 2.124792
+  type: 'test'
+  ...
+# Subtest: v2 view cannot replace text, citation authority, member order or scope
+ok 205 - v2 view cannot replace text, citation authority, member order or scope
+  ---
+  duration_ms: 2.380958
+  type: 'test'
+  ...
+# Subtest: v18 review return bounds the actual compact/project request, not duplicate frozen evidence
+ok 206 - v18 review return bounds the actual compact/project request, not duplicate frozen evidence
+  ---
+  duration_ms: 20.186709
+  type: 'test'
+  ...
+# Subtest: terminal input projection equals the next serialized model request with unicode history
+ok 207 - terminal input projection equals the next serialized model request with unicode history
+  ---
+  duration_ms: 1.110167
+  type: 'test'
+  ...
+# Subtest: isolated reviewer projection includes the signed execution option override
+ok 208 - isolated reviewer projection includes the signed execution option override
+  ---
+  duration_ms: 0.14125
+  type: 'test'
+  ...
+# Subtest: completion preflight budgets its actual isolated payload instead of the parent continuation
+ok 209 - completion preflight budgets its actual isolated payload instead of the parent continuation
+  ---
+  duration_ms: 0.34
+  type: 'test'
+  ...
+# Subtest: v2 parent credentials come from the actual dispatched snapshot, never model arguments or latest pending state
+ok 210 - v2 parent credentials come from the actual dispatched snapshot, never model arguments or latest pending state
+  ---
+  duration_ms: 0.398291
+  type: 'test'
+  ...
+# Subtest: expired accepted read obtains Python failed receipt before parent/recovery continuation
+ok 211 - expired accepted read obtains Python failed receipt before parent/recovery continuation
+  ---
+  duration_ms: 9.018291
+  type: 'test'
+  ...
+1..211
+# tests 236
+# suites 0
+# pass 235
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 48952.328375

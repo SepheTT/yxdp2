@@ -1,0 +1,690 @@
+[
+  {
+    "invocation_id": "01a121f1-4edd-72a3-8fa4-a8fb17aa0ac7",
+    "args": {
+      "action": "review",
+      "review_json": "```json\n{\n  \"action\": \"review\",\n  \"answer_support\": \"partial\",\n  \"applicability_boundary\": \"within_source_scope\",\n  \"segment_checks\": [\n    {\n      \"segment_id\": \"segment-1\",\n      \"source_span_ids\": [\n        \"u5s1\",\n        \"u5s2\",\n        \"u5s3\",\n        \"u5s4\"\n      ],\n      \"verdict\": \"supported\",\n      \"support_basis\": \"source_text\"\n    }\n  ]\n}\n```"
+    },
+    "phase": "review",
+    "boundary": {
+      "round": 10,
+      "run_id": "agent_run_cd5b69df1e789f9f3f1caa24e686860f4ed1d95061073a07",
+      "attempt_id": "01a121ef-9b32-72a3-8fa4-a89559e1c4e0",
+      "session_id": "67cc2496-9f91-4b83-8e6b-d06155547bbe",
+      "user_request": "根据知识库中的质子泵抑制剂审方规则，奥美拉唑有哪些禁忌？请区分口服与注射剂，并给出原文来源。",
+      "actor_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "contract_hash": "e59b3fe9d2f7336538505012b1ee0ea943984f020477cd7098458f7c7a868c12",
+      "candidate_text": "",
+      "schema_version": "default-agent-composable-parent-boundary/v2",
+      "completed_results": [
+        {
+          "status": "success",
+          "body_markdown": "资料解释\n\n## 奥美拉唑禁忌（按剂型区分）\n\n### 口服制剂\n根据《质子泵抑制剂审方规则专家共识》表5“奥美拉唑(口服制剂)的审方规则”，禁忌包括：\n- 已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者；\n- 禁与奈非那韦、阿扎那韦、利匹韦林联用。\n该条对应的超出规则警示级别为“禁用”。\n\n本次仅确认上述有来源支持的部分；原问题尚未全部得到确认。\n\n本次查证已读取 1 份资料中的 5 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。\n\n文献依据 · 程序识别；人工核验状态未确认。\n表格引用 1：存在空单元格，不能据此补齐符号或推断否定结论。",
+          "invocation_id": "01a121f1-4edd-72a3-8fa4-a8fb17aa0ac7",
+          "request_scope": [
+            0,
+            46
+          ],
+          "publication_hash": "sha256:3b524b863fd9e0443bcbc9545cfb90a6312f554e3b2edb68a4f345fc2d72bfad",
+          "publication_status": "published",
+          "evidence_result_ref": "evidence_result_1",
+          "local_task_start_index": 0
+        }
+      ],
+      "result_state_hash": "a64b66fc6488c2f335fc677a3e10794be3cad7d4498be01e8e68f4ca003dbade",
+      "candidate_text_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "result_invocation_id": "01a121f1-4edd-72a3-8fa4-a8fb17aa0ac7",
+      "remaining_parent_models": 38
+    },
+    "request_scope": [
+      0,
+      46
+    ],
+    "read_units": [
+      {
+        "text": "摘要为进一步规范质子泵抑制剂的临床应用，为处方适宜性审核提供参考，重庆市医院协会药事管理专业委员根据国家卫生健康委办公厅颁布的《质子泵抑制剂临床使用指导原则》，发起“质子泵抑制剂审方规则制订项目”。该项目由陆军军医大学第一附属医院牵头，联合国内多家医疗机构的临床专家、药学专家和循证专家等，针对质子泵抑制剂的适应证、用法用量、特殊人群用药及药物相互作用等重点审核内容进行了研讨，最终形成了本共识。共识的主要内容包括奥美拉唑、艾司奥美拉唑、泮托拉唑、雷贝拉唑、兰索拉唑和艾普拉唑(均包括注射剂和口服制剂，按通用名计)的基础审方规则，并在此基础上针对基础审方规则未涵盖的部分临床应用情形形成了12条审方推荐意见，以期为各级医疗机构提供参考。",
+        "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 1,
+        "child_id": "kbc_5644bc0323d97b296526497a4fd6a98ac7ff670d",
+        "chunk_id": "kbc_5644bc0323d97b296526497a4fd6a98ac7ff670d",
+        "doc_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:4ce4a40514f98f7dbdf185d030891537",
+        "paragraph_id": "block:dblock_91daa7cf2c313dca69e30fc2:window:1",
+        "parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee",
+        "child_identity": {
+          "child_id": "kbc_5644bc0323d97b296526497a4fd6a98ac7ff670d",
+          "semantic_parent_id": null,
+          "child_order_in_parent": null
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_bb66e8f8ae4ffc55d76b8bfd50820d34",
+        "source_identity": {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_91daa7cf2c313dca69e30fc2:window:1",
+          "source_unit_id": "dsu_bb66e8f8ae4ffc55d76b8bfd50820d34",
+          "section_path_json": [],
+          "evidence_text_hash": "sha256:658574f71059fcc31195a7c239b125e1f9792c9c4ddcbdc737867e8fa74bb532",
+          "exact_evidence_scope": {
+            "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+            "active_projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+          }
+        },
+        "evidence_text_hash": "sha256:658574f71059fcc31195a7c239b125e1f9792c9c4ddcbdc737867e8fa74bb532",
+        "semantic_parent_id": null,
+        "evidence_recognition": {
+          "scope": {
+            "chunk_id": "kbc_5644bc0323d97b296526497a4fd6a98ac7ff670d",
+            "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+            "content_hash": "sha256:658574f71059fcc31195a7c239b125e1f9792c9c4ddcbdc737867e8fa74bb532",
+            "parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+            "projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+          },
+          "origin": "program_recognized",
+          "issue_codes": [],
+          "human_review": "unknown",
+          "schema_version": "document-evidence-recognition/v2",
+          "review_receipts": []
+        },
+        "exact_evidence_scope": {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+          "active_projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+        },
+        "child_order_in_parent": null
+      },
+      {
+        "text": "本部分具体内容包括基础审方规则、超出审方规则的警示级别及干预措施3部分。建立基础审方规则的PPIs包括奥美拉唑、艾司奥美拉唑、泮托拉唑、雷贝拉唑、兰索拉唑和艾普拉唑的注射剂和口服制剂，审方规则内容包括适应证、用法用量、特殊人群及特殊病理状态用药、禁忌、药物相互作用等。对于超出“PPIs基础审方规则”项下内容的临床应用情况，本共识约定了4个警示级别，从高到低分别为“禁用”“不推荐”“慎用”“关注”，详见表2。医师开具处方后，由药师或信息化审方系统审核处方。超出审方规则不同警示级别的处方对应不同的干预措施，详见表3。各PPIs的基础审方规则和超出审方规则的警示级别详见表4～表15。",
+        "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 2,
+        "child_id": "kbc_3bed104bc6c9cdb493b4df1ad5d0842b75a09529",
+        "chunk_id": "kbc_3bed104bc6c9cdb493b4df1ad5d0842b75a09529",
+        "doc_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:c0db7da06bf9efc757d82e5d17069fd4",
+        "paragraph_id": "block:dblock_202ffdc003a22d79e74c0052:window:1",
+        "parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee",
+        "child_identity": {
+          "child_id": "kbc_3bed104bc6c9cdb493b4df1ad5d0842b75a09529",
+          "semantic_parent_id": "dsp_667cfa47f06a5c94fa114734803d5bd35c5f6f23",
+          "child_order_in_parent": 1
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_ef2ce670683cec64178a334542dfa086",
+        "source_identity": {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "page_no": 2,
+          "paragraph_id": "block:dblock_202ffdc003a22d79e74c0052:window:1",
+          "source_unit_id": "dsu_ef2ce670683cec64178a334542dfa086",
+          "section_path_json": [
+            "1 PPIs 基础审方规则、超出审方规则的警示级别及干预措施"
+          ],
+          "evidence_text_hash": "sha256:0c3476b7b98c3864373f2d15b574adb6c71293a1a01b7b233a5b173b21af4376",
+          "exact_evidence_scope": {
+            "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+            "active_projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+          }
+        },
+        "evidence_text_hash": "sha256:0c3476b7b98c3864373f2d15b574adb6c71293a1a01b7b233a5b173b21af4376",
+        "semantic_parent_id": "dsp_667cfa47f06a5c94fa114734803d5bd35c5f6f23",
+        "evidence_recognition": {
+          "scope": {
+            "chunk_id": "kbc_3bed104bc6c9cdb493b4df1ad5d0842b75a09529",
+            "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+            "content_hash": "sha256:0c3476b7b98c3864373f2d15b574adb6c71293a1a01b7b233a5b173b21af4376",
+            "parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+            "projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+          },
+          "origin": "program_recognized",
+          "issue_codes": [
+            "source_pdf_bbox_text_mismatch"
+          ],
+          "human_review": "unknown",
+          "schema_version": "document-evidence-recognition/v2",
+          "review_receipts": []
+        },
+        "exact_evidence_scope": {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+          "active_projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+        },
+        "child_order_in_parent": 1
+      },
+      {
+        "text": "为更好地执行《指导原则》、使医疗机构PPIs处方的人工和/或信息化审核更具可操作性，重庆市医院协会药事管理专业委员会于2021年6月发起了“质子泵抑制剂审方规则制订项目”。该项目由陆军军医大学第一附属医院牵头，联合国内多家医疗机构的临床专家、药学专家和循证专家等，针对PPIs的适应证、用法用量、特殊人群用药及药物相互作用等重点审核内容进行了研讨，最终形成如下共识：(1)基于药品说明书和《指导原则》建立了奥美拉唑、艾司奥美拉唑、泮托拉唑、雷贝拉唑、兰索拉唑和艾普拉唑（均包括注射剂和口服制剂，按通用名计）的基础审方规则，并对超出审方规则的临床应用情况约定了“禁用”“不推荐”“慎用”“关注”4个警示级别及对应干预措施。(2)针对基础审方规则中未涵盖的部分临床应用情况，基于循证医学证据，形成了12条审方推荐意见。",
+        "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 1,
+        "child_id": "kbc_1d031bd02c2a0bca907b17414e97f301518addb9",
+        "chunk_id": "kbc_1d031bd02c2a0bca907b17414e97f301518addb9",
+        "doc_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:8b6fc700a60add207e4d31e85877458b",
+        "paragraph_id": "block:dblock_7d49a68e65a7544d116dfd86:window:1",
+        "parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee",
+        "child_identity": {
+          "child_id": "kbc_1d031bd02c2a0bca907b17414e97f301518addb9",
+          "semantic_parent_id": "dsp_683be7229049d1575a58ed2692a95a818f768883",
+          "child_order_in_parent": 6
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_5107cb4b90654878f947a858cf7f6023",
+        "source_identity": {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_7d49a68e65a7544d116dfd86:window:1",
+          "source_unit_id": "dsu_5107cb4b90654878f947a858cf7f6023",
+          "section_path_json": [
+            "Expert consensus on prescription review rules of proton pump inhibitors"
+          ],
+          "evidence_text_hash": "sha256:3e87c67236912b3fa58861a003f732038619b0f8ad361159c9e05bd6a0fa6753",
+          "exact_evidence_scope": {
+            "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+            "active_projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+          }
+        },
+        "evidence_text_hash": "sha256:3e87c67236912b3fa58861a003f732038619b0f8ad361159c9e05bd6a0fa6753",
+        "semantic_parent_id": "dsp_683be7229049d1575a58ed2692a95a818f768883",
+        "evidence_recognition": {
+          "scope": {
+            "chunk_id": "kbc_1d031bd02c2a0bca907b17414e97f301518addb9",
+            "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+            "content_hash": "sha256:3e87c67236912b3fa58861a003f732038619b0f8ad361159c9e05bd6a0fa6753",
+            "parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+            "projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+          },
+          "origin": "program_recognized",
+          "issue_codes": [
+            "source_pdf_bbox_text_mismatch"
+          ],
+          "human_review": "unknown",
+          "schema_version": "document-evidence-recognition/v2",
+          "review_receipts": []
+        },
+        "exact_evidence_scope": {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+          "active_projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+        },
+        "child_order_in_parent": 6
+      },
+      {
+        "text": "表题：表 4 奥美拉唑(注射剂)的审方规则\n目标表格行：审核指标: 用法用量；审核类型: 患者；审核内容: (1)胃食管反流病:40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(2)消化性溃疡(胃溃疡、十二指肠溃疡):40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(3)NSAIDs相关性溃疡:40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(4)卓-艾综合征:60mg,静脉滴注或静脉注射,每天1次。卓-艾综合征患者的单日剂量可能更高,且其剂量应个体化;当单日剂量超过60mg时,分2次给予(5)上消化道出血:1对于上消化道出血高危患者a,给予大剂量PPIs(如艾司奥美拉唑80mg,静脉注射30min+8mg/h持续输注71.5h),可适当延长大剂量使用疗程;之后采用标准剂量40mg,静脉滴注或静脉注射,每天2次,疗程3~5d2对于上消化道出血低危(Forrest分级IIc~III)患者,静脉滴注或静脉注射40mg,每天2次3对于胃内镜黏膜下剥离术(endoscopic submucosal dissection,ESD)、内镜下黏膜切除术(endoscopic mucosal resection,EMR)患者术后预防出血和促进人工溃疡愈合b,静脉滴注或静脉注射40mg,每天2次,疗程2~3d4对于胃ESD、EMR术后迟发性出血患者c,80mg,静脉注射30min+8mg/h持续输注71.5h,或者标准剂量40mg,静脉滴注或静脉注射,每天2次(6)预防应激性黏膜损伤:1对于严重创伤、重症患者,应在危险因素出现后给予PPIs治疗(奥美拉唑40mg,静脉滴注或静脉注射,每天2次,至少连用3d);当患者病情稳定、可耐受肠内营养或已进食、临床症状开始好转时,可逐渐停药2对于拟行重大手术或兼具危险因素的择期手术患者,如存在应激性黏膜病变(stress related mucosal disease,SRMD)的危险因素,可在术前静脉应用PPIs(奥美拉唑40mg,静脉滴注或静脉注射,每天2次);当患者病情稳定、可耐受肠内营养或已进食、临床症状开始好转时,可逐渐停药；超出规则的警示级别: 不推荐",
+        "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 2,
+        "child_id": "kbc_53113be2035db947f0ed2ed4c659e1d4fdaa4de6",
+        "chunk_id": "kbc_53113be2035db947f0ed2ed4c659e1d4fdaa4de6",
+        "doc_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "source_type": "table_row",
+        "candidate_id": "unit:52b0a1746979c1aad0a065e983015bab",
+        "paragraph_id": "table:dtable_4f1e68f29eed166344c441ba:row:drow_1fa2b52cc45ff886ae789d7e:window:1",
+        "parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+        "evidence_text": "表题：表 4 奥美拉唑(注射剂)的审方规则\n目标表格行：审核指标: 用法用量；审核类型: 患者；审核内容: (1)胃食管反流病:40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(2)消化性溃疡(胃溃疡、十二指肠溃疡):40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(3)NSAIDs相关性溃疡:40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(4)卓-艾综合征:60mg,静脉滴注或静脉注射,每天1次。卓-艾综合征患者的单日剂量可能更高,且其剂量应个体化;当单日剂量超过60mg时,分2次给予(5)上消化道出血:1对于上消化道出血高危患者a,给予大剂量PPIs(如艾司奥美拉唑80mg,静脉注射30min+8mg/h持续输注71.5h),可适当延长大剂量使用疗程;之后采用标准剂量40mg,静脉滴注或静脉注射,每天2次,疗程3~5d2对于上消化道出血低危(Forrest分级IIc~III)患者,静脉滴注或静脉注射40mg,每天2次3对于胃内镜黏膜下剥离术(endoscopic submucosal dissection,ESD)、内镜下黏膜切除术(endoscopic mucosal resection,EMR)患者术后预防出血和促进人工溃疡愈合b,静脉滴注或静脉注射40mg,每天2次,疗程2~3d4对于胃ESD、EMR术后迟发性出血患者c,80mg,静脉注射30min+8mg/h持续输注71.5h,或者标准剂量40mg,静脉滴注或静脉注射,每天2次(6)预防应激性黏膜损伤:1对于严重创伤、重症患者,应在危险因素出现后给予PPIs治疗(奥美拉唑40mg,静脉滴注或静脉注射,每天2次,至少连用3d);当患者病情稳定、可耐受肠内营养或已进食、临床症状开始好转时,可逐渐停药2对于拟行重大手术或兼具危险因素的择期手术患者,如存在应激性黏膜病变(stress related mucosal disease,SRMD)的危险因素,可在术前静脉应用PPIs(奥美拉唑40mg,静脉滴注或静脉注射,每天2次);当患者病情稳定、可耐受肠内营养或已进食、临床症状开始好转时,可逐渐停药；超出规则的警示级别: 不推荐",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee",
+        "child_identity": {
+          "child_id": "kbc_53113be2035db947f0ed2ed4c659e1d4fdaa4de6",
+          "semantic_parent_id": null,
+          "child_order_in_parent": null
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_3778cc3fe1604df9e6de77cad993b922",
+        "structural_ref": {
+          "row_id": "drow_1fa2b52cc45ff886ae789d7e",
+          "page_no": 2,
+          "cell_ids": [
+            "dcell_9c5cf2073c5f3d71652531ee",
+            "dcell_37a95ab49943f8d975187c62",
+            "dcell_64b39cabfbdd36745d623329",
+            "dcell_6a3566536e7a692a44291736"
+          ],
+          "table_id": "dtable_4f1e68f29eed166344c441ba",
+          "row_index": 3,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:77bd70d9d3f8b20c111ed16c49259a79cbe936711c7c13386494be96a79437b3",
+          "paired_structure_hash": "sha256:74f084830db89415ccfea4fb8c7df31c0372599af17ecd27070036f29bd8ed2d",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "表 4 奥美拉唑(注射剂)的审方规则"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "审核指标",
+                    "value": "用法用量"
+                  },
+                  {
+                    "label": "审核类型",
+                    "value": "患者"
+                  },
+                  {
+                    "label": "审核内容",
+                    "value": "(1)胃食管反流病:40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(2)消化性溃疡(胃溃疡、十二指肠溃疡):40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(3)NSAIDs相关性溃疡:40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(4)卓-艾综合征:60mg,静脉滴注或静脉注射,每天1次。卓-艾综合征患者的单日剂量可能更高,且其剂量应个体化;当单日剂量超过60mg时,分2次给予(5)上消化道出血:1对于上消化道出血高危患者a,给予大剂量PPIs(如艾司奥美拉唑80mg,静脉注射30min+8mg/h持续输注71.5h),可适当延长大剂量使用疗程;之后采用标准剂量40mg,静脉滴注或静脉注射,每天2次,疗程3~5d2对于上消化道出血低危(Forrest分级IIc~III)患者,静脉滴注或静脉注射40mg,每天2次3对于胃内镜黏膜下剥离术(endoscopic submucosal dissection,ESD)、内镜下黏膜切除术(endoscopic mucosal resection,EMR)患者术后预防出血和促进人工溃疡愈合b,静脉滴注或静脉注射40mg,每天2次,疗程2~3d4对于胃ESD、EMR术后迟发性出血患者c,80mg,静脉注射30min+8mg/h持续输注71.5h,或者标准剂量40mg,静脉滴注或静脉注射,每天2次(6)预防应激性黏膜损伤:1对于严重创伤、重症患者,应在危险因素出现后给予PPIs治疗(奥美拉唑40mg,静脉滴注或静脉注射,每天2次,至少连用3d);当患者病情稳定、可耐受肠内营养或已进食、临床症状开始好转时,可逐渐停药2对于拟行重大手术或兼具危险因素的择期手术患者,如存在应激性黏膜病变(stress related mucosal disease,SRMD)的危险因素,可在术前静脉应用PPIs(奥美拉唑40mg,静脉滴注或静脉注射,每天2次);当患者病情稳定、可耐受肠内营养或已进食、临床症状开始好转时,可逐渐停药"
+                  },
+                  {
+                    "label": "超出规则的警示级别",
+                    "value": "不推荐"
+                  }
+                ],
+                "row_id": "drow_1fa2b52cc45ff886ae789d7e",
+                "relationship": "explicit_row_and_headers_only"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_1fa2b52cc45ff886ae789d7e",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_1162b1557c2f1116cd738f18",
+              "dcell_33b130ac24d8980574671227",
+              "dcell_7d19101adb1d7fb893996708",
+              "dcell_4afbe16c1bc988ded57c7397"
+            ],
+            "relation_status": "explicit_row_and_headers_only",
+            "component_cell_ids": [
+              "dcell_1162b1557c2f1116cd738f18",
+              "dcell_33b130ac24d8980574671227",
+              "dcell_7d19101adb1d7fb893996708",
+              "dcell_4afbe16c1bc988ded57c7397",
+              "dcell_9c5cf2073c5f3d71652531ee",
+              "dcell_37a95ab49943f8d975187c62",
+              "dcell_64b39cabfbdd36745d623329",
+              "dcell_6a3566536e7a692a44291736"
+            ],
+            "rendered_text_hash": "sha256:ebacab0adc496a16930c2c2d4cde39633b85d3d18b4380c8a94aad0c3176eba2",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "source_identity": {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "page_no": 2,
+          "paragraph_id": "table:dtable_4f1e68f29eed166344c441ba:row:drow_1fa2b52cc45ff886ae789d7e:window:1",
+          "source_unit_id": "dsu_3778cc3fe1604df9e6de77cad993b922",
+          "structural_ref": {
+            "row_id": "drow_1fa2b52cc45ff886ae789d7e",
+            "page_no": 2,
+            "cell_ids": [
+              "dcell_9c5cf2073c5f3d71652531ee",
+              "dcell_37a95ab49943f8d975187c62",
+              "dcell_64b39cabfbdd36745d623329",
+              "dcell_6a3566536e7a692a44291736"
+            ],
+            "table_id": "dtable_4f1e68f29eed166344c441ba",
+            "row_index": 3,
+            "unit_kind": "table_row",
+            "linearization_hash": "sha256:77bd70d9d3f8b20c111ed16c49259a79cbe936711c7c13386494be96a79437b3",
+            "paired_structure_hash": "sha256:74f084830db89415ccfea4fb8c7df31c0372599af17ecd27070036f29bd8ed2d",
+            "paired_structure_kind": "html",
+            "table_context_binding": {
+              "display": {
+                "captions": [
+                  "表 4 奥美拉唑(注射剂)的审方规则"
+                ],
+                "target_row": {
+                  "cells": [
+                    {
+                      "label": "审核指标",
+                      "value": "用法用量"
+                    },
+                    {
+                      "label": "审核类型",
+                      "value": "患者"
+                    },
+                    {
+                      "label": "审核内容",
+                      "value": "(1)胃食管反流病:40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(2)消化性溃疡(胃溃疡、十二指肠溃疡):40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(3)NSAIDs相关性溃疡:40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(4)卓-艾综合征:60mg,静脉滴注或静脉注射,每天1次。卓-艾综合征患者的单日剂量可能更高,且其剂量应个体化;当单日剂量超过60mg时,分2次给予(5)上消化道出血:1对于上消化道出血高危患者a,给予大剂量PPIs(如艾司奥美拉唑80mg,静脉注射30min+8mg/h持续输注71.5h),可适当延长大剂量使用疗程;之后采用标准剂量40mg,静脉滴注或静脉注射,每天2次,疗程3~5d2对于上消化道出血低危(Forrest分级IIc~III)患者,静脉滴注或静脉注射40mg,每天2次3对于胃内镜黏膜下剥离术(endoscopic submucosal dissection,ESD)、内镜下黏膜切除术(endoscopic mucosal resection,EMR)患者术后预防出血和促进人工溃疡愈合b,静脉滴注或静脉注射40mg,每天2次,疗程2~3d4对于胃ESD、EMR术后迟发性出血患者c,80mg,静脉注射30min+8mg/h持续输注71.5h,或者标准剂量40mg,静脉滴注或静脉注射,每天2次(6)预防应激性黏膜损伤:1对于严重创伤、重症患者,应在危险因素出现后给予PPIs治疗(奥美拉唑40mg,静脉滴注或静脉注射,每天2次,至少连用3d);当患者病情稳定、可耐受肠内营养或已进食、临床症状开始好转时,可逐渐停药2对于拟行重大手术或兼具危险因素的择期手术患者,如存在应激性黏膜病变(stress related mucosal disease,SRMD)的危险因素,可在术前静脉应用PPIs(奥美拉唑40mg,静脉滴注或静脉注射,每天2次);当患者病情稳定、可耐受肠内营养或已进食、临床症状开始好转时,可逐渐停药"
+                    },
+                    {
+                      "label": "超出规则的警示级别",
+                      "value": "不推荐"
+                    }
+                  ],
+                  "row_id": "drow_1fa2b52cc45ff886ae789d7e",
+                  "relationship": "explicit_row_and_headers_only"
+                },
+                "context_rows": [],
+                "schema_version": "document-table-row-display/v1",
+                "linked_footnotes": [],
+                "whole_table_footnotes": []
+              },
+              "context_scope": "target_row",
+              "target_row_id": "drow_1fa2b52cc45ff886ae789d7e",
+              "schema_version": "document-table-row-context/v1",
+              "context_row_ids": [],
+              "header_cell_ids": [
+                "dcell_1162b1557c2f1116cd738f18",
+                "dcell_33b130ac24d8980574671227",
+                "dcell_7d19101adb1d7fb893996708",
+                "dcell_4afbe16c1bc988ded57c7397"
+              ],
+              "relation_status": "explicit_row_and_headers_only",
+              "component_cell_ids": [
+                "dcell_1162b1557c2f1116cd738f18",
+                "dcell_33b130ac24d8980574671227",
+                "dcell_7d19101adb1d7fb893996708",
+                "dcell_4afbe16c1bc988ded57c7397",
+                "dcell_9c5cf2073c5f3d71652531ee",
+                "dcell_37a95ab49943f8d975187c62",
+                "dcell_64b39cabfbdd36745d623329",
+                "dcell_6a3566536e7a692a44291736"
+              ],
+              "rendered_text_hash": "sha256:ebacab0adc496a16930c2c2d4cde39633b85d3d18b4380c8a94aad0c3176eba2",
+              "linked_footnote_indices": [],
+              "merged_inherited_cell_ids": [],
+              "whole_table_footnote_indices": []
+            },
+            "structure_hydration_status": "exact"
+          },
+          "section_path_json": [],
+          "evidence_text_hash": "sha256:ebacab0adc496a16930c2c2d4cde39633b85d3d18b4380c8a94aad0c3176eba2",
+          "exact_evidence_scope": {
+            "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+            "active_projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+          }
+        },
+        "evidence_text_hash": "sha256:ebacab0adc496a16930c2c2d4cde39633b85d3d18b4380c8a94aad0c3176eba2",
+        "semantic_parent_id": null,
+        "evidence_recognition": {
+          "scope": {
+            "row_id": "drow_1fa2b52cc45ff886ae789d7e",
+            "cell_ids": [
+              "dcell_9c5cf2073c5f3d71652531ee",
+              "dcell_37a95ab49943f8d975187c62",
+              "dcell_64b39cabfbdd36745d623329",
+              "dcell_6a3566536e7a692a44291736"
+            ],
+            "table_id": "dtable_4f1e68f29eed166344c441ba",
+            "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+            "parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+            "projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+          },
+          "origin": "program_recognized",
+          "issue_codes": [],
+          "human_review": "unknown",
+          "matrix_status": "matrix_safe",
+          "empty_cell_ids": [],
+          "schema_version": "document-evidence-recognition/v1",
+          "review_receipts": [],
+          "structure_status": "structured"
+        },
+        "exact_evidence_scope": {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+          "active_projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+        },
+        "child_order_in_parent": null,
+        "projection_evidence_text": "表题：表 4 奥美拉唑(注射剂)的审方规则\n表格行：审核指标: 用法用量；审核类型: 患者；审核内容: (1)胃食管反流病:40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(2)消化性溃疡(胃溃疡、十二指肠溃疡):40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(3)NSAIDs相关性溃疡:40mg,静脉滴注或静脉注射,每天1次。改为口服治疗之前,通常应使用2~3d(4)卓-艾综合征:60mg,静脉滴注或静脉注射,每天1次。卓-艾综合征患者的单日剂量可能更高,且其剂量应个体化;当单日剂量超过60mg时,分2次给予(5)上消化道出血:1对于上消化道出血高危患者a,给予大剂量PPIs(如艾司奥美拉唑80mg,静脉注射30min+8mg/h持续输注71.5h),可适当延长大剂量使用疗程;",
+        "projection_evidence_text_hash": "sha256:5f996538839f40d6f19c48db8753b4471e3fdf47e5d85dd0815bc7f3d04fddc1"
+      },
+      {
+        "text": "表题：表 5 奥美拉唑(口服制剂)的审方规则\n目标表格行：审核指标: 禁忌；审核内容: (1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者;(2)禁与奈非那韦、阿扎那韦、利匹韦林联用；超出规则的警示级别: 禁用",
+        "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 3,
+        "child_id": "kbc_02e3ebda3d96766a40bcdc6d03d8cc262133d8dd",
+        "chunk_id": "kbc_02e3ebda3d96766a40bcdc6d03d8cc262133d8dd",
+        "doc_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "source_type": "table_row",
+        "candidate_id": "unit:02c5406d6c2f629590959ffe049c76b8",
+        "paragraph_id": "table:dtable_4d6dce211d02ec3392c741d0:row:drow_69d514fa86410057cc485d1d:window:1",
+        "parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+        "evidence_text": "表题：表 5 奥美拉唑(口服制剂)的审方规则\n目标表格行：审核指标: 禁忌；审核内容: (1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者;(2)禁与奈非那韦、阿扎那韦、利匹韦林联用；超出规则的警示级别: 禁用",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee",
+        "child_identity": {
+          "child_id": "kbc_02e3ebda3d96766a40bcdc6d03d8cc262133d8dd",
+          "semantic_parent_id": null,
+          "child_order_in_parent": null
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_42e3877984d14aa8d0c89484f1a8c5b3",
+        "structural_ref": {
+          "row_id": "drow_69d514fa86410057cc485d1d",
+          "page_no": 3,
+          "cell_ids": [
+            "dcell_861964df2249ae883e030ad8",
+            "dcell_3119bac5882b92fdcf856add",
+            "dcell_65aaaf6abee2e8f874dc9b5f",
+            "dcell_69877fb350777ef6372420d9"
+          ],
+          "table_id": "dtable_4d6dce211d02ec3392c741d0",
+          "row_index": 12,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:1003f6d48b6842179c3117ce329ce6b761a8085d0a66cdb812275f421b150f2c",
+          "paired_structure_hash": "sha256:2b755bc6df1f37969167f333dce2e4ea6513e618b53dbff920b0d6a0366e8a32",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "表 5 奥美拉唑(口服制剂)的审方规则"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "审核指标",
+                    "value": "禁忌"
+                  },
+                  {
+                    "label": "审核内容",
+                    "value": "(1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者;(2)禁与奈非那韦、阿扎那韦、利匹韦林联用"
+                  },
+                  {
+                    "label": "超出规则的警示级别",
+                    "value": "禁用"
+                  }
+                ],
+                "row_id": "drow_69d514fa86410057cc485d1d",
+                "relationship": "explicit_row_and_headers_only"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_69d514fa86410057cc485d1d",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_7dfee8ef90129f78cb4b6229",
+              "dcell_4b1a780d8e9fea141b4bd49a",
+              "dcell_80da125b6c56bf64b470b99a",
+              "dcell_4904b653e1228ab1485d13a8"
+            ],
+            "relation_status": "explicit_row_and_headers_only",
+            "component_cell_ids": [
+              "dcell_7dfee8ef90129f78cb4b6229",
+              "dcell_4b1a780d8e9fea141b4bd49a",
+              "dcell_80da125b6c56bf64b470b99a",
+              "dcell_4904b653e1228ab1485d13a8",
+              "dcell_861964df2249ae883e030ad8",
+              "dcell_3119bac5882b92fdcf856add",
+              "dcell_65aaaf6abee2e8f874dc9b5f",
+              "dcell_69877fb350777ef6372420d9"
+            ],
+            "rendered_text_hash": "sha256:025d2243590b50ecba85a1690c5822575d9e0bf5ac94c1cf18bc68dfb3789d9a",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "source_identity": {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "page_no": 3,
+          "paragraph_id": "table:dtable_4d6dce211d02ec3392c741d0:row:drow_69d514fa86410057cc485d1d:window:1",
+          "source_unit_id": "dsu_42e3877984d14aa8d0c89484f1a8c5b3",
+          "structural_ref": {
+            "row_id": "drow_69d514fa86410057cc485d1d",
+            "page_no": 3,
+            "cell_ids": [
+              "dcell_861964df2249ae883e030ad8",
+              "dcell_3119bac5882b92fdcf856add",
+              "dcell_65aaaf6abee2e8f874dc9b5f",
+              "dcell_69877fb350777ef6372420d9"
+            ],
+            "table_id": "dtable_4d6dce211d02ec3392c741d0",
+            "row_index": 12,
+            "unit_kind": "table_row",
+            "linearization_hash": "sha256:1003f6d48b6842179c3117ce329ce6b761a8085d0a66cdb812275f421b150f2c",
+            "paired_structure_hash": "sha256:2b755bc6df1f37969167f333dce2e4ea6513e618b53dbff920b0d6a0366e8a32",
+            "paired_structure_kind": "html",
+            "table_context_binding": {
+              "display": {
+                "captions": [
+                  "表 5 奥美拉唑(口服制剂)的审方规则"
+                ],
+                "target_row": {
+                  "cells": [
+                    {
+                      "label": "审核指标",
+                      "value": "禁忌"
+                    },
+                    {
+                      "label": "审核内容",
+                      "value": "(1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者;(2)禁与奈非那韦、阿扎那韦、利匹韦林联用"
+                    },
+                    {
+                      "label": "超出规则的警示级别",
+                      "value": "禁用"
+                    }
+                  ],
+                  "row_id": "drow_69d514fa86410057cc485d1d",
+                  "relationship": "explicit_row_and_headers_only"
+                },
+                "context_rows": [],
+                "schema_version": "document-table-row-display/v1",
+                "linked_footnotes": [],
+                "whole_table_footnotes": []
+              },
+              "context_scope": "target_row",
+              "target_row_id": "drow_69d514fa86410057cc485d1d",
+              "schema_version": "document-table-row-context/v1",
+              "context_row_ids": [],
+              "header_cell_ids": [
+                "dcell_7dfee8ef90129f78cb4b6229",
+                "dcell_4b1a780d8e9fea141b4bd49a",
+                "dcell_80da125b6c56bf64b470b99a",
+                "dcell_4904b653e1228ab1485d13a8"
+              ],
+              "relation_status": "explicit_row_and_headers_only",
+              "component_cell_ids": [
+                "dcell_7dfee8ef90129f78cb4b6229",
+                "dcell_4b1a780d8e9fea141b4bd49a",
+                "dcell_80da125b6c56bf64b470b99a",
+                "dcell_4904b653e1228ab1485d13a8",
+                "dcell_861964df2249ae883e030ad8",
+                "dcell_3119bac5882b92fdcf856add",
+                "dcell_65aaaf6abee2e8f874dc9b5f",
+                "dcell_69877fb350777ef6372420d9"
+              ],
+              "rendered_text_hash": "sha256:025d2243590b50ecba85a1690c5822575d9e0bf5ac94c1cf18bc68dfb3789d9a",
+              "linked_footnote_indices": [],
+              "merged_inherited_cell_ids": [],
+              "whole_table_footnote_indices": []
+            },
+            "structure_hydration_status": "exact"
+          },
+          "section_path_json": [],
+          "evidence_text_hash": "sha256:025d2243590b50ecba85a1690c5822575d9e0bf5ac94c1cf18bc68dfb3789d9a",
+          "exact_evidence_scope": {
+            "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+            "active_projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+          }
+        },
+        "evidence_text_hash": "sha256:025d2243590b50ecba85a1690c5822575d9e0bf5ac94c1cf18bc68dfb3789d9a",
+        "semantic_parent_id": null,
+        "evidence_recognition": {
+          "scope": {
+            "row_id": "drow_69d514fa86410057cc485d1d",
+            "cell_ids": [
+              "dcell_861964df2249ae883e030ad8",
+              "dcell_3119bac5882b92fdcf856add",
+              "dcell_65aaaf6abee2e8f874dc9b5f",
+              "dcell_69877fb350777ef6372420d9"
+            ],
+            "table_id": "dtable_4d6dce211d02ec3392c741d0",
+            "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+            "parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+            "projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+          },
+          "origin": "program_recognized",
+          "issue_codes": [],
+          "human_review": "unknown",
+          "matrix_status": "matrix_safe",
+          "empty_cell_ids": [
+            "dcell_3119bac5882b92fdcf856add"
+          ],
+          "schema_version": "document-evidence-recognition/v1",
+          "review_receipts": [],
+          "structure_status": "structured"
+        },
+        "exact_evidence_scope": {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+          "active_projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee"
+        },
+        "child_order_in_parent": null,
+        "projection_evidence_text": "表题：表 5 奥美拉唑(口服制剂)的审方规则\n表格行：审核指标: 禁忌；审核内容: (1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者;(2)禁与奈非那韦、阿扎那韦、利匹韦林联用；超出规则的警示级别: 禁用",
+        "projection_evidence_text_hash": "sha256:6e09038ae0c1b498382d6a7c3f9b725da177c21d31a49e3ee18eda1d9731645d"
+      }
+    ],
+    "execution_failure": null
+  },
+  {
+    "invocation_id": "01a121f1-687c-72a3-8fa4-a904beed082e",
+    "args": {
+      "action": "completion_review",
+      "continuation": {
+        "kind": "evidence",
+        "request_quote": "区分口服与注射剂，并给出原文来源",
+        "required_result_refs": [
+          "evidence_result_1"
+        ]
+      },
+      "boundary_decision": "continue"
+    },
+    "phase": "completion_review",
+    "boundary": null,
+    "request_scope": [
+      0,
+      46
+    ],
+    "read_units": [],
+    "execution_failure": {
+      "run_id": "agent_run_cd5b69df1e789f9f3f1caa24e686860f4ed1d95061073a07",
+      "attempt_id": "01a121ef-9b32-72a3-8fa4-a89559e1c4e0",
+      "error_code": "AgentControlledExcerptToolError",
+      "invocation_id": "01a121f1-687c-72a3-8fa4-a904beed082e"
+    }
+  }
+]

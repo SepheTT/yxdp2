@@ -49,9 +49,15 @@ def authority(conn: Any, invocation: dict) -> dict | None:
 
 def _terminal(result: dict, *, unfinished: bool) -> dict:
     from app.services.agent_controlled_excerpt_tool_service import COMPOSABLE_EVIDENCE_RESULT_TERMINAL_REASON
+    unfinished_status = UNFINISHED
+    if (result.get("parent_decision") or {}).get("host_limit_reason") == "closed_goal_replay":
+        unfinished_status = (
+            "本次资料任务已结束，不能在本轮重新补证据；已保留通过复核的部分结果，"
+            "未完成部分仍未核实。请在下一轮明确要查证的剩余问题。"
+        )
     return {**result, "control": "terminate", "terminal": True,
         "terminal_reason": COMPOSABLE_EVIDENCE_RESULT_TERMINAL_REASON, "output": "",
-        **({"parent_unfinished_status": UNFINISHED} if unfinished else {})}
+        **({"parent_unfinished_status": unfinished_status} if unfinished else {})}
 
 
 def attach(conn: Any, invocation: dict, result: dict) -> dict:
@@ -96,16 +102,26 @@ def attach(conn: Any, invocation: dict, result: dict) -> dict:
         "next_task_actions": [], "next_request_parts": [], "_host_state": state, "_host_state_hash": canonical_sha256(state)}
 
 
-def _evidence_request_span(boundary: dict, quote: str) -> tuple[int, int]:
+def _request_span(boundary: dict, quote: str) -> tuple[int, int]:
     request = boundary["user_request"]
     start = request.find(quote)
     if not quote.strip() or start < 0 or request.find(quote, start + 1) >= 0:
         _error("request_binding_invalid")
-    span = (start, start + len(quote))
+    return (start, start + len(quote))
+
+
+def _closed_evidence_scope(boundary: dict, span: tuple[int, int]) -> bool:
     for item in boundary["completed_results"]:
-        scope = item["request_scope"] or [0, len(request)]
+        scope = item["request_scope"] or [0, len(boundary["user_request"])]
         if span[0] < scope[1] and scope[0] < span[1]:
-            _error("closed_goal_replay")
+            return True
+    return False
+
+
+def _evidence_request_span(boundary: dict, quote: str) -> tuple[int, int]:
+    span = _request_span(boundary, quote)
+    if _closed_evidence_scope(boundary, span):
+        _error("closed_goal_replay")
     return span
 
 
@@ -209,14 +225,20 @@ def execute(conn: Any, invocation: dict, args: dict) -> dict:
             _error("request_binding_invalid")
         for item in boundary["completed_results"]:
             scope = item["request_scope"] or [0, len(boundary["user_request"])]
-            if quote == boundary["user_request"][scope[0]:scope[1]]:
+            if work["kind"] != "evidence" and quote == boundary["user_request"][scope[0]:scope[1]]:
                 _error("closed_goal_replay")
-        if work["kind"] == "evidence":
-            _evidence_request_span(boundary, quote)
+        closed_evidence = work["kind"] == "evidence" and _closed_evidence_scope(
+            boundary, _request_span(boundary, quote)
+        )
         remaining = boundary["remaining_parent_models"] - 1
         qualified = {r["evidence_result_ref"] for r in boundary["completed_results"] if r["publication_status"] == "published"}
         refs = work["required_result_refs"]
-        if any(ref not in qualified for ref in refs) or (work["kind"] == "skill" and not refs):
+        # A valid, bound model decision can request work the Host disallows.
+        # Record the refusal as a terminal partial result, not an execution
+        # failure. The persisted next-task scope validator remains strict.
+        if closed_evidence:
+            choice, reason = "uncertain", "closed_goal_replay"
+        elif any(ref not in qualified for ref in refs) or (work["kind"] == "skill" and not refs):
             choice, reason = "uncertain", "dependency_not_delivered"
         elif remaining < (2 if work["kind"] == "ordinary_text" else 3):
             choice, reason = "uncertain", "parent_capacity_reserved"

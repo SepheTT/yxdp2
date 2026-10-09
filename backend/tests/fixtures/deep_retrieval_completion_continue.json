@@ -1,0 +1,42 @@
+[
+  {
+    "id": "Q10",
+    "user_request": "根据知识库中的质子泵抑制剂审方规则，奥美拉唑有哪些禁忌？请区分口服与注射剂，并给出原文来源。",
+    "args": {
+      "action": "completion_review",
+      "continuation": {
+        "kind": "evidence",
+        "request_quote": "区分口服与注射剂，并给出原文来源",
+        "required_result_refs": [
+          "evidence_result_1"
+        ]
+      },
+      "boundary_decision": "continue"
+    },
+    "request_scope": [
+      0,
+      46
+    ],
+    "remaining_parent_models": 38,
+    "publication_status": "published"
+  },
+  {
+    "id": "Q11",
+    "user_request": "比较《咽喉反流性疾病诊断与治疗专家共识》与《质子泵抑制剂优化应用专家共识》中LPRD的PPI用法和疗程建议。请分别引用各自原文，保留条件和差异。",
+    "args": {
+      "action": "completion_review",
+      "continuation": {
+        "kind": "evidence",
+        "request_quote": "《质子泵抑制剂优化应用专家共识》中LPRD的PPI用法和疗程建议。请分别引用各自原文，保留条件和差异",
+        "required_result_refs": []
+      },
+      "boundary_decision": "continue"
+    },
+    "request_scope": [
+      0,
+      72
+    ],
+    "remaining_parent_models": 34,
+    "publication_status": "published"
+  }
+]

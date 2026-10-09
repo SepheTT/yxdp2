@@ -1,0 +1,13 @@
+{"at": 1791571395.346365, "mode": "before", "pg_stat_activity": 38}
+{"at": 1791571411.132952, "mode": "before", "pg_stat_activity": 47}
+{"at": 1791571471.1517, "mode": "before", "pg_stat_activity": 43}
+{"at": 1791571512.998782, "mode": "python", "pg_stat_activity": 44}
+{"at": 1791571584.349749, "mode": "platform", "pg_stat_activity": 47}
+{"at": 1791571644.368286, "mode": "platform", "pg_stat_activity": 41}
+{"at": 1791572166.078887, "mode": "platform", "pg_stat_activity": 38}
+{"at": 1791572731.916343, "mode": "node", "pg_stat_activity": 39}
+{"at": 1791572853.0096068, "mode": "node", "pg_stat_activity": 33}
+{"at": 1791572940.9146008, "mode": "node", "pg_stat_activity": 38}
+{"at": 1791572989.406702, "mode": "all", "pg_stat_activity": 37}
+{"at": 1791574023.919199, "mode": "python", "pg_stat_activity": 35}
+{"at": 1791574064.2641559, "mode": "all", "pg_stat_activity": 30}

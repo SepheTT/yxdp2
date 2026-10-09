@@ -384,5 +384,8 @@
   "BIN-PR3表单原bytes落目录、显式文件操作及离线DOM": [
     "tests.unit.test_authoring_binary_operations_pg",
     "tests.unit.test_authoring_binary_operations_frontend"
+  ],
+  "深度检索父级继续补证据收尾": [
+    "tests.unit.test_deep_retrieval_completion_continue"
   ]
 }

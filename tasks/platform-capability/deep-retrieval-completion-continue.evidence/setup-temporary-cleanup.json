@@ -1,0 +1,22 @@
+[
+  {
+    "name": "private-redis",
+    "pid": 61306,
+    "exit_code": 0
+  },
+  {
+    "name": "temporary-worker",
+    "pid": 61308,
+    "exit_code": 0
+  },
+  {
+    "name": "temporary-backend",
+    "pid": 61310,
+    "exit_code": -15
+  },
+  {
+    "name": "temporary-runtime",
+    "pid": 61929,
+    "exit_code": 1
+  }
+]
