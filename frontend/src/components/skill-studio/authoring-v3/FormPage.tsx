@@ -26,6 +26,8 @@ import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
 import { WorkflowCardDraftPreview } from "./workflow-cards/WorkflowCardDraftPreview";
 import { useWorkflowReturn } from "./workflow-cards/use-workflow-return";
 import { formError, useAuthoringForm } from "./use-authoring-form";
+import { useAuthoringAnalysis } from "./use-authoring-analysis";
+import { AnalysisPanel } from "./AnalysisPanel";
 
 import { WorkflowSavedCardPage } from "./workflow-cards/WorkflowSavedCardPage";
 
@@ -37,6 +39,7 @@ function FormEntryPage() {
   const state = useAuthoringForm();
   const returning = useWorkflowReturn(state.draft, state.save, href => router.push(href));
   const { form, prepared, busy, loading, dirty, conflict } = state;
+  const analysis = useAuthoringAnalysis(form, state.draft, dirty);
   const [publishing, setPublishing] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [resumeOpen, setResumeOpen] = useState(false);
@@ -159,7 +162,7 @@ function FormEntryPage() {
           <Card><CardContent className="pt-6"><label htmlFor="ability-name" className="mb-2 block text-sm font-medium">{workflow ? "流程名称" : "能力名称"}</label>
             <Input id="ability-name" readOnly={disabled} value={form.name} onChange={event => { if (!disabled) update({ name: event.target.value }); }} placeholder="起一个容易辨认的名字" />
             <p className="mt-2 text-xs text-muted-foreground">可以先保存原文，以后再补齐。</p></CardContent></Card>
-          <SectionFields form={form} disabled={disabled}
+          <SectionFields form={form} disabled={disabled} analysis={workflow ? undefined : analysis}
             stepsSlot={workflow ? <WorkflowCardForm cards={form.cards} disabled={disabled || busy || uploading || pending.length > 0} onChange={cards => state.change({ ...form, cards })} onCreateAbility={id => void returning.create(id)} /> : undefined} onChange={(key, value) => update({ [key]: value })}
             checks={!workflow && <ChecksReview prepared={prepared} raw={form.checks} table={form.processing === "table"} busy={busy} disabled={disabled}
               reviewed={state.reviewed} onReview={state.setReviewed} onPrepare={options => void state.prepare(options)} />}
@@ -198,6 +201,7 @@ function FormEntryPage() {
           </Card>
         </div>
         <aside className="min-w-0 space-y-4 lg:sticky lg:top-20">
+          {!workflow && <AnalysisPanel state={analysis} disabled={busy || disabled || uploading || pending.length > 0} dirty={dirty} saved={!!state.draft} />}
           {workflow ? <WorkflowCardDraftPreview form={form} prepared={prepared} onFocus={(stepId, field) => {
             const control = field?.startsWith("inputs.") ? `input-${field.slice(7)}` : field === "skill_ref" ? "skill" : field;
             const target = stepId ? document.getElementById(`step-${stepId}-${control || ""}`) || document.getElementById(`step-${stepId}`)?.querySelector<HTMLElement>("textarea,button") : document.getElementById(field === "output_fields" ? "workflow-output-primary" : field === "name" ? "ability-name" : `form-${field || "purpose"}`);
@@ -218,7 +222,7 @@ function FormEntryPage() {
         {workflow && state.generated && !state.generationStale && <Button disabled={busy || disabled || dirty} onClick={() => router.push(withStudioReturnTo(workflowSavedVersionHref(state.generated!.skill_id, state.generated!.version_id), workflowCardEditingHref(state.generated!.skill_id, state.generated!.version_id)))}>打开已保存版本</Button>}
         {(!state.generated || state.generationStale) && (prepared?.prepared_hash && !dirty
           ? <Button disabled={busy || disabled || uploading || pending.length > 0 || missing.length > 0 || !!prepared.issues.length
-              || (!workflow && prepared.checks_status !== "empty" && !state.reviewed)} onClick={() => void state.generate().then(result => {
+              || (!workflow && (analysis.mustFix || prepared.checks_status !== "empty" && !state.reviewed))} onClick={() => void state.generate().then(result => {
                 if (result && workflow) router.push(withStudioReturnTo(workflowSavedVersionHref(result.skill_id, result.version_id), workflowCardEditingHref(result.skill_id, result.version_id)));
               })}>生成草稿</Button>
           : <Button disabled={busy || disabled || uploading || pending.length > 0 || missing.length > 0} onClick={() => void state.prepare()}>核对并准备草稿</Button>)}
