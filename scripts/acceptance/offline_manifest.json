@@ -1,4 +1,8 @@
 {
+  "普通能力内容发布契约与二进制保真": [
+    "tests.unit.test_general_skill_release_codec",
+    "tests.unit.test_content_release_contract"
+  ],
   "创建助手资格题现行平台合法性与六项门禁": [
     "tests.unit.test_authoring_qualification_current_platform"
   ],
