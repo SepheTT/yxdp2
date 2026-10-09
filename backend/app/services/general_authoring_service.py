@@ -597,6 +597,9 @@ def _authoring_meta(draft: dict[str, Any]) -> dict[str, Any]:
            and draft.get('object_type') == 'skill' else {}),
         **({'document_batch_intent': document_intent}
            if draft.get('object_type')=='skill' and document_table_choices((draft.get('brief') or {}).get('choices',{})) else {}),
+        **({'form_source': draft['form_source']} if draft.get('form_source') else {}),
+        **({'table_batch_intent': {'draft_id': draft['draft_id'] + '_table'}}
+           if (draft.get('form_source') or {}).get('processing') == 'table' else {}),
         "schema_version": GENERAL_AUTHORING_SCHEMA,
         "general_authoring_draft_id": draft["draft_id"],
         "general_authoring_session_id": draft.get("general_authoring_session_id"),
@@ -798,6 +801,9 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
         str(spec.get("system_prompt") or "").strip(),
         "",
     ])
+    if draft.get('form_source'):
+        from app.services.authoring_form_assembler import serialize_form_skill_md
+        skill_md = serialize_form_skill_md(draft['display_name'], spec['system_prompt'])
     uploads = [LocalPackageUpload(filename="SKILL.md", relative_path="SKILL.md", content=skill_md.encode("utf-8"))]
     uploads.extend(
         LocalPackageUpload(
@@ -856,6 +862,9 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
                 version_id,
             ),
         )
+        if draft.get('form_source'):
+            execute(conn, 'UPDATE skill_versions SET logic_notes=%s WHERE skill_version_id=%s',
+                    (spec['system_prompt'], version_id))
         _bind_resources(conn, skill_id=skill_id, draft=draft, user_id=user_id, is_admin=is_admin)
         # The package importer refuses to carry a binding — a third-party package
         # must never self-authorize — so the author's own choice is written here,
@@ -926,6 +935,7 @@ def _session_draft_payload(session: dict[str, Any]) -> dict[str, Any]:
             "prompt_hash": None,
         },
         "general_authoring_session_id": str(session.get("session_id") or ""),
+        **({'form_source': session['form_source']} if session.get('form_source') else {}),
         **({"brief": session["brief"], "coverage": session.get("coverage")} if session.get("brief") else {}),
     }
 
@@ -1218,6 +1228,9 @@ def _stage_deep_agent_package(
         str(spec.get("system_prompt") or "").strip(),
         "",
     ])
+    if draft.get('form_source'):
+        from app.services.authoring_form_assembler import serialize_form_skill_md
+        skill_md = serialize_form_skill_md(draft['display_name'], spec['system_prompt'])
     uploads = [LocalPackageUpload(filename="SKILL.md", relative_path="SKILL.md", content=skill_md.encode("utf-8"))]
     uploads.extend(
         LocalPackageUpload(
@@ -1399,6 +1412,8 @@ def apply_session_candidate(
             raise ValueError("candidate_invalid: " + "; ".join(blocking))
     base_for_replay = session.get("base") if isinstance(session.get("base"), dict) else {}
     with conn.transaction():
+        if session.get('form_source'):
+            execute(conn, 'SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (draft['draft_id'],))
         if operation == "revise":
             # A revise commits its Version on an existing Skill, so the replay
             # lookup has to be keyed by that Skill plus this session — not by the

@@ -1,0 +1,13 @@
+{
+  "form": {
+    "name": "name: x\nexecution_protocol: bad",
+    "purpose": "---\nname: injected\n---",
+    "input": "输入",
+    "checks": "引号“”；括号（）；\r\n ",
+    "steps": "\n\n步骤\n",
+    "output": "\t输出\t",
+    "basis": " references/a.md ",
+    "notes": "\r\n\r\n"
+  },
+  "body": "# name: x\nexecution_protocol: bad\n\n## 用途 · 什么时候用\n---\nname: injected\n---\n\n## 输入说明\n输入\n\n## 检查项和判断规则\n引号“”；括号（）；\r\n \n\n## 处理步骤\n\n\n步骤\n\n\n## 输出要求\n\t输出\t\n\n## 依据资料说明\n references/a.md \n\n## 注意事项和举例\n\r\n\r\n"
+}

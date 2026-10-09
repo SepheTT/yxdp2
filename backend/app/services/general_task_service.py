@@ -5865,7 +5865,8 @@ def _build_system_prompt(
     # Prompt editor stores template in logic_notes
     logic_notes = version.get("logic_notes")
     if logic_notes and logic_notes.strip():
-        base = logic_notes.strip()
+        meta = loads_json(version.get('authoring_meta_json'), {}) or {}
+        base = logic_notes if meta.get('form_source') else logic_notes.strip()
     else:
         content = None
         if conn is not None and version.get("skill_md_file_id"):

@@ -20,6 +20,8 @@ class FormAsset(BaseModel):
 
 class AuthoringFormInput(BaseModel):
     model_config = {'extra': 'forbid'}
+    processing: Literal['material', 'table', 'encounter'] = 'material'
+    record_variant: Literal['general_record_check', 'medication_review'] = 'general_record_check'
     name: str = Field(default='未命名能力', strict=True, max_length=200)
     purpose: RawText = ''
     input: RawText = ''
@@ -61,3 +63,18 @@ class UpdateAuthoringFormRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)
     form: AuthoringFormInput
+
+
+class PrepareAuthoringFormRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    retry_checks: bool = False
+    no_concern_reference_check_ids: list[str] | None = Field(default=None, max_length=100)
+
+
+class GenerateAuthoringFormRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    prepared_hash: str
+    checks_review_hash: str
+    review_mode: Literal['organized', 'raw_only'] = 'organized'
