@@ -160,20 +160,40 @@ def ensure_pg_schema(conn: Any | None = None) -> bool:
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_run_token ON {table_name}(run_id, projection_write_token);
     """
 
+    from sqlalchemy import text
+    from app.core.database_pg import _StartupMigrationConnection, _startup_schema_connection, get_engine
+
+    def apply(connection):
+        # These two batches contain simple DDL only, no procedural bodies.
+        for batch in (schema_sql, library_cols_sql):
+            batch = re.sub(r'--[^\n]*', '', batch)
+            for statement in batch.split(';'):
+                if statement.strip():
+                    connection.execute(text(statement.strip()))
+
+    if isinstance(conn, _StartupMigrationConnection):
+        # The caller already owns the migration advisory lock. Propagate lock
+        # errors to that owner so it aborts/logs the pass, without false caching.
+        apply(conn)
+        _schema_verified = True
+        return True
     try:
         if conn is not None:
+            # Explicit legacy callers retain transaction ownership.
             with conn.cursor() as cur:
                 cur.execute(schema_sql)
                 cur.execute(library_cols_sql)
         else:
-            with _connect() as managed_conn:
-                managed_conn.autocommit = True
-                with managed_conn.cursor() as cur:
-                    cur.execute(schema_sql)
-                    cur.execute(library_cols_sql)
+            completed = False
+            with _startup_schema_connection(get_engine()) as managed_conn:
+                apply(managed_conn)
+                completed = True
+            if not completed:
+                return False
         _schema_verified = True
         return True
     except Exception:
+        logger.exception('Retrieval schema initialization failed')
         return False
 
 

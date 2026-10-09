@@ -381,6 +381,18 @@ cp "$ROOT_DIR/scripts/lib/deployment_profile.py" "$OUTPUT_DIR/scripts/lib/deploy
 cp "$ROOT_DIR/scripts/lib/import_seed_checks.py" "$OUTPUT_DIR/scripts/lib/import_seed_checks.py"
 cp "$ROOT_DIR/scripts/lib/merge_hospital_env.py" "$OUTPUT_DIR/scripts/lib/merge_hospital_env.py"
 
+# Stdlib-only content rules shared with backend upload validation. Empty package
+# initializers avoid importing application startup/dependencies on offline hosts.
+content_validator_root="$OUTPUT_DIR/scripts/lib/content-release-validator/app"
+mkdir -p "$content_validator_root/core" "$content_validator_root/services"
+for package_dir in "$content_validator_root" "$content_validator_root/core" "$content_validator_root/services"; do
+  touch "$package_dir/__init__.py"
+done
+cp "$ROOT_DIR/backend/app/core/forbidden_models.py" "$content_validator_root/core/forbidden_models.py"
+for module in content_release_contract general_skill_release_codec; do
+  cp "$ROOT_DIR/backend/app/services/$module.py" "$content_validator_root/services/$module.py"
+done
+
 # Delivery directory self-check: runs on the middle machine before handover
 # and on the hospital host before install (no docker/DB dependencies).
 cp "$ROOT_DIR/scripts/validate_offline_delivery_dir.sh" "$OUTPUT_DIR/validate_offline_delivery_dir.sh"
