@@ -290,5 +290,8 @@
   ],
   "AI批注PR4已保存表单API与确定性生成复查": [
     "tests.unit.test_authoring_form_analysis_pg"
+  ],
+  "全文检索泛词候选粗筛、300份范围性能与阶段失败": [
+    "tests.unit.test_lexical_generic_term_scoring"
   ]
 }

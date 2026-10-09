@@ -1,0 +1,9 @@
+{
+  "backend/app/retrieval/pg_fts.py": "ed7973afb2638251e10008dd930cda80a8c33f4d2dd890ff6fc46690e9352327",
+  "backend/app/retrieval/pg_qdrant_stack.py": "98236b82147028e2c6810a8766ea36105c5ad23dd8c1c75d79ea64f914bd43b4",
+  "backend/tests/unit/test_lexical_generic_term_scoring.py": "213e6a90d2979e39d0f20732adbd24526373b302d0757c6231d539fce07afb36",
+  "backend/tests/fixtures/lexical_generic_corpus.json.gz": "782f4680c0c2f1d0bca6c3165734524f7f46f948a46eaeb4ca2b9c0c6239cb10",
+  "backend/tests/fixtures/lexical_generic_queries.json": "bc7eeb2347268a6eb1b12f438a66fed45408da9aae3b30bd18994c5fa1324e09",
+  "scripts/acceptance/offline_manifest.json": "4ce47eaaba612e493ac31db277baea315aa76edb83ec28a8177f92cd225f9726",
+  "backend/tests/unit/test_document_source_retrieval_service.py": "f3fa17183da055e15a4b7fe872d3520c836cc667150d028c8a0cc0a42a245ffa"
+}

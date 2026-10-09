@@ -1,0 +1,12 @@
+test_table_projection_checklist_edit_and_record_regression_dom (tests.unit.test_table_check_items.TableItemsFrontend.test_table_projection_checklist_edit_and_record_regression_dom) ... ok
+test_dom_regressions (tests.unit.test_untrusted_table_repair.UntrustedTableFrontendTests.test_dom_regressions) ... ok
+test_pure_model_and_fixed_issue_copy_dom (tests.unit.test_workflow_cards_frontend.CardsFrontend.test_pure_model_and_fixed_issue_copy_dom) ... ok
+test_durable_return_adapter_dom_and_api (tests.unit.test_workflow_form_frontend.WorkflowFormFrontend.test_durable_return_adapter_dom_and_api) ... ok
+test_actual_resource_list_and_result_components (tests.unit.test_small_ui_presentation.SmallUIFrontendTests.test_actual_resource_list_and_result_components) ... ok
+test_authoring_form_dom (tests.unit.test_authoring_form_frontend.AuthoringFormFrontendTests.test_authoring_form_dom) ... ok
+test_node_consumer_contract_for_table_paragraph_and_heading (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_node_consumer_contract_for_table_paragraph_and_heading) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 17.047s
+
+OK
