@@ -250,5 +250,9 @@
   ],
   "创建能力批注合同、UTF-16定位与宿主固定规则": [
     "tests.unit.test_authoring_annotations"
+  ],
+  "创建能力样例表头、三类输入合同与依赖分层": [
+    "tests.unit.test_authoring_dependencies",
+    "tests.unit.test_authoring_dependencies_pg"
   ]
 }

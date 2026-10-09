@@ -1,6 +1,7 @@
 """Private table inspection and preview; execution stays on the public V2 path."""
 import csv
 import json
+from itertools import islice
 from pathlib import Path
 from openpyxl import load_workbook
 from openpyxl.utils.cell import get_column_letter
@@ -52,8 +53,17 @@ def file_path(conn, file_id, user_id, is_admin):
     return Path(_resolve_runtime_files(conn, [file_id], user_id=user_id, is_admin=is_admin)[0]['stored_path'])
 
 
-def inspect_table(path, sheet=None, *, generic=False):
+def inspect_table(path, sheet=None, *, generic=False, confirmed_header_rows=None):
     """Suggest unambiguous exact aliases; merged headers resolve from their anchor."""
+    # A creation-time projection must only access explicitly confirmed rows.
+    # The legacy recommendation path below retains its existing behavior.
+    if confirmed_header_rows is not None:
+        if (len(confirmed_header_rows) not in (1, 2)
+                or any(type(r) is not int or r < 1 for r in confirmed_header_rows)
+                or list(confirmed_header_rows) != sorted(set(confirmed_header_rows))
+                or (len(confirmed_header_rows) == 2
+                    and confirmed_header_rows[1] != confirmed_header_rows[0] + 1)):
+            raise ValueError('invalid_header_rows')
     path = Path(path)
     book = None
     try:
@@ -66,20 +76,48 @@ def inspect_table(path, sheet=None, *, generic=False):
             if ws.max_row > MAX_ROWS + 20 or ws.max_column > MAX_COLUMNS: raise ValueError('table_bounds_exceeded')
             anchors = {}
             for area in ws.merged_cells.ranges:
-                if area.min_row > 20: continue
-                for r in range(area.min_row, min(area.max_row, 20) + 1):
+                header_limit = max(confirmed_header_rows) if confirmed_header_rows else 20
+                if area.min_row > header_limit: continue
+                for r in range(area.min_row, min(area.max_row, header_limit) + 1):
                     for c in range(area.min_col, area.max_col + 1): anchors[r, c] = (area.min_row, area.min_col)
             def value(r, c):
                 cell = ws.cell(*anchors.get((r, c), (r, c)))
                 return '' if cell.data_type == 'f' else str(cell.value or '').strip()
+            def original(r, c):
+                cell = ws.cell(*anchors.get((r, c), (r, c)))
+                ar, ac = anchors.get((r, c), (r, c))
+                return {'coordinate': f'{get_column_letter(c)}{r}',
+                        'anchor': f'{get_column_letter(ac)}{ar}',
+                        'text': '' if cell.data_type == 'f' or cell.value is None else str(cell.value),
+                        'formula': cell.data_type == 'f'}
             width, height = ws.max_column, ws.max_row
-        elif path.suffix.lower() == '.csv':
-            with path.open(encoding='utf-8-sig', newline='') as handle: matrix = list(csv.reader(handle))
-            sheets = ['CSV']; sheet = 'CSV'
+        elif path.suffix.lower() in ('.csv', '.tsv'):
+            delimiter = '\t' if path.suffix.lower() == '.tsv' else ','
+            with path.open(encoding='utf-8-sig', newline='') as handle:
+                reader = csv.reader(handle, delimiter=delimiter)
+                matrix = list(islice(reader, max(confirmed_header_rows))) if confirmed_header_rows else list(reader)
+            sheets = ['TSV' if delimiter == '\t' else 'CSV']
+            if confirmed_header_rows and sheet is not None and sheet not in sheets:
+                raise ValueError('sheet_not_found')
+            sheet = sheets[0]
             width, height = max((len(r) for r in matrix), default=0), len(matrix)
             if height > MAX_ROWS + 20 or width > MAX_COLUMNS: raise ValueError('table_bounds_exceeded')
             def value(r, c): return matrix[r-1][c-1].strip() if c <= len(matrix[r-1]) else ''
+            def original(r, c):
+                text = matrix[r-1][c-1] if c <= len(matrix[r-1]) else ''
+                return {'coordinate': f'{get_column_letter(c)}{r}',
+                        'anchor': f'{get_column_letter(c)}{r}', 'text': '' if text.startswith('=') else text,
+                        'formula': text.startswith('=')}
         else: raise ValueError('unsupported_table_format')
+        if confirmed_header_rows:
+            if max(confirmed_header_rows) > height:
+                raise ValueError('header_out_of_bounds')
+            columns = [{'column': get_column_letter(c),
+                        'levels': [original(r, c) for r in confirmed_header_rows]}
+                       for c in range(1, width + 1)]
+            if not any(v['text'].strip() or v['formula'] for col in columns for v in col['levels']):
+                raise ValueError('empty_table')
+            return {'sheet': sheet, 'header_rows': list(confirmed_header_rows), 'columns': columns}
         candidates = []
         for r in range(1, min(height, 20) + 1):
             values = [value(r, c) for c in range(1, width + 1)]
