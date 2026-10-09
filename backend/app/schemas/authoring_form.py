@@ -1,10 +1,11 @@
 """Persisted, incomplete form inputs; host generation fields are never writable."""
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Union
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, model_validator
+from app.schemas.workflow_cards import WorkflowCards, Key
 
 FormAssetRole = Literal['input_sample', 'output_sample', 'template', 'reference', 'script', 'readme']
 FormState = Literal['editing', 'generated', 'applied', 'published', 'archived']
@@ -18,10 +19,8 @@ class FormAsset(BaseModel):
     role: FormAssetRole
 
 
-class AuthoringFormInput(BaseModel):
+class CommonFormInput(BaseModel):
     model_config = {'extra': 'forbid'}
-    processing: Literal['material', 'table', 'encounter'] = 'material'
-    record_variant: Literal['general_record_check', 'medication_review'] = 'general_record_check'
     name: str = Field(default='未命名能力', strict=True, max_length=200)
     purpose: RawText = ''
     input: RawText = ''
@@ -53,16 +52,43 @@ class AuthoringFormInput(BaseModel):
         return self
 
 
+class AuthoringFormInput(CommonFormInput):
+    mode: Literal['ability'] = 'ability'
+    processing: Literal['material', 'table', 'encounter'] = 'material'
+    record_variant: Literal['general_record_check', 'medication_review'] = 'general_record_check'
+
+
+class WorkflowFormInput(CommonFormInput):
+    mode: Literal['workflow']
+    cards: WorkflowCards
+
+    @model_validator(mode='after')
+    def validate_card_text(self):
+        import json
+        raw = json.dumps(self.cards.model_dump(), ensure_ascii=False)
+        if '\\u0000' in raw or len(raw.encode('utf-8')) > 1048576:
+            raise ValueError('form_cards_text_invalid')
+        return self
+
+
+AuthoringForm = Union[AuthoringFormInput, WorkflowFormInput]
+
+
+def parse_form(value) -> AuthoringForm:
+    # Missing mode in existing JSONB records retains the ability contract.
+    return TypeAdapter(AuthoringForm).validate_python(value)
+
+
 class CreateAuthoringFormRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     create_request_id: UUID
-    form: AuthoringFormInput = Field(default_factory=AuthoringFormInput)
+    form: AuthoringForm = Field(default_factory=AuthoringFormInput)
 
 
 class UpdateAuthoringFormRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)
-    form: AuthoringFormInput
+    form: AuthoringForm
 
 
 class PrepareAuthoringFormRequest(BaseModel):
@@ -78,6 +104,27 @@ class GenerateAuthoringFormRequest(BaseModel):
     prepared_hash: str
     checks_review_hash: str
     review_mode: Literal['organized', 'raw_only'] = 'organized'
+
+
+class WorkflowReturnContextRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    request_id: UUID
+    step_id: Key
+
+
+class CompleteWorkflowReturnRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    action: Literal['complete', 'cancel']
+    version_id: str | None = Field(default=None, max_length=160)
+
+
+class WorkflowCardsSaveRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_draft_etag_hash: str = Field(max_length=128)
+    expected_cards_hash: str = Field(max_length=128)
+    cards: WorkflowCards
 
 
 class BeginAuthoringFormAnalysisRequest(BaseModel):

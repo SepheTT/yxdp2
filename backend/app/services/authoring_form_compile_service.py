@@ -14,7 +14,7 @@ from psycopg.types.json import Jsonb
 
 from app.core.database import fetch_one
 from app.core.storage import resolve_file_reference_path
-from app.schemas.authoring_form import AuthoringFormInput
+from app.schemas.authoring_form import AuthoringFormInput, parse_form
 from app.services import authoring_form_service as forms
 from app.services import general_authoring_session_service as sessions
 from app.services import general_authoring_service as apply_owner
@@ -169,7 +169,9 @@ def _existing(conn, generation, *, user_id, is_admin):
 def _result(conn, generation, *, user_id, is_admin):
     # Always read the formal PG version, including after a lost response/Redis TTL.
     result = _existing(conn, generation, user_id=user_id, is_admin=is_admin)
-    return {**result, **apply_owner._editor_contract('skill', result['skill_id'], result['version_id'], is_admin=is_admin)} if result else None
+    mode = generation.get('source_form', {}).get('mode', 'ability')
+    return {**result, **apply_owner._editor_contract('workflow' if mode == 'workflow' else 'skill',
+        result['skill_id'], result['version_id'], 'general_workflow_v2' if mode == 'workflow' else '', is_admin=is_admin)} if result else None
 
 
 def project_generation(g):
@@ -177,7 +179,7 @@ def project_generation(g):
         return None
     return {k: deepcopy(g.get(k)) for k in ('source_revision', 'source_hash', 'assembler_version', 'prepared_hash',
         'catalog_revision', 'checks', 'checks_status', 'checks_error', 'checks_review_hash', 'issues', 'notices',
-        'preview', 'external_assets', 'candidate', 'apply_result')}
+        'preview', 'external_assets', 'candidate', 'apply_result', 'workflow_cards', 'step_node_map', 'projection', 'warnings')}
 
 
 def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None):
@@ -208,6 +210,11 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
 
 def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=False,
                  retry_checks=False, no_concern_reference_check_ids=None, llm_client=None):
+    row = forms._owned(conn, form_draft_id, user_id)
+    if parse_form(row['form_json']).mode == 'workflow':
+        from app.services.workflow_form_service import prepare_workflow_form
+        return prepare_workflow_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
+            user_id=user_id, is_admin=is_admin)
     row = forms._owned(conn, form_draft_id, user_id)
     if row['revision'] != expected_revision or row['state'] == 'archived':
         raise forms.AuthoringFormError('form_revision_conflict', 409)
@@ -287,6 +294,12 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
 
 def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, checks_review_hash,
                   user_id, is_admin=False, review_mode='organized', store=None):
+    row = forms._owned(conn, form_draft_id, user_id)
+    if parse_form(row['form_json']).mode == 'workflow':
+        from app.services.workflow_form_service import generate_workflow_form
+        return generate_workflow_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
+            prepared_hash=prepared_hash, checks_review_hash=checks_review_hash, user_id=user_id,
+            is_admin=is_admin, store=store)
     store = store or GeneralAuthoringDraftStore()
     row = forms._owned(conn, form_draft_id, user_id)
     if row['revision'] != expected_revision or row['state'] == 'archived':
@@ -357,10 +370,14 @@ def _apply_generation(conn, *, form_draft_id, g, source, candidate, resources, u
     try:
         session = store.get_session(user_id=user_id, session_id=g['session_id'])
     except DraftNotFound:
-        sessions.create_session(conn, payload=dict(object_type='skill', operation='revise' if g['base'] else 'create',
+        workflow = source.get('mode') == 'workflow'
+        sessions.create_session(conn, payload=dict(object_type='workflow' if workflow else 'skill',
+            workflow_format='general_workflow_v2' if workflow else None, operation='revise' if g['base'] else 'create',
             request_id=g['request_id'], description='', base=g['base'], resources=[] if g['base'] else resources),
             user_id=user_id, is_admin=is_admin, store=store, form_source=source, form_session_id=g['session_id'])
         session = store.get_session(user_id=user_id, session_id=g['session_id'])
+    if source.get('mode') == 'workflow' and g.get('base') and (session.get('base') or {}).get('snapshot_hash') != g['base']['snapshot_hash']:
+        raise forms.AuthoringFormError('base_version_conflict', 409)
     if session.get('form_source') != source:
         session = store.confirm_form_source(user_id=user_id, session_id=g['session_id'], source=source)
     if not session.get('current_valid_snapshot') or form_candidate_hash(session['current_valid_snapshot']) != source['candidate_hash']:

@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import React from "react";
+import { JSDOM } from "jsdom";
+import { patientRecordReportText } from "@/lib/patient-record-report";
+import { runWarningPresentation } from "@/lib/run-warning-presentation";
+
+const dom = new JSDOM("<html><body></body></html>", { url: "http://127.0.0.1/", pretendToBeVisual: true });
+for (const name of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "MutationObserver", "getComputedStyle", "localStorage", "sessionStorage", "requestAnimationFrame", "cancelAnimationFrame"]) {
+  Object.defineProperty(globalThis, name, { value: name === "window" ? dom.window : (dom.window as unknown as Record<string, unknown>)[name], configurable: true });
+}
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, React });
+Object.defineProperty(globalThis, "self", { value: dom.window, configurable: true });
+const { render, cleanup } = require("@testing-library/react");
+const { RunWarningContent } = require("./RunWarningContent");
+const { RunResultRenderer } = require("./RunResultRenderer");
+try {
+  for (const [warning, expected] of [
+    ["tool_runtime_file_operations_unavailable", "本次运行无法使用文件操作工具。"],
+    ["patient_record_items_repaired_or_omitted", "部分病历报告条目已修正或省略，请结合原文核对。"],
+    ["future_unknown_code", "本次运行存在需要核对的提示，请查看技术详情。"],
+    ["completion_contract_failed:missing_file", "本次结果未满足完成要求。"],
+    [{ code: "patient_record_items_repaired_or_omitted", count: 2 }, "部分病历报告条目已修正或省略，请结合原文核对。"],
+  ] as const) {
+    const view = render(<RunWarningContent warning={warning} />);
+    assert.ok(view.getByText(expected));
+    const details = view.container.querySelector("details")!;
+    assert.equal(details.open, false);
+    assert.equal(details.querySelector("summary")?.textContent, "技术详情");
+    assert.equal(details.querySelector("pre")?.textContent, typeof warning === "string" ? warning : JSON.stringify(warning));
+    cleanup();
+  }
+  const chinese = render(<RunWarningContent warning={{ message: "已删除 2 个未核实条目", code: "unknown" }} />);
+  assert.ok(chinese.getByText("已删除 2 个未核实条目")); cleanup();
+  assert.equal(runWarningPresentation("文件缺失，请核对").message, "文件缺失，请核对");
+  const original = "病历分析报告\n病历引用状态：not_found\n问题提示；病历引用状态：partial；依据状态：source_verified\n原文：病历引用状态：not_found";
+  assert.equal(patientRecordReportText(original), "病历分析报告\n病历引用状态：未找到\n问题提示；病历引用状态：部分未核实；依据状态：来源已核实\n原文：病历引用状态：not_found");
+  assert.equal(patientRecordReportText("普通模型输出 病历引用状态：not_found"), "普通模型输出 病历引用状态：not_found");
+  const result = render(<RunResultRenderer detail={{ run_id: "run", status: "success", runner_scope: "general", events: [],
+    warnings: ["tool_runtime_file_operations_unavailable"], analysis_result: { output: original,
+      warnings: [{ code: "patient_record_items_repaired_or_omitted", count: 2 }] } }} />);
+  assert.ok(result.getByText("本次运行无法使用文件操作工具。"));
+  assert.ok(result.getByText("部分病历报告条目已修正或省略，请结合原文核对。"));
+  assert.match(result.container.textContent || "", /病历引用状态：未找到/);
+  assert.equal(result.container.querySelectorAll("details:not([open])").length, 2);
+  cleanup();
+  console.log("PASS warning presentation DOM: codes/objects/unknown/prefix, closed technical details, Chinese and historical text retained");
+} finally { cleanup(); dom.window.close(); }

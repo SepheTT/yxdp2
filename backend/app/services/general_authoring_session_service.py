@@ -1627,7 +1627,10 @@ def validate_candidate_for_session(
     selection_errors = validate_catalog_selection(candidate, catalog)
     from app.services.authoring_form_assembler import validate_form_source
     selection_errors.extend(validate_form_source(session, candidate))
-    if session.get('form_source'):
+    if (session.get('form_source') or {}).get('mode') == 'workflow':
+        from app.services.workflow_form_service import validate_workflow_form_source
+        selection_errors.extend(validate_workflow_form_source(conn, session, candidate, user_id=user_id, is_admin=is_admin))
+    if session.get('form_source') and session['form_source'].get('mode', 'ability') == 'ability':
         from app.services.skill_brief import make_brief, route_errors, choice_errors
         source = session['form_source']
         live = _brief_catalog(conn, user_id=user_id, is_admin=is_admin)
