@@ -1508,6 +1508,7 @@ export type WorkflowValidationIssue = {
 };
 
 export type SkillVersion = {
+  snapshot_digest?: string | null;
   skill_version_id: string;
   skill_id: string;
   package_id?: string | null;
@@ -2912,6 +2913,7 @@ export type PatientRecordVersion = {
     classification?: { status: string };
   };
   source_kind?: "pdf" | "mda_medcase"; read_at?: string; processing_mode?: "readable_only";
+  source_record_number?: string | null;
   page_count?: number | null; identifier_summary?: { identifier_type: string; raw_value: string }[];
   identity_candidates?: PatientRecordIdentityState;
 };
@@ -5800,6 +5802,13 @@ export async function downloadContentAsset(path: string, filename: string, metho
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
+}
+
+export async function downloadSkillVersionBundle(skillId: string, versionId: string): Promise<void> {
+  await downloadContentAsset(
+    `/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/bundle-download`,
+    `${skillId}_${versionId}.skill.zip`,
+  );
 }
 
 export type ExternalExposureReadiness = {

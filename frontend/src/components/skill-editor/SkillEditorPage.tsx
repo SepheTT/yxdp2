@@ -1309,6 +1309,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       <Separator />
                       <SkillResourcePanel
                         skillId={skillId}
+                        selectedVersion={selectedVersion}
                         executionProfile={skill?.execution_profile}
                         dataSourceActive={
                           draft.required_assets.includes("data_source")

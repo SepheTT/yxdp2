@@ -258,5 +258,9 @@
   "创建能力样例表头、三类输入合同与依赖分层": [
     "tests.unit.test_authoring_dependencies",
     "tests.unit.test_authoring_dependencies_pg"
+  ],
+  "普通能力精确版本目录下载与两处界面展示": [
+    "tests.unit.test_skill_bundle_download",
+    "tests.unit.test_small_ui_presentation"
   ]
 }
