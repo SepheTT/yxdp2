@@ -282,7 +282,7 @@ def _project_saved_version_preview(
                execution_protocol, run_purpose, output, error_text, error_stage,
                output_artifacts_json, output_object_json, warnings_json, workflow_trace_json,
                agent_trace_json, trace_json, trace_version,
-               started_at, ended_at, duration_ms, created_at, cancel_requested_at
+               started_at, ended_at, duration_ms, created_at, cancel_requested_at, skill_version_snapshot_json
         FROM general_runs
         WHERE run_id = %s
         """,
@@ -336,6 +336,10 @@ def _project_saved_version_preview(
         payload["trace"] = agent_trace
     if workflow_trace is not None:
         payload["workflow_trace"] = workflow_trace
+    snapshot = _loads('skill_version_snapshot_json', {}) or {}
+    if isinstance(snapshot, dict):
+        payload['skill_version_snapshot'] = {k: snapshot[k] for k in
+            ('skill_id', 'skill_version_id', 'version_label', 'workflow_cards_display_snapshot') if k in snapshot}
     # Reuse the existing validator so an unverified grounding payload is dropped
     # rather than shown as a real source.
     validated = validate_knowledge_grounding(grounding)

@@ -48,6 +48,7 @@ mock("@/lib/api", { ...original,
   listSkillVersions: async () => versions,
   getSkillResources: async (_s: string, id: string) => { calls.push(["resources", id]); return resourceDelay ? resourceDelay(id) : resource(id); },
   listSkillRuns: async (q: any) => { calls.push(["runs", q]); return runDelay ? runDelay(q) : runs(q); },
+  listWorkflowV2TestRuns: async (s: string, v: string) => { calls.push(['workflow-trials',s,v]); return { skill_id:s, version_id:v, items: [{ run_id:'preview',skill_id:s,skill_version_id:v,status:'failed',test_scope:'full_workflow',started_at:'fixture' }], total:1 }; },
   downloadSkillVersionBundle: async (...args: any[]) => { calls.push(["download", ...args]); },
   chartStudioDiffSnapshots: async (...args: any[]) => { calls.push(["compare", ...args]); return { added_files: ["README.md"], removed_files: [], changed_files: [] }; },
   getAuthoringForm: async () => ({ generation: { apply_result: { skill_id: "s", version_id: trialVersion }, preview_run_id: "preview" } }),
@@ -208,4 +209,27 @@ test("real frontend clients serialize both exact resource and run filters", asyn
     assert.equal(url.searchParams.get("skill_id"), "s"); assert.equal(url.searchParams.get("skill_version_id"), "v/2");
     assert.equal(url.searchParams.get("page"), "2");
   } finally { globalThis.fetch = async () => { throw new Error("Unexpected live fetch"); }; }
+});
+
+test('workflow detail uses fixed display, exact trial and unchanged exact formal history', async () => {
+  reset(); detail.skill_category='workflow';versions[0].workflow_cards_display_snapshot={steps:[{step_id:'a',label:'旧业务步骤',skill_name:'固定子能力',skill_id:'child',skill_version_id:'child-old',version_label:'旧固定版',node_map:{container:'call',skill:'call',extracts:[],merge:null}}]};
+  await mount();assert.ok(screen.getByText(/child-old/));
+  assert.equal(new URL(screen.getByRole('link',{name:'运行已发布能力'}).getAttribute('href'),'http://localhost').searchParams.get('skill_version_id'),'v1');
+  await tab('运行记录');await waitFor(()=>assert.ok(screen.queryByText('正式-v1-1')));
+  await tab('发布前试跑');await waitFor(()=>assert.ok(screen.queryByRole('button',{name:'查看这次试跑'})));
+  assert.deepEqual(calls.find(c=>c[0]==='workflow-trials'),['workflow-trials','s','v1']);
+  fireEvent.click(screen.getByRole('button',{name:'查看这次试跑'}));await waitFor(()=>assert.ok(screen.queryByText('试跑原结果')));
+  select('v2');await waitFor(()=>assert.ok(calls.find(c=>c[0]==='workflow-trials'&&c[2]==='v2')));
+  assert.equal(screen.queryByText('试跑原结果'),null);assert.equal(screen.queryByText(/child-old/),null);
+  assert.equal(screen.queryByRole('link',{name:'运行已发布能力'}),null);
+});
+test('workflow public reader gets minimal fixed dependency display without private trials',async()=>{
+  reset();role='viewer';detail.skill_category='workflow';versions[0].workflow_cards_display_snapshot={steps:[{step_id:'a',label:'可公开步骤',skill_name:'公开能力名',skill_id:'child',skill_version_id:'fixed-old',version_label:'固定版',node_map:{container:'c',skill:'c',merge:null,extracts:[]}}]};
+  await mount();assert.ok(screen.getByText(/fixed-old/));await tab('运行记录');await tab('发布前试跑');
+  assert.equal(calls.some(c=>c[0]==='workflow-trials'||c[0]==='preview'),false);assert.ok(screen.getByText('暂无可查看的发布前试跑'));
+});
+test('workflow trial wrong version is refused without borrowing another result',async()=>{
+  reset();detail.skill_category='workflow';trialVersion='v2';await mount();await tab('运行记录');await tab('发布前试跑');
+  await waitFor(()=>assert.ok(screen.queryByRole('button',{name:'查看这次试跑'})));fireEvent.click(screen.getByRole('button',{name:'查看这次试跑'}));
+  await waitFor(()=>assert.ok(screen.queryByRole('alert')));assert.equal(screen.queryByText('试跑原结果'),null);
 });
