@@ -1,5 +1,8 @@
 "use client";
 
+import { RunWarningContent } from "./RunWarningContent";
+import { patientRecordReportText } from "@/lib/patient-record-report";
+
 import type { CheckItemsReportValue } from "./CheckItemsReport";
 import { EvidenceFloorPanel } from "./EvidenceFloorPanel";
 import { AlertTriangle, FileText } from "lucide-react";
@@ -37,7 +40,7 @@ export function RunResultRenderer({ detail, sourceOwner }: { detail: SkillRunDet
   const warnings = Array.from(new Set([
     ...(Array.isArray(detail.warnings) ? detail.warnings : []),
     ...(Array.isArray(analysis.warnings) ? analysis.warnings : []),
-  ].map((item) => String(item)).filter(Boolean)));
+  ].filter(Boolean)));
   const statusMeta = getSkillRunStatusMeta(detail.status);
   const hasOutput = output !== undefined && output !== null && output !== "";
   const patientReport = (analysis.patient_record_report || (analysis.output_object as {schema_version?: string} | undefined)?.schema_version === "check_items/v1") && analysis.output_object
@@ -75,7 +78,7 @@ export function RunResultRenderer({ detail, sourceOwner }: { detail: SkillRunDet
           <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
           {typeof output === "string" ? (
             <div className="whitespace-pre-wrap rounded-[10px] border border-faint bg-secondary px-4 py-4 text-sm leading-7 text-foreground">
-              {output}
+              {patientRecordReportText(output)}
             </div>
           ) : (
             <StructuredResultPreview value={output} label="结构化结果" />
@@ -110,7 +113,7 @@ export function RunResultRenderer({ detail, sourceOwner }: { detail: SkillRunDet
           </h2>
           {warnings.map((warning, index) => (
             <Alert key={`${warning}-${index}`}>
-              <AlertDescription>{warning}</AlertDescription>
+              <AlertDescription><RunWarningContent warning={warning} /></AlertDescription>
             </Alert>
           ))}
         </section>

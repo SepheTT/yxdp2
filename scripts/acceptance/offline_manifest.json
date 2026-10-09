@@ -251,6 +251,10 @@
   "创建能力批注合同、UTF-16定位与宿主固定规则": [
     "tests.unit.test_authoring_annotations"
   ],
+  "内容发布普通能力PR3草稿安装知识复用与安全升级": [
+    "tests.unit.test_content_general_install",
+    "tests.unit.test_tool_runtime_tools_plumbing"
+  ],
   "用户原文确定性编译 PR2 与三类处理合同幂等恢复": [
     "tests.unit.test_authoring_form_assembler",
     "tests.unit.test_authoring_form_compile_pg"
@@ -258,6 +262,18 @@
   "创建能力样例表头、三类输入合同与依赖分层": [
     "tests.unit.test_authoring_dependencies",
     "tests.unit.test_authoring_dependencies_pg"
+  ],
+  "流程模式PR3共用持久表单Apply元数据可逆投影与精确版本往返": [
+    "tests.unit.test_workflow_form",
+    "tests.unit.test_workflow_form_pg",
+    "tests.unit.test_workflow_form_frontend"
+  ],
+  "二进制继承 PR1 宿主完整清单冻结与原 bytes 合并": [
+    "tests.unit.test_authoring_bundle_assets"
+  ],
+  "普通能力精确版本目录下载与两处界面展示": [
+    "tests.unit.test_skill_bundle_download",
+    "tests.unit.test_small_ui_presentation"
   ],
   "创建能力填写页 PR3 DOM 保存恢复和清单核对": [
     "tests.unit.test_authoring_form_frontend"
@@ -268,6 +284,9 @@
   "创建能力PR3精确目标分析、临时CAS状态与取消审计": [
     "tests.unit.test_authoring_analysis",
     "tests.unit.test_authoring_analysis_transport"
+  ],
+  "资料问答六分钟时限与分原因失败提示": [
+    "tests.unit.test_source_qa_deadline_failure"
   ],
   "AI批注PR4已保存表单API与确定性生成复查": [
     "tests.unit.test_authoring_form_analysis_pg"

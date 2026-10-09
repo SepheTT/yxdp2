@@ -1,5 +1,8 @@
 "use client";
 
+import { RunWarningContent } from "./RunWarningContent";
+import { patientRecordReportText } from "@/lib/patient-record-report";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Database, FileText, Layers, RefreshCcw } from "lucide-react";
 import {
@@ -659,7 +662,7 @@ function GeneralSkillRunDetailView({
   const tableBatchReport = getSkillRunTableBatchReport(detail);
   const reportCapabilities = getSkillRunReportCapabilities(detail);
   const warnings = Array.isArray(analysisResult.warnings)
-    ? analysisResult.warnings.map((item) => String(item))
+    ? analysisResult.warnings
     : [];
   const traceSummary = detail.trace && typeof detail.trace === "object" ? recordValue(detail.trace) : null;
   const baseStatusMeta = getSkillRunStatusMeta(detail.status);
@@ -745,7 +748,7 @@ function GeneralSkillRunDetailView({
                   <div className="space-y-2">
                     {warnings.map((warning, index) => (
                       <Alert key={`general-warning-${index}`}>
-                        <AlertDescription>{warning}</AlertDescription>
+                        <AlertDescription><RunWarningContent warning={warning} /></AlertDescription>
                       </Alert>
                     ))}
                   </div>
@@ -791,7 +794,7 @@ function GeneralSkillRunDetailView({
                     <StructuredResultPreview value={output} />
                   ) : (
                     <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl border border-faint bg-secondary px-4 py-4 text-xs leading-6 text-muted-foreground">
-                      {userFacingRuntimeText(output)}
+                      {patientRecordReportText(userFacingRuntimeText(output))}
                     </pre>
                   )}
                   <AnswerSourcesWithPreview

@@ -84,12 +84,12 @@ class Fix3Deadline(unittest.TestCase):
             with patch.dict(os.environ,{'PATIENT_RECORD_SOURCEQA_DEADLINE_SECONDS':'300'}):
                 extended=reading.freeze_context(context,'q',[])
                 kb=freeze(question='q',actor='u',session_id='s',context={'documents':[]},history=[],scope={})
-        self.assertEqual(default['deadline_seconds'],180)
+        self.assertEqual(default['deadline_seconds'],360)
         self.assertEqual(extended['deadline_seconds'],300)
-        self.assertEqual(kb['deadline_seconds'],180)
+        self.assertEqual(kb['deadline_seconds'],360)
         for key in ('max_calls','max_supplements','max_corrections','max_read_bytes','max_input_bytes'):
             self.assertEqual(default[key],extended[key])
-        for value in ('301','59','nope'):
+        for value in ('361','59','nope'):
             with self.subTest(value=value),patch.dict(os.environ,{'PATIENT_RECORD_SOURCEQA_DEADLINE_SECONDS':value}),patch('app.core.config.get_settings',return_value=settings):
                 with self.assertRaises(ValueError):reading.freeze_context(context,'q',[])
 

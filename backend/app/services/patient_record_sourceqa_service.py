@@ -11,6 +11,7 @@ from app.services.patient_record_models import MODEL
 from app.services.patient_record_scan_hint import SCAN_HINT, HANDWRITING_HINT
 
 from app.services.patient_record_sourceqa_enhanced import Enhanced, CONFIG_SOURCE
+from app.services.source_qa_failure import failure_notice
 
 TASK='patient_record_source_qa_v1'
 
@@ -105,8 +106,11 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
     material_budget = ACTIVE.get()
     if material_budget:
         frozen['deadline_seconds'] = min(frozen['deadline_seconds'], material_budget.remaining())
+        if 'hash' in frozen:
+            from app.services.source_qa_contract import digest
+            frozen.pop('hash'); frozen['hash'] = digest(frozen)
     state['source_qa_context']=frozen
-    execution={'deadline_epoch':time.time()+frozen['deadline_seconds'],'sources':{},'calls':0}
+    execution={'stage':'retrieving','deadline_epoch':time.time()+frozen['deadline_seconds'],'sources':{},'calls':0}
     token=run_id
     def checkpoint(_turn,_token,*,audit_only=False,progress=None,**values):
         with bounded_run_connection(get_conn) as conn:
@@ -127,8 +131,11 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
             if not row or json.loads(row['state_json'])['status']!='running':return
             result=dict(kind='patient_record_qa',engine='source_qa',qa_run_id=run_id,version_id=context['version_id'],
                 model_name=MODEL,comparison=False,answer_body='',citations=[],facts=[],gaps=[],status='failed')
-            if row['cancel_requested']:result.update(status='cancelled')
-            elif time.time()>=execution['deadline_epoch']:result['gaps']=[{'reason':'资料问答超时，未发布正文'}]
+            if row['cancel_requested']:
+                result.update(status='cancelled')
+                error='source_qa_cancelled'
+            elif time.time()>=execution['deadline_epoch']:
+                error='source_qa_deadline'
             elif answer:
                 reading.revalidate(conn,frozen,execution['sources'],lock=True)
                 result=public_result(conn,context,answer,execution['sources'])
@@ -138,11 +145,17 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
                     if any(read.get('complete') is False for read in trace.get('reads',[])):
                         result['gaps'].append({'reason':'读取预算不足，部分原文单元未交付模型'})
                 if result['gaps'] and result['status']=='complete':result['status']='partial'
-            else:result['gaps']=[{'reason':index.index_notice(error) or error or '资料问答未完成'}]
+            if result['status'] in {'failed','cancelled'}:
+                notice=failure_notice(error,execution)
+                notice['message']=index.index_notice(error) or notice['message']
+                result.update(failure=notice)
+                result['gaps']=[{'reason':notice['message']}]
+                execution['error']=error
+                logging.getLogger(__name__).info('Patient Source QA failed: %s',error)
             result.update(model_route=execution.get('model_route'),calls=execution.get('calls',0),
                           retrieval_traces=execution.get('traces',[]))
             result.update(execution.get('enhanced',{}))
-            if not result.get('answer_body'):
+            if result['status'] in {'failed','cancelled'} or not result.get('answer_body'):
                 result.update(publication_outcome='withheld', publication_issues=[], answer_segments=[])
                 execution.setdefault('enhanced', {}).update(publication_outcome='withheld', publication_issues=[], answer_segments=[])
             route=execution.get('model_route') or {}
@@ -207,10 +220,13 @@ async def execute_general_run(run_id, question, *, execute_source_qa_fn=None):
         # A failed adapter must leave a durable terminal QA run, never a draft.
         with bounded_run_connection(get_conn) as conn:
             from app.services.patient_record_qa_store import write_terminal
+            error=type(exc).__name__+':'+str(getattr(exc,'detail',None) or exc)[:160]
+            notice=failure_notice(error,state.get('source_qa_execution',{}))
+            logging.getLogger(__name__).warning('Patient Source QA adapter failed: %s',error)
             state.update(status='failed',result=dict(kind='patient_record_qa',engine='source_qa',
                 status='failed',qa_run_id=context['qa_run_id'],general_run_id=run_id,
-                version_id=context['version_id'],answer_body='',facts=[],citations=[],
-                gaps=[{'reason':getattr(exc,'detail',None) or type(exc).__name__}]))
+                version_id=context['version_id'],answer_body='',failure=notice,facts=[],citations=[],
+                gaps=[{'reason':notice['message']}]))
             write_terminal(conn,context['qa_run_id'],state)
             conn.commit()
     with bounded_run_connection(get_conn) as conn:

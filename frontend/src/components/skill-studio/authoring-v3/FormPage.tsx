@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
-import { getLibraryFile, uploadLibraryFiles, type AuthoringFormInput, type LibraryFile } from "@/lib/api";
+import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type LibraryFile } from "@/lib/api";
 import { availabilityBadge } from "@/lib/document-availability";
 import { AssetRoleDialog, AssetRoleSelect, type UploadedAsset } from "./AssetRoleDialog";
 import { ChecksReview } from "./ChecksReview";
@@ -56,7 +56,7 @@ export function FormPage() {
 
   useEffect(() => { setPreviewPath(null); }, [form]);
 
-  function update(next: Partial<AuthoringFormInput>) { state.change({ ...formRef.current, ...next }); }
+  function update(next: Partial<AbilityAuthoringFormInput>) { state.change({ ...formRef.current, ...next }); }
   async function upload(list: FileList | null) {
     if (!list?.length) return;
     setUploading(true); setUploadError(null);
@@ -116,7 +116,7 @@ export function FormPage() {
             </Button>)}
           </div>
           {form.processing === "encounter" && <div className="space-y-2"><label htmlFor="record-report" className="text-sm">病历检查侧重</label>
-            <Select value={form.record_variant} disabled={disabled} onValueChange={value => update({ record_variant: value as AuthoringFormInput["record_variant"] })}>
+            <Select value={form.record_variant} disabled={disabled} onValueChange={value => update({ record_variant: value as AbilityAuthoringFormInput["record_variant"] })}>
               <SelectTrigger id="record-report" className="w-full sm:w-64"><SelectValue /></SelectTrigger><SelectContent>
                 <SelectItem value="general_record_check">病历逐项检查</SelectItem><SelectItem value="medication_review">用药点评报告</SelectItem>
               </SelectContent></Select>
@@ -168,7 +168,7 @@ export function FormPage() {
         <aside className="min-w-0 space-y-4 lg:sticky lg:top-20">
           <DirectoryPreview form={form} prepared={prepared} names={names} busy={busy} disabled={disabled} onPreview={openPreview} />
           {!!prepared?.issues.length && <Card><CardHeader><CardTitle className="text-base">需要核对</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
-            {prepared.issues.map((issue, index) => <p key={index} className="break-words">{issue.code === "form_contract_unavailable" ? "当前选择的处理方式暂不可用，请调整选择后重新核对。" : issue.message_template}</p>)}</CardContent></Card>}
+            {prepared.issues.map((issue, index) => <p key={index} className="break-words">{issue.code === "form_contract_unavailable" ? "当前选择的处理方式暂不可用，请调整选择后重新核对。" : "message_template" in issue ? issue.message_template : "流程卡片需要调整，请检查后重新核对。"}</p>)}</CardContent></Card>}
         </aside>
       </div>
       {state.generated && <TrialCompare key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}

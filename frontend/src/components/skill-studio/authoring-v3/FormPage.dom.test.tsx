@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
-import type { AuthoringFormDraft, AuthoringFormInput, AuthoringFormPrepared, LibraryFile } from "@/lib/api";
+import type { AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormPrepared, LibraryFile } from "@/lib/api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/skill-studio/create", pretendToBeVisual: true });
 for (const key of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "Element", "Node", "NodeFilter", "DocumentFragment", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "FocusEvent", "localStorage"] as const) {
@@ -45,7 +45,7 @@ function trial(extra: Record<string, unknown> = {}): any {
     output: "实际试跑答案", artifacts: [], warnings: [], runtime_mode: "deep_agent", ...extra };
 }
 function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)); }
-function draft(form: AuthoringFormInput = { ...emptyForm }): AuthoringFormDraft {
+function draft(form: AbilityAuthoringFormInput = { ...emptyForm }): AuthoringFormDraft {
   return { form_draft_id: "draft-one", schema_version: "authoring_form_v1", revision: 0, state: "editing",
     created_at: "2026-10-09T00:00:00Z", updated_at: "2026-10-09T00:00:00Z", form: clone(form) };
 }
@@ -102,7 +102,7 @@ mock("@/lib/api", { ...api,
   publishSkillVersion: async (...args: any[]) => { calls.push({ name: "publish", args }); if (publishFailure) throw publishFailure;
     if (publishDelay) return publishDelay(); return { status: "published" };
   },
-  listAuthoringForms: async (...args: any[]) => { calls.push({ name: "list", args }); return { items: [{ ...stored, name: stored.form.name, processing: stored.form.processing }], total: 1, page: 1, page_size: 10 }; },
+  listAuthoringForms: async (...args: any[]) => { calls.push({ name: "list", args }); return { items: [{ ...stored, name: stored.form.name, processing: stored.form.mode === "workflow" ? undefined : stored.form.processing }], total: 1, page: 1, page_size: 10 }; },
   getLibraryFile: async (id: string) => file(id, id === "uploaded" ? "sample.md" : id === "binary" ? "报告.xlsx" : id === "guide" ? "指南.pdf" : `${id}.md`),
   uploadLibraryFiles: async (...args: any[]) => { calls.push({ name: "upload", args }); return {
     files: [{ file_id: "uploaded", original_name: "sample.md" }], skipped: [], failed: [], summary: {},
@@ -137,6 +137,19 @@ async function click(label: string) { fireEvent.click(button(label)); await sett
 afterEach(() => {
   cleanup(); calls.length = 0; stored = draft(); saveError = null; loadError = null; delayedSave = null;
   delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; dom.window.confirm = () => true;
+});
+
+test("workflow draft stays in workflow editor and cannot enter ability trial or publication", async () => {
+  const { processing, record_variant, ...common } = emptyForm;
+  stored.form = { ...common, mode: "workflow", cards: { schema_version: "workflow_cards/v1", form_revision: 0,
+    start_fields: [], steps: [], output_fields: [] } };
+  stored.generation = { ...prepared(), apply_result: { skill_id: "workflow-one", version_id: "workflow-version", editor_url: "/skills/workflow-one/edit" }, preview_run_id: "workflow-trial" };
+  await mount(true);
+  assert.ok(screen.getByText("这份草稿是流程，请在流程编辑中打开。"));
+  assert.equal((button("保存草稿") as HTMLButtonElement).disabled, true);
+  assert.equal(screen.queryByRole("button", { name: "开始试跑" }), null);
+  assert.equal(screen.queryByRole("button", { name: "发布" }), null);
+  assert.equal(calls.some(call => ["update", "generate", "publish"].includes(call.name)), false);
 });
 
 test("seven raw fields round-trip exactly, only purpose/input/output are required", async () => {
@@ -308,10 +321,10 @@ test("dirty form warns on close and cancelling internal navigation keeps raw tex
   assert.equal(taskEvent.defaultPrevented, true); taskButton.remove();
 });
 
-function fullForm(extra: Partial<AuthoringFormInput> = {}): AuthoringFormInput {
+function fullForm(extra: Partial<AbilityAuthoringFormInput> = {}): AbilityAuthoringFormInput {
   return { ...emptyForm, name: "我的能力", purpose: "用途", input: "输入", output: "输出", ...extra };
 }
-async function generate(extra: Partial<AuthoringFormInput> = {}) {
+async function generate(extra: Partial<AbilityAuthoringFormInput> = {}) {
   stored = draft(fullForm(extra)); await mount(true); await click("核对并准备草稿");
   if (extra.checks) { fireEvent.click(screen.getByRole("checkbox", { name: "我已核对检查项" })); await settle(); }
   await click("生成草稿");

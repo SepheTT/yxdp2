@@ -168,6 +168,17 @@ async function queuedBatchCase() {
   console.log("PASS queued batch: summary visible before child reports/output exist");
 }
 void (async () => {
+  detail = { ...batchDetail, analysis_result: {
+    output: "病历分析报告\n病历引用状态：not_found",
+    warnings: ["tool_runtime_file_operations_unavailable", "patient_record_items_repaired_or_omitted"],
+  } };
+  const warningsView = render(<SkillRunDetailPage runId={detail.run_id} />);
+  await waitFor(() => assert.ok(warningsView.getByText("本次运行无法使用文件操作工具。")));
+  assert.ok(warningsView.getByText("部分病历报告条目已修正或省略，请结合原文核对。"));
+  assert.match(warningsView.container.textContent || "", /病历引用状态：未找到/);
+  assert.equal(warningsView.container.querySelectorAll("details:not([open])").length >= 2, true);
+  cleanup();
+  console.log("PASS result-page Chinese warnings and historical report status with closed technical details");
   for (const enabled of [false, true]) {
     executionViewEnabled = enabled;
     flagsAvailable = true;
@@ -202,5 +213,5 @@ void (async () => {
   assert.equal(view.queryByTestId("batch-check-summary"), null);
   cleanup();
   console.log("PASS case run: existing case detail retained");
-  console.log("SkillRunDetailPage summary DOM: 11 scenarios passed");
+  console.log("SkillRunDetailPage summary DOM: 12 scenarios passed");
 })().catch((error) => { cleanup(); console.error(error); process.exitCode = 1; });

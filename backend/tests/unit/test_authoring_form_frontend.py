@@ -15,5 +15,5 @@ class AuthoringFormFrontendTests(unittest.TestCase):
             cwd=frontend, env=dict(os.environ, NODE_PATH=str(deps)), capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('tests 37', result.stdout)
-        self.assertIn('pass 37', result.stdout)
+        self.assertIn('tests 38', result.stdout)
+        self.assertIn('pass 38', result.stdout)

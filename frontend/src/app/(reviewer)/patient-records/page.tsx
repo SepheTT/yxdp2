@@ -67,7 +67,13 @@ async function collectAll<T>(
 }
 
 function summary(row: Row): string {
-  if (row.kind === "version" && !row.encounter) return row.version.original_name || "待确认身份";
+  if (row.kind === "version" && !row.encounter) {
+    if (row.version.source_kind === "mda_medcase") {
+      const number = row.version.source_record_number?.trim();
+      return number ? `院内病案 · 病案号 ${number}` : "院内病案";
+    }
+    return row.version.original_name || "待确认身份";
+  }
   const encounter = row.kind === "encounter" ? row.encounter : row.encounter!;
   return [
     encounterLocationValues(encounter, "hospital").join("、")
@@ -186,6 +192,7 @@ export default function PatientRecordsPage() {
       summary(row),
       row.encounter?.identifier_summary.map((item) => item.raw_value).join(" ") ?? "",
       row.kind === "version" ? row.version.original_name : "",
+      row.kind === "version" && row.version.source_kind === "mda_medcase" ? row.version.source_record_number : "",
     ]
       .join(" ")
       .toLowerCase();

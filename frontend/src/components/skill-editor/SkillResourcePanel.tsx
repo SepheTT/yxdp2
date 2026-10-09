@@ -29,6 +29,7 @@ import {
   Eye,
   Upload,
   RefreshCw,
+  Download,
 } from "lucide-react";
 import {
   listFileBindings,
@@ -42,12 +43,14 @@ import {
   listSkillBundleFiles,
   readSkillBundleFile,
   ApiRequestError,
+  downloadSkillVersionBundle,
 } from "@/lib/api";
 import type {
   FileBinding,
   SkillScript,
   SkillDataTable,
   SkillBundleFile,
+  SkillVersion,
 } from "@/lib/api";
 import FileBindingPicker from "./FileBindingPicker";
 
@@ -55,6 +58,7 @@ import FileBindingPicker from "./FileBindingPicker";
 
 type SkillResourcePanelProps = {
   skillId: string;
+  selectedVersion?: SkillVersion | null;
   executionProfile: string | undefined;
   dataSourceActive?: boolean;
   showToast: (type: "success" | "error", text: string) => void;
@@ -115,11 +119,26 @@ function parseColumnNames(raw: string[] | string): string[] {
 
 export default function SkillResourcePanel({
   skillId,
+  selectedVersion,
   executionProfile,
   dataSourceActive = false,
   showToast,
 }: SkillResourcePanelProps) {
   const isGeneralFlexible = executionProfile === "general_flexible";
+  const [downloadingBundle, setDownloadingBundle] = useState(false);
+
+  async function handleDownloadBundle() {
+    if (!selectedVersion) return;
+    setDownloadingBundle(true);
+    try {
+      await downloadSkillVersionBundle(skillId, selectedVersion.skill_version_id);
+      showToast("success", "目录包已下载");
+    } catch {
+      showToast("error", "下载失败：请确认有权查看原目录，且所选版本的发布快照完整。");
+    } finally {
+      setDownloadingBundle(false);
+    }
+  }
 
   // 3 independent query states
   const [bindingsQ, setBindingsQ] = useState<QueryState<FileBinding[]>>({
@@ -525,6 +544,19 @@ export default function SkillResourcePanel({
 
   return (
     <div className="space-y-1">
+      {isGeneralFlexible ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span className="text-xs text-muted-foreground">
+            所选版本：{selectedVersion?.version_label || "未选择"} · 下载已发布的原目录快照
+          </span>
+          <Button size="sm" variant="outline" onClick={handleDownloadBundle}
+            disabled={downloadingBundle || !selectedVersion?.snapshot_digest}
+            title={selectedVersion?.snapshot_digest ? "仅下载所选版本，不包含未保存修改" : "请先发布此版本以生成原目录快照"}>
+            {downloadingBundle ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Download className="mr-1 h-3 w-3" />}
+            下载目录包
+          </Button>
+        </div>
+      ) : null}
       {/* 参考文档 (KB bindings + bundle references) */}
       <ResourceSection
         icon={FileText}

@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 
 from app.core.database import fetch_all, fetch_one
 from app.core.knowledge_reference_policy import is_reference_document
-from app.schemas.authoring_form import AuthoringFormInput
+from app.schemas.authoring_form import AuthoringForm, parse_form
 from app.services.library_file_service import get_file_or_raise
 
 FORM_SCHEMA_VERSION = 'authoring_form_v1'
@@ -31,7 +31,8 @@ def _project(row: dict, *, detail: bool = True) -> dict:
     for key in ('created_at', 'updated_at'):
         result[key] = row[key].isoformat()
     if detail:
-        result['form'] = row['form_json']
+        result['form'] = parse_form(row['form_json']).model_dump()
+        result['workflow_return_contexts'] = (row.get('generation_json') or {}).get('workflow_return_contexts', {})
         from app.services.authoring_form_compile_service import _generation, project_generation
         generation = project_generation(_generation(row, row['revision']))
         if generation is not None:
@@ -47,7 +48,7 @@ def _owned(conn, form_draft_id: str, user_id: str) -> dict:
     return row
 
 
-def validate_file_references(conn, form: AuthoringFormInput, *, user_id: str, is_admin: bool) -> None:
+def validate_file_references(conn, form: AuthoringForm, *, user_id: str, is_admin: bool) -> None:
     # Same department-aware ACL/private-source exclusion as the library. Save
     # needs a completed library row, not an indexed or physically mounted file.
     basis_ids = set(form.basis_file_ids)
@@ -65,7 +66,7 @@ def validate_file_references(conn, form: AuthoringFormInput, *, user_id: str, is
         # ACL and readiness will be checked again by PR2 before generation.
 
 
-def create_form(conn, *, create_request_id: str, form: AuthoringFormInput, user_id: str, is_admin: bool = False) -> dict:
+def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: str, is_admin: bool = False) -> dict:
     existing = fetch_one(conn, '''SELECT * FROM authoring_form_drafts
         WHERE owner_user_id=%s AND create_request_id=%s''', (user_id, create_request_id))
     if existing:
@@ -110,13 +111,15 @@ def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20) -> dic
     return {'items': [_project(r, detail=False) for r in rows], 'total': total, 'page': page, 'page_size': page_size}
 
 
-def update_form(conn, *, form_draft_id: str, expected_revision: int, form: AuthoringFormInput,
+def update_form(conn, *, form_draft_id: str, expected_revision: int, form: AuthoringForm,
                 user_id: str, is_admin: bool = False, preview_run_id: str | None = None) -> dict:
     current = _owned(conn, form_draft_id, user_id)
     if current['revision'] != expected_revision:
         raise AuthoringFormError('form_revision_conflict', 409)
     if current['state'] == 'archived':
         raise AuthoringFormError('form_archived', 409)
+    if parse_form(current['form_json']).mode != form.mode and (current.get('generation_json') or {}).get('generations'):
+        raise AuthoringFormError('form_mode_change_requires_new_form', 409)
     if preview_run_id is not None:
         return _attach_preview(conn, current, form=form, run_id=preview_run_id, user_id=user_id, expected_revision=expected_revision)
     validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
@@ -168,6 +171,8 @@ def cancel_current_analysis(*, user_id, form_draft_id):
 
 def _attach_preview(conn, current, *, form, run_id, user_id, expected_revision):
     """Store only a pointer to the owner's exact-version studio trial, never its verdict."""
+    if form.mode != 'ability':
+        raise AuthoringFormError('form_preview_ability_required')
     from copy import deepcopy
     from app.services.authoring_form_compile_service import _generation, _result
     from app.services.patient_record_run_access import bound_run_read_access

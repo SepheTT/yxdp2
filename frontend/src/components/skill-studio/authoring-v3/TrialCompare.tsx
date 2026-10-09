@@ -16,7 +16,7 @@ import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { ApiRequestError, cancelSavedVersionPreview, downloadLibraryFile, getLibraryFileTextPreview,
   getPublishGateReadinessFromError, getSavedVersionPreview, getSkillDetail, listSkillVersions, publishSkillVersion,
-  type AuthoringFormApplyResult, type AuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail, type SkillRunDetail } from "@/lib/api";
+  type AuthoringFormApplyResult, type AbilityAuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail, type SkillRunDetail } from "@/lib/api";
 import { savedVersionPreviewErrorMessage } from "@/components/skill-editor/saved-version-preview-error";
 
 export function trialMatches(detail: SavedVersionPreviewDetail | null, version: AuthoringFormApplyResult) {
@@ -79,7 +79,7 @@ function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
 }
 
 export function TrialCompare({ version, form, files, stale, previewRunId, recordPreview, disabled, onPublishingChange }: {
-  version: AuthoringFormApplyResult; form: AuthoringFormInput; files: Record<string, LibraryFile>;
+  version: AuthoringFormApplyResult; form: AbilityAuthoringFormInput; files: Record<string, LibraryFile>;
   stale: boolean; previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void;
 }) {
   const [input, setInput] = useState("");

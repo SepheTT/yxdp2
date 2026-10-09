@@ -61,6 +61,16 @@ async function main() {
   cleanup();
   render(<SourceQaSources value={{...degraded,display:{}}} sessionId="s" body="原回答" />);
   assert.equal(screen.queryByLabelText("检索状态"),null); cleanup();
+  for (const text of ["模型服务当前较慢，本次在规定时间内没有完成。停在写答案这一步。请稍后重试，或把问题拆成几次问。", "回答或引用未通过核验，本次没有发布答案。请稍后重试。", "后台任务出现异常，本次资料问答没有完成。请稍后重试。"]) {
+    render(<SourceQaSources value={{version:"source-qa/v2",turn_id:"f",status:"failed",sources:{},technical_details:{error_code:"TimeoutError:"}}} sessionId="s" body={text} />);
+    assert.ok(screen.getByText(text));
+    const details=screen.getByText("技术详情").closest("details");
+    assert.equal(details?.open,false);
+    assert.equal(details?.querySelector("pre")?.textContent,"TimeoutError:");
+    fireEvent.click(screen.getByText("技术详情"));
+    assert.equal(details?.open,true);
+    cleanup();
+  }
   const message={id:"m",role:"assistant",content:"",parts:[{type:"tool-invocation",toolInvocation:{toolCallId:"t",toolName:"default_agent",args:{mode:"source_qa"},state:"result",result:JSON.stringify({mode:"source_qa",status:"success"})}}]};
   renderMessage(<MessageBubble message={message as never} sessionId="s" artifactPanelState={{isOpen:false}} />);
   assert.ok(screen.getByTestId("source-qa-progress").textContent?.includes("执行过程"));
