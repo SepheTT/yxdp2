@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { AnalysisFailureMessage, analysisFailureMessage } from "./AnalysisFailureMessage";
+const { renderToStaticMarkup } = require("react-dom/server") as { renderToStaticMarkup: (value: React.ReactNode) => string };
 
 test("all format failure categories have plain, safe messages", () => {
   for (const category of ["non_empty_content", "tool_call_count", "tool_call_name", "arguments_type", "arguments_json", "arguments_keys", "schema_error", "invalid_output"]) {
