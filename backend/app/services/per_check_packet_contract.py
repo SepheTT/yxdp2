@@ -11,7 +11,7 @@ MODE = 'per_check_packet/v1'
 INTERNAL_KEY = '_packet_execution'
 CHECK_FIELDS = ('local_instructions', 'focus_fields', 'references', 'local_rule_ids',
                 'aspects', 'input_scope', 'basis_policy')
-CONTENT_FIELDS = ('packet_execution', 'shared_instructions', 'local_rules')
+CONTENT_FIELDS = ('packet_execution', 'shared_instructions', 'local_rules', 'object_scope')
 
 
 class ContentModel(BaseModel):
@@ -115,6 +115,81 @@ class LocalRule(ContentModel):
         return self
 
 
+class ObjectScope(ContentModel):
+    mode: Literal['scope_first/v1']
+    text: str = Field(min_length=1)
+    source_locator: RuleLocator
+    check_ids: list[str] = Field(min_length=1)
+    input_scope: Literal['object_original_rows']
+
+    @model_validator(mode='after')
+    def original(self):
+        if (not self.text.strip() or len(self.check_ids) != len(set(self.check_ids))
+                or self.source_locator.text_hash != hashlib.sha256(self.text.encode()).hexdigest()
+                or self.source_locator.end - self.source_locator.start != len(self.text)):
+            raise ValueError('object_scope_original_invalid')
+        return self
+
+
+SCOPE_KEY = '_object_scope'
+
+
+def validate_object_scope(version):
+    """One explicit original, covering every check. No implicit title/focus scope."""
+    cfg = object_value(version, 'skill_config')
+    if 'object_scope' not in cfg:
+        return None
+    scope = ObjectScope.model_validate(cfg['object_scope']).model_dump()
+    from app.services.check_items_contract import declaration, PER_OBJECT_MARKER
+    contract = declaration(version)
+    meta = object_value(version, 'authoring_meta')
+    if (version.get('runtime_mode') != 'deep_agent' or version.get('execution_protocol') != 'tool_runtime_v1'
+            or meta.get('evidence_required', version.get('evidence_required')) is not True
+            or cfg.get('record_reading_contract') != PER_OBJECT_MARKER or contract is None):
+        raise ValueError('object_scope_requires_per_object_runtime')
+    if set(scope['check_ids']) != {c['check_id'] for c in contract['checks']}:
+        raise ValueError('object_scope_all_checks_required')
+    loc = scope['source_locator']
+    if loc['path'] == 'logic_notes':
+        original = version.get('logic_notes')
+    else:
+        # Only version bundle originals, never arbitrary host paths.
+        if any(p.startswith('.') or p == 'secrets' for p in PurePosixPath(loc['path']).parts):
+            raise ValueError('object_scope_source_invalid')
+        original = next((f['content'] for f in version.get('bundle_files', [])
+                         if f.get('path') == loc['path']), None)
+        if original is None and version.get('bundle_root_path'):
+            from pathlib import Path
+            root = Path(version['bundle_root_path']).resolve()
+            path = (root / loc['path']).resolve()
+            if not path.is_relative_to(root):
+                raise ValueError('object_scope_source_invalid')
+            original = path.read_text() if path.is_file() else None
+    if not isinstance(original, str) or original[loc['start']:loc['end']] != scope['text']:
+        raise ValueError('object_scope_source_mismatch')
+    return scope
+
+
+def freeze_object_scope(version, *, run_id, content_hash):
+    scope = validate_object_scope(version)
+    if scope is None:
+        return None
+    if not run_id or not content_hash or not version.get('skill_version_id'):
+        raise ValueError('object_scope_identity_required')
+    frozen = dict(run_id=run_id, skill_version_id=version['skill_version_id'],
+                  content_hash=content_hash, declaration=deepcopy(scope))
+    frozen['snapshot_hash'] = digest(frozen)
+    return frozen
+
+
+def validate_scope_snapshot(snapshot, *, run_id, version_id, content_hash):
+    if (not isinstance(snapshot, dict) or snapshot.get('run_id') != run_id
+            or snapshot.get('skill_version_id') != version_id or snapshot.get('content_hash') != content_hash
+            or digest({k:v for k,v in snapshot.items() if k != 'snapshot_hash'}) != snapshot.get('snapshot_hash')):
+        raise ValueError('object_scope_snapshot_invalid')
+    ObjectScope.model_validate(snapshot['declaration'])
+
+
 class PacketCheckFields(ContentModel):
     local_instructions: str | None = None
     focus_fields: list[FieldSelector] | None = None
@@ -212,7 +287,7 @@ def validate_packet_declaration(version, *, field_catalog=None, authorized_doc_i
 
 def reject_external_packet_options(options):
     if isinstance(options, dict):
-        if INTERNAL_KEY in options or 'packet_execution' in options:
+        if INTERNAL_KEY in options or 'packet_execution' in options or SCOPE_KEY in options or 'object_scope' in options:
             raise ValueError('packet_options_host_owned')
         for value in options.values():
             reject_external_packet_options(value)

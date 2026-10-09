@@ -771,10 +771,10 @@ def _draft_skill_config(draft):
     config.update({k:spec[k] for k in CONTENT_FIELDS if k in spec})
     contract = (spec.get('output_schema') or {}).get('result_contract') or {}
     if contract.get('schema_version') == 'check_items/v1':
-        from app.services.check_items_contract import validate_declaration, TABLE_MARKER, MARKER
+        from app.services.check_items_contract import validate_declaration, TABLE_MARKER, MARKER, PER_OBJECT_MARKER
         validate_declaration(contract)
         config['table_review_contract' if contract['kind']=='table_review_report' else 'record_reading_contract'] = (
-            TABLE_MARKER if contract['kind']=='table_review_report' else MARKER)
+            TABLE_MARKER if contract['kind']=='table_review_report' else PER_OBJECT_MARKER if spec.get('object_scope') else MARKER)
     config["external_operations"] = _draft_external_operations(draft)
     return normalize_material_config(config, _input_schema(spec.get("input_schema")),
         runtime_mode=spec.get("runtime_mode"), execution_protocol=spec.get("execution_protocol") or "")
@@ -787,7 +787,8 @@ def _normalized_draft_tools(spec):
         execution_protocol=spec.get("execution_protocol") or "", tools=spec.get("tool_runtime_tools") or [],
         evidence_required=spec.get("evidence_required", False),
         template=spec.get("template"), material_plan=spec.get("material_plan"),
-        skill_config=_draft_skill_config(dict(skill_spec=spec)), external_operations=spec.get('external_operations'))
+        skill_config=_draft_skill_config(dict(skill_spec=spec)), external_operations=spec.get('external_operations'),
+        logic_notes=spec.get('system_prompt'), bundle_files=spec.get('bundle_files', []))
 
 
 def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:

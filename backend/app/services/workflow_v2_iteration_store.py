@@ -58,6 +58,27 @@ def items(conn, parent_run_id):
         WHERE parent_run_id=%s ORDER BY item_index''', (parent_run_id,))
 
 
+def profile_items(conn, parent_run_id, *, profile, node):
+    return fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND profile=%s AND iteration_node_id=%s ORDER BY item_index''',
+        (parent_run_id, profile, node))
+
+
+def save_profile_response(conn, item, response, *, correction):
+    """Private response is durable before parsing; status/attempt CAS rejects late writes."""
+    live = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s FOR UPDATE''',
+        (item['parent_run_id'], item['iteration_node_id'], item['item_index']))
+    if not live or live['status'] != 'running' or live['attempt'] != item['attempt']:
+        raise RuntimeError('workflow_table_attempt_conflict')
+    history = loads_json(live['attempts_json'], [])
+    history[-1].setdefault('scope_responses', []).append(dict(correction=correction, response=response))
+    execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s AND attempt=%s AND status='running' ''',
+        (dumps_json(history),item['parent_run_id'],item['iteration_node_id'],item['item_index'],item['attempt']))
+    conn.commit()
+
+
 def insert(conn, parent_run_id, index, resource, child_run_id=None, error_code=None):
     now = utc_now_iso()
     history = ([{'attempt': 1, 'child_run_id': child_run_id, 'status': 'pending'}]

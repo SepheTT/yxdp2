@@ -10,6 +10,7 @@ import { useState } from 'react';
 export type CheckItem = {
   object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
   conclusion_code: 'issue' | 'no_concern' | 'manual_required' | 'not_checked' | 'not_applicable' | 'out_of_scope';
+  origin?: 'model' | 'host_missing' | 'host_scope';
   completion_state?: 'done' | 'manual_required' | 'not_checked';
   conclusion: string; proposed_conclusion?: string; proposed_conclusion_code?: string; reason: string; recommendation: string;
   basis: (OriginalSource & { quote: string; role: 'object_original' | 'reference_original'; general_run_id?: string; channel?: string; row?: number })[];
@@ -20,8 +21,10 @@ export type CheckItemsReportValue = {
   schema_version: 'check_items/v1'; record_reading_contract?: 'bound_document_items_v1';
   table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
   encounter_ref?: { encounter_id: string; version_id: string }; items: CheckItem[];
+  object_scope?: {mode: 'scope_first/v1'; excluded_objects: number; call_usage?: {http_attempts: number; logical_calls: number; prompt_tokens: number | null; unknown_usage_attempts: number}; decisions: {object_id: string; decision: string; scope_quote?: string; reason?: string; check_ids?: string[]; items?: CheckItem[]}[]};
   record_identity?: { label: string };
   completion: { status: string; expected_pairs: number; addressed_pairs: number; resolved_pairs: number;
+    scope_excluded_objects?: number; uncertain_objects?: number; host_scope_pairs?: number; scope_checked_pairs?: number; assessed_pairs?: number;
     model_submitted_pairs: number; host_missing_pairs: number; stop_reason: string | null; counts: Record<string, number> };
   clinical_review_status: string;
 };
@@ -47,6 +50,18 @@ export function CheckItemsReport({ report }: { report: CheckItemsReportValue }) 
   const reasons = [...new Set(report.items.filter(i=>i.conclusion_code==='manual_required'||i.conclusion_code==='not_checked').map(i=>i.reason||'尚未形成可核对结论'))];
   const table = report.table_review_contract === 'frozen_table_items_v1';
   return <div className="space-y-4" data-testid="patient-record-report">
+    {report.object_scope && <section aria-label="范围外对象清单" className="space-y-2">
+      <h2>范围外对象清单（待药师核对）</h2>
+      <p>{report.overall_verdict || '范围判断待药师核对'} · 已核范围，未执行后续检查，待药师核对</p>
+      {report.object_scope.call_usage && <p>范围调用 {report.object_scope.call_usage.http_attempts} 次（真实审计）</p>}
+      <p>范围已核对 {c.scope_checked_pairs ?? 0} 项 · 检查已执行 {c.assessed_pairs ?? 0} 项</p>
+      {report.object_scope.decisions.filter(d=>d.decision==='out_of_scope').map(d=><article key={d.object_id}>
+        <h3>对象 {report.object_scope?.decisions.indexOf(d)! + 1} · {d.items?.[0]?.object_name || d.object_id}</h3><p>用户范围条款：{d.scope_quote}</p><p>理由：{d.reason}</p>
+        <p>覆盖检查项：{d.check_ids?.join('、')}</p>
+        {d.items?.[0]?.basis.map((b,i)=><div key={i}><p>对象原文 · {citationLocationLabel(b)}</p>
+          <blockquote className="whitespace-pre-wrap">{b.quote}</blockquote></div>)}
+      </article>)}
+    </section>}
     <p role="status">完成 {c.resolved_pairs}/{c.expected_pairs} 项，未完成原因：{reasons.join('；') || '无'}</p>
     <p className="font-medium">{table ? `表格对象 · ${report.table_ref?.sheet} · 原行 ${report.table_ref?.row_indices.join('、')}` : report.record_identity?.label || '病案号未确认'}</p>
     {table && <p>总体结论：{report.overall_verdict}</p>}

@@ -1,0 +1,32 @@
+[
+  {
+    "path": "/api/v1/skills/2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "available": true,
+    "count": 3
+  },
+  {
+    "path": "/api/v1/skills/2b37e769-dfcf-42e3-8e2c-32dddb510e1c/kb-bindings",
+    "available": true,
+    "count": 3
+  },
+  {
+    "path": "/api/v1/skills/packages",
+    "available": true,
+    "count": 3
+  },
+  {
+    "path": "/api/v1/skill-platform/products",
+    "available": true,
+    "count": 3
+  },
+  {
+    "path": "/api/v1/skill-normalize/method-types",
+    "available": true,
+    "count": 3
+  },
+  {
+    "path": "/api/v1/skill-normalize/capabilities",
+    "available": true,
+    "count": 3
+  }
+]

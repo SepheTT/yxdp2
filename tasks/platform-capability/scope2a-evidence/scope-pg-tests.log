@@ -1,0 +1,71 @@
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+General task 2428ed9a-512b-43c6-aefe-fbd9d6dc6aac failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/deep_agent_tool_runtime_service.py", line 4146, in run_tool_runtime_agent
+    record_input = input_adapter(conn=host_conn, run_id=run_id,
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/tool_runtime/bound_document_input.py", line 69, in __init__
+    payload = self.dispatch('patient_record_medication_list', dict(cursor=cursor,page_size=50)).payload
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/tool_runtime/bound_document_input.py", line 350, in dispatch
+    result = self._dispatch_correctable(name, args)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/tool_runtime/bound_document_input.py", line 361, in _dispatch_correctable
+    return self._dispatch(name, args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/tool_runtime/bound_document_input.py", line 393, in _dispatch
+    result = self.tool_set.dispatch(name,dict(args))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/tool_runtime/registry.py", line 261, in dispatch
+    return executor(args)
+           ^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 190, in execute
+    return retry_locked(host, read)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/material_blocks/transaction.py", line 95, in retry_locked
+    return operation()
+           ^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 189, in read
+    return ToolDispatchResult({'ok':True,**execute_general_tool(host,run_ctx.run_id,tool.name,args)})
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 69, in execute_general_tool
+    result=bounded_list(material_list(context),args,material_sources=MATERIAL_FETCH.get())
+                        ^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/patient_record_medication_tool.py", line 76, in material_list
+    cache[key] = load_list(context)
+                 ^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/patient_record_medication_tool.py", line 35, in load_list
+    raise HTTPException(409, 'PATIENT_RECORD_MEDICATION_SNAPSHOT_UNAVAILABLE')
+fastapi.exceptions.HTTPException: 409: PATIENT_RECORD_MEDICATION_SNAPSHOT_UNAVAILABLE
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_task_service.py", line 5743, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_run_lifecycle_service.py", line 459, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_task_service.py", line 5460, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/deep_agent_tool_runtime_service.py", line 6291, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: PATIENT_RECORD_MEDICATION_SNAPSHOT_UNAVAILABLE
+======================================================================
+FAIL: test_one_format_repair_no_ack_and_resume_no_duplicate_scope_call (tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_one_format_repair_no_ack_and_resume_no_duplicate_scope_call)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/tests/unit/test_per_object_scope_fanout_pg.py", line 103, in test_one_format_repair_no_ack_and_resume_no_duplicate_scope_call
+    self.assertEqual(row['status'],'success',row['error_text'])
+AssertionError: 'failed' != 'success'
+- failed
++ success
+ : PATIENT_RECORD_MEDICATION_SNAPSHOT_UNAVAILABLE
+
+----------------------------------------------------------------------
+Ran 3 tests in 3.344s
+
+FAILED (failures=1)

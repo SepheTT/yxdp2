@@ -394,5 +394,10 @@
   ],
   "深度检索父级继续补证据收尾": [
     "tests.unit.test_deep_retrieval_completion_continue"
+  ],
+  "PACK-PR2a 范围合同、有界原文批判、旧fanout与恢复": [
+    "tests.unit.test_per_object_scope_contract",
+    "tests.unit.test_per_object_scope_service",
+    "tests.unit.test_per_object_scope_fanout_pg"
   ]
 }

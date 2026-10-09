@@ -756,6 +756,9 @@ def project_check_items(result, item, child, report):
         clinical_review_status=report['clinical_review_status'],check_items=deepcopy(rows),completion=deepcopy(c),
         evidence_floor=deepcopy(report['evidence_floor']),schema_version=report['schema_version'],
         coverage_snapshot=deepcopy(report['coverage_snapshot']),error_code=None,safe_reason=None)
+    if report.get('object_scope') is not None:
+        result['object_scope']=deepcopy(report['object_scope'])
+        result['overall_verdict']=report.get('overall_verdict')
     result['issues']=[dict(issue_id=f"{r['object_id']}:{r['check_id']}",problem=r.get('proposed_conclusion') or r['conclusion'],
         trigger=r['object_name']+' · '+r['check_label'],reasoning=r['reason'],recommendation=r['recommendation'],
         original_sources=[dict(b,excerpt=b['quote'],source_kind='basis' if b['role']=='reference_original' else 'record' if b.get('source_kind')=='record' else 'unlocated') for b in r['basis']],evidence_floor_verdict=r['evidence_floor_verdict'],

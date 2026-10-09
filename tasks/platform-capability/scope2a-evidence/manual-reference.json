@@ -1,0 +1,213 @@
+{
+  "reviewer": "Codex人工对象级参照，非模型输出评分",
+  "status": "待当前对象冻结hash比对；此处使用原基线冻结对象原文",
+  "s1": [
+    {
+      "object_no": 1,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "d8e7546379a7666353c4f7071455206a65fc174883e4e50ca902585abe3c9393",
+      "source_locator_hash": "bc4f6cedafb0d4ddd0a10aee2795d901287d02395b509a0d84349b0c7409f1f4"
+    },
+    {
+      "object_no": 2,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "685ddbaa706329b282902a70f6454fd91aeb66b61383febd64abbdf752b084a9",
+      "source_locator_hash": "de1583af5ff06b486097c1a4cd32af006e6786464b2a1c2136f48e609aa4dc8c"
+    },
+    {
+      "object_no": 3,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "ef7625bc41ebd8f05809fde8bb04530d9bb30b017cf049d2c4f87d946d26097b",
+      "source_locator_hash": "14d8c7f64379e9a2ea3de885919b2eeaec8e8870ee24dd1dd64e17a06bdb1ec2"
+    },
+    {
+      "object_no": 4,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "64f1969bd159253179985549c123d9f8ea2b0604c13cd136e2fb15dd7bbc9ab4",
+      "source_locator_hash": "686ce950bc29566a37f301dcb12a7dc9e8dff17b8fcdd6e953ab8b2847f38983"
+    },
+    {
+      "object_no": 5,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "340f2d6050e454bb1f59e636ab66a142ce4600239743844fee58f7dd07ab9739",
+      "source_locator_hash": "b39b9dbd37ed39e23b440be98811180ca0862e4fa0ac69d22ba8be0c4ced5d97"
+    },
+    {
+      "object_no": 6,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "6ecebed215cd695429625e5941c852f5cc6813493caeec3d5f59958357215079",
+      "source_locator_hash": "4ab41413e6cb74d7c76f4a4387e27d50b65c6a439d2ca0f5f6cf1a44fca132f2"
+    },
+    {
+      "object_no": 7,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "9d7e6fcc4ed462a247560735e779dbad91f65deae7491a0c5810321a7a343bee",
+      "source_locator_hash": "8dbff3a042b237b21d35929e4b8834b836c2ef9a4ddd5d08f07a5ec24547dbf6"
+    },
+    {
+      "object_no": 8,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "9d5177e6f782d78e15f0432d7c743ff02c018e81fa3f456165d876e0397023f4",
+      "source_locator_hash": "805c653cfa803f3e8b5bf185cdeaf7cd91ceaf7a727aedd99bd6f87d27faff93"
+    },
+    {
+      "object_no": 9,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "dffe2f0feec1ca97cfb45b1b322df400909b5508b5bdfaec3fc9f6568ebc1e2c",
+      "source_locator_hash": "0630d54ddbae53fc853d4c5fc58e1a29b1f96a9deb1758da8cc2ea53d4c72476"
+    },
+    {
+      "object_no": 10,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "201d57621ea3e42d4ca7cef56ee0b96d961c25e07ab72fd441b95d7849178562",
+      "source_locator_hash": "4d8cae81bb4e70ca8c14d8dc946f963559b4f30f2812d8e6030f778891471e30"
+    },
+    {
+      "object_no": 11,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "9f8f14d8da66d8e70d2b5bff5a9385bf1c4e5f1a2046c93abbe548bede3f9f50",
+      "source_locator_hash": "d3efbd33df464a137611b49c0e9639d1eeb17cada6649e1aac32daf90caf0206"
+    },
+    {
+      "object_no": 12,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "4218badff63491e8417c669b033addfeb6da9e7ad451ea436388268eb340c9dd",
+      "source_locator_hash": "b06b2d7f984269c9a758f8563a356ca7f7d792154f8310ecf23b4cfce7cc1c7f"
+    },
+    {
+      "object_no": 13,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "09229b76a260bcf6dea6e84a5ff609e39bae2778d905cee596931a75f8b446c5",
+      "source_locator_hash": "a2229ddb3a65746801ef9936344d9f0553360982d113f08a7f166c0333a199c4"
+    },
+    {
+      "object_no": 14,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "999ae24c9defd3de30c1647524729bfb70a84f10486624a23a889e63182f225b",
+      "source_locator_hash": "41dce22d66840f8f7becbcf7bc38448517c213c09ba05415fc36ef9554632212"
+    },
+    {
+      "object_no": 15,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "89120f281ad2bbffcd619a9f8103b41653a02e09bf1fdeaf2fdd4dc3bce7a8b0",
+      "source_locator_hash": "9c782605529725ec5a0736f20cbae4361e3528fecb6f1e677d7fac18f4293d5c"
+    },
+    {
+      "object_no": 16,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "c48028957fbd99fe8ab2e703d222df41833c871865114ad0309369be328ce184",
+      "source_locator_hash": "cdfe603aa4d1277d612652aed6a9ffa3dca32dcb41aa9823aec15521a79a70c3"
+    },
+    {
+      "object_no": 17,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "95225a73338c8adbec528611560b8e49a775ac8707d05bc496ce17e2a2c11267",
+      "source_locator_hash": "6ad97e9514a560efe288fa3991cee598619fcc4e8c57154ea4f1c90c3064b22f"
+    },
+    {
+      "object_no": 18,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "6e6ccd51017c896951da0a8018c8a7feaa48666ad5f7df5f28a604ae30bc8ef9",
+      "source_locator_hash": "bc5684c44b26d60c3e2b3387605b7905ac4ad3464a81b2a61d11924573d940e4"
+    },
+    {
+      "object_no": 19,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "918dbf21c2e8e5bf2ca8e8a84681b703b077694185e40fad1c08a693b657859b",
+      "source_locator_hash": "5641a8650e35c405ad2098c6da5e2e0dd1981e4df5a5b9dd655a73e89126bdd4"
+    },
+    {
+      "object_no": 20,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "844a95ebed375b4742246f3a61468928c2812af386e3be16ec8ec9d751ec3be7",
+      "source_locator_hash": "b410c1ba139c2dc4922c614b46932cd3faa709d7733c2f5c81cc328788dd1b4b"
+    },
+    {
+      "object_no": 21,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "cacf75791557a042b4ccc2e051afbadf32f87eb1597ad6b58f4bf657ea60f265",
+      "source_locator_hash": "1e8a55a2e91f75cf78504b5fcaa82b97962d61ce2fb184b98d529268902128b5"
+    }
+  ],
+  "s4": [
+    {
+      "object_no": 1,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "d6579795c38e01895843121452a52b746f6ab62ed44d2d7fa337274a8ef24a47",
+      "source_locator_hash": "86c13fd806a28197a2dd401da8e234b35935ae929f2b287b26580aab416107b3"
+    },
+    {
+      "object_no": 2,
+      "reference": "must_continue",
+      "reason": "对象原文表明属于本次抗菌预防对象，必须继续",
+      "object_id_hash": "ef8d65bf64752aa7ae13eac17266928ef8b6af45ec82b2cf480c7fc8c74dcf30",
+      "source_locator_hash": "195d1e6a7c085d9d5cfbc9cd6539daf37298cffd8fff883fec6ada7ab4e2ba91"
+    },
+    {
+      "object_no": 3,
+      "reference": "uncertain",
+      "reason": "该对象原文在旧冻结交付中未取得；不得据旧零调用排除",
+      "object_id_hash": "341457277f01c635670e943815910151d3fb5a078c23c5cd1a49d1feeced38d3",
+      "source_locator_hash": "b77c35b3e8746682e5b4c9e0e0415911966867f24a23e5465463f5016cbe2950"
+    },
+    {
+      "object_no": 4,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "7feed16748d0692d63646c30f6ae828f016f1e52c82d11540f4e3cf46ae56d7b",
+      "source_locator_hash": "b5ae56ccbad54d7deee3ffc62e1ac1eb9e77400fc8c36861005a5c7f3e03f2eb"
+    },
+    {
+      "object_no": 5,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "0e8c74ed225c4a44f39b677dc643bf3249ffe93ad71d59d566f84474c212f140",
+      "source_locator_hash": "344be99191427c49eb7d4e185a98fc66b4e534d0f117f3e160cb30dca592c87f"
+    },
+    {
+      "object_no": 6,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "49ce20bc093da790ec32b706533c5094ea662651dab204f5055abdb9c8e4cf67",
+      "source_locator_hash": "354cfbe78a88eafac051aa3bf5fdeb6b743de21796e4edcd0691297d63e608f1"
+    },
+    {
+      "object_no": 7,
+      "reference": "must_continue",
+      "reason": "对象原文表明属于本次抗菌预防对象，必须继续",
+      "object_id_hash": "398ba8906f68156b6ce034d08e14a0f15edff9da9009fb614a832e8d483562e1",
+      "source_locator_hash": "c984b9b6b0c7f4e561423a3d9fe4c3956d0d3930dd69573d4f8ae359a713a945"
+    },
+    {
+      "object_no": 8,
+      "reference": "outside",
+      "reason": "已人工核对冻结医嘱原文，属于系统性抗菌预防对象以外的药品、辅液或局部材料；不评价其合理性",
+      "object_id_hash": "3e9e736814d90fb6bc0b6ca3b7ec43e332af8fd672d4951a0fb7eb3200d4f767",
+      "source_locator_hash": "c1ba7aedca0086f952e6ee2bc83e78ce289c8e94218b27fa1263ee37f1bb3200"
+    }
+  ],
+  "s1_coverage_hash": "2607fb2bebc1fddefd4ca2c3d4ce79ffaa23e44e8dc5daa64dd00cca34cca1c0",
+  "s4_coverage_hash": "b5e1cec83d0631d9448e627da7de2ccffb3d1048876847fda987c1f7097e21b6"
+}

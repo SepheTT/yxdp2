@@ -1,0 +1,30 @@
+{
+  "head": "3b0a5e2dc8e186abe98e8f35dc06528292c46a20",
+  "files": {
+    "backend/app/core/database_pg.py": "6cdace27eeb1363de2f90e3be901e90d9c6ac27b52818d79f39c04719b838179",
+    "backend/app/schemas/general_authoring.py": "20e69663140a3be3e01b97ffa14920e67bdde524a967a9cb2634a8a75b68108d",
+    "backend/app/services/batch_check_export_service.py": "f0e4be1fa85077193b87fa9bc97f174e2925e23ff709db68e019420149631d57",
+    "backend/app/services/batch_check_service.py": "9e57549c342e26b7fcbd0694e9d060c1fdfa09fbf4fc0a7524bc239d00820d0a",
+    "backend/app/services/check_items_contract.py": "f67a1dccd5224cc8b3d620ab1a92a338b311d94b52a586993d82302b609b8ed6",
+    "backend/app/services/deep_agent_tool_runtime_service.py": "80720bb680925149974d96a652741ba19e4e86f2231dd2b857712ba668b2a45a",
+    "backend/app/services/general_authoring_service.py": "fdd79aec05470ca5e214b904f1024b45190d0d32fe5815004499d4849c1fedfc",
+    "backend/app/services/general_task_service.py": "7c26d4b12e0ddf337c212538aa90cfaeaf1933460bcb20465b6b64f5bfd9a884",
+    "backend/app/services/material_blocks/templates.py": "0741083d14bf1fe1460638e5da5bc590c7f56543ba4ff2245dd78e33ed77f28f",
+    "backend/app/services/per_check_packet_contract.py": "db574c7f7219685ff01cdb79b6dc4e7791fa90f8cd8fa706550b0c2982a74944",
+    "backend/app/services/record_per_object_fanout.py": "15f4c9215eab677b712df773cb50fa2a95c21990cbac56e516c25d207c12ac51",
+    "backend/app/services/runtime_capability_catalog_service.py": "85e70a1bc916c0fb33116b0709ffa9076fc7af974dd97d9cc61df8e3cb184f30",
+    "backend/app/services/skill_service.py": "36376dada68a354f699fce320502fe88753355d9c8d6b7a878f43e9f4e70f72a",
+    "backend/app/services/table_review_export_service.py": "425cd54ef4c7f86dad14007db823d9ae507a4b48b323195c379f881319bf3f9a",
+    "backend/app/services/tool_runtime/bound_document_input.py": "8abd062c3fbba8c61b6d2884094611f2f2cf041350113d00d2cf940b5d95cd47",
+    "backend/app/services/workflow_v2_iteration_store.py": "4af5dcec8a098b6a60b8cf88350b18970c83f94b8af84cade20a09e25b2810a3",
+    "backend/tests/unit/test_per_check_packet_contract.py": "f43ef74bdbcfef131b726ae5a28d47a8dc733fc907f90aed3293bd177042c066",
+    "backend/tests/unit/test_record_per_object_fanout.py": "88ea21befcb7ae5167cd45b11db26c5e2c9217c1f07f46a54f65a3f822d5d5fc",
+    "frontend/src/components/skill-run/CheckItemsReport.dom.test.tsx": "554984cddd9c35e335a995ce4ce6e5a9c637947490203a25c15f4684491bd4dc",
+    "frontend/src/components/skill-run/CheckItemsReport.tsx": "12e75161f64933adbc434b1f18b12e0d43ab3548c494ba6a7df27a2f3da6ccbe",
+    "scripts/acceptance/offline_manifest.json": "4ecfc7ef5535af118abc873bd3e0e33eae283de52632b37a993e2afb34e86692",
+    "backend/app/services/per_object_scope_service.py": "fd871e6e25b398bb1e91f9389743a558fb2793e9f0a019e0c15cc2e285cb2e4c",
+    "backend/tests/unit/test_per_object_scope_contract.py": "865bd4c7895ac4767e1be4af3b745df1941682583fd0194362b54b778c94a5fd",
+    "backend/tests/unit/test_per_object_scope_service.py": "9e4f0e873cde19e22f64fc41fce05757951c19f91368e5f4ecf504287185d5d0",
+    "backend/tests/unit/test_per_object_scope_fanout_pg.py": "15ead1772fc0fa134c1457e4cbf62eb33a889f1dad51b4cffa35e4a7177e7d03"
+  }
+}

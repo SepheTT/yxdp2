@@ -1,0 +1,66 @@
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+General task f0abdf81-8bc5-4a1e-b454-b4098bbf9aac failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_task_service.py", line 5536, in _run_task
+    require_packet_executor(loads_json((run_row or {}).get('options_json'), {}))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/per_check_packet_contract.py", line 342, in require_packet_executor
+    raise ValueError('packet_executor_not_available')
+ValueError: packet_executor_not_available
+Streamed deep_agent execution failed for run_id=82732882-9cfd-4855-97b5-56ea30c1a633
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_run_lifecycle_service.py", line 459, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_task_service.py", line 5241, in _execute_deep_agent
+    require_packet_executor(runtime_options)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/per_check_packet_contract.py", line 342, in require_packet_executor
+    raise ValueError('packet_executor_not_available')
+ValueError: packet_executor_not_available
+public run-stream error for run_id=82732882-9cfd-4855-97b5-56ea30c1a633
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_run_lifecycle_service.py", line 459, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_task_service.py", line 5241, in _execute_deep_agent
+    require_packet_executor(runtime_options)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/per_check_packet_contract.py", line 342, in require_packet_executor
+    raise ValueError('packet_executor_not_available')
+ValueError: packet_executor_not_available
+======================================================================
+ERROR: test_resave_omitting_config_preserves_packet_content_and_existing_marker (tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_resave_omitting_config_preserves_packet_content_and_existing_marker)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/tests/unit/test_per_check_packet_contract.py", line 369, in test_resave_omitting_config_preserves_packet_content_and_existing_marker
+    self.assertEqual(config[key], previous_config[key])
+                     ~~~~~~^^^^^
+KeyError: 'object_scope'
+
+----------------------------------------------------------------------
+Ran 34 tests in 2.549s
+
+FAILED (errors=1)

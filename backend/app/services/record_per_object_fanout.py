@@ -284,7 +284,7 @@ def reauthorize_child(conn, child, result):
     return report
 
 
-def aggregate(snapshot, results, gaps, *, called_objects=0):
+def aggregate(snapshot, results, gaps, *, called_objects=0, scope_decisions=None):
     """Adopt child floors verbatim; host missing rows cannot count as model work."""
     from app.services.evidence_floor_service import qualify_item
     validate_snapshot(snapshot)
@@ -293,8 +293,12 @@ def aggregate(snapshot, results, gaps, *, called_objects=0):
     submitted = 0
     for obj in snapshot['objects']:
         oid = obj['object_id']
+        scope = (scope_decisions or {}).get(oid)
         child = results.get(oid)
-        if child:
+        if scope and scope['decision'] == 'out_of_scope':
+            rows.extend(deepcopy(scope['items']))
+            findings.extend(deepcopy(scope['findings']))
+        elif child:
             report = validate_saved(child.get('reauthorized_report',child['output_object']))
             coverage = report['coverage_snapshot']
             if (coverage['object_ids'] != [oid] or coverage['check_ids'] != snapshot['check_ids']
@@ -331,6 +335,15 @@ def aggregate(snapshot, results, gaps, *, called_objects=0):
         items=rows,completion=completion,clinical_review_status='pending_pharmacist_review',evidence_floor=deepcopy(floor),
         object_execution=dict(expected_objects=len(snapshot['object_ids']),called_objects=called_objects,
             sealed_objects=len(results),gaps=deepcopy(gaps)))
+    if scope_decisions is not None:
+        report['object_scope'] = dict(mode='scope_first/v1', decisions=[deepcopy(scope_decisions[oid]) for oid in snapshot['object_ids']],
+            excluded_objects=sum(d['decision']=='out_of_scope' for d in scope_decisions.values()))
+        completion.update(scope_excluded_objects=sum(d['decision']=='out_of_scope' for d in scope_decisions.values()),
+            uncertain_objects=sum(d['decision']=='uncertain' for d in scope_decisions.values()),host_scope_pairs=sum(i['origin']=='host_scope' for i in rows),
+            assessed_pairs=sum(i['origin']=='model' and i['conclusion_code'] in ('issue','no_concern') for i in rows),
+            scope_checked_pairs=sum(i['origin']=='host_scope' for i in rows))
+        if rows and completion['host_scope_pairs']==len(rows):
+            report['overall_verdict']='本技能无范围内对象'
     validate_saved(report, snapshot=snapshot)
     return dict(output=render(report),output_object=report,trace=dict(evidence_floor=floor,
         check_items_snapshot=deepcopy(snapshot),patient_record_report=dict(step='check_items_contract',status='success')),
@@ -350,7 +363,7 @@ def started_object_count(conn, items):
     return sum(any(child in started for child in children) for children in attempts)
 
 
-def run(record_input, accumulator, version, *, original_input, progress=lambda **kw:None):
+def run(record_input, accumulator, version, *, original_input, progress=lambda **kw:None, scope_call=None, scope_kwargs=None):
     conn, run_id = record_input.conn, record_input.run_id
     snapshot = accumulator.item_snapshot
     if len(snapshot['object_ids']) > MAX_OBJECTS:
@@ -439,6 +452,14 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
             store.update_table(conn, live, status='failed', error_code=code, safe_reason=reason)
             results.pop(live['item_key'], None)
             gaps[live['item_key']] = code
+        scope_decisions = None
+        if loads_json(parent.get('options_json'),{}).get('_object_scope') is not None:
+            from app.services import per_object_scope_service as scopes
+            if scope_call is None:
+                raise ItemIdentityError('object_scope_executor_unavailable')
+            scope_decisions = scopes.run(record_input,snapshot,parent,content_hash=content_hash,
+                check=check,call_model=scope_call,kwargs=scope_kwargs or {})
+        excluded={oid for oid,d in (scope_decisions or {}).items() if d['decision']=='out_of_scope'}
         # Recovery adopts successes even after budget expiry; corrupt children
         # remain local gaps and never lend their receipts to the parent.
         for item in rows:
@@ -506,7 +527,7 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
             return True
         status = 'success'
         try:
-            dispatch_items(rows,concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
+            dispatch_items([r for r in rows if r['item_key'] not in excluded],concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
                 timeout_seconds=seconds,grace_seconds=1,on_item_error=failed)
         except (InterruptedError,TimeoutError) as exc:
             status = 'cancelled' if isinstance(exc,InterruptedError) else 'success'
@@ -524,7 +545,16 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
                     failed(item, exc)
         latest = [r for r in store.items(conn,run_id) if r['profile']==PROFILE]
         called = started_object_count(conn, latest)
-        result = aggregate(snapshot,results,gaps,called_objects=called)
+        if scope_decisions is not None:
+            # Completed ledger batches only: reauthorize actual parent sources after sibling execution.
+            scope_decisions = scopes.run(record_input,snapshot,parent,content_hash=content_hash,
+                check=check,call_model=scope_call,kwargs=scope_kwargs or {})
+        result = aggregate(snapshot,results,gaps,called_objects=called,scope_decisions=scope_decisions)
+        if scope_decisions is not None:
+            result['trace']['document_delivery_snapshot'] = record_input.registry.export_delivery_windows()
+            result['output_object']['object_scope']['delivery_snapshot_hash'] = digest(result['trace']['document_delivery_snapshot'])
+            result['output_object']['object_scope']['call_usage'] = scopes.usage(conn,run_id)
+            result['output'] = render(result['output_object'])
         final_version = fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(parent['skill_version_id'],))
         if not final_version or version_fingerprint(final_version) != content_hash:
             raise ItemIdentityError('record_object_skill_version_drift')
@@ -547,6 +577,25 @@ def real_trial_audits(conn, parent):
     if not rows or [r['item_key'] for r in rows] != report['coverage_snapshot']['object_ids']:
         return False
     for item in rows:
+        if any(i.get('origin')=='host_scope' for i in report['items'] if i['object_id']==item['item_key']):
+            from app.services.per_object_scope_service import PROFILE as scope_profile, NODE as scope_node
+            batches=store.profile_items(conn,parent['run_id'],profile=scope_profile,node=scope_node)
+            from app.services.per_object_scope_service import saved_batch
+            signed={b['item_key']:saved_batch(b) for b in batches if b['status']=='success'}
+            batch=next((b for b in batches if b['status']=='success' and any(
+                d.get('object_id')==item['item_key'] and d.get('decision')=='out_of_scope'
+                for d in signed[b['item_key']]['submission']['output_object']['qualified_decisions'].values())),None)
+            if batch is None:
+                return False
+            audit=fetch_one(conn,'''SELECT audit_call_id FROM llm_call_audit WHERE run_id=%s AND task_name=%s
+                AND model_name=%s AND source_kind='general_run' AND source_id=%s AND generation_params_json->'audit_metadata'->>'batch_id'=%s
+                AND generation_params_json->'audit_metadata'->>'segment_index'=%s
+                AND generation_params_json->'audit_metadata'->>'stage'='object_scope'
+                AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL AND request_hash IS NOT NULL LIMIT 1''',
+                (parent['run_id'],SKILL_RUN_TASK,MODEL,parent['run_id'],batch['item_key'],str(batch['item_index'])))
+            if not audit:
+                return False
+            continue
         if not item['child_run_id'] or child_scope(conn,item['child_run_id'])['snapshot'] != report['coverage_snapshot']:
             return False
         audit = fetch_one(conn, '''SELECT audit_call_id FROM llm_call_audit
