@@ -206,6 +206,7 @@ async function run() {
     }
     assert.doesNotMatch(menuText, /能力矩阵/, "the matrix is flagged off");
     assert.equal(header(view).getByText("进入创作中心").closest("a")?.getAttribute("href"), "/skill-studio");
+    assert.equal(header(view).getByText("创建能力").closest("a")?.getAttribute("href"), "/skill-studio/create?returnTo=%2Fmy-skills");
     cleanup();
   }
 
@@ -230,11 +231,13 @@ async function run() {
     const view = await mount("member", true);
     assert.equal(view.queryByLabelText("能力管理工具"), null, "member must not see admin tools");
     assert.equal(header(view).getByText("进入创作中心").closest("a")?.getAttribute("href"), "/skill-studio");
+    assert.equal(header(view).getByText("创建能力").closest("a")?.getAttribute("href"), "/skill-studio/create?returnTo=%2Fmy-skills");
     cleanup();
   }
   {
     const view = await mount("viewer", true);
     assert.equal(view.queryByLabelText("能力管理工具"), null, "viewer must not see admin tools");
+    assert.equal(header(view).queryByText("创建能力"), null);
     assert.equal(header(view).queryByText("进入创作中心"), null, "viewer cannot create");
     cleanup();
   }
@@ -248,6 +251,7 @@ async function run() {
     await waitFor(() => {
       assert.ok(view.container.querySelector('[aria-label="能力类型"]'));
     });
+    assert.equal(header(view).queryByText("创建能力"), null);
     assert.equal(header(view).queryByText("进入创作中心"), null, "skill_studio off hides 创作中心入口");
     const menu = await openTools(view);
     const hrefs = [...within(menu).getAllByRole("menuitem")]
@@ -335,8 +339,8 @@ async function run() {
     assert.equal(card("存在未发布修改").getByText("继续编辑").closest("a")?.getAttribute("href"), "/edit/changed");
     assert.equal(card("个人草稿能力").queryByText("运行"), null, "draft cannot run");
     assert.equal(card("个人草稿能力").getByText("继续编辑").closest("a")?.getAttribute("href"), "/edit/draft");
-    assert.equal(card("产品化智能体").getByText("查看详情").closest("a")?.getAttribute("href"), "/agents/agent?returnTo=%2Fmy-skills");
-    assert.equal(card("普通已发布能力").queryByText("查看详情"), null, "ordinary Skill has no fake detail entry");
+    assert.equal(card("产品化智能体").getByText("查看详情").closest("a")?.getAttribute("href"), "/skills/agent?returnTo=%2Fmy-skills");
+    assert.equal(card("普通已发布能力").getByText("查看详情").closest("a")?.getAttribute("href"), "/skills/published?returnTo=%2Fmy-skills");
     assert.equal(card("PPI固定流程").getByText("查看").closest("a")?.getAttribute("href"), "/skill-studio/flow/fixed?format=general_workflow_v2&version_id=v1&view=readonly");
     assert.ok(card("PPI固定流程").getByText("这是固定流程，当前编辑器无法完整修改其步骤，只能查看。"));
     assert.equal(card("PPI固定流程").queryByText("继续编辑"), null);

@@ -1,0 +1,23 @@
+{
+  "database": "deepfail_20261009_32410_test",
+  "database_deleted": true,
+  "idle_checks": [
+    {
+      "suite": "create_database",
+      "at": 1791561708.55715,
+      "pg_stat_activity": 46
+    },
+    {
+      "suite": "node-retry",
+      "at": 1791561708.67678,
+      "pg_stat_activity": 46
+    }
+  ],
+  "results": [
+    {
+      "suite": "node-retry",
+      "exit_code": 0,
+      "seconds": 68.22403216362
+    }
+  ]
+}

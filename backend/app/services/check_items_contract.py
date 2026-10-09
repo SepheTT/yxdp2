@@ -295,7 +295,8 @@ def literal_gaps(draft, basis, computed=()):
 def render(report):
     c = report['completion']
     table = report.get('table_review_contract') == TABLE_MARKER
-    lines = ['表格逐项检查报告' if table else '病历逐项检查报告', '临床状态：待药师审核',
+    from app.services.runtime_limits import completion_summary
+    lines = [completion_summary(report), '表格逐项检查报告' if table else '病历逐项检查报告', '临床状态：待药师审核',
         f"检查完成：{c['status']}；已交代 {c['addressed_pairs']}/{c['expected_pairs']}；已核对 {c['resolved_pairs']}；宿主补缺 {c['host_missing_pairs']}"]
     for item in report['items']:
         lines.extend([f"{item['object_name']} · {item['check_label']} · {LABELS[item['conclusion_code']]}",

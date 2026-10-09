@@ -12,9 +12,15 @@ const source={source_ref:'s',excerpt:'甲😀\n乙',page_no:null,unit_id:'intern
 const targets=citationTargets({...source,start:5,end:9});assert.equal(targets.length,1);assert.equal(targets[0].detail,'two');assert.equal(targets[0].start,30);
 const report:CheckItemsReportValue={schema_version:'check_items/v1',encounter_ref:{encounter_id:'e',version_id:'latest'},clinical_review_status:'pending',completion:{status:'partial',expected_pairs:1,addressed_pairs:1,resolved_pairs:0,model_submitted_pairs:1,host_missing_pairs:0,stop_reason:null,counts:{}},items:[{object_id:'o',check_id:'c',object_name:'合成药物',check_label:'合成检查',conclusion_code:'manual_required',conclusion:'需复核',reason:'缺规范',recommendation:'补资料',basis:[{...source,quote:source.excerpt,role:'object_original'}],basis_status:{object_original:'verified',reference_original:'not_found'},evidence_floor_verdict:'blocked',gap_reasons:['缺规范'],clinical_review_status:'pending'}]};
 const html=renderToStaticMarkup(<CheckItemsReport report={report}/>);
-assert.match(html,/院内明细/);assert.match(html,/version=frozen-v/);assert.match(html,/detail=one/);assert.match(html,/detail=two/);assert.doesNotMatch(html,/page=null|第.*null.*页|version=latest/);
+assert.match(html,/完成 0\/1 项/);assert.match(html,/未完成原因：缺规范/);assert.match(html,/院内明细/);assert.match(html,/version=frozen-v/);assert.match(html,/detail=one/);assert.match(html,/detail=two/);assert.doesNotMatch(html,/page=null|第.*null.*页|version=latest/);
 const old=renderToStaticMarkup(<CheckItemsReport report={{...report,items:[{...report.items[0],basis:[{source_ref:'pdf',excerpt:'旧PDF',quote:'旧PDF',role:'object_original',page_no:22,unit_id:'pdf-u'}]}]}}/>);
 assert.match(old,/page=22/);assert.match(old,/第 22 页/);
 const legacy={encounter_ref:report.encounter_ref,record_evidence_status:'verified',basis_status:'missing',clinical_review_status:'pending',facts:[{fact_id:'f',dimension:'medication',assertion:'合成事实',raw_fields:{},record_refs:[source],record_evidence_status:'verified',basis_status:'missing',clinical_review_status:'pending'}],issues:[],gaps:[],summary_notes:[],ledger:[],ledger_status:'not_applicable'} as PatientRecordReportValue;
 const facts=renderToStaticMarkup(<PatientRecordReport report={legacy}/>);assert.match(facts,/detail=two/);assert.doesNotMatch(facts,/page=null/);
 console.log('CheckItemsReport and PatientRecordReport typed originals: passed (4 scenarios)');
+
+for (const [code,label] of Object.entries({input_cap:'单次输入已达到模型的有效容量',cumulative_input_cap:'本次累计输入额度已用完',time_cap:'本次检查时间已用完'})) {
+ const stopped=renderToStaticMarkup(<CheckItemsReport report={{...report,completion:{...report.completion,stop_reason:code}}}/>);
+ assert.match(stopped,/完成 0\/1 项/);assert.ok(stopped.includes(label));
+}
+console.log('Completion DOM: three budget stop reasons passed');

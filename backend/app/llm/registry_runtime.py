@@ -693,7 +693,10 @@ def _post_chat_completion_to_target(
             legacy_enable_thinking=getattr(target.settings, "llm_enable_thinking", False),
         )
 
+    from app.services.runtime_limits import admit_target_payload
+    capacity = admit_target_payload(target, payload)
     generation_params = {
+        "runtime_capacity": capacity,
         "temperature": payload.get("temperature"),
         "top_p": payload.get("top_p"),
         "seed": payload.get("seed"),
@@ -722,6 +725,12 @@ def _post_chat_completion_to_target(
     _read_timeout = timeout or target.settings.llm_timeout_seconds
     with httpx.Client(timeout=httpx.Timeout(_read_timeout, connect=min(10.0, _read_timeout))) as client:
         for attempt in range(attempts):
+            from app.services.runtime_limits import reserve_pool, record_pool_usage
+            from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
+            loop = ACTIVE_TOOL_LOOP_BUDGET.get()
+            if loop:
+                loop.reserve_attempt(payload)
+            pool_reservation = reserve_pool(target, payload)
             started = time.monotonic()
             status_code: int | None = None
             usage: dict[str, Any] = {}
@@ -757,6 +766,7 @@ def _post_chat_completion_to_target(
                     response_payload=data,
                 )
                 usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+                record_pool_usage(pool_reservation, usage)
                 elapsed_ms = int((time.monotonic() - started) * 1000)
                 # Response-shape evidence is captured before the caller sanitizes
                 # anything, so an empty answer can still be classified later.

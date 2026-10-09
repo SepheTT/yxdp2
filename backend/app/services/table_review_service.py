@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from app.core.database import execute, fetch_one, dumps_json, loads_json, utc_now_iso
 from app.services import workflow_v2_iteration_store as store
 from app.services.ppi_review_workflow import (PROFILE, MAX_ITEMS, qualified_definition, clinical_item,
-                                            definition_content_version)
+                                            definition_content_version, ITERATION_ID)
 from app.services.general_workflow_v2_executors import NodeFailure, RunCancelled
 
 
@@ -163,6 +163,17 @@ def freeze(ctx, material):
                        'content_hash': digest(load_content(definition_content_version(definition))),
                        'sources': source_snapshot(conn, definition, row['user_id']),
                        'budget_seconds': seconds, 'started_at': utc_now_iso(), 'item_count': count}
+            if loads_json(row.get('skill_version_snapshot_json'), {}).get('_runtime_limits_enabled'):
+                from types import SimpleNamespace
+                from app.services.runtime_limits import capacity_limits, derive_budget
+                content = load_content(definition_content_version(definition))
+                item_limits = derive_budget(capacity_limits(SimpleNamespace(model_capacity=(ctx.table_model_snapshot or {}).get('model_capacity'))),
+                    route='ppi_table', checks=[dict(check_id=c['check_key'],label=c['check_key']) for c in content['checks']], objects=count,
+                    concurrency=next(n for n in definition['nodes'] if n['id']==ITERATION_ID)['config']['max_concurrency'])
+                current.update(runtime_limits=item_limits, budget_seconds=item_limits['T'])
+                from app.services.runtime_limits import freeze_pool
+                freeze_pool(conn,ctx.parent_run_id,item_limits)
+
             if 'matcher_version' in material:
                 current.update(matcher_version=material['matcher_version'], preview_material_hash=preview_material_hash)
             if 'terminology_ref' in material:
@@ -173,7 +184,9 @@ def freeze(ctx, material):
             execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (dumps_json(inputs), ctx.parent_run_id))
         conn.commit()
     elapsed = max(0, (datetime.now(timezone.utc) - datetime.fromisoformat(current['started_at'])).total_seconds())
-    ctx.deadline = time.monotonic() + max(0, current['budget_seconds'] - elapsed)
+    from app.services.runtime_limits import parent_seconds
+    ctx.deadline = time.monotonic() + parent_seconds(max(0, current['budget_seconds'] - elapsed),
+        loads_json(row.get('skill_version_snapshot_json'), {}))
     ctx.table_marker = current
     return [clinical_item(p, content_version=definition_content_version(definition))
             for p in material['prescriptions']]
@@ -200,11 +213,14 @@ def revalidate(conn, row, marker, *, material=None, check_model=True):
             version_is_published=bool(version.get('is_published')))
     except WorkflowV2Error as exc:
         raise NodeFailure('workflow_table_freeze_drift', '流程依赖已变化，请新建运行') from exc
+    model_snapshot = resolve_model(conn, row['run_id'])[1] if check_model else marker['model_snapshot']
+    if 'model_capacity' not in marker['model_snapshot']:
+        model_snapshot.pop('model_capacity', None)
     if (hashes != marker['hashes']
             or digest(load_content(definition_content_version(definition))) != marker['content_hash']
             or source_snapshot(conn, definition, row['user_id']) != marker['sources']
-            or (check_model and resolve_model(conn, row['run_id'])[1] != marker['model_snapshot'])
-            or marker['budget_seconds'] != budget(marker['item_count'])):
+            or (check_model and model_snapshot != marker['model_snapshot'])
+            or marker['budget_seconds'] != marker.get('runtime_limits', {}).get('T', budget(marker['item_count']))):
         raise NodeFailure('workflow_table_freeze_drift', '流程或知识来源已变化，请新建运行')
     from app.services.terminology_vocabulary import LEGACY_REF, load_seed, validate_legacy_ref
     ref = marker.get('terminology_ref', LEGACY_REF)
@@ -279,7 +295,7 @@ def execute_items(ctx, run_item):
                               'completion_tokens': 0, 'duration_ms': 0, 'model_duration_ms': 0,
                               'retrieval_cost': 'unknown', 'inflight': False}
             started = time.monotonic()
-            ctx.table_item_deadline = min(ctx.deadline, started + TABLE_ITEM_SECONDS)
+            ctx.table_item_deadline = min(ctx.deadline, started + marker.get('runtime_limits', {}).get('item_seconds', TABLE_ITEM_SECONDS))
             try:
                 prescription = loads_json(saved['frozen_input_json'], {})
                 if prescription['status'] != 'ready':
@@ -498,7 +514,7 @@ def _execute_concurrent_items(ctx, run_item):
                         'completion_tokens': 0, 'duration_ms': 0, 'model_duration_ms': 0,
                         'retrieval_cost': 'unknown', 'inflight': False}
                     started = time.monotonic()
-                    local.table_item_deadline = min(ctx.deadline, started + TABLE_ITEM_SECONDS)
+                    local.table_item_deadline = min(ctx.deadline, started + marker.get('runtime_limits', {}).get('item_seconds', TABLE_ITEM_SECONDS))
                     def check_item(local=local):
                         ctx.check_budget()
                         if stop.is_set(): raise NodeFailure('workflow_table_dispatch_stopped')
@@ -668,8 +684,11 @@ def summary(conn, run_id, *, user_id):
     if error:
         raise HTTPException(403, error)
     from app.services.table_review_projection import project
-    return {'kind': PROFILE, 'run_id': run_id, 'status': row['status'],
+    projection = {'kind': PROFILE, 'run_id': run_id, 'status': row['status'],
             **project(store.items(conn, run_id)), 'budget_seconds': marker['budget_seconds']}
+    from app.services.runtime_limits import table_completion
+    projection['completion'] = table_completion(projection,marker)
+    return projection
 
 
 def cancel_table(conn, run_id, *, user_id):
@@ -689,7 +708,10 @@ def active_long_table(row, now=None):
         return False
     try:
         elapsed = ((now or datetime.now(timezone.utc)) - datetime.fromisoformat(marker['started_at'])).total_seconds()
-        expected = marker['item_count'] * 480 + 600 if marker['kind'] == 'user_table_review/v1' else budget(marker['item_count'])
+        expected = marker['item_count'] * 480 + 600 if marker['kind'] == 'user_table_review/v1' else marker.get('runtime_limits', {}).get('T', budget(marker['item_count']))
+        if marker['kind']=='user_table_review/v1' and marker.get('runtime_limits'):
+            import math
+            expected = math.ceil(marker['item_count']/marker['concurrency'])*marker['item_seconds']+600
         return marker['budget_seconds'] == expected and elapsed < marker['budget_seconds'] and recently_active(row, now)
     except (TypeError, ValueError, KeyError):
         return False
@@ -737,7 +759,7 @@ def resolve_model(conn, run_id):
     return target, {'mode': 'live', 'task_name': MODEL_TASK, 'model_name': resolved.model_name,
                     'model_id': resolved.model_id, 'provider_id': resolved.provider_id,
                     'config_version': resolved.config_version, 'api_base_fingerprint': resolved.api_base_fingerprint,
-                    'thinking_mode': thinking}
+                    'thinking_mode': thinking, 'model_capacity': getattr(resolved, 'model_capacity', None)}
 
 
 def ensure_not_cancelled(conn, run_id):

@@ -29,7 +29,7 @@ from copy import copy
 from functools import wraps
 from typing import Any, Callable
 
-from app.core.database import bounded_run_connection, dumps_json, loads_json, execute, fetch_one, get_conn
+from app.core.database import bounded_run_connection, dumps_json, loads_json, execute, fetch_one, get_conn, utc_now_iso
 from app.services.general_workflow_v2_executors import (
     NODE_EXECUTORS,
     ExecutionContext,
@@ -968,7 +968,7 @@ def _run_batch(
                 iteration_index=iteration_index,
             )
             pending[future] = node_id
-            deadlines[future] = now + _node_timeout(state, str(graph.node_map[node_id].get("type") or ""))
+            deadlines[future] = now + _node_timeout(state, str(graph.node_map[node_id].get("type") or ""), node_id)
         while pending:
             if is_top_level:
                 _drain_journal(state)
@@ -1033,7 +1033,7 @@ def _run_batch(
     return entries, cancelled
 
 
-def _node_timeout(state: _RunState, node_type: str) -> float:
+def _node_timeout(state: _RunState, node_type: str, node_id: str | None = None) -> float:
     remaining = max(1.0, state.ctx.deadline - time.monotonic()) if state.ctx.deadline else MAX_RUN_SECONDS
     item_deadline = getattr(state.ctx, 'table_item_deadline', 0)
     if item_deadline and node_type != 'iteration':
@@ -1042,6 +1042,9 @@ def _node_timeout(state: _RunState, node_type: str) -> float:
         return remaining
     if getattr(state.ctx, 'user_table_item', None) is not None and node_type == 'skill':
         return remaining
+    frozen = getattr(state.ctx, 'skill_runtime_limits', {}).get(node_id)
+    if node_type == 'skill' and frozen:
+        return min(float(frozen['item_seconds']), remaining)
     return min(float(NODE_TIMEOUT_SECONDS.get(node_type, MAX_RUN_SECONDS)), remaining)
 
 
@@ -1350,6 +1353,22 @@ def execute_general_workflow_v2(
     document_active = document_definition(definition)
     batch_marker = None
     run_seconds = MAX_RUN_SECONDS
+    skill_runtime_limits = {}
+    limits_parent = fetch_one(conn, 'SELECT skill_version_snapshot_json,options_json FROM general_runs WHERE run_id=%s', (parent_run_id,))
+    if loads_json((limits_parent or {}).get('skill_version_snapshot_json'), {}).get('_runtime_limits_enabled'):
+        from app.services.runtime_limits import freeze_workflow_limits
+        frozen_options = loads_json(limits_parent['options_json'], {}) or {}
+        runtime_limits = frozen_options.get('_workflow_runtime_limits')
+        if runtime_limits is None:
+            inherited=(loads_json(limits_parent['skill_version_snapshot_json'],{}).get('_runtime_limits') or {}).get('workflow')
+            runtime_limits={**(inherited or freeze_workflow_limits(conn,definition,manifest)), 'started_at':utc_now_iso()}
+            execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s',
+                (dumps_json({**frozen_options, '_workflow_runtime_limits':runtime_limits}), parent_run_id))
+            conn.commit()
+        skill_runtime_limits = runtime_limits['skills']
+        from app.services.workflow_item_dispatch import remaining_budget
+        run_seconds = remaining_budget(runtime_limits['T'],runtime_limits.get('started_at'))
+
     parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (parent_run_id,)) if run_purpose == 'studio_eval' else None
     trial_batch = bool(loads_json((parent or {}).get('inputs_json'), {}).get('_batch_check'))
     if (run_purpose == 'production_review' and version_is_published) or trial_batch:
@@ -1385,6 +1404,8 @@ def execute_general_workflow_v2(
         scope=SCOPE_SKILL_KB,
     )
     options = dict(runtime_options or {})
+    from app.services.runtime_limits import parent_seconds
+    run_seconds = parent_seconds(run_seconds, loads_json((limits_parent or {}).get('skill_version_snapshot_json'), {}))
     ctx = ExecutionContext(
         parent_skill_id=parent_skill_id,
         parent_run_id=parent_run_id,
@@ -1408,6 +1429,7 @@ def execute_general_workflow_v2(
         user_table_definition=definition if user_table_active else None,
         deadline=time.monotonic() + run_seconds,
     )
+    ctx.skill_runtime_limits = skill_runtime_limits
     state = _RunState(
         conn=conn,
         run_id=parent_run_id,
@@ -1431,6 +1453,19 @@ def execute_general_workflow_v2(
         ctx.table_model_snapshot = model_snapshot
     else:
         chat_target, model_snapshot = resolve_workflow_v2_model(definition, run_id=parent_run_id)
+    if loads_json((limits_parent or {}).get('skill_version_snapshot_json'), {}).get('_runtime_limits_enabled') and not table_active:
+        from app.services.runtime_limits import capacity_limits
+        live_options=loads_json(fetch_one(conn,'SELECT options_json FROM general_runs WHERE run_id=%s',(parent_run_id,))['options_json'],{})
+        workflow_limits=live_options['_workflow_runtime_limits']
+        if 'model_capacity' not in workflow_limits:
+            workflow_limits['model_capacity']=capacity_limits(chat_target)
+            execute(conn,'UPDATE general_runs SET options_json=%s WHERE run_id=%s',(dumps_json(live_options),parent_run_id))
+            conn.commit()
+    if loads_json((limits_parent or {}).get('skill_version_snapshot_json'), {}).get('_runtime_limits_enabled') and not (table_active or user_table_active or document_active):
+        from app.services.runtime_limits import freeze_pool
+        freeze_pool(conn,parent_run_id,dict(schema_version='runtime-limits/v1',
+            **workflow_limits['model_capacity'],T=workflow_limits['T'],C=workflow_limits['C']))
+        conn.commit()
     if user_table_active:
         ctx.llm_invoke_factory = lambda item_ctx: _make_llm_invoke(chat_target,parent_run_id,user_table_ctx=item_ctx)
     if table_active:

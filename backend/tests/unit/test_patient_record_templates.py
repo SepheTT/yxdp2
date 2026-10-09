@@ -36,7 +36,7 @@ class Templates(unittest.TestCase):
     def test_over_limit_mode_id_swap_unknown_and_input_are_rejected(self):
         for mutation in ('budget','ledger','id','version','variant','unknown'):
             value = config()
-            if mutation == 'budget': value['material_plan']['limits']['max_prompt_tokens'] = LIMITS['max_prompt_tokens']+1
+            if mutation == 'budget': value['material_plan']['limits']['max_prompt_tokens'] = 2000001
             elif mutation == 'ledger': value['material_plan']['ledger_mode'] = 'not_applicable'
             elif mutation == 'id': value['template']['id'] = 'unlimited'
             elif mutation == 'version': value['template']['version'] = 2
@@ -45,7 +45,7 @@ class Templates(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 normalize_material_config(value, INPUT)
         # Removing/swapping a template cannot enlarge even a free declaration.
-        value=config(); value.pop('template');value['material_plan']['limits']['max_prompt_tokens']=LIMITS['max_prompt_tokens']+1
+        value=config(); value.pop('template');value['material_plan']['limits']['max_prompt_tokens']=2000001
         with self.assertRaises(ValueError): normalize_material_config(value,INPUT)
         wrong=deepcopy(INPUT);wrong['fields'][0]['key']='record'
         with self.assertRaisesRegex(ValueError,'encounter_skeleton'):normalize_material_config(config(),wrong)

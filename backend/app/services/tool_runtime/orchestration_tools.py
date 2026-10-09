@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -1977,6 +1978,9 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
 
                 from app.services.general_task_service import run_skill_sync
 
+                host_budget = audit_context.get('host_skill_runtime_limits', {}).get(str(version.get('skill_version_id')))
+                if host_budget is not None:
+                    version = {**version, '_runtime_limits': deepcopy(host_budget)}
                 child_status = "success"
                 status_row: dict[str, Any] = {}
                 with bounded_run_connection(get_conn) as child_conn:

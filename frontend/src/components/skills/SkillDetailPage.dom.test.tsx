@@ -1,0 +1,211 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import React from "react";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/skills/s", pretendToBeVisual: true });
+for (const key of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "Element", "Node", "NodeFilter", "DocumentFragment", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "FocusEvent", "localStorage"] as const)
+  Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
+Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window), cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window) });
+Object.defineProperty(globalThis, "PointerEvent", { value: dom.window.MouseEvent, configurable: true });
+dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+dom.window.HTMLElement.prototype.hasPointerCapture = () => false;
+dom.window.HTMLElement.prototype.setPointerCapture = () => {};
+dom.window.HTMLElement.prototype.releasePointerCapture = () => {};
+dom.window.HTMLElement.prototype.focus = () => {};
+globalThis.fetch = async () => { throw new Error("Unexpected live fetch"); };
+function mock(path: string, exports: unknown) {
+  const id = require.resolve(path); require.cache[id] = { id, filename: id, loaded: true, exports } as never;
+}
+let params = new URLSearchParams();
+let role = "admin";
+let enabled = true;
+let detail: any;
+let versions: any[];
+let calls: any[] = [];
+let resourceDelay: ((id: string) => Promise<any>) | null = null;
+let runDelay: ((query: any) => Promise<any>) | null = null;
+let noFiles = false;
+let trialFailure = false;
+let trialVersion = "v1";
+let failure: Error | null = null;
+let redirects: string[] = [];
+const router = { replace: (href: string) => redirects.push(href) };
+mock("next/link", { __esModule: true, default: React.forwardRef(({ href, children, ...rest }: any, ref: any) => <a href={href} ref={ref} {...rest}>{children}</a>) });
+mock("next/navigation", { useParams: () => ({ skillId: "s" }), useSearchParams: () => params, useRouter: () => router });
+mock("@/lib/auth-context", { useAuth: () => ({ user: { role, user_id: role === "admin" ? "admin" : "owner", access_profile: "standard" } }) });
+mock("@/components/layout/header", { Header: ({ breadcrumbs }: any) => <header>{breadcrumbs.map((b: any) => b.href ? <a key={b.label} href={b.href}>{b.label}</a> : <span key={b.label}>{b.label}</span>)}</header> });
+mock("@/components/skill-run/RunResultRenderer", { RunResultRenderer: ({ detail, sourceOwner }: any) => <div data-source={sourceOwner.runId}>{detail.analysis_result.output}<span>{detail.error}</span></div> });
+const original = require("@/lib/api");
+const resource = (id: string) => ({ skill_id: "s", version: { skill_version_id: id }, groups: [{ kind: "package_file", items: noFiles ? [] : [
+  { resource_id: id + "-md", path: "SKILL.md", size_bytes: 20, content: role === "admin" ? "原文-" + id : null },
+  { resource_id: id + "-bin", path: "assets/example.docx", size_bytes: 80, content: null },
+] }] });
+const runs = (query: any) => ({ items: [{ run_id: "r-" + query.skill_version_id + "-" + query.page, display_title: "正式-" + query.skill_version_id + "-" + query.page, status: query.page === 1 ? "success" : "failed", created_at: "2026-10-09", case_name: "运行" }], total: 11, page: query.page, page_size: 10 });
+mock("@/lib/api", { ...original,
+  getFeatureFlagsResult: async () => ({ flags: { skill_studio: enabled } }),
+  getSkillDetail: async () => { if (failure) throw failure; return detail; },
+  listSkillVersions: async () => versions,
+  getSkillResources: async (_s: string, id: string) => { calls.push(["resources", id]); return resourceDelay ? resourceDelay(id) : resource(id); },
+  listSkillRuns: async (q: any) => { calls.push(["runs", q]); return runDelay ? runDelay(q) : runs(q); },
+  downloadSkillVersionBundle: async (...args: any[]) => { calls.push(["download", ...args]); },
+  chartStudioDiffSnapshots: async (...args: any[]) => { calls.push(["compare", ...args]); return { added_files: ["README.md"], removed_files: [], changed_files: [] }; },
+  getAuthoringForm: async () => ({ generation: { apply_result: { skill_id: "s", version_id: trialVersion }, preview_run_id: "preview" } }),
+  getSavedVersionPreview: async (id: string) => { calls.push(["preview", id]); if (trialFailure) throw new Error("403"); return { run_id: "preview", skill_id: "s", skill_version_id: trialVersion, status: "failed", error_text: "缺少输入", run_purpose: "studio_eval", output: "试跑原结果", artifacts: [], warnings: [] }; },
+  listCapabilityLibrary: async () => ({ items: [] }),
+});
+const { render, screen, fireEvent, cleanup, waitFor, act } = require("@testing-library/react");
+const { SkillDetailPage } = require("./SkillDetailPage");
+const EditEntry = require("@/app/skills/[skillId]/edit/page").default;
+const Studio = require("@/app/(admin)/skill-studio/page").default;
+function reset() {
+  params = new URLSearchParams(); role = "admin"; enabled = true; calls = []; redirects = []; resourceDelay = null; runDelay = null; noFiles = false; trialFailure = false; trialVersion = "v1"; failure = null;
+  detail = { skill_id: "s", skill_name: "能力名称", skill_category: "prompt", owner_user_id: "owner", domain_engine: "general", execution_profile: "general_flexible", runnable_version_id: "v1" };
+  versions = ["v1", "v2"].map(id => ({ skill_version_id: id, skill_id: "s", version_label: id, is_published: id === "v1", snapshot_digest: id, created_at: "2026-10-09", authoring_meta: { form_source: { form_draft_id: "draft" } } }));
+  window.history.replaceState({}, "", "/skills/s");
+}
+afterEach(() => cleanup());
+async function mount() { render(<SkillDetailPage />); await waitFor(() => assert.ok(screen.queryByText("SKILL.md"))); }
+async function tab(label: string) { fireEvent.mouseDown(screen.getByRole("tab", { name: label }), { button: 0, ctrlKey: false }); await act(async () => {}); }
+function select(id: string) { fireEvent.change(screen.getByLabelText("当前版本"), { target: { value: id } }); }
+
+test("three primary tabs, readonly text and manifest-only binary", async () => {
+  reset(); await mount(); for (const name of ["能力文件", "版本", "运行记录"]) assert.ok(screen.getByRole("tab", { name }));
+  assert.ok(screen.getByText("assets/example.docx")); assert.ok(screen.getByText("仅文件信息"));
+  fireEvent.click(screen.getByRole("button", { name: "查看" })); await waitFor(() => assert.ok(screen.queryByText("原文-v1")));
+});
+test("same-name version options include distinct times and publication states in both selectors", async () => {
+  reset();
+  versions = Array.from({ length: 8 }, (_, index) => ({ ...versions[0],
+    skill_version_id: `v${index + 1}`, version_label: "authoring-revise",
+    created_at: `2026-10-09T18:${20 + index}:00`, is_published: index === 1,
+    snapshot_digest: index === 7 ? null : `snapshot-${index}`,
+  }));
+  params.set("version_id", "v1");
+  await mount();
+  const current = screen.getByLabelText("当前版本") as HTMLSelectElement;
+  const labels = Array.from(current.options, option => option.textContent || "");
+  assert.equal(new Set(labels).size, 8);
+  labels.forEach((label, index) => assert.equal(label,
+    `authoring-revise · 2026/10/9 18:${20 + index} · ${index === 1 ? "当前发布" : index === 7 ? "草稿" : "历史发布"}`));
+  assert.equal(current.value, "v1");
+  await tab("版本");
+  const comparison = screen.getByLabelText("对比版本") as HTMLSelectElement;
+  const options = Array.from(comparison.options).filter(option => option.value);
+  assert.equal(options.length, 6);
+  assert.equal(new Set(options.map(option => option.textContent)).size, 6);
+  for (const option of options) {
+    assert.equal(option.textContent, labels[Number(option.value.slice(1)) - 1]);
+    assert.match(option.textContent || "", /2026\/10\/9 18:\d{2} · (当前发布|历史发布)$/);
+  }
+  assert.ok(options.some(option => option.value === "v2" && option.textContent?.includes("当前发布")));
+  assert.ok(screen.getByText("2026/10/9 18:20"));
+  fireEvent.change(comparison, { target: { value: "v2" } });
+  fireEvent.click(screen.getByRole("button", { name: "对比当前版本" }));
+  await waitFor(() => assert.deepEqual(calls.find(call => call[0] === "compare"), ["compare", "s", "v2", "v1"]));
+});
+test("same-name versions saved within one minute remain distinguishable in both selectors", async () => {
+  reset();
+  versions.push({ ...versions[1], skill_version_id: "v3" });
+  versions.forEach(item => { item.version_label = "authoring-revise"; item.created_at = "2026-10-09T18:20:00"; });
+  await mount();
+  await tab("版本");
+  for (const label of ["当前版本", "对比版本"]) {
+    const selector = screen.getByLabelText(label) as HTMLSelectElement;
+    const options = Array.from(selector.options).filter(option => option.value);
+    assert.equal(new Set(options.map(option => option.textContent)).size, options.length);
+    for (const option of options) assert.match(option.textContent || "", /authoring-revise · 2026\/10\/9 18:20 · (当前发布|历史发布)/);
+    assert.ok(options.find(option => option.value === "v2")?.textContent?.includes("v2"));
+    assert.ok(options.find(option => option.value === "v3")?.textContent?.includes("v3"));
+  }
+});
+test("version switching ignores late resource and run responses, resets page and preview", async () => {
+  reset(); await mount(); let resolveOld: any;
+  await tab("运行记录"); await waitFor(() => assert.ok(screen.queryByText("正式-v1-1")));
+  fireEvent.click(screen.getByRole("button", { name: "下一页" })); await waitFor(() => assert.ok(screen.queryByText("正式-v1-2")));
+  runDelay = q => q.skill_version_id === "v1" ? new Promise(resolve => { resolveOld = resolve; }) : Promise.resolve(runs(q));
+  fireEvent.click(screen.getByRole("button", { name: "上一页" })); await act(async () => {});
+  select("v2"); await waitFor(() => assert.ok(screen.queryByText("正式-v2-1")));
+  await act(async () => resolveOld(runs({ skill_version_id: "v1", page: 1 })));
+  assert.equal(screen.queryByText("正式-v1-1"), null);
+  await tab("能力文件"); let oldResource: any;
+  resourceDelay = id => id === "v1" ? new Promise(resolve => { oldResource = resolve; }) : Promise.resolve(resource(id));
+  select("v1"); await act(async () => {}); select("v2"); await waitFor(() => assert.ok(screen.queryByText("SKILL.md")));
+  await act(async () => oldResource(resource("v1")));
+  fireEvent.click(screen.getByRole("button", { name: "查看" })); await waitFor(() => assert.ok(screen.queryByText("原文-v2")));
+});
+test("exact selected version is downloaded; unpublished directory has no false download", async () => {
+  reset(); await mount(); select("v2"); await act(async () => {}); fireEvent.click(screen.getByRole("button", { name: "下载目录包" }));
+  await waitFor(() => assert.deepEqual(calls.find(c => c[0] === "download"), ["download", "s", "v2"])); cleanup();
+  reset(); versions[0].snapshot_digest = null; versions[0].is_published = false; params.set("version_id", "v1"); await mount();
+  assert.equal(screen.getByRole("button", { name: "下载目录包" }).disabled, true);
+});
+test("professional edit is exact-version and route/role/flag aware", async () => {
+  reset(); await mount(); assert.match(screen.getByRole("link", { name: "专业编辑" }).getAttribute("href"), /^\/skills\/s\/edit\?version_id=v1&returnTo=/);
+  cleanup(); reset(); role = "member"; detail.skill_category = "workflow"; await mount(); assert.ok(screen.getByRole("link", { name: "专业编辑" }));
+  for (const [nextRole, flag] of [["viewer", true], ["member", true], ["admin", false]] as const) {
+    cleanup(); reset(); role = nextRole; enabled = flag; await mount(); assert.equal(screen.queryByRole("link", { name: "专业编辑" }), null);
+  }
+});
+test("nonowner summary has no text preview or export; runs retain permission error", async () => {
+  reset(); role = "member"; detail.owner_user_id = "other"; await mount();
+  assert.equal(screen.queryByRole("button", { name: "查看" }), null); assert.equal(screen.queryByRole("button", { name: "下载目录包" }), null);
+  runDelay = async () => { throw new Error("没有运行记录访问权限"); }; await tab("运行记录"); await waitFor(() => assert.ok(screen.queryByRole("alert")));
+});
+test("versions use table, switch files, and compare the two exact published snapshots", async () => {
+  reset(); await mount(); await tab("版本"); assert.ok(screen.getByRole("table"));
+  fireEvent.change(screen.getByLabelText("对比版本"), { target: { value: "v2" } }); fireEvent.click(screen.getByRole("button", { name: "对比当前版本" }));
+  await waitFor(() => assert.deepEqual(calls.find(c => c[0] === "compare"), ["compare", "s", "v2", "v1"]));
+});
+test("production requests filter exact IDs with pagination and result links preserve return", async () => {
+  reset(); params.set("return_to", "/my-skills?relation=created"); await mount(); await tab("运行记录"); await waitFor(() => assert.ok(screen.queryByText("正式-v1-1")));
+  assert.deepEqual(calls.find(c => c[0] === "runs")[1], { skill_id: "s", skill_version_id: "v1", page: 1, page_size: 10 });
+  assert.equal(new URL(screen.getByRole("link", { name: "查看结果" }).getAttribute("href"), "http://localhost").searchParams.get("returnTo"), "/skills/s?version_id=v1&returnTo=%2Fmy-skills%3Frelation%3Dcreated");
+  assert.equal(new URL(screen.getByRole("link", { name: "专业编辑" }).getAttribute("href"), "http://localhost").searchParams.get("returnTo"), "/skills/s?version_id=v1&returnTo=%2Fmy-skills%3Frelation%3Dcreated");
+  assert.equal(screen.getByRole("link", { name: "能力" }).getAttribute("href"), "/my-skills?relation=created");
+});
+test("trial is separate, exact, owner-bound and renders the persisted failure", async () => {
+  reset(); await mount(); await tab("运行记录"); await tab("发布前试跑"); await waitFor(() => assert.ok(screen.queryByText("试跑原结果"))); assert.ok(screen.getByText("运行失败：缺少输入"));
+  select("v2"); await waitFor(() => assert.ok(screen.queryByText("暂无可查看的发布前试跑"))); assert.equal(screen.queryByText("试跑原结果"), null);
+});
+test("trial permission failure and missing files are explicit empty states", async () => {
+  reset(); noFiles = true; trialFailure = true; render(<SkillDetailPage />); await waitFor(() => assert.ok(screen.queryByText("暂时没有可查看的文件")));
+  await tab("运行记录"); await tab("发布前试跑"); await waitFor(() => assert.match(screen.getByRole("alert").textContent, /没有访问权限/));
+});
+test("invalid version and detail load failure never substitute a different version", async () => {
+  reset(); params.set("version_id", "foreign"); render(<SkillDetailPage />); await waitFor(() => assert.match(screen.getByRole("alert").textContent, /找不到所选版本/)); assert.equal(calls.length, 0);
+  cleanup(); reset(); failure = new Error("能力不存在"); render(<SkillDetailPage />); await waitFor(() => assert.match(screen.getByRole("alert").textContent, /能力不存在/));
+});
+test("legacy edit forwards only version, supported tab and safe return for general/clinical/workflow", async () => {
+  for (const [kind, expected] of [["prompt", "prompt"], ["workflow", "flow"], ["clinical", "chart"]]) {
+    cleanup(); reset(); params = new URLSearchParams("version_id=v2&return_to=%2Fskills%2Fs&arbitrary=bad");
+    detail.skill_category = kind; if (kind === "clinical") { detail.skill_scope = "case"; }
+    render(<EditEntry />); await waitFor(() => assert.equal(redirects.length, 1)); assert.equal(redirects[0], `/skill-studio/${expected}/s?version_id=v2&returnTo=%2Fskills%2Fs`);
+  }
+  cleanup(); reset(); params = new URLSearchParams("tab=product&version_id=v2&returnTo=https://evil.invalid"); render(<EditEntry />);
+  await waitFor(() => assert.equal(redirects[0], "/skill-studio/prompt/s?tab=product&version_id=v2&returnTo=%2Fskill-studio"));
+});
+test("studio has one default ability card, separate professional mode and unchanged workflow deep link", async () => {
+  reset(); render(<Studio />); await act(async () => {});
+  assert.equal(screen.getByRole("link", { name: /创建能力/ }).getAttribute("href"), "/skill-studio/create?returnTo=%2Fskill-studio");
+  assert.equal(screen.getByRole("link", { name: "专业模式" }).getAttribute("href"), "/skill-studio/ai-create?kind=skill&returnTo=%2Fskill-studio");
+  assert.equal(screen.getByRole("link", { name: /创建流程/ }).getAttribute("href"), "/skill-studio/ai-create?kind=workflow");
+});
+
+test("empty production records are explicit and do not offer fabricated results", async () => {
+  reset(); runDelay = async () => ({ items: [], total: 0, page: 1, page_size: 10 }); await mount();
+  await tab("运行记录"); await waitFor(() => assert.ok(screen.queryByText("暂无可查看的运行记录")));
+  assert.equal(screen.queryByRole("link", { name: "查看结果" }), null);
+});
+test("real frontend clients serialize both exact resource and run filters", async () => {
+  reset(); const requests: string[] = [];
+  globalThis.fetch = async (url: any) => { requests.push(String(url)); return { ok: true, status: 200, json: async () => ({ code: 0, data: {} }) } as any; };
+  try {
+    await original.getSkillResources("s", "v/2");
+    await original.listSkillRuns({ skill_id: "s", skill_version_id: "v/2", page: 2, page_size: 10 });
+    assert.match(requests[0], /\/skills\/s\/resources\?version_id=v%2F2$/);
+    const url = new URL(requests[1], "http://localhost");
+    assert.equal(url.searchParams.get("skill_id"), "s"); assert.equal(url.searchParams.get("skill_version_id"), "v/2");
+    assert.equal(url.searchParams.get("page"), "2");
+  } finally { globalThis.fetch = async () => { throw new Error("Unexpected live fetch"); }; }
+});

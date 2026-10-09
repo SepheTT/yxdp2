@@ -13,16 +13,16 @@ import { listCapabilityLibrary, type CapabilityLibraryItem } from "@/lib/api";
 
 const START_ENTRIES = [
   {
-    title: "新建 Skill",
+    title: "创建能力",
     description: "描述一个可以独立运行、复用和持续迭代的工作能力。",
     hint: "适合问答、审查、分析和内容生成",
-    href: "/skill-studio/ai-create?kind=skill",
+    href: "/skill-studio/create?returnTo=%2Fskill-studio",
     Icon: Sparkles,
   },
   {
-    title: "新建 Workflow",
+    title: "创建流程",
     description: "描述一个完整工作目标，让流程独立接收输入并产出结果。",
-    hint: "既可组合 Skill，也可直接使用基础步骤",
+    hint: "既可组合能力，也可直接使用基础步骤",
     href: "/skill-studio/ai-create?kind=workflow",
     Icon: Workflow,
   },
@@ -76,7 +76,7 @@ export default function SkillStudioPage(): JSX.Element {
         <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-page-title">创作中心</h1>
-            <p className="mt-2 text-body text-muted-foreground">创建或导入 Skill 与 Workflow，所有新内容先保存为你的个人草稿。</p>
+            <p className="mt-2 text-body text-muted-foreground">创建或导入能力与流程，所有新内容先保存为你的个人草稿。</p>
           </div>
           <Button asChild variant="outline" className="self-start sm:self-auto">
             <Link href="/my-skills">返回我的能力<ArrowRight className="size-4" /></Link>
@@ -105,6 +105,7 @@ export default function SkillStudioPage(): JSX.Element {
               </Link>
             ))}
           </div>
+          <Button asChild variant="ghost"><Link href="/skill-studio/ai-create?kind=skill&returnTo=%2Fskill-studio">专业模式</Link></Button>
         </section>
 
         <section aria-labelledby="recent-work" className="space-y-4">
@@ -129,7 +130,7 @@ export default function SkillStudioPage(): JSX.Element {
               {recent.map((item) => (
                 <Card key={item.skill_id} className="gap-0 rounded-md border-border bg-surface p-4 shadow-sm">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline">{item.ability_kind === "workflow" ? "Workflow" : "Skill"}</Badge>
+                    <Badge variant="outline">{item.ability_kind === "workflow" ? "流程" : "能力"}</Badge>
                     <Badge variant={item.lifecycle.has_published_version ? "success" : "secondary"}>{lifecycleLabel(item)}</Badge>
                   </div>
                   <h3 className="mt-3 line-clamp-1 text-card-title text-foreground">{item.display.name}</h3>
