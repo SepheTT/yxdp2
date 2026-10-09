@@ -12,7 +12,19 @@ from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tool
 
 
 def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
-                                   execution_protocol, tools, evidence_required, material_plan=None, template=None):
+                                    execution_protocol, tools, evidence_required, material_plan=None, template=None,
+                                    skill_config=None, external_operations=None):
+    from app.services.per_check_packet_contract import validate_packet_declaration
+    packet_config = dict(skill_config or {})
+    if 'packet_execution' in packet_config:
+        from app.services.check_items_contract import TABLE_MARKER, MARKER
+        packet_contract = output_schema.get('result_contract') or {}
+        marker = 'table_review_contract' if packet_contract.get('kind') == 'table_review_report' else 'record_reading_contract'
+        packet_config.setdefault(marker, TABLE_MARKER if marker == 'table_review_contract' else MARKER)
+    validate_packet_declaration(dict(input_schema=input_schema, output_schema=output_schema,
+        runtime_mode=runtime_mode, execution_protocol=execution_protocol, tool_runtime_tools=tools,
+        evidence_required=evidence_required, skill_config=packet_config,
+        external_operations=external_operations))
     contract = output_schema.get('result_contract') or {}
     if contract.get('export_formats') and (runtime_mode != 'deep_agent'
             or execution_protocol != 'tool_runtime_v1' or evidence_required is not True):

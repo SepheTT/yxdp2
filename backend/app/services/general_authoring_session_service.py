@@ -2924,7 +2924,7 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None):
         raise AuthoringError('candidate_invalid', '检查清单整理结果格式不完整，请重试；仍失败请把检查要点逐条写明。') from exc
     if draft.get('turn_type') != 'checks' or not draft.get('checks'):
         raise AuthoringError('candidate_invalid', draft.get('assistant_text') or '请写明业务检查要点。')
-    checks = [dict(check_id=f'check_{i}', label=c['label'], instruction=c['instruction'], source_quote=c['source_quote'],
+    checks = [dict(c, check_id=f'check_{i}',
                    no_concern_basis_roles=c.get('no_concern_basis_roles',['object_original']))
               for i, c in enumerate(draft['checks'], 1)]
     contract = table_check_declaration(checks)

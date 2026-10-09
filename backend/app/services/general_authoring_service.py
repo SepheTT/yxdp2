@@ -766,7 +766,9 @@ def _validate_bundle_files(bundle_files: list[dict[str, Any]]) -> None:
 def _draft_skill_config(draft):
     spec = draft.get("skill_spec") or {}
     from app.services.material_blocks.templates import normalize_material_config
+    from app.services.per_check_packet_contract import CONTENT_FIELDS
     config = {k:spec[k] for k in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format") if spec.get(k)}
+    config.update({k:spec[k] for k in CONTENT_FIELDS if k in spec})
     contract = (spec.get('output_schema') or {}).get('result_contract') or {}
     if contract.get('schema_version') == 'check_items/v1':
         from app.services.check_items_contract import validate_declaration, TABLE_MARKER, MARKER
@@ -784,7 +786,8 @@ def _normalized_draft_tools(spec):
         output_schema=_output_schema(spec), runtime_mode=spec.get("runtime_mode"),
         execution_protocol=spec.get("execution_protocol") or "", tools=spec.get("tool_runtime_tools") or [],
         evidence_required=spec.get("evidence_required", False),
-        template=spec.get("template"), material_plan=spec.get("material_plan"))
+        template=spec.get("template"), material_plan=spec.get("material_plan"),
+        skill_config=_draft_skill_config(dict(skill_spec=spec)), external_operations=spec.get('external_operations'))
 
 
 def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:

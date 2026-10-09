@@ -57,6 +57,10 @@ LOCAL_REFERENCE_ERRORS = frozenset({
 
 
 def item_prompt(contract):
+    from app.services.per_check_packet_contract import CHECK_FIELDS
+    # Stored packet content is pending metadata. The legacy v1 loop must not
+    # consume a new policy/instruction merely because its DTO can preserve it.
+    legacy_checks = [{k: v for k, v in c.items() if k not in CHECK_FIELDS} for c in contract['checks']]
     return ('\n[逐项检查合同] 每个对象ID×检查项ID必须交代。使用append_table_rows分批提交，columns固定为'
         + json.dumps(COLUMNS, ensure_ascii=False) + '；cells全部字符串，basis与cells并列。'
         '每项basis必须附本项对象原文的source_ref+quote：source_ref原样复制读原文工具返回编号，'
@@ -67,7 +71,7 @@ def item_prompt(contract):
         + ('表格有问题须对象原文与规范原文；未见问题按该项no_concern_basis_roles要求，默认仅对象原文，声明reference_original时还须资料原文。' if contract['object_collection'] == 'table_objects' else
          '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。') + '每批建议1至10项，start_row按saved_rows。'
         '单项依据或标签失败先保存待人工；仅correction_rows列出的项允许一次完整重交并重新核验全部依据。可补读并引用对应原文，或改判需人工；仅提交收尾禁止补读。start_row仍按saved_rows；最后仅输出{"complete":true}，不得整份报告JSON。'
-        + json.dumps(contract['checks'], ensure_ascii=False))
+        + json.dumps(legacy_checks, ensure_ascii=False))
 
 
 def sent_ranges(window):
@@ -187,6 +191,8 @@ def validate_declaration(contract):
                 or any(not isinstance(check.get(k), str) or not check[k].strip() for k in ('label', 'instruction'))):
             raise ValueError('check_items_check_invalid')
         ids.add(check['check_id'])
+        from app.services.per_check_packet_contract import validate_check_content
+        validate_check_content(check)
         for key in ('assessed_basis_roles', 'scope_basis_roles'):
             roles = check.get(key)
             if (not isinstance(roles, list) or not roles or any(not isinstance(r,str) or r not in ROLES for r in roles)
@@ -198,7 +204,14 @@ def validate_declaration(contract):
             raise ValueError('check_items_table_roles_invalid')
         if set(check['assessed_basis_roles']) != set(ROLES):
             raise ValueError('check_items_clinical_roles_required')
-    return deepcopy(contract)
+    normalized = deepcopy(contract)
+    from app.services.per_check_packet_contract import CHECK_FIELDS, validate_check_content
+    for check in normalized['checks']:
+        content = validate_check_content(check)
+        for key in CHECK_FIELDS:
+            check.pop(key, None)
+        check.update(content)
+    return normalized
 
 
 def freeze(contract, objects, *, complete, generation, context, version_id):

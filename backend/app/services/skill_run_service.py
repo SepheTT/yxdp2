@@ -606,6 +606,8 @@ async def stream_skill_run(
         supplementary_files=supplementary_files, case_id=case_id,
     )
     runtime_payload = dict(runtime_options) if isinstance(runtime_options, dict) else {}
+    from app.services.per_check_packet_contract import reject_external_packet_options
+    reject_external_packet_options(runtime_payload)
     skill_run_context = runtime_payload.get("skill_run_context") if isinstance(runtime_payload.get("skill_run_context"), dict) else {}
     kb_scope = skill_run_context.get("kb_scope") if isinstance(skill_run_context.get("kb_scope"), dict) else {}
     data_source_scope = skill_run_context.get("data_source_scope") if isinstance(skill_run_context.get("data_source_scope"), dict) else {}
@@ -749,7 +751,11 @@ async def stream_skill_run(
 
             workflow_inputs = coerce_workflow_v2_start_inputs(compiled_definition, workflow_inputs)
         options_payload["_workflow_inputs"] = workflow_inputs
-    version_snapshot = build_skill_version_snapshot(version)
+    from app.services.general_task_service import freeze_packet_run_options
+    freeze_packet_run_options(version, run_id, options_payload)
+    if '_packet_execution' in options_payload:
+        runtime_payload['_packet_execution'] = options_payload['_packet_execution']
+    version_snapshot = build_skill_version_snapshot(version, packet_snapshot=options_payload.get('_packet_execution'))
     from app.services.runtime_limits import freeze_version
     version_snapshot['_runtime_limits_enabled'] = True
     if runtime_mode in ('default','deep_agent'):

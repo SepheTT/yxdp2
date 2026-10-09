@@ -366,5 +366,12 @@
   "深度检索A4泛指范围与具体来源边界": [
     "tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests",
     "tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_generic_scope_query_reaches_retrieval_but_q12_still_clarifies"
+  ],
+  "PACK-PR1逐项小包声明内容纯校验与内部冻结默认不执行": [
+    "tests.unit.test_per_check_packet_contract",
+    "tests.unit.test_check_items_contract",
+    "tests.unit.test_table_check_items",
+    "tests.unit.test_skill_brief",
+    "tests.unit.test_runtime_limits_derived"
   ]
 }
