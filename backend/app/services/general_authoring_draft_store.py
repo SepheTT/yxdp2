@@ -840,7 +840,7 @@ class GeneralAuthoringDraftStore:
                     raise DraftConflict('analysis_request_conflict')
                 return self._analysis_refresh(current, head, payload['started_at']), head
             if head and (head['revision'] > payload['revision'] or
-                    (head['revision'] == payload['revision'] and head['form_hash'] != payload['form_hash'])):
+                    (head['revision'] == payload['revision'] and head.get('form_hash') is not None and head['form_hash'] != payload['form_hash'])):
                 raise DraftConflict('analysis_revision_conflict')
             head = {**(head or {}), 'analysis_id': payload['analysis_id'],
                     'revision': payload['revision'], 'form_hash': payload['form_hash'],
@@ -931,3 +931,39 @@ class GeneralAuthoringDraftStore:
                 t.update(status='stale', reason_code='snapshot_changed')
             return current, head
         return self._analysis_update(user_id=user_id, form_id=form_id, analysis_id=analysis_id, mutate=mutate)
+
+
+    def invalidate_form_analysis(self, *, user_id, form_id, revision):
+        """Revision barrier includes races where initialization has not run yet."""
+        from redis.exceptions import WatchError
+        _, head_key = self.analysis_keys(user_id, form_id, '')
+        for _ in range(4):
+            try:
+                with self._redis().pipeline() as pipe:
+                    pipe.watch(head_key)
+                    head = _loads(pipe.get(head_key)) or {}
+                    if head.get('revision', -1) >= revision:
+                        return
+                    head.update(revision=revision, form_hash=None, snapshot_hash=None)
+                    pipe.multi()
+                    pipe.set(head_key, _dumps(head), ex=AUTHORING_DRAFT_TTL_SECONDS)
+                    pipe.execute()
+                    return
+            except WatchError:
+                continue
+            except Exception as exc:
+                raise DraftStoreUnavailable('draft_store_unavailable') from exc
+        raise DraftStoreUnavailable('draft_store_unavailable')
+
+    def cancel_form_analysis(self, *, user_id, form_id):
+        _, head_key = self.analysis_keys(user_id, form_id, '')
+        try:
+            head = _loads(self._redis().get(head_key))
+        except Exception as exc:
+            raise DraftStoreUnavailable('draft_store_unavailable') from exc
+        if head and head.get('analysis_id'):
+            try:
+                self.cancel_analysis(user_id=user_id, form_id=form_id,
+                                     analysis_id=head['analysis_id'], now=time.time())
+            except DraftNotFound:
+                pass  # Temporary results have expired; PG generation remains valid.
