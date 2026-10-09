@@ -1,0 +1,152 @@
+test_cross_object_quote_cannot_join_inputs (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_cross_object_quote_cannot_join_inputs) ... FAIL
+test_deep_finalizer_keeps_verified_object_quotes (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_deep_finalizer_keeps_verified_object_quotes) ... FAIL
+test_each_whole_quote_must_match_not_a_sibling_or_common_fragment (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_each_whole_quote_must_match_not_a_sibling_or_common_fragment) ... 
+  test_each_whole_quote_must_match_not_a_sibling_or_common_fragment (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_each_whole_quote_must_match_not_a_sibling_or_common_fragment) (fake='【禁忌】严重肝功能不全者禁用。') ... FAIL
+  test_each_whole_quote_must_match_not_a_sibling_or_common_fragment (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_each_whole_quote_must_match_not_a_sibling_or_common_fragment) (fake='严重肝功能不全者慎用。') ... FAIL
+  test_each_whole_quote_must_match_not_a_sibling_or_common_fragment (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_each_whole_quote_must_match_not_a_sibling_or_common_fragment) (fake='严重肝功能不全者禁用。虚构条件禁用。') ... FAIL
+test_mixed_reference_and_object_original_and_strict_requirement (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_mixed_reference_and_object_original_and_strict_requirement) ... FAIL
+test_named_reference_claim_cannot_be_rescued_by_input (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_named_reference_claim_cannot_be_rescued_by_input) ... ok
+test_native_finalizer_keeps_verified_object_quotes (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_native_finalizer_keeps_verified_object_quotes) ... ERROR
+test_unbulleted_and_quoted_originals_survive_visible_audit (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_unbulleted_and_quoted_originals_survive_visible_audit) ... 
+  test_unbulleted_and_quoted_originals_survive_visible_audit (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_unbulleted_and_quoted_originals_survive_visible_audit) (line='原文：【禁忌】对本品任何成分过敏者禁用。') ... ERROR
+  test_unbulleted_and_quoted_originals_survive_visible_audit (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_unbulleted_and_quoted_originals_survive_visible_audit) (line='引用原文：“【禁忌】对本品任何成分过敏者禁用。”') ... ERROR
+  test_unbulleted_and_quoted_originals_survive_visible_audit (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_unbulleted_and_quoted_originals_survive_visible_audit) (line='  - 原文：【禁忌】对本品任何成分过敏者禁用。') ... ERROR
+test_uploaded_original_keeps_full_passage_and_file_boundaries (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_uploaded_original_keeps_full_passage_and_file_boundaries) ... FAIL
+test_verbatim_material_has_one_verified_finding_per_bullet (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_verbatim_material_has_one_verified_finding_per_bullet) ... FAIL
+test_backend_lost_after_advertising_does_not_send_internal_error_to_model (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_backend_lost_after_advertising_does_not_send_internal_error_to_model) ... ok
+test_dispatch_rejects_unadvertised_file_call_without_starting_backend (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_dispatch_rejects_unadvertised_file_call_without_starting_backend) ... ok
+test_empty_tool_list_never_falls_back_to_file_tools (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_empty_tool_list_never_falls_back_to_file_tools) ... ok
+test_exact_version_result_declaration_reaches_runtime (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_exact_version_result_declaration_reaches_runtime) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_file_delivery_retains_tools_and_artifact (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_file_delivery_retains_tools_and_artifact) ... ok
+test_shared_general_prompt_constrains_source_based_judgments (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_shared_general_prompt_constrains_source_based_judgments) ... ok
+test_text_delivery_has_only_host_tools_with_or_without_backend (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_text_delivery_has_only_host_tools_with_or_without_backend) ... ok
+test_text_v3_completion_also_restricts_tools (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_text_v3_completion_also_restricts_tools) ... ok
+test_unavailable_backend_removes_file_tools_and_keeps_diagnostics_out_of_body (tests.unit.test_text_skill_delivery.TextSkillDeliveryTests.test_unavailable_backend_removes_file_tools_and_keeps_diagnostics_out_of_body) ... ok
+
+======================================================================
+ERROR: test_native_finalizer_keeps_verified_object_quotes (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_native_finalizer_keeps_verified_object_quotes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-objbasis/backend/tests/unit/test_material_object_original_basis.py", line 71, in test_native_finalizer_keeps_verified_object_quotes
+    self.assertFalse(result['trace']['evidence_floor']['needs_manual'])
+                     ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'evidence_floor'
+
+======================================================================
+ERROR: test_unbulleted_and_quoted_originals_survive_visible_audit (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_unbulleted_and_quoted_originals_survive_visible_audit) (line='原文：【禁忌】对本品任何成分过敏者禁用。')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-objbasis/backend/tests/unit/test_material_object_original_basis.py", line 43, in test_unbulleted_and_quoted_originals_survive_visible_audit
+    outcome = audit_kb_citations(line, [], records=original_records(RAW))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: audit_kb_citations() got an unexpected keyword argument 'records'
+
+======================================================================
+ERROR: test_unbulleted_and_quoted_originals_survive_visible_audit (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_unbulleted_and_quoted_originals_survive_visible_audit) (line='引用原文：“【禁忌】对本品任何成分过敏者禁用。”')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-objbasis/backend/tests/unit/test_material_object_original_basis.py", line 43, in test_unbulleted_and_quoted_originals_survive_visible_audit
+    outcome = audit_kb_citations(line, [], records=original_records(RAW))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: audit_kb_citations() got an unexpected keyword argument 'records'
+
+======================================================================
+ERROR: test_unbulleted_and_quoted_originals_survive_visible_audit (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_unbulleted_and_quoted_originals_survive_visible_audit) (line='  - 原文：【禁忌】对本品任何成分过敏者禁用。')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-objbasis/backend/tests/unit/test_material_object_original_basis.py", line 43, in test_unbulleted_and_quoted_originals_survive_visible_audit
+    outcome = audit_kb_citations(line, [], records=original_records(RAW))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: audit_kb_citations() got an unexpected keyword argument 'records'
+
+======================================================================
+FAIL: test_cross_object_quote_cannot_join_inputs (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_cross_object_quote_cannot_join_inputs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-objbasis/backend/tests/unit/test_material_object_original_basis.py", line 66, in test_cross_object_quote_cannot_join_inputs
+    self.assertTrue(self.floor(answer(), '另一个对象')['needs_manual'])
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_deep_finalizer_keeps_verified_object_quotes (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_deep_finalizer_keeps_verified_object_quotes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-objbasis/backend/tests/unit/test_material_object_original_basis.py", line 81, in test_deep_finalizer_keeps_verified_object_quotes
+    self.assertFalse(result['trace']['evidence_floor']['needs_manual'])
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_each_whole_quote_must_match_not_a_sibling_or_common_fragment (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_each_whole_quote_must_match_not_a_sibling_or_common_fragment) (fake='【禁忌】严重肝功能不全者禁用。')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-objbasis/backend/tests/unit/test_material_object_original_basis.py", line 37, in test_each_whole_quote_must_match_not_a_sibling_or_common_fragment
+    self.assertEqual([f['verdict'] for f in floor['findings']], ['已核对依据', '需人工', '已核对依据'])
+AssertionError: Lists differ: [] != ['已核对依据', '需人工', '已核对依据']
+
+Second list contains 3 additional elements.
+First extra element 0:
+'已核对依据'
+
+- []
++ ['已核对依据', '需人工', '已核对依据']
+
+======================================================================
+FAIL: test_each_whole_quote_must_match_not_a_sibling_or_common_fragment (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_each_whole_quote_must_match_not_a_sibling_or_common_fragment) (fake='严重肝功能不全者慎用。')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-objbasis/backend/tests/unit/test_material_object_original_basis.py", line 37, in test_each_whole_quote_must_match_not_a_sibling_or_common_fragment
+    self.assertEqual([f['verdict'] for f in floor['findings']], ['已核对依据', '需人工', '已核对依据'])
+AssertionError: Lists differ: [] != ['已核对依据', '需人工', '已核对依据']
+
+Second list contains 3 additional elements.
+First extra element 0:
+'已核对依据'
+
+- []
++ ['已核对依据', '需人工', '已核对依据']
+
+======================================================================
+FAIL: test_each_whole_quote_must_match_not_a_sibling_or_common_fragment (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_each_whole_quote_must_match_not_a_sibling_or_common_fragment) (fake='严重肝功能不全者禁用。虚构条件禁用。')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-objbasis/backend/tests/unit/test_material_object_original_basis.py", line 37, in test_each_whole_quote_must_match_not_a_sibling_or_common_fragment
+    self.assertEqual([f['verdict'] for f in floor['findings']], ['已核对依据', '需人工', '已核对依据'])
+AssertionError: Lists differ: [] != ['已核对依据', '需人工', '已核对依据']
+
+Second list contains 3 additional elements.
+First extra element 0:
+'已核对依据'
+
+- []
++ ['已核对依据', '需人工', '已核对依据']
+
+======================================================================
+FAIL: test_mixed_reference_and_object_original_and_strict_requirement (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_mixed_reference_and_object_original_and_strict_requirement)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-objbasis/backend/tests/unit/test_material_object_original_basis.py", line 58, in test_mixed_reference_and_object_original_and_strict_requirement
+    self.assertFalse(floor['needs_manual'])
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_uploaded_original_keeps_full_passage_and_file_boundaries (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_uploaded_original_keeps_full_passage_and_file_boundaries)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-objbasis/backend/tests/unit/test_material_object_original_basis.py", line 91, in test_uploaded_original_keeps_full_passage_and_file_boundaries
+    self.assertFalse(result['trace']['evidence_floor']['needs_manual'])
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_verbatim_material_has_one_verified_finding_per_bullet (tests.unit.test_material_object_original_basis.MaterialObjectOriginalBasisTests.test_verbatim_material_has_one_verified_finding_per_bullet)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-objbasis/backend/tests/unit/test_material_object_original_basis.py", line 28, in test_verbatim_material_has_one_verified_finding_per_bullet
+    self.assertEqual(len(floor['findings']), 3)
+AssertionError: 0 != 3
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.176s
+
+FAILED (failures=8, errors=4)

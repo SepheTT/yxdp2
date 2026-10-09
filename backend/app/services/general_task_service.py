@@ -4132,9 +4132,11 @@ def _finalize_default_result(
         "warnings": warnings or [],
     }
     from app.services.tool_runtime.kb_citation_audit import audit_kb_citations
+    from app.services.evidence_floor_service import original_records
     visible_audit = audit_kb_citations(output, [{"status": "success", "results": [
         {"doc_title": r.document_name, "page_no": r.page_no} for r in receipt_registry.receipts]}]
-        if receipt_registry is not None else [], registry=receipt_registry)
+        if receipt_registry is not None else [], registry=receipt_registry,
+        records=original_records(evidence_input))
     result["output"] = visible_audit.new_text
     result["warnings"] = [*result["warnings"], *visible_audit.warnings]
     if not output.strip():
@@ -4923,7 +4925,8 @@ def _execute_default(
                 except (ValueError, TypeError):
                     delivered = {}
                 if isinstance(delivered, dict) and not delivered.get('error') and delivered.get('content'):
-                    evidence_input['rows'].extend(original_records(delivered['content'])['rows'])
+                    from app.services.evidence_floor_service import append_original_input
+                    append_original_input(evidence_input, delivered['content'])
             # Collect trace for audit. The model still receives the full tool
             # result below; what is persisted here is a projection. External
             # operations carry hospital business payloads in both directions, so

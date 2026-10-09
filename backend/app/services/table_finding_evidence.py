@@ -35,6 +35,60 @@ def _same_document(cited, delivered, canonical):
                         or typography(a) == typography(b))
 
 
+ORIGINAL_QUOTE_LINE = re.compile(
+    r'^[ \t]*(?:[-*][ \t]+)?(?:依据原文|原文|引用原文)[ \t]*[:：][ \t]*(.+)$', re.M)
+ITEM_HEADING_LINE = re.compile(
+    r'^[ \t]*(?:#{1,6}[ \t]*)?(?:\d+[.、)）]|[-*][ \t]+)[ \t]*(?!依据|来源|引用|原文|审核对象原文|理由|检查项|说明)[^\s][^\n]*', re.M)
+
+
+def object_original_quotes(text, records):
+    """Resolve anonymous verbatim claims against host input, keeping locators strict.
+
+    A named document/receipt in the same paragraph is a reference claim. It
+    cannot be rescued by an identical input quote. Each anonymous claim must
+    match a whole continuous span in one original field/passage; no fuzzy or
+    cross-object concatenation. Return offsets so display audits use this same
+    decision without changing visible text.
+    """
+    accepted = []
+    for claim in ORIGINAL_QUOTE_LINE.finditer(text):
+        prefix = re.split(r'\n[ \t]*\n', text[:claim.start()])[-1]
+        # A new item starts its own citation context even without a blank line.
+        item_starts = [h.start() for h in ITEM_HEADING_LINE.finditer(prefix)]
+        if item_starts:
+            prefix = prefix[item_starts[-1]:]
+        if re.search(r'《[^》]+》|\[\[source:|\S+\.(?:pdf|docx?|md|txt)\b', prefix, re.I):
+            continue
+        raw = claim[1].strip()
+        quoted = re.fullmatch(r'[“「"]([^”」"]+)[”」"]', raw)
+        # Do not discard a second quote or invented suffix after a real quote.
+        if raw[:1] in '“「"' and not quoted:
+            continue
+        quote = quoted[1] if quoted else raw
+        if not quote or re.search(r'…|\.{3,}', quote):
+            continue
+        matches = []
+        for row in records.get('rows', []):
+            for column, value in row['fields'].items():
+                if _compact(quote) in _compact(value):
+                    matches.append(dict(kind='record', role='object_original', row=row['row'],
+                                        column_name=column, value=value, quote=quote))
+        if not matches:
+            for passage in records.get('passages', []):
+                if _compact(quote) in _compact(passage):
+                    matches.append(dict(kind='record', role='object_original', row=1,
+                                        column_name='审核对象原文', value=passage, quote=quote))
+        if matches:
+            accepted.append((claim.start(), claim.end(), matches))
+    return accepted
+
+
+def without_object_quotes(text, accepted):
+    for start, end, _ in reversed(accepted):
+        text = text[:start] + text[end:]
+    return text
+
+
 def record_basis(obj, text, *, rejected=None):
     located, remainder, invalid = _located_record_basis(obj, text)
     if invalid:
@@ -64,22 +118,22 @@ def record_basis(obj, text, *, rejected=None):
                 # A frozen row can expose drug/dose/frequency as separate cells.
                 fields = row['fields']
                 for column, value in fields.items():
-                    if _quote_supported(quote, value):
+                    if _quote_spans(quote, value, exact_only=True):
                         matches.append(dict(kind='record', row=row['row'], column_name=column,
                                             value=value, quote=quote))
                 for raw_row in ('，'.join(str(v) for v in fields.values()),
                                 '；'.join(f'{k}：{v}' for k, v in fields.items())):
-                    if not matches and _quote_supported(quote, raw_row):
+                    if not matches and _quote_spans(quote, raw_row, exact_only=True):
                         matches.append(dict(kind='record', row=row['row'], column_name='原文',
                                             value=raw_row, quote=quote))
             if not matches:
                 # Only original_records creates these host input scopes; it
                 # keeps nested objects separate rather than joining flat rows.
                 for passage in obj.get('passages', []):
-                    if _quote_supported(quote, passage):
+                    if _quote_spans(quote, passage, exact_only=True):
                         first = _quote_parts(quote)[0]
-                        row = next((r['row'] for r in obj.get('rows', []) if _quote_supported(
-                            first, '，'.join(f'{k}：{v}' for k, v in r['fields'].items()))),
+                        row = next((r['row'] for r in obj.get('rows', []) if _quote_spans(
+                            first, '，'.join(f'{k}：{v}' for k, v in r['fields'].items()), exact_only=True)),
                             next((r['row'] for r in obj.get('rows', [])), 1))
                         matches.append(dict(kind='record', row=row, column_name='审核对象原文',
                                             value=passage, quote=quote))
@@ -399,7 +453,7 @@ def child_basis(text, sources, child_run_id, *, read_windows=()):
         candidates = [s for s in document_sources if page is None or s['page_no'] == int(page)]
         first_line = suffix.split('\n')[0]
         quoted_here = bool(_inline_quotes(first_line)) or bool(
-            re.search(r'^[ \t]*(?:依据原文|原文|引用原文)[ \t]*[:：]', suffix, re.M))
+            ORIGINAL_QUOTE_LINE.search(suffix))
         if page is None and not quoted_here:
             # A bare title mention in reasoning claims no page or text; it is
             # not evidence, and not a false citation either.
@@ -417,8 +471,7 @@ def child_basis(text, sources, child_run_id, *, read_windows=()):
         segments.extend((p.group(1), suffix[p.end():extra_pages[k+1].start()
                             if k+1 < len(extra_pages) else len(suffix.split('\n')[0])])
                         for k, p in enumerate(extra_pages))
-        explicit = [_explicit_quote(q) for q in re.findall(
-            r'^[ \t]*(?:依据原文|原文|引用原文)[ \t]*[:：][ \t]*(.+)$', suffix, re.M)]
+        explicit = [_explicit_quote(q[1]) for q in ORIGINAL_QUOTE_LINE.finditer(suffix)]
         for segment_page, segment in segments:
             inline = _inline_quotes(segment)
             matching = [s for s in document_sources if segment_page is None or s['page_no'] == int(segment_page)]
@@ -436,7 +489,7 @@ def child_basis(text, sources, child_run_id, *, read_windows=()):
 
     # A quote without a named document can still uniquely match a delivered
     # passage. A claimed quote that matches none remains a rejected citation.
-    for quote_match in re.finditer(r'^[ \t]*(?:依据原文|原文|引用原文)[ \t]*[:：][ \t]*(.+)$', text, re.M):
+    for quote_match in ORIGINAL_QUOTE_LINE.finditer(text):
         quote = _explicit_quote(quote_match.group(1))
         prior = [c for c in citations if c.end() < quote_match.start()]
         candidates = sources

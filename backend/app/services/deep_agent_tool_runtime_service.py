@@ -5401,7 +5401,8 @@ def run_tool_runtime_agent(
                         tool_payload = dispatch_result.payload
                         if (tool_name == "read_file" and str(tool_args.get("path") or "") in original_paths
                                 and tool_payload.get("ok") is True and tool_payload.get("content")):
-                            original_input_records["rows"].extend(original_records(tool_payload["content"])["rows"])
+                            from app.services.evidence_floor_service import append_original_input
+                            append_original_input(original_input_records, tool_payload["content"])
                         if tool_payload.get("terminal") and terminal_result_payload is None:
                             terminal_result_payload = dict(tool_payload)
                         _record_child_observation(tool_payload)
@@ -5877,7 +5878,7 @@ def run_tool_runtime_agent(
                 )
                 output_text = display_text
                 kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit,
-                    registry=dispatch_ctx.knowledge_receipt_registry)
+                    registry=dispatch_ctx.knowledge_receipt_registry, records=original_input_records)
                 output_text = kb_audit_outcome.new_text
                 for warning in kb_audit_outcome.warnings:
                     if warning not in warnings:
