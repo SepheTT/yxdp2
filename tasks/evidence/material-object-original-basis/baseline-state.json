@@ -1,0 +1,9 @@
+{
+  "head": "2d9a867343cc13ac47047ecb5e4639188083897d",
+  "origin_main": "b95e1a13304a3de629510eb3911ee799b275a8c7",
+  "own_source_hashes_unchanged": true,
+  "upstream_overlap": [
+    "scripts/acceptance/offline_manifest.json"
+  ],
+  "git_fast_forward_failure": "ORIG_HEAD.lock: Operation not permitted; Git metadata is read-only"
+}

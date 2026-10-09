@@ -1,0 +1,17 @@
+{
+  "backend/app/services/agent_runtime_node_client.py": "3965d4197d8338ff367160d5b9856b84ca9e77be9effeef4ecb55b0919c7f71b",
+  "backend/tests/unit/test_polling_log_noise.py": "58839c74636fce5b05ef8ad723306a8667dbd3fc3818ffb4cb1e3002ce6f3338",
+  "agent-runtime/src/server.ts": "e4bfc1b6023516e3443e1509f21deeb8a71db28090e2d755c1c14cfe8860c177",
+  "agent-runtime/src/http-request-log.ts": "ea0b54678313ad6bdb26bc1ab52789de4cd5245c13f2d01f0e7069e224e76faf",
+  "agent-runtime/src/test/http-request-log.test.ts": "215ad123acbf0f2cee3bfc3cfbd29c35946d39484a063185f845620307cb2d53",
+  "agent-runtime/dist/server.js": "04f6121b6e6455d9d65726bd4e8fb1e6a70aad2e6ce71d7c5291857cc32a2d31",
+  "agent-runtime/dist/server.js.map": "3e4aeb7b59c6cc50e23cbaf344e4f177cb1c6bf5e7404f5f9bfa371991d56fcc",
+  "agent-runtime/dist/http-request-log.js": "ad47fa4fc741797a57a0f424337ca694f0a815c815f3299a79d52946c060d713",
+  "agent-runtime/dist/http-request-log.js.map": "ae9e61c910b72a04a50724b3c0fc0f40b662b2f1eb97bfeacc646fd0e2b46aa6",
+  "agent-runtime/dist/http-request-log.d.ts": "862a021e08c84a4d640fc4a402cd4699f83d2d09dce4de0530aed43c579c417a",
+  "agent-runtime/dist/test/http-request-log.test.js": "6adcdd5630caf7457144dd18388e92bf4af0d04ba4115791551e78f7708272be",
+  "agent-runtime/dist/test/http-request-log.test.js.map": "8a3a2bd8111edf544253624c79be7941ca8308dae0a90b63a3934f3b6ea603b3",
+  "agent-runtime/dist/test/http-request-log.test.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+  "docker-compose.prod.yml": "2580b43ebcc8d5da020148e1a1d67f1a8ea63e0d614fd7360ebd19a693d30d1b",
+  "scripts/acceptance/offline_manifest.json": "e4e3af63929abc8bbef8e869f4f4ffc7925950a49085256f5f2b9e85007dc695"
+}

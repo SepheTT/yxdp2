@@ -27,7 +27,37 @@ const api = require("@/lib/api") as typeof import("@/lib/api");
 const { emptyForm, sections, assetRoles, assetPath } = require("./form-content") as typeof import("./form-content");
 const calls: { name: string; args: any[] }[] = [];
 let stored = draft();
+let analysisResult: any = null;
+let targetFailure: string | null = null;
+let analysisDelay: (() => Promise<any>) | null = null;
+let beginDelay: (() => Promise<any>) | null = null;
+let refreshFailure: Error | null = null;
+let generationFailure: Error | null = null;
+let scrollTargets: string[] = [];
+dom.window.HTMLElement.prototype.scrollIntoView = function () { scrollTargets.push(this.id || this.tagName); };
+function annotation(field = "purpose", extra: Record<string, any> = {}) {
+  const quote = stored.form[field as keyof typeof stored.form] as string;
+  return { id: "note-" + field, section: field, step_id: null, field_key: field, quote, kind: "suggestion", category: "other",
+    problem: "请核对具体范围", advice: "请说明由谁核对", source: "model", cannot_do_id: null, rule_evidence: null,
+    anchor: { status: "unique", start_utf16: 0, end_utf16: quote.length, matches: [] }, related_locations: [], ...extra };
+}
+function analysisFixture() {
+  return { analysis_id: "analysis-one", form_draft_id: stored.form_draft_id, revision: stored.revision, mode: "ability", status: "ready",
+    full_scope: true, scope: sections.map(s => s.key), platform_issues: [], targets: sections.map(s => ({ target_id: s.key,
+      status: stored.form[s.key] ? "pending" : "completed", model_analyzed: false,
+      envelope: { projection: { annotations: [] } } })) };
+}
+function analyzed(target: string) {
+  const next = clone(analysisResult);
+  const item = next.targets.find((t: any) => t.target_id === target);
+  item.status = "completed"; item.model_analyzed = true;
+  next.status = next.targets.every((t: any) => t.status === "completed") ? "completed" : "partial";
+  analysisResult = next; return clone(next);
+}
 let saveError: Error | null = null;
+let normalizeServer = false;
+// Real server returns the normalized form: `mode` added and its own key order.
+function serverForm(form: any) { return normalizeServer ? Object.fromEntries(Object.entries({ mode: "ability", ...form }).reverse()) : form; }
 let loadError: Error | null = null;
 let delayedSave: (() => Promise<AuthoringFormDraft>) | null = null;
 let delayedPrepare: (() => Promise<AuthoringFormPrepared>) | null = null;
@@ -65,18 +95,27 @@ function mock(path: string, exports: unknown) {
   require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports } as never;
 }
 mock("@/lib/api", { ...api,
+  beginAuthoringFormAnalysis: async (...args: any[]) => { calls.push({ name: "analysis-begin", args });
+    if (beginDelay) return beginDelay(); analysisResult ||= analysisFixture(); return clone(analysisResult); },
+  analyzeAuthoringFormTarget: async (...args: any[]) => { calls.push({ name: "analysis-target", args });
+    if (analysisDelay) return analysisDelay(); if (args[2].target_id === targetFailure) throw new Error("target failed");
+    return analyzed(args[2].target_id); },
+  getAuthoringFormAnalysis: async (...args: any[]) => { calls.push({ name: "analysis-get", args });
+    if (refreshFailure) throw refreshFailure; return clone(analysisResult); },
+  cancelAuthoringFormAnalysis: async (...args: any[]) => { calls.push({ name: "analysis-cancel", args }); return { ...clone(analysisResult), status: "cancelled" }; },
+  getWorkflowV2ResourceCatalog: async () => ({ capabilities: [], documents: [], collections: [] }),
   createAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "create", args: clone(args) });
     if (saveError) throw saveError;
     if (delayedSave) return delayedSave();
-    stored = draft(args[0].form); return clone(stored);
+    stored = draft(serverForm(args[0].form)); return clone(stored);
   },
   updateAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "update", args: clone(args) });
     if (saveError) throw saveError;
     if (delayedSave) return delayedSave();
     if (args[1].preview_run_id) { stored.generation = { ...stored.generation!, preview_run_id: args[1].preview_run_id }; return clone(stored); }
-    stored = { ...stored, revision: stored.revision + 1, form: clone(args[1].form), generation: undefined }; return clone(stored);
+    stored = { ...stored, revision: stored.revision + 1, form: clone(serverForm(args[1].form)), generation: undefined }; return clone(stored);
   },
   getAuthoringForm: async (...args: any[]) => { calls.push({ name: "get", args }); if (loadError) throw loadError; return clone(stored); },
   prepareAuthoringForm: async (...args: any[]) => {
@@ -89,7 +128,7 @@ mock("@/lib/api", { ...api,
     });
     return result;
   },
-  generateAuthoringForm: async (...args: any[]) => { calls.push({ name: "generate", args: clone(args) });
+  generateAuthoringForm: async (...args: any[]) => { calls.push({ name: "generate", args: clone(args) }); if (generationFailure) throw generationFailure;
     const result = { skill_id: "skill-one", version_id: "version-one", editor_url: "/skills/skill-one/edit" };
     stored.generation = { ...prepared(), apply_result: result }; return result;
   },
@@ -108,6 +147,7 @@ mock("@/lib/api", { ...api,
     files: [{ file_id: "uploaded", original_name: "sample.md" }], skipped: [], failed: [], summary: {},
   }; },
 });
+mock("next/navigation", { useRouter: () => ({ push: () => undefined }) });
 mock("@/components/layout/header", { Header: () => <header>现有页头</header> });
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: (props: any) => {
   pickerProps = props;
@@ -135,17 +175,18 @@ function edit(key: string, value: string) { fireEvent.change(input(key), { targe
 function button(label: string) { return screen.getByRole("button", { name: label }); }
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
 afterEach(() => {
-  cleanup(); calls.length = 0; stored = draft(); saveError = null; loadError = null; delayedSave = null;
-  delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; dom.window.confirm = () => true;
+  cleanup(); calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
+  normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; dom.window.confirm = () => true;
 });
 
-test("workflow draft stays in workflow editor and cannot enter ability trial or publication", async () => {
+test("workflow draft opens cards and cannot enter ability trial or publication", async () => {
   const { processing, record_variant, ...common } = emptyForm;
   stored.form = { ...common, mode: "workflow", cards: { schema_version: "workflow_cards/v1", form_revision: 0,
     start_fields: [], steps: [], output_fields: [] } };
   stored.generation = { ...prepared(), apply_result: { skill_id: "workflow-one", version_id: "workflow-version", editor_url: "/skills/workflow-one/edit" }, preview_run_id: "workflow-trial" };
   await mount(true);
-  assert.ok(screen.getByText("这份草稿是流程，请在流程编辑中打开。"));
+  assert.ok(screen.getByText("流程设计概要"));
+  assert.ok(button("打开已保存版本"));
   assert.equal((button("保存草稿") as HTMLButtonElement).disabled, true);
   assert.equal(screen.queryByRole("button", { name: "开始试跑" }), null);
   assert.equal(screen.queryByRole("button", { name: "发布" }), null);
@@ -258,6 +299,17 @@ test("partial form autosaves with stable draft ID and manual save uses the lates
   assert.equal(new URL(window.location.href).searchParams.get("draft_id"), "draft-one");
   edit("notes", "补充"); await click("保存草稿");
   assert.equal(calls.find(call => call.name === "update")!.args[1].expected_revision, 0); assert.equal(stored.form.input, "");
+});
+test("server-normalized form (mode added, other key order) is not a change and does not autosave in a loop", async () => {
+  normalizeServer = true;
+  stored = draft(serverForm({ ...emptyForm, purpose: "已有用途" }) as any);
+  await mount(true);
+  assert.equal(screen.queryByText("有未保存的修改"), null);
+  edit("input", "新写的输入");
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1650)); });
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 3400)); });
+  assert.equal(calls.filter(call => call.name === "update").length, 1);
+  assert.ok(screen.getByText("已保存"));
 });
 test("save failure preserves original text and explicit retry reuses create request ID", async () => {
   saveError = new Error("offline"); await mount(); edit("purpose", "不丢失"); await click("保存草稿");
@@ -439,6 +491,14 @@ test("result sources and artifacts reuse their owners with the persisted preview
   assert.deepEqual(sourceProps.owner, { runtime: "general_run", runId: "preview-one" }); assert.ok(screen.getByText("已保存来源"));
   await click("下载文件"); assert.deepEqual(calls.find(c => c.name === "artifact")!.args, ["preview-one", "/outputs/result.md", "result.md"]);
 });
+test("material trial with an evidence object renders as normal output and stays publishable", async () => {
+  await generate();
+  preview = trial({ output: "禁忌：对本品过敏者禁用", output_object: { schema_version: "evidence_floor/v1", findings: [{ conclusion: "过敏者禁用", basis: [] }] } });
+  await click("开始试跑");
+  assert.ok(screen.getByTestId("run-result-renderer"));
+  assert.ok(screen.getAllByText(/禁忌：对本品过敏者禁用/).length);
+  assert.ok(button("发布能力"));
+});
 test("encounter trial sends the fixed record version and keeps the existing patient report renderer", async () => {
   await generate({ processing: "encounter" }); await click("选择固定病历");
   preview = trial({ output: null, output_object: { encounter_ref: { encounter_id: "record-one", version_id: "record-v1" },
@@ -466,4 +526,178 @@ test("return_to is sanitized and survives saved draft recovery alongside continu
   assert.ok(button("继续填写")); assert.ok(window.location.search.includes("return_to="));
   cleanup(); window.history.replaceState(null, "", "/skill-studio/create?returnTo=https://evil.invalid");
   render(<FormPage />); await settle(); assert.equal(screen.getByRole("link", { name: "返回" }).getAttribute("href"), "/skill-studio");
+});
+
+async function analysisMount(fields: Record<string, string> = {}) {
+  stored = draft({ ...emptyForm, purpose: "用途原文", input: "输入原文", checks: "检查原文", steps: "步骤原文", output: "输出原文", basis: "依据原文", notes: "注意原文", ...fields });
+  await mount(true);
+}
+function addNotes(...notes: any[]) {
+  analysisResult = analysisFixture();
+  for (const note of notes) analysisResult.targets.find((t: any) => t.target_id === note.section).envelope.projection.annotations.push(note);
+}
+
+test("analysis sequentially drives seven saved targets with progress and no raw text edits", async () => {
+  await analysisMount(); const before = clone(stored.form); await click("开始分析");
+  assert.deepEqual(calls.filter(c => c.name === "analysis-target").map(c => c.args[2].target_id), sections.map(s => s.key));
+  assert.equal(calls.find(c => c.name === "analysis-begin")!.args[1].expected_revision, 0);
+  assert.ok(screen.getByText("七栏分析已完成，请逐条核对批注。"));
+  assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 7);
+  assert.deepEqual(stored.form, before); assert.equal(calls.some(c => ["create", "update", "generate"].includes(c.name)), false);
+});
+test("unsaved draft has disabled analysis and explains save first", async () => {
+  await mount(); edit("purpose", "尚未保存");
+  assert.equal((button("开始分析") as HTMLButtonElement).disabled, true); assert.ok(screen.getByText("请先保存原文，再开始分析。"));
+});
+test("workflow mode never exposes analysis", async () => {
+  stored.form = require("./workflow-cards/workflow-form-model").emptyWorkflowForm(); await mount(true);
+  assert.equal(screen.queryByText("AI 辅助分析"), null); assert.equal(screen.queryByRole("button", { name: "开始分析" }), null);
+});
+test("empty optional fields skip calls and never claim AI found no problems", async () => {
+  await analysisMount({ checks: "", steps: "", basis: "", notes: "" }); await click("开始分析");
+  assert.equal(calls.filter(c => c.name === "analysis-target").length, 3);
+  assert.equal(screen.getAllByText("本栏没有填写文字，未调用 AI。").length, 4);
+});
+test("empty required field shows deterministic must change and prohibits generation", async () => {
+  await analysisMount({ purpose: "" }); analysisResult = analysisFixture();
+  analysisResult.platform_issues = [{ code: "AR_REQUIRED_FIELD", field_keys: ["purpose"], message_template: "请填写用途。", owner_ref: "validator" }];
+  await click("开始分析"); assert.ok(screen.getAllByText(/请填写用途/).length); assert.ok(screen.getAllByText("必须修改").length);
+  assert.equal((button("核对并准备草稿") as HTMLButtonElement).disabled, true);
+});
+test("unique emoji newline quote uses UTF16 and list and highlight locate each other", async () => {
+  await analysisMount({ purpose: "前言😀\n具体范围\n结尾" });
+  const quote = "😀\n具体范围"; const start = stored.form.purpose.indexOf(quote);
+  addNotes(annotation("purpose", { quote, anchor: { status: "unique", start_utf16: start, end_utf16: start + quote.length, matches: [] } }));
+  await click("开始分析"); fireEvent.click(screen.getByRole("button", { name: /查看批注：😀/ })); await settle();
+  assert.ok(scrollTargets.includes("annotation-note-purpose")); await click("定位原文");
+  assert.equal(input("purpose").selectionStart, start); assert.equal(input("purpose").selectionEnd, start + quote.length); assert.ok(scrollTargets.includes("MARK"));
+  assert.equal(input("purpose").value, stored.form.purpose);
+});
+test("overlap retains both annotations and highlighter click cycles their IDs", async () => {
+  await analysisMount({ purpose: "abcdef" });
+  addNotes(annotation("purpose", { id: "a", quote: "abcd", anchor: { status: "unique", start_utf16: 0, end_utf16: 4 } }), annotation("purpose", { id: "b", quote: "cdef", anchor: { status: "unique", start_utf16: 2, end_utf16: 6 } }));
+  await click("开始分析"); assert.ok(document.querySelector('mark[data-annotation-ids="a b"]'));
+  await click("查看批注：cd"); await click("查看批注：cd"); assert.deepEqual(scrollTargets.slice(-2), ["annotation-a", "annotation-b"]);
+});
+for (const status of ["ambiguous", "missing", "field_only"] as const) test(`${status} quote falls back without false highlight`, async () => {
+  await analysisMount({ purpose: "重复 重复" }); addNotes(annotation("purpose", { quote: status === "missing" ? "不存在" : status === "field_only" ? "" : "重复", anchor: { status, start_utf16: null, end_utf16: null, matches: [] } }));
+  await click("开始分析"); assert.equal(document.querySelectorAll("mark").length, 0); await click("定位原文");
+  assert.equal(scrollTargets.at(-1), "annotation-note-purpose");
+});
+test("invalid server unique offset falls back without highlighting wrong characters", async () => {
+  await analysisMount(); addNotes(annotation("purpose", { anchor: { status: "unique", start_utf16: 1, end_utf16: 3 } }));
+  await click("开始分析"); assert.equal(document.querySelectorAll("mark").length, 0); assert.ok(screen.getByText("未能准确定位，请在本栏核对。"));
+});
+test("IME composition and textarea scrolling retain raw text and annotations never replace text", async () => {
+  await analysisMount(); addNotes(annotation()); await click("开始分析");
+  fireEvent.compositionStart(input("purpose")); assert.equal(document.querySelectorAll("mark").length, 0);
+  fireEvent.scroll(input("purpose"), { target: { scrollTop: 30 } }); fireEvent.compositionEnd(input("purpose"));
+  assert.equal(document.querySelectorAll("mark").length, 1); assert.equal(input("purpose").value, "用途原文");
+  fireEvent.compositionStart(input("purpose")); edit("purpose", "用途😀\n新行"); fireEvent.compositionEnd(input("purpose"));
+  assert.equal(input("purpose").value, "用途😀\n新行"); assert.equal(document.querySelectorAll("mark").length, 0);
+});
+test("ignore suggestion only changes presentation and may restore without saving", async () => {
+  await analysisMount(); addNotes(annotation()); await click("开始分析"); const before = clone(stored.form);
+  await click("忽略建议"); assert.ok(screen.getByText("已忽略")); assert.equal(document.querySelectorAll("mark").length, 0);
+  await click("恢复建议"); assert.equal(document.querySelectorAll("mark").length, 1); assert.deepEqual(stored.form, before);
+  assert.equal(calls.some(c => c.name === "update"), false); assert.equal(screen.queryByRole("button", { name: /替换/ }), null);
+});
+test("model supplied must fix cannot become a platform hard block", async () => {
+  await analysisMount(); addNotes(annotation("purpose", { kind: "must_fix" })); await click("开始分析");
+  assert.equal(screen.queryByText("必须修改"), null); assert.ok(button("忽略建议"));
+});
+test("verified platform issue cannot be ignored and disables prepared generation", async () => {
+  await analysisMount({ checks: "" }); await click("核对并准备草稿");
+  addNotes(annotation("purpose", { kind: "must_fix", source: "platform", rule_evidence: { code: "x", owner_ref: "validator", fact_hash: "hash" } }));
+  await click("开始分析"); assert.ok(screen.getByText("必须修改")); assert.equal(screen.queryByRole("button", { name: "忽略建议" }), null);
+  assert.equal((button("生成草稿") as HTMLButtonElement).disabled, true);
+});
+test("partial transport failure continues remaining fields and retries only failed field", async () => {
+  await analysisMount(); targetFailure = "input"; await click("开始分析");
+  assert.equal(calls.filter(c => c.name === "analysis-target").length, 7); assert.ok(screen.getByText("本栏分析未完成。分析未能完成，可重试。"));
+  assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 6);
+  targetFailure = null; await click("重试本栏"); assert.equal(calls.filter(c => c.name === "analysis-target").length, 8);
+  assert.equal(calls.filter(c => c.name === "analysis-target").at(-1)!.args[2].target_id, "input");
+});
+test("server target failure retains previous annotations and gets fresh retry attempt", async () => {
+  await analysisMount(); analysisDelay = async () => { const next = analyzed("purpose"); next.targets[0].status = "failed"; next.targets[0].reason_code = "analysis_schema_error"; next.status = "partial"; analysisResult = next; analysisDelay = null; return next; };
+  await click("开始分析"); assert.ok(screen.getByText("本栏分析未完成。模型返回格式不对，可重试。")); assert.ok(button("重试本栏")); await click("重试本栏");
+  const attempts = calls.filter(c => c.name === "analysis-target" && c.args[2].target_id === "purpose"); assert.equal(attempts.length, 2);
+  assert.notEqual(attempts[0].args[2].attempt_id, attempts[1].args[2].attempt_id);
+});
+test("cancel responds immediately and late in-flight result cannot continue or appear", async () => {
+  await analysisMount(); let resolve!: (value: any) => void; analysisDelay = () => new Promise(r => { resolve = r; });
+  await click("开始分析"); assert.ok(screen.getByText(/正在分析「用途/)); await click("取消分析");
+  assert.ok(screen.getByText("已取消，已完成栏目的批注仍可核对。"));
+  const late = analyzed("purpose"); late.targets[0].envelope.projection.annotations = [annotation()];
+  await React.act(async () => resolve(late)); await settle(); assert.equal(screen.queryByText("请核对具体范围"), null);
+  assert.equal(calls.filter(c => c.name === "analysis-target").length, 1); assert.ok(calls.some(c => c.name === "analysis-cancel"));
+});
+test("cancel before initialization settles still cancels initialized session without targets", async () => {
+  await analysisMount(); let resolve!: (value: any) => void; beginDelay = () => new Promise(r => { resolve = r; });
+  await click("开始分析"); await click("取消分析"); await React.act(async () => resolve(analysisFixture())); await settle();
+  assert.equal(calls.filter(c => c.name === "analysis-target").length, 0); assert.equal(calls.filter(c => c.name === "analysis-cancel").length, 1);
+});
+test("unsaved edit invalidates highlighting immediately and saved edit remains stale", async () => {
+  await analysisMount(); addNotes(annotation()); await click("开始分析"); edit("notes", "新补充"); await settle();
+  assert.ok(screen.getByText(/待重新分析 · 填写内容/)); assert.equal(document.querySelectorAll("mark").length, 0);
+  assert.equal((button("重新分析") as HTMLButtonElement).disabled, true); await click("保存草稿");
+  assert.ok(screen.getByText(/待重新分析 · 填写内容/)); assert.equal((button("重新分析") as HTMLButtonElement).disabled, false);
+});
+test("edit during target call rejects late output and stops further calls", async () => {
+  await analysisMount(); let resolve!: (value: any) => void; analysisDelay = () => new Promise(r => { resolve = r; });
+  await click("开始分析"); edit("purpose", "新原文"); await settle(); const late = analyzed("purpose");
+  late.targets[0].envelope.projection.annotations = [annotation()]; await React.act(async () => resolve(late)); await settle();
+  assert.equal(input("purpose").value, "新原文"); assert.equal(screen.queryByText("请核对具体范围"), null); assert.equal(calls.filter(c => c.name === "analysis-target").length, 1);
+});
+test("processing choice invalidates existing analysis", async () => {
+  await analysisMount(); addNotes(annotation()); await click("开始分析"); fireEvent.click(screen.getByRole("radio", { name: /表格逐行/ })); await settle();
+  assert.ok(screen.getByText(/待重新分析 · 填写内容/)); assert.equal(document.querySelectorAll("mark").length, 0);
+});
+test("expired server analysis on focus retains raw text and marks old annotations stale", async () => {
+  await analysisMount(); addNotes(annotation()); await click("开始分析"); refreshFailure = new api.ApiRequestError(404, "expired", "analysis_expired");
+  fireEvent.focus(window); await settle(); assert.ok(screen.getByText("分析已过期，请重新分析。已保存的原文仍保留。"));
+  assert.equal(input("purpose").value, "用途原文"); assert.equal(document.querySelectorAll("mark").length, 0);
+});
+test("server dependency freshness change is reflected on focus", async () => {
+  await analysisMount(); addNotes(annotation()); await click("开始分析"); analysisResult.status = "stale"; fireEvent.focus(window); await settle();
+  assert.ok(screen.getByText(/待重新分析 · 填写内容/)); assert.equal(document.querySelectorAll("mark").length, 0);
+});
+test("server rejects generate even when AI was unused and raw text stays intact", async () => {
+  await analysisMount({ checks: "" }); await click("核对并准备草稿"); generationFailure = new api.ApiRequestError(422, "blocked", "form_platform_issues");
+  await click("生成草稿"); assert.ok(screen.getByText(/平台目前做不到的要求还未解决，请重新核对/)); assert.equal(input("purpose").value, "用途原文");
+  assert.equal(calls.filter(c => c.name === "analysis-begin").length, 0); assert.equal(screen.queryByRole("button", { name: "开始试跑" }), null);
+});
+
+test("selected basis and file role edits invalidate annotations without replacing text", async () => {
+  await analysisMount(); stored.form.assets = [{ file_id: "uploaded", role: "input_sample" }]; cleanup(); await mount(true); addNotes(annotation()); await click("开始分析");
+  await click("选择依据资料"); await click("选定指南"); assert.ok(screen.getByText(/待重新分析 · 填写内容/));
+  assert.equal(input("purpose").value, "用途原文"); assert.equal(document.querySelectorAll("mark").length, 0);
+});
+test("cancelled analysis may restart with new request ID and stale old result stays rejected", async () => {
+  await analysisMount(); let resolve!: (value: any) => void; analysisDelay = () => new Promise(r => { resolve = r; });
+  await click("开始分析"); const old = clone(analysisResult); await click("取消分析");
+  analysisDelay = null; analysisResult = null; await click("重新分析");
+  old.targets[0].envelope.projection.annotations = [annotation()]; await React.act(async () => resolve(old)); await settle();
+  assert.ok(screen.getByText("七栏分析已完成，请逐条核对批注。")); assert.equal(screen.queryByText("请核对具体范围"), null);
+  const starts = calls.filter(c => c.name === "analysis-begin"); assert.equal(starts.length, 2); assert.notEqual(starts[0].args[1].request_id, starts[1].args[1].request_id);
+});
+test("late initialization after edit is cancelled and cannot start model targets", async () => {
+  await analysisMount(); let resolve!: (value: any) => void; beginDelay = () => new Promise(r => { resolve = r; });
+  await click("开始分析"); edit("notes", "新文字"); await settle(); await React.act(async () => resolve(analysisFixture())); await settle();
+  assert.equal(calls.filter(c => c.name === "analysis-target").length, 0); assert.ok(calls.some(c => c.name === "analysis-cancel"));
+  assert.equal(input("notes").value, "新文字");
+});
+
+test("unknown data comparison is shown as ignorable suggestion and never a clean analysis", async () => {
+  await analysisMount({ checks: "" }); await click("核对并准备草稿"); analysisResult = analysisFixture();
+  analysisResult.targets[0].envelope.dependencies = { comparisons: [{ label: "年龄", status: "unknown", message: "样例表头尚未确认，无法判断是否包含年龄。" }] };
+  await click("开始分析"); assert.ok(screen.getByText("信息核对 · 年龄")); assert.ok(screen.getByText("样例表头尚未确认，无法判断是否包含年龄。"));
+  assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 5);
+  assert.equal((button("生成草稿") as HTMLButtonElement).disabled, false); await click("忽略建议"); assert.equal(input("purpose").value, "用途原文");
+});
+test("unavailable platform checks are explicitly unverified without claiming cannot do or clean", async () => {
+  await analysisMount(); analysisResult = analysisFixture(); analysisResult.targets[0].envelope.projection.unavailable_checks = [{ code: "unavailable" }];
+  await click("开始分析"); assert.ok(screen.getByText("平台还有项目暂时无法核对，请你再确认；这不代表平台做不到。"));
+  assert.equal(screen.queryByText("必须修改"), null); assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 6);
 });

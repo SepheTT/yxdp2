@@ -46,13 +46,19 @@ export function publishError(error: unknown): string {
   if (error instanceof ApiRequestError && error.status === 403) return "你目前没有发布这项能力的权限，请联系管理员。";
   return `发布未完成：${raw}`;
 }
+function isEncounterReport(value: unknown): boolean {
+  const report = value as { encounter_ref?: unknown; facts?: unknown; issues?: unknown } | null | undefined;
+  return !!report && typeof report === "object" && !!report.encounter_ref && Array.isArray(report.facts) && Array.isArray(report.issues);
+}
 function resultDetail(detail: SavedVersionPreviewDetail): SkillRunDetail {
   return { run_id: detail.run_id, runner_scope: "general", status: detail.status, events: [],
     error: detail.error_text ? savedVersionPreviewErrorMessage(detail.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null,
     knowledge_grounding: detail.knowledge_grounding, warnings: detail.warnings,
     analysis_result: detail.output || detail.output_object || detail.artifacts.length ? {
       output: detail.output, output_object: detail.output_object, artifacts: detail.artifacts,
-      ...(detail.output_object ? { patient_record_report: {} } : {}),
+      // Only a real encounter report uses the patient-record renderer; check_items/v1 is recognised by its own
+      // schema, and plain material runs may still carry an evidence object that must render as normal output.
+      ...(isEncounterReport(detail.output_object) ? { patient_record_report: {} } : {}),
     } : null };
 }
 const TEXT_SAMPLE = /\.(md|markdown|txt|csv|tsv|json|yaml|yml)$/i;
@@ -78,9 +84,9 @@ function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
   </div>;
 }
 
-export function TrialCompare({ version, form, files, stale, previewRunId, recordPreview, disabled, onPublishingChange }: {
+export function TrialCompare({ version, form, files, stale, previewRunId, recordPreview, disabled, onPublishingChange, onPublished }: {
   version: AuthoringFormApplyResult; form: AbilityAuthoringFormInput; files: Record<string, LibraryFile>;
-  stale: boolean; previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void;
+  stale: boolean; previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void; onPublished?: (versionId: string) => Promise<void>;
 }) {
   const [input, setInput] = useState("");
   const [inputFile, setInputFile] = useState(form.assets.find(a => a.role === "input_sample")?.file_id || "");
@@ -105,7 +111,7 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
   const seenRun = useRef<string | null>(null);
   const record = useRef(recordPreview); record.current = recordPreview;
   const valid = !obsolete && !disabled && !active && !linking && trialCanPublish(detail, version);
-  const editorUrl = `/skills/${encodeURIComponent(version.skill_id)}/edit?version_id=${encodeURIComponent(version.version_id)}`;
+  const editorUrl = `/skills/${encodeURIComponent(version.skill_id)}/edit?version_id=${encodeURIComponent(version.version_id)}${onPublished ? `&returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}` : ""}`;
   const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : { input };
   const inputFiles = form.processing === "encounter" || !inputFile ? [] : [inputFile];
   const outputSamples = form.assets.filter(a => a.role === "output_sample");
@@ -170,6 +176,7 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
       const result = await publishSkillVersion(version.skill_id, version.version_id, releaseNote);
       setPublished(true); setConfirmOpen(false); toast.success("能力已发布");
       if (result.warnings?.length) setError(result.warnings.join("；"));
+      await onPublished?.(version.version_id);
     } catch (reason) { setError(publishError(reason)); }
     finally { setPublishing(false); onPublishingChange?.(false); }
   }

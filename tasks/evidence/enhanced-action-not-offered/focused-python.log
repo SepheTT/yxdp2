@@ -1,0 +1,10 @@
+test_closed_reading_does_not_reopen_after_unoffered_find (tests.unit.test_enhanced_action_not_offered.EnhancedActionNotOfferedTests.test_closed_reading_does_not_reopen_after_unoffered_find) ... ok
+test_exhausted_model_budget_cannot_promise_recovery (tests.unit.test_enhanced_action_not_offered.EnhancedActionNotOfferedTests.test_exhausted_model_budget_cannot_promise_recovery) ... ok
+test_repeated_read_feedback_uses_final_budget_filtered_actions (tests.unit.test_enhanced_action_not_offered.EnhancedActionNotOfferedTests.test_repeated_read_feedback_uses_final_budget_filtered_actions) ... ok
+test_repeated_unoffered_query_closes_honestly_without_retrieval (tests.unit.test_enhanced_action_not_offered.EnhancedActionNotOfferedTests.test_repeated_unoffered_query_closes_honestly_without_retrieval) ... ok
+test_unoffered_query_has_no_retrieval_then_corrected_candidate_is_reviewed (tests.unit.test_enhanced_action_not_offered.EnhancedActionNotOfferedTests.test_unoffered_query_has_no_retrieval_then_corrected_candidate_is_reviewed) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.081s
+
+OK

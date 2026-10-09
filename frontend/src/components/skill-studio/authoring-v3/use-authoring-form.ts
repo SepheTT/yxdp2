@@ -4,19 +4,43 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiRequestError, createAuthoringForm, generateAuthoringForm, getAuthoringForm, prepareAuthoringForm, updateAuthoringForm } from "@/lib/api";
 import type { AuthoringFormApplyResult, AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest } from "@/lib/api";
 import { emptyForm } from "./form-content";
+import { emptyWorkflowForm } from "./workflow-cards/workflow-form-model";
 
-function same(a: AbilityAuthoringFormInput, b: AbilityAuthoringFormInput) { return JSON.stringify(a) === JSON.stringify(b); }
-// This page edits ability forms only; workflow drafts are opened by the workflow editor.
+// Compare content, including the defaults parse_form adds; JSON key order is not an edit.
+// Raw text and array order remain exact. Never adopt a save response over newer local text.
+function same(a: AuthoringFormInput, b: AuthoringFormInput) {
+  function normalized(form: AuthoringFormInput) {
+    return form.mode === 'workflow' ? { ...form, cards: { ...form.cards,
+      start_fields: form.cards.start_fields.map(f => ({ ...f, options: f.options || [] })),
+      steps: form.cards.steps.map(s => ({ ...s, inputs: Object.fromEntries(Object.entries(s.inputs).map(([key, binding]) => [key, { ...binding, transform: binding.transform ?? null }])) })),
+    } } : { ...form, mode: 'ability', processing: form.processing || 'material', record_variant: form.record_variant || 'general_record_check' };
+  }
+  function ordered(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(ordered);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, ordered(item)]));
+    return value;
+  }
+  return JSON.stringify(ordered(normalized(a))) === JSON.stringify(ordered(normalized(b)));
+}
 function isAbility(form: AuthoringFormInput): form is AbilityAuthoringFormInput { return form.mode !== "workflow"; }
 export function formError(error: unknown) {
   if (error instanceof ApiRequestError) {
     if (error.status === 404) return "无法读取填写内容或当前服务尚未提供填写页接口，请确认链接和服务版本。原文仍保留在本页。";
+    if (error.status === 410) return "生成准备已过期，请重新核对；已保存的原稿仍保留。";
     if (error.status === 403) return "你目前没有执行这项操作的权限。原文仍保留在本页。";
     const code = error.error_code || error.detail || error.message;
     const messages: Record<string, string> = {
+      form_platform_issues: "平台目前做不到的要求还未解决，请重新核对并按提示修改后生成。原文仍保留在本页。",
+      form_platform_check_unavailable: "暂时无法核对平台是否支持这些要求，请稍后重新核对再生成。",
       form_prepare_required: "请先核对当前填写内容，再生成草稿。",
       form_review_required: "检查项核对已失效，请重新核对后生成。",
       form_catalog_changed: "平台可用操作已变化，请重新核对填写内容后生成。",
+      form_revision_conflict: "原流程的保存内容已变化，不能自动回填。新能力仍保留，请回原流程核对。",
+      workflow_return_step_changed: "原流程的这一步已修改，不能自动回填。新能力仍已保存，请回流程核对后选择。",
+      workflow_return_parent_changed: "原流程已修改，不能自动回填。新能力仍已保存，请回流程核对后选择。",
+      workflow_return_version_unrelated: "这个版本不属于本次新建能力，请回原流程重新核对。",
+      workflow_return_conflict: "返回记录已变化，请重新读取原流程；新能力仍已保存。",
+      workflow_skill_unavailable: "能力尚未发布或当前不能用于流程，请发布后再返回。",
       form_source_changed: "填写内容或文件已变化，请重新生成并试跑。",
       form_preview_mismatch: "这次试跑与当前草稿版本不一致，请重新试跑。",
       UNSUPPORTED_EXTENSION: "这种文件类型暂不支持，请使用常见文档或 .py、.sh、.js、.mjs 文字脚本。",
@@ -37,7 +61,7 @@ export function formError(error: unknown) {
 }
 
 export function useAuthoringForm() {
-  const [form, setForm] = useState<AbilityAuthoringFormInput>({ ...emptyForm });
+  const [form, setForm] = useState<AuthoringFormInput>({ ...emptyForm });
   const [draft, setDraft] = useState<AuthoringFormDraft | null>(null);
   const [prepared, setPrepared] = useState<AuthoringFormPrepared | null>(null);
   const [generationAttempt, setGenerationAttempt] = useState(0);
@@ -56,9 +80,11 @@ export function useAuthoringForm() {
   const requestId = useRef<string>();
   const epoch = useRef(0);
   const initialized = useRef(false);
-  const dirty = draft ? !(isAbility(draft.form) && same(form, draft.form)) : !same(form, emptyForm);
+  type Slot = { form: AuthoringFormInput; saved: AuthoringFormDraft | null; requestId?: string };
+  const slots = useRef<Partial<Record<'ability' | 'workflow', Slot>>>({});
+  const dirty = draft ? !same(form, draft.form) : !same(form, form.mode === 'workflow' ? emptyWorkflowForm() : emptyForm);
 
-  const change = useCallback((next: AbilityAuthoringFormInput) => {
+  const change = useCallback((next: AuthoringFormInput) => {
     current.current = next; epoch.current += 1;
     setForm(next); setGenerationStale(true); setPrepared(null); setReviewed(false); setError(null);
   }, []);
@@ -68,11 +94,10 @@ export function useAuthoringForm() {
     operation.current = true; setLoading(true); setError(null);
     try {
       const next = await getAuthoringForm(id);
-      if (!isAbility(next.form)) { setError("这份草稿是流程，请在流程编辑中打开。"); setLoadFailedId(id); return; }
       current.current = next.form; saved.current = next; epoch.current += 1;
       setForm(next.form); setDraft(next);
       setPrepared(next.generation?.source_revision === next.revision ? next.generation : null);
-      setGenerated(next.generation?.apply_result || null); setGenerationAttempt(value => value + 1); setGenerationStale(false);
+      setGenerated(next.generation?.source_revision === next.revision ? next.generation?.apply_result || null : null); setGenerationAttempt(value => value + 1); setGenerationStale(false);
       setPreviewRunId(next.generation?.preview_run_id || null);
       setReviewed(false); setConflict(false);
       const url = new URL(window.location.href); url.searchParams.set("draft_id", id);
@@ -92,12 +117,17 @@ export function useAuthoringForm() {
   const failed = useCallback((err: unknown) => {
     if (err instanceof ApiRequestError && err.status === 409 && (err.error_code || err.detail) === "form_revision_conflict") {
       setConflict(true); setError("服务器中的这份填写内容已变化。请保留本页原文，或选择重新加载服务器内容。");
-    } else setError(formError(err));
+    } else {
+      if (err instanceof ApiRequestError && (err.status === 410 || ['form_prepare_required', 'form_review_required', 'form_catalog_changed', 'form_source_changed'].includes(err.error_code || err.detail || ''))) {
+        setPrepared(null); setReviewed(false); setGenerationStale(true);
+      }
+      setError(formError(err));
+    }
   }, []);
 
   // Never apply a late response to the text edited while the request was running.
-  const saveSnapshot = useCallback(async (snapshot: AbilityAuthoringFormInput) => {
-    if (saved.current && isAbility(saved.current.form) && same(snapshot, saved.current.form)) return saved.current;
+  const saveSnapshot = useCallback(async (snapshot: AuthoringFormInput) => {
+    if (saved.current && same(snapshot, saved.current.form)) return saved.current;
     requestId.current ||= crypto.randomUUID();
     const next = saved.current
       ? await updateAuthoringForm(saved.current.form_draft_id, { expected_revision: saved.current.revision, form: snapshot })
@@ -111,7 +141,7 @@ export function useAuthoringForm() {
   const save = useCallback(async () => {
     if (operation.current || conflict || loadFailedId) return;
     operation.current = true; setBusy(true); setError(null);
-    try { await saveSnapshot(current.current); }
+    try { return await saveSnapshot(current.current); }
     catch (err) { failed(err); }
     finally { operation.current = false; setBusy(false); }
   }, [conflict, loadFailedId, failed, saveSnapshot]);
@@ -145,10 +175,33 @@ export function useAuthoringForm() {
       });
       if (sourceEpoch === epoch.current) {
         setGenerated(result); setGenerationAttempt(value => value + 1); setGenerationStale(false); setPreviewRunId(null);
+        saved.current = { ...next, generation: { ...prepared, apply_result: result } }; setDraft(saved.current);
+        return result;
       }
     } catch (err) { failed(err); }
     finally { operation.current = false; setBusy(false); }
   }, [conflict, loadFailedId, prepared, reviewed, failed, saveSnapshot]);
+
+  const switchMode = useCallback(async (mode: 'ability' | 'workflow') => {
+    if (operation.current || conflict || loadFailedId || (current.current.mode || 'ability') === mode) return;
+    operation.current = true; setBusy(true); setError(null);
+    const sourceEpoch = epoch.current;
+    try {
+      const previous = current.current;
+      const next = await saveSnapshot(previous);
+      if (sourceEpoch !== epoch.current) return;
+      slots.current[previous.mode === 'workflow' ? 'workflow' : 'ability'] = { form: previous, saved: next, requestId: requestId.current };
+      const slot = slots.current[mode] || { form: mode === 'workflow' ? emptyWorkflowForm() : { ...emptyForm }, saved: null };
+      saved.current = slot.saved; requestId.current = slot.requestId; current.current = slot.form; epoch.current += 1;
+      setForm(slot.form); setDraft(slot.saved);
+      const generation = slot.saved?.generation?.source_revision === slot.saved?.revision ? slot.saved?.generation : null;
+      setPrepared(generation || null); setReviewed(false); setGenerated(generation?.apply_result || null); setPreviewRunId(generation?.preview_run_id || null); setGenerationStale(false);
+      const url = new URL(window.location.href);
+      if (slot.saved) url.searchParams.set('draft_id', slot.saved.form_draft_id); else url.searchParams.delete('draft_id');
+      window.history.replaceState(window.history.state, '', url);
+    } catch (err) { failed(err); }
+    finally { operation.current = false; setBusy(false); }
+  }, [conflict, loadFailedId, saveSnapshot, failed]);
 
   const recordPreview = useCallback(async (runId: string) => {
     const next = saved.current;
@@ -166,6 +219,12 @@ export function useAuthoringForm() {
     return () => clearTimeout(timer);
   }, [form, dirty, busy, loading, error, conflict, save]);
 
+  useAuthoringLeaveGuard(dirty);
+
+  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, conflict, load, save, prepare };
+}
+
+export function useAuthoringLeaveGuard(dirty: boolean) {
   // Native close/reload, internal links, the shared header task button and Back.
   useEffect(() => {
     if (!dirty) return;
@@ -193,5 +252,4 @@ export function useAuthoringForm() {
     };
   }, [dirty]);
 
-  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, dirty, busy, loading, loadFailedId, error, conflict, load, save, prepare };
 }

@@ -304,7 +304,10 @@ class DocumentSourceRetrievalServiceTests(unittest.TestCase):
         self.assertIn("run_id = ANY(%s)", captured["sql"])
         self.assertIn("normalized.chunk_lower LIKE ANY(%s)", captured["sql"])
         self.assertIn(["run-allowed"], captured["params"])
-        self.assertIn("%年龄%", captured["params"][1])
+        self.assertTrue(any(
+            isinstance(value, list) and "%年龄%" in value
+            for value in captured["params"]
+        ))
         self.assertEqual(
             pg_fts.search_retrieval_chunks_fts("年龄范围", source_scope="document_source"),
             [],

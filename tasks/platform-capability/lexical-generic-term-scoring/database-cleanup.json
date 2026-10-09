@@ -1,0 +1,10 @@
+{
+  "at_utc": "2026-10-09T11:31:54.531799+00:00",
+  "dropped": [
+    "lexical_generic_1009_test",
+    "lexical_generic_acceptance_1009_test",
+    "lexical_generic_suite_1009_test"
+  ],
+  "remaining": [],
+  "terminated_sessions": 0
+}

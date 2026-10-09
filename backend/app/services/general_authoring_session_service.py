@@ -34,6 +34,7 @@ from app.llm.client import LLMClient
 from app.schemas.general_authoring import (
     GeneralAuthoringModelDraft,
 )
+from app.services.authoring_bundle_asset_service import restore_bundle
 from app.services.general_authoring_agent_service import (
     AUTHORING_REPLY_RULES,
     AuthoringReply,
@@ -500,7 +501,7 @@ def _assert_skill_operations_from_catalog(
     return blocking
 
 
-def validate_skill_candidate(candidate: dict[str, Any], *, issue_details: list[dict[str, str]] | None = None) -> list[str]:
+def validate_skill_candidate(candidate: dict[str, Any], *, inherited_bundle: bool = False, issue_details: list[dict[str, str]] | None = None) -> list[str]:
     """Full host validator for a Skill candidate.  Returns blocking messages."""
     from app.services.patient_record_result_contract import normalize_result_contract
 
@@ -518,7 +519,7 @@ def validate_skill_candidate(candidate: dict[str, Any], *, issue_details: list[d
         "open_questions": candidate.get("open_questions", []),
     }
     try:
-        validated = GeneralAuthoringModelDraft.model_validate(payload)
+        validated = GeneralAuthoringModelDraft.model_validate(payload, context={"inherited_bundle": inherited_bundle})
     except Exception as exc:  # noqa: BLE001
         blocking.append(f"candidate_invalid: {type(exc).__name__}")
         for error in getattr(exc, "errors", lambda: [])():
@@ -932,6 +933,7 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
     input_schema = loads_json(row.get("input_schema_json"), {}) or {}
     output_schema = loads_json(row.get("output_schema_json"), {}) or {}
 
+    bundle_state = None
     workflow_format: str | None = None
     if runtime_mode == "workflow":
         definition = loads_json(row.get("compiled_dsl_json"), {}) or {}
@@ -990,15 +992,11 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
             spec["bundle_files"] = []
         else:
             system_prompt = str(row.get("logic_notes") or "").strip()
-            bundle_files = _read_bundle_files(conn, row)
-            if not system_prompt or not bundle_files:
-                # A deep_agent revise needs a real system prompt and a real
-                # bundle.  Generating a placeholder script to satisfy the
-                # contract would ship a skill the user never wrote.
-                raise AuthoringError(
-                    "unsupported_runtime_capability",
-                    "deep_agent baseline has no system prompt or no readable bundle file",
-                )
+            if not system_prompt:
+                raise AuthoringError("unsupported_runtime_capability", "deep_agent baseline has no system prompt")
+            frozen = _freeze_version_bundle(conn, row)
+            bundle_state = frozen.state()
+            bundle_files = [{"path": p, "content": text} for p, text in frozen.text_projection]
             spec["system_prompt"] = system_prompt
             spec["execution_protocol"] = str(row.get("execution_protocol") or "code_block_v1")
             spec["bundle_files"] = bundle_files
@@ -1029,6 +1027,7 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
 
     return {
         "snapshot": snapshot,
+        **({"bundle_asset_state": bundle_state} if bundle_state else {}),
         "base": {
             "skill_id": skill_id,
             "version_id": version_id,
@@ -1063,35 +1062,62 @@ def _projected_environment(version_row: dict[str, Any]) -> list[dict[str, Any]]:
     return projected
 
 
-def _read_bundle_files(conn, version_row: dict[str, Any]) -> list[dict[str, Any]]:
-    """Read the baseline bundle as editable text.  Never mutates the directory."""
+def _freeze_version_bundle(conn, version_row):
     from pathlib import Path
-
+    from app.services.authoring_bundle_asset_service import freeze_bundle, BundleAssetError
     from app.services.skill_service import _resolve_version_bundle_root
+    from app.services.skill_snapshot_service import get_version_snapshot, _version_snapshot_dir
 
-    root_path = _resolve_version_bundle_root(conn, dict(version_row))
-    if not root_path:
+    config = loads_json(version_row.get("skill_config_json"), {}) or {}
+    meta = loads_json(version_row.get("authoring_meta_json"), {}) or {}
+    from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
+    declarations = {"execution_protocol": version_row.get("execution_protocol") or "code_block_v1",
+                    "agent_policy": loads_json(version_row.get("agent_policy_json"), {}) or {},
+                    "input_schema": loads_json(version_row.get("input_schema_json"), {}) or {},
+                    "output_schema": loads_json(version_row.get("output_schema_json"), {}) or {},
+                    "skill_config": config, "template": config.get("template"), "material_plan": config.get("material_plan"),
+                    "evidence_required": meta.get("evidence_required", False),
+                    "tool_runtime_tools": (load_tool_runtime_tools(version_row.get("tool_runtime_tools_json")) or {}).get("enabled_tools", [])}
+    try:
+        skill_id, version_id = version_row['skill_id'], version_row['skill_version_id']
+        if version_row.get('is_published'):
+            snapshot = get_version_snapshot(skill_id, version_id)
+            if snapshot is not None:
+                return freeze_bundle(_version_snapshot_dir(skill_id, version_id) / 'bundle', skill_id=skill_id,
+                    version_id=version_id, source_kind='exact_snapshot', declarations=declarations,
+                    snapshot_files=snapshot['bundle_files'])
+            if _version_snapshot_dir(skill_id, version_id).exists():
+                raise BundleAssetError('asset_snapshot_manifest_invalid')
+        root = _resolve_version_bundle_root(conn, dict(version_row))
+        if not root:
+            raise AuthoringError('unsupported_runtime_capability', 'deep_agent baseline has no bundle')
+        return freeze_bundle(Path(root), skill_id=skill_id, version_id=version_id, declarations=declarations)
+    except BundleAssetError as exc:
+        raise AuthoringError(exc.code, str(exc)) from exc
+    except AuthoringError:
+        raise
+    except (OSError, ValueError, KeyError) as exc:
+        raise AuthoringError("asset_snapshot_manifest_invalid", str(exc)) from exc
+
+
+def _read_bundle_files(conn, version_row: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{'path': p, 'content': t} for p, t in _freeze_version_bundle(conn, version_row).text_projection]
+
+
+def _bundle_candidate_errors(session, candidate):
+    from app.services.authoring_bundle_asset_service import restore_bundle, validate_text_candidate, BundleAssetError
+    if session.get('operation') != 'revise' or (session.get('base') or {}).get('runtime_mode') != 'deep_agent':
         return []
-    root = Path(root_path)
-    if not root.is_dir():
-        return []
-    files: list[dict[str, Any]] = []
-    for item in sorted(root.rglob("*")):
-        if not item.is_file() or item.is_symlink():
-            continue
-        relative = item.relative_to(root).as_posix()
-        if relative.upper() == "SKILL.MD" or relative in {"skill.pkg.json", "checksums.json"}:
-            continue
-        try:
-            content = item.read_text("utf-8")
-        except (UnicodeDecodeError, OSError):
-            continue
-        if len(content.encode("utf-8")) > 262_144:
-            continue
-        files.append({"path": relative, "content": content})
-        if len(files) >= 32:
-            break
-    return files
+    state = session.get('bundle_asset_state')
+    if not state:
+        return ['asset_session_reopen_required: 请重新建立修订会话；旧会话没有完整文件清单。']
+    if 'bundle_assets' in candidate or 'bundle_asset_state' in candidate:
+        return ['asset_candidate_host_state_forbidden']
+    try:
+        validate_text_candidate(restore_bundle(state).summary(), candidate)
+    except BundleAssetError as exc:
+        return [str(exc)]
+    return []
 
 
 # ---------------------------------------------------------------------------
@@ -1257,6 +1283,7 @@ def _public_session(session: dict[str, Any]) -> dict[str, Any]:
         "brief": session.get("brief"),
         "brief_phase": session.get("brief_phase"),
         "coverage": session.get("coverage"),
+        **({"bundle_assets": restore_bundle(session["bundle_asset_state"]).summary()} if session.get("bundle_asset_state") else {}),
         "resource_mode": "editable" if session.get("operation") == "create" else "inherited_readonly",
     }
 
@@ -1363,6 +1390,8 @@ def create_session(
         if snapshot.get("object_type") != object_type:
             raise AuthoringError("candidate_invalid", "object_type does not match the baseline")
         session["base"] = projected["base"]
+        if projected.get("bundle_asset_state"):
+            session["bundle_asset_state"] = projected["bundle_asset_state"]
         session["workflow_format"] = projected["base"].get("workflow_format")
         session["current_valid_snapshot"] = snapshot
         session["revision"] = 1
@@ -1452,7 +1481,7 @@ def get_session(conn, *, session_id: str, user_id: str, store: GeneralAuthoringD
 _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你只能通过给定的函数工具修改一个临时候选草稿。
 
 硬性规则：
-- 只允许 runtime_mode 为 default 或 deep_agent。default 用 prompt_template；deep_agent 用 system_prompt + execution_protocol，并且必须至少写入一个包内文件。
+- 只允许 runtime_mode 为 default 或 deep_agent。default 用 prompt_template；deep_agent 用 system_prompt + execution_protocol。创建 deep_agent 时必须至少写入一个包内文件；改造时宿主继承完整基线目录，辅助文本投影为空也可只改正文，不要生成占位脚本。
 - 不要为 Prompt 型 Skill 生成占位脚本。
 - 普通上传文件的脚本处理与文件交付已有 deep_agent 路径（可用 code_block_v1 或 tool_runtime_v1，由现行候选 validator 校验）：result_contract.kind=file，system_prompt 写清调用包内脚本与交付文件的方法，并用 upsert_bundle_file 写入 scripts/ 下的真实脚本。宿主按文件结果契约提供隔离环境的 read_file/write_file/list_files/execute_command；这些是基础运行工具，不是 tool_runtime_tools 可选的病历/知识工具，也不要求样板或外部操作。目录没有病历样板或可选工具不能据此拒绝普通文件脚本任务。只能使用 /input、/work、/output，禁止外网、密钥和宿主路径；草稿构建不代表沙箱预检或真实运行已通过。
 - 若任务或输出承诺引用外部指南、规范、说明书等依据，set_skill_spec 必须显式设置 evidence_required=true；否则设为 false。未绑定依据资料时不得声称已核实这些依据。
@@ -1570,6 +1599,10 @@ def _skill_context_message(
             if item.get("file_id")
         ],
         "resource_editing_allowed": session.get("operation") == "create",
+        **({"inherited_bundle_files": [
+            {"path": f.path, "editable": f.editable} for f in restore_bundle(session["bundle_asset_state"]).files
+        ], "bundle_inheritance_rule": "省略候选条目会保留基线原文件；删除任何基线文件需要用户直接确认，模型只能撤销自己新增的未落版文本。"}
+           if session.get("bundle_asset_state") else {}),
         # The member-safe operation catalog, exactly as the Workflow author sees
         # it: business names, effect and field contracts only. Address, auth
         # method, secret state and host internals are structurally absent from
@@ -1665,7 +1698,7 @@ def validate_candidate_for_session(
         # `validate_skill_candidate` tool calls), then the live facts a pure
         # validator cannot know: whether the bound operations still exist and
         # whether this runtime may hold them at all.
-        blocking = selection_errors + validate_skill_candidate(candidate)
+        blocking = selection_errors + _bundle_candidate_errors(session, candidate) + validate_skill_candidate(candidate, inherited_bundle=bool(session.get("bundle_asset_state")))
         blocking.extend(_assert_skill_operations_from_catalog(conn, candidate, session=session))
         return blocking
     session_format = session_workflow_format(session)
@@ -1897,7 +1930,7 @@ def _run_skill_turn(
     operation_catalog = runtime_catalog['operations']
     def validate(candidate):
         _refuse_unavailable_selection(candidate, runtime_catalog)
-        blocking = validate_skill_candidate(candidate) + validate_catalog_selection(candidate, runtime_catalog)
+        blocking = _bundle_candidate_errors(session, candidate) + validate_skill_candidate(candidate, inherited_bundle=bool(session.get("bundle_asset_state"))) + validate_catalog_selection(candidate, runtime_catalog)
         # The assistant is told to start new single-record skills from a
         # selectable template. Admin free-form authoring remains available via
         # manual candidates/revise; a dropped template is repairable here.
@@ -1912,6 +1945,7 @@ def _run_skill_turn(
         allowed_resources=allowed,
         validate=validate,
         allowed_operations=skill_operation_catalog_index(operation_catalog),
+        bundle_assets=restore_bundle(session["bundle_asset_state"]).summary() if session.get("bundle_asset_state") else None,
     )
     loop = AuthoringToolLoop(
         llm_client=llm_client,
@@ -2822,7 +2856,20 @@ def apply_session(
         return _binding_readback(conn, _public_session(session), user_id=user_id)
     try:
         result = apply_session_candidate(conn, session=session, user_id=user_id, is_admin=is_admin)
-        conn.commit()
+        try:
+            conn.commit()
+        except Exception:
+            # Delete only a proven uncommitted package. An ambiguous commit
+            # retains bytes so a durable version can always be recovered.
+            try:
+                conn.rollback()
+                committed = fetch_one(conn, "SELECT skill_version_id FROM skill_versions WHERE skill_version_id=%s", (result["version_id"],))
+                if not committed and result.get("_package_id"):
+                    from app.services.general_authoring_service import _cleanup_authoring_package
+                    _cleanup_authoring_package(result["_package_id"])
+            except Exception:
+                pass
+            raise
         # Read the actual bindings before acknowledging success in Redis.
         from app.core.database import fetch_all
         expected = {r.get('doc_id') for r in _selected_resources(session) if r.get('role') == 'reference' and r.get('doc_id')}
