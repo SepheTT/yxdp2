@@ -1,0 +1,9 @@
+{"at": 1791578094.684149, "mode": "before", "pg_stat_activity": 42}
+{"at": 1791578141.144952, "mode": "python", "pg_stat_activity": 36}
+{"at": 1791578242.2127419, "mode": "python", "pg_stat_activity": 37}
+{"at": 1791578251.72075, "mode": "node", "pg_stat_activity": 37}
+{"at": 1791578387.288151, "mode": "diagnose", "pg_stat_activity": 36}
+{"at": 1791578460.0332642, "mode": "node", "pg_stat_activity": 36}
+{"at": 1791578519.346978, "mode": "platform", "pg_stat_activity": 36}
+{"at": 1791579108.032732, "mode": "node", "pg_stat_activity": 29}
+{"at": 1791579180.67151, "mode": "all", "pg_stat_activity": 29}

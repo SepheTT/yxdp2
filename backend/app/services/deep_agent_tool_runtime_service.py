@@ -4160,6 +4160,9 @@ def run_tool_runtime_agent(
                     from app.services.record_per_object_fanout import run as run_object_fanout
                     result = run_object_fanout(record_input, table_rows, version_meta,
                         original_input=original_input_records,
+                        scope_call=_call_llm_with_tools,
+                        scope_kwargs={**llm_kwargs,'force_tool':True,'source_context':dict(source_kind='general_run',
+                            source_id=run_id,general_run_id=run_id,run_id=run_id)},
                         progress=lambda **event: emit(**event))
                     result['trace']['steps'] = [*trace_steps, *record_input.steps]
                     candidates = table_artifact(result['output_object'])

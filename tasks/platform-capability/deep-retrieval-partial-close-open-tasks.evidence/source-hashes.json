@@ -1,0 +1,19 @@
+{
+  "agent-runtime/dist/runtime/default-agent-local-tools.d.ts": "70d183662d514d7367886b9fb6ee6900d8b26a8171ac31abc6a85117fcca33ac",
+  "agent-runtime/dist/runtime/default-agent-local-tools.js": "96cdbd7e23875e2ceed9d46057d7067b27c085875fae7097bb7d6a2f4996b32f",
+  "agent-runtime/dist/runtime/default-agent-local-tools.js.map": "85e84a2568dc8165727e3f7c1b5c06525b5588abb681c522f4f1b3db12693527",
+  "agent-runtime/dist/runtime/manual-drive-adapter.js": "e32f2067912704fb71430243422285f0e567d24c17636e77b0708427592c685b",
+  "agent-runtime/dist/runtime/manual-drive-adapter.js.map": "7f6ce191200bee46b27aea61ada7c8ed670af7d610b6217cb2b09344f0e9f52b",
+  "agent-runtime/dist/test/agent-runtime-phase6-default-agent.test.js": "3babb71385f690df483f88879ce536242b5ddb50af5085fb3aa41e576c57a653",
+  "agent-runtime/dist/test/agent-runtime-phase6-default-agent.test.js.map": "c46a9c2652347a73763c7ad42ac02237c92314342b43c528e96c08b75d74818d",
+  "agent-runtime/dist/test/enhanced-source-task-settlement.test.js": "a0884a8a140c1010ab548b618e757cb23ede1adef79f812d064c68ebdb38c352",
+  "agent-runtime/dist/test/enhanced-source-task-settlement.test.js.map": "75144974a211dcc634c30965761e9709ff508b4d1bd45f92846ccbdfbf40996e",
+  "agent-runtime/src/runtime/default-agent-local-tools.ts": "43b0723d72773e91c018cbbddc642c204f3950ded737ae4fbf50f527714394b2",
+  "agent-runtime/src/runtime/manual-drive-adapter.ts": "79e76f3801f73fe5d1a59b8050f37ebd96cce7540bd8d9a6d55573ccee2cb35f",
+  "agent-runtime/src/test/agent-runtime-phase6-default-agent.test.ts": "cb92315c97976d555d68875b574b2d325f28255891983ced4aa1b5356ccf8856",
+  "agent-runtime/src/test/enhanced-source-task-settlement.test.ts": "93e5806dd400268e20693d26f1d304e3c4301db4540fe1c5baa690393a525b52",
+  "backend/app/services/agent_completion_service.py": "d0c374f703924e56b028a2224e635d3b5dea4911939bbd1a891c709d65fb14e3",
+  "scripts/acceptance/offline_manifest.json": "1a8214a6cfb31ff7d52a8cba16be12717c70d4e04c60e27251a8029f51a43e69",
+  "backend/tests/unit/test_deep_retrieval_partial_tasks.py": "1b4da988290affd467c9a6118da500da8ea664b2a066db39dcdd625def33314e",
+  "backend/tests/fixtures/deep_retrieval_partial_tasks.json": "0fc4fb5fe3385e0a996eb66ab938449767d947c159ca09a94516139f9a3ca120"
+}

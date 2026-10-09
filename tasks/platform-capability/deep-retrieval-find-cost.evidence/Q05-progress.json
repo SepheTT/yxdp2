@@ -1,0 +1,16 @@
+{
+  "state": "running",
+  "model_calls_so_far": 9,
+  "find_calls_so_far": 5,
+  "first_keyword": "疗程",
+  "first_discovery": {
+    "scope_changed": false,
+    "deadline_exceeded": false,
+    "scope_document_count": 43,
+    "matched_document_count": 25,
+    "eligible_document_count": 43,
+    "document_limit_truncated": true,
+    "inspected_document_count": 8
+  },
+  "target_in_first_batch": true
+}

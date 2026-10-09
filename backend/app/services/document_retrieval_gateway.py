@@ -1296,6 +1296,22 @@ def resolve_retrieval_scope(
     )
 
 
+def _literal_relevance_rank(query: str) -> tuple[str, list[Any]]:
+    """Find's existing generic term-overlap ranking within a selected document."""
+    if not query:
+        return "0", []
+    from app.services.document_ingest_contract import analyze_search_text
+
+    terms = list(dict.fromkeys(
+        term for term in analyze_search_text(query).split() if len(term) > 1
+    ))[:64]
+    return (
+        "(SELECT COUNT(*) FROM unnest(%s::text[]) term "
+        "WHERE POSITION(term IN LOWER(COALESCE(c.search_text,c.evidence_text,c.chunk_text))) > 0)",
+        [terms],
+    )
+
+
 def discover_canonical_documents_literal(
     conn: Any,
     *,
@@ -1304,6 +1320,8 @@ def discover_canonical_documents_literal(
     literal_keyword: str,
     limit: int,
     exclude_chunk_ids: list[str] | None = None,
+    preferred_doc_ids: list[str] | None = None,
+    scanned_doc_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Find document identities in an authorized frozen scope; return no evidence."""
 
@@ -1317,11 +1335,13 @@ def discover_canonical_documents_literal(
         raise DocumentRetrievalGatewayError("literal_keyword_invalid")
     if not exact_scopes:
         return []
-    # One bounded SQL pass across exact triples, rather than N document reads.
-    # Strict literal matches precede layout-whitespace matches, as in Find.
+    # Keep the whole authorized frozen scope in the same bounded SQL pass.
+    # Least-visited documents advance continuation before Query preference: a large
+    # early document cannot monopolize every batch, and its remaining units
+    # stay reachable after the other documents have had a turn.
     return fetch_all(
         conn,
-        """SELECT c.doc_id,
+        f"""SELECT c.doc_id,
                   BOOL_OR(POSITION(%s IN COALESCE(c.evidence_text,c.chunk_text)) > 0) AS exact_match,
                   COUNT(*) OVER() AS total_document_matches
              FROM kb_chunks c
@@ -1331,14 +1351,17 @@ def discover_canonical_documents_literal(
                    OR POSITION(%s IN TRANSLATE(COALESCE(c.evidence_text,c.chunk_text),%s,'')) > 0)
               AND NOT (c.kb_chunk_id = ANY(%s::text[]))
             GROUP BY c.doc_id
-            ORDER BY exact_match DESC,c.doc_id
+            ORDER BY (SELECT COUNT(*) FROM unnest(%s::text[]) visited(doc_id)
+                       WHERE visited.doc_id=c.doc_id),
+                     (c.doc_id=ANY(%s::text[])) DESC,exact_match DESC,c.doc_id
             LIMIT %s""",
         (
             keyword,
             [item.doc_id for item in exact_scopes],
             [item.active_parse_run_id for item in exact_scopes],
             [item.active_projection_id for item in exact_scopes],
-            keyword, key, LAYOUT_WHITESPACE, exclude_chunk_ids or [], max(1, min(int(limit), 64)),
+            keyword, key, LAYOUT_WHITESPACE, exclude_chunk_ids or [],
+            scanned_doc_ids or [], preferred_doc_ids or [], max(1, min(int(limit), 64)),
         ),
     )
 
@@ -3456,16 +3479,9 @@ def fetch_evidence(
             order_sql = "(POSITION(%s IN COALESCE(c.evidence_text,c.chunk_text)) > 0) DESC,"
             order_params = [keyword]
         if literal_ranking_query:
-            from app.services.document_ingest_contract import analyze_search_text
-
-            # Ranking only; literal membership, source bytes and scope remain exact.
-            # CJK bigrams and whole alphanumeric terms avoid domain-specific rules.
-            terms = list(dict.fromkeys(
-                term for term in analyze_search_text(literal_ranking_query).split()
-                if len(term) > 1
-            ))[:64]
-            order_sql += "(SELECT COUNT(*) FROM unnest(%s::text[]) term WHERE POSITION(term IN LOWER(COALESCE(c.search_text,c.evidence_text,c.chunk_text))) > 0) DESC,"
-            order_params.append(terms)
+            relevance_sql, relevance_params = _literal_relevance_rank(literal_ranking_query)
+            order_sql += relevance_sql + " DESC,"
+            order_params.extend(relevance_params)
         rows = fetch_all(
             conn,
             f"""SELECT c.kb_chunk_id,c.doc_id,c.parse_run_id,c.projection_id,c.source_unit_id,

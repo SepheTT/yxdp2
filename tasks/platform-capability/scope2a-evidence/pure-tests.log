@@ -1,0 +1,13 @@
+======================================================================
+ERROR: test_two_business_scopes_only_change_declaration_data (tests.unit.test_per_object_scope_contract.ScopeContract.test_two_business_scopes_only_change_declaration_data)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/tests/unit/test_per_object_scope_contract.py", line 31, in test_two_business_scopes_only_change_declaration_data
+    cfg=normalize_material_config(v['skill_config'],v['input_schema'])
+                                                    ~^^^^^^^^^^^^^^^^
+KeyError: 'input_schema'
+
+----------------------------------------------------------------------
+Ran 11 tests in 6.287s
+
+FAILED (errors=1)

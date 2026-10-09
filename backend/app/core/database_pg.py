@@ -3445,7 +3445,7 @@ workflow_v2_iteration_items = Table(
     Column("safe_reason", Text),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
-    CheckConstraint("item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<50 AND encounter_id IS NOT NULL AND version_id IS NOT NULL) OR (profile IN ('ppi_table_review/v1','user_table_review/v1','record_per_object/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL))", name="workflow_iteration_profile_check"),
+    CheckConstraint("item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<50 AND encounter_id IS NOT NULL AND version_id IS NOT NULL) OR (profile IN ('ppi_table_review/v1','user_table_review/v1','record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL) OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL))", name="workflow_iteration_profile_check"),
     CheckConstraint("status IN ('pending','running','success','failed')"),
     UniqueConstraint("child_run_id"),
 )
@@ -5207,11 +5207,11 @@ def _ensure_workflow_iteration_table_profile(conn):
     # prior PPI/encounter bounds. No rows or other constraints are changed.
     old = conn.execute(text("""SELECT pg_get_constraintdef(oid) FROM pg_constraint
         WHERE conrelid='workflow_v2_iteration_items'::regclass AND conname='workflow_iteration_profile_check'""")).fetchone()
-    if old and ('record_per_object/v1' not in old[0] or 'document_sections/v1' not in old[0]):
+    if old and ('record_per_object/v1' not in old[0] or 'document_sections/v1' not in old[0] or 'object_scope/v1' not in old[0]):
         conn.execute(text('ALTER TABLE workflow_v2_iteration_items DROP CONSTRAINT workflow_iteration_profile_check'))
     _ensure_schema_ddl(conn, """ALTER TABLE workflow_v2_iteration_items ADD CONSTRAINT workflow_iteration_profile_check
         CHECK (item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<50 AND encounter_id IS NOT NULL AND version_id IS NOT NULL)
-        OR (profile IN ('ppi_table_review/v1','user_table_review/v1','record_per_object/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL
+        OR (profile IN ('ppi_table_review/v1','user_table_review/v1','record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL
         AND encounter_id IS NULL AND version_id IS NULL)
         OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL
         AND encounter_id IS NULL AND version_id IS NULL)))""",

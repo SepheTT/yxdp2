@@ -1,0 +1,253 @@
+{
+  "session_id": "b13a05d1-0db1-46f3-857e-71d5e1b190e2",
+  "run_id": "agent_run_4a54aba5ca40276c8abec6b4ff21e72a727471703d8c5ae7",
+  "state": "terminal",
+  "error_code": "agent_controlled_action_not_offered",
+  "turn_seconds": 125.964555,
+  "stream_seconds": 126.23392020794563,
+  "model_calls": 10,
+  "input_tokens": 229046,
+  "tool_calls": 9,
+  "find_calls": 5,
+  "target_in_query": true,
+  "target_in_first_find_batch": true,
+  "first_find": {
+    "keyword": "疗程",
+    "status": "succeeded",
+    "discovery": {
+      "scope_changed": false,
+      "deadline_exceeded": false,
+      "scope_document_count": 43,
+      "matched_document_count": 25,
+      "eligible_document_count": 43,
+      "document_limit_truncated": true,
+      "inspected_document_count": 8
+    },
+    "cumulative_scanned_documents": [
+      "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+      "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+      "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+      "07491404-47c4-4251-a88a-64dc93379353",
+      "10b76404-2c27-4f68-945f-1b339fd91447",
+      "15307166-f668-4412-81b6-51d82648b233",
+      "2d90336e-b5b5-43a7-b923-6b95c51b3812"
+    ],
+    "candidate_documents": [
+      "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+      "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+      "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+      "07491404-47c4-4251-a88a-64dc93379353",
+      "10b76404-2c27-4f68-945f-1b339fd91447",
+      "15307166-f668-4412-81b6-51d82648b233",
+      "2d90336e-b5b5-43a7-b923-6b95c51b3812"
+    ],
+    "target_candidate_pages": [
+      6
+    ]
+  },
+  "finds": [
+    {
+      "keyword": "疗程",
+      "status": "succeeded",
+      "discovery": {
+        "scope_changed": false,
+        "deadline_exceeded": false,
+        "scope_document_count": 43,
+        "matched_document_count": 25,
+        "eligible_document_count": 43,
+        "document_limit_truncated": true,
+        "inspected_document_count": 8
+      },
+      "cumulative_scanned_documents": [
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+        "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+        "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+        "07491404-47c4-4251-a88a-64dc93379353",
+        "10b76404-2c27-4f68-945f-1b339fd91447",
+        "15307166-f668-4412-81b6-51d82648b233",
+        "2d90336e-b5b5-43a7-b923-6b95c51b3812"
+      ],
+      "candidate_documents": [
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+        "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+        "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+        "07491404-47c4-4251-a88a-64dc93379353",
+        "10b76404-2c27-4f68-945f-1b339fd91447",
+        "15307166-f668-4412-81b6-51d82648b233",
+        "2d90336e-b5b5-43a7-b923-6b95c51b3812"
+      ],
+      "target_candidate_pages": [
+        6
+      ]
+    },
+    {
+      "keyword": "停药",
+      "status": "succeeded",
+      "discovery": {
+        "scope_changed": false,
+        "deadline_exceeded": false,
+        "scope_document_count": 43,
+        "matched_document_count": 23,
+        "eligible_document_count": 43,
+        "document_limit_truncated": true,
+        "inspected_document_count": 8
+      },
+      "cumulative_scanned_documents": [
+        "41731986-73bb-4c20-982d-278c1f165a75",
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+        "0085b589-382d-49bf-926a-386bf7128c4c",
+        "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+        "10b76404-2c27-4f68-945f-1b339fd91447",
+        "15307166-f668-4412-81b6-51d82648b233",
+        "2d90336e-b5b5-43a7-b923-6b95c51b3812"
+      ],
+      "candidate_documents": [
+        "41731986-73bb-4c20-982d-278c1f165a75",
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+        "0085b589-382d-49bf-926a-386bf7128c4c",
+        "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+        "10b76404-2c27-4f68-945f-1b339fd91447",
+        "15307166-f668-4412-81b6-51d82648b233",
+        "2d90336e-b5b5-43a7-b923-6b95c51b3812"
+      ],
+      "target_candidate_pages": [
+        1
+      ]
+    },
+    {
+      "keyword": "热退",
+      "status": "succeeded",
+      "discovery": {
+        "scope_changed": false,
+        "deadline_exceeded": false,
+        "scope_document_count": 43,
+        "matched_document_count": 1,
+        "eligible_document_count": 43,
+        "document_limit_truncated": false,
+        "inspected_document_count": 1
+      },
+      "cumulative_scanned_documents": [
+        "c40b46c6-500c-4d8f-b5ad-c087056bae24"
+      ],
+      "candidate_documents": [
+        "c40b46c6-500c-4d8f-b5ad-c087056bae24"
+      ],
+      "target_candidate_pages": []
+    },
+    {
+      "keyword": "停药指征",
+      "status": "succeeded",
+      "discovery": {
+        "scope_changed": false,
+        "deadline_exceeded": false,
+        "scope_document_count": 43,
+        "matched_document_count": 3,
+        "eligible_document_count": 43,
+        "document_limit_truncated": false,
+        "inspected_document_count": 3
+      },
+      "cumulative_scanned_documents": [
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "415429c4-efa9-47ea-94bc-6c2d9ec038eb",
+        "b3b9e47d-d713-479c-8ad5-545ccd80c28a"
+      ],
+      "candidate_documents": [
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "415429c4-efa9-47ea-94bc-6c2d9ec038eb",
+        "b3b9e47d-d713-479c-8ad5-545ccd80c28a"
+      ],
+      "target_candidate_pages": [
+        1,
+        6
+      ]
+    },
+    {
+      "keyword": "停药指征",
+      "status": "succeeded",
+      "discovery": {
+        "scope_changed": false,
+        "deadline_exceeded": false,
+        "scope_document_count": 43,
+        "matched_document_count": 1,
+        "eligible_document_count": 43,
+        "document_limit_truncated": false,
+        "inspected_document_count": 1
+      },
+      "cumulative_scanned_documents": [
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "415429c4-efa9-47ea-94bc-6c2d9ec038eb",
+        "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d"
+      ],
+      "candidate_documents": [
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d"
+      ],
+      "target_candidate_pages": [
+        4,
+        4,
+        4
+      ]
+    }
+  ],
+  "answer_present": false,
+  "completion_receipts": [],
+  "target_body_reads": [
+    {
+      "chunk_order": 49,
+      "page_no": 4,
+      "actually_read": true
+    },
+    {
+      "chunk_order": 50,
+      "page_no": 4,
+      "actually_read": true
+    },
+    {
+      "chunk_order": 52,
+      "page_no": 4,
+      "actually_read": true
+    },
+    {
+      "chunk_order": 53,
+      "page_no": 4,
+      "actually_read": true
+    },
+    {
+      "chunk_order": 54,
+      "page_no": 4,
+      "actually_read": true
+    },
+    {
+      "chunk_order": 55,
+      "page_no": 4,
+      "actually_read": true
+    }
+  ],
+  "frozen_scope_matches_previous": true,
+  "target_identity": {
+    "document_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+    "parse_run_id": "prun_b3534d248c77fb08b8aae1a2884da2a3",
+    "projection_id": "drp_a393fd243902f15c0701308bd8544d76",
+    "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+    "source_file_id": "66583d23-8d47-4a84-a17d-bae1b21774b2",
+    "document_ir_hash": "sha256:f24fcc209adc6e4d3c2f600292b766c28edae287d8a29e963743a3d2b4207095",
+    "source_file_sha256": "3f3d877f6b5cdb33e61f146d6a50155604c1d7d7c750d8473bf301359c854cb0"
+  },
+  "explain_error": "agent_tool_deadline_expired",
+  "explain_discarded": true,
+  "explain_execution_failure": {
+    "run_id": "agent_run_4a54aba5ca40276c8abec6b4ff21e72a727471703d8c5ae7",
+    "attempt_id": "01a122b2-1e8f-73ad-a8a8-25fbaa8dffee",
+    "error_code": "agent_tool_deadline_expired",
+    "invocation_id": "01a122b3-7519-73ad-a8a8-265917a15f65"
+  }
+}

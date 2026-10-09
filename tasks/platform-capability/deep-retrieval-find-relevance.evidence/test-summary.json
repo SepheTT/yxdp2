@@ -1,0 +1,10 @@
+{
+  "tests_run": 14621,
+  "seconds": 1046.43,
+  "skipped": 114,
+  "skip_rows": 114,
+  "exit": {
+    "exit_code": 0,
+    "seconds": 1075.1296110153198
+  }
+}

@@ -1,0 +1,99 @@
+✖ terminal tasks stop spinning (success) (1.819166ms)
+✖ terminal tasks stop spinning (failed) (0.3415ms)
+✖ terminal tasks stop spinning (cancelled) (0.257959ms)
+✖ terminal tasks stop spinning (isComplete) (0.263625ms)
+✖ running tasks keep their spinner and pending label (0.262708ms)
+✖ rerendering a finished run stops existing task spinners (0.241ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 0
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18.738042
+
+✖ failing tests:
+
+test at src/components/chat/AgentActivityCard.dom.test.tsx:2:2289
+✖ terminal tasks stop spinning (success) (1.819166ms)
+  TypeError: Cannot assign to read only property 'IS_REACT_ACT_ENVIRONMENT' of object '#<Object>'
+      at setIsReactActEnvironment (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/act-compat.js:34:44)
+      at /Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/act-compat.js:42:5
+      at renderRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/pure.js:189:26)
+      at render (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/pure.js:291:10)
+      at TestContext.<anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/AgentActivityCard.dom.test.tsx:31:20)
+      at Test.runInAsyncScope (node:async_hooks:212:14)
+      at Test.run (node:internal/test_runner/test:1109:25)
+      at Test.start (node:internal/test_runner/test:1006:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17)
+
+test at src/components/chat/AgentActivityCard.dom.test.tsx:2:2289
+✖ terminal tasks stop spinning (failed) (0.3415ms)
+  TypeError: Cannot assign to read only property 'IS_REACT_ACT_ENVIRONMENT' of object '#<Object>'
+      at setIsReactActEnvironment (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/act-compat.js:34:44)
+      at /Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/act-compat.js:42:5
+      at renderRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/pure.js:189:26)
+      at render (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/pure.js:291:10)
+      at TestContext.<anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/AgentActivityCard.dom.test.tsx:31:20)
+      at Test.runInAsyncScope (node:async_hooks:212:14)
+      at Test.run (node:internal/test_runner/test:1109:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:786:18)
+      at Test.postRun (node:internal/test_runner/test:1238:19)
+      at Test.run (node:internal/test_runner/test:1166:12)
+
+test at src/components/chat/AgentActivityCard.dom.test.tsx:2:2289
+✖ terminal tasks stop spinning (cancelled) (0.257959ms)
+  TypeError: Cannot assign to read only property 'IS_REACT_ACT_ENVIRONMENT' of object '#<Object>'
+      at setIsReactActEnvironment (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/act-compat.js:34:44)
+      at /Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/act-compat.js:42:5
+      at renderRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/pure.js:189:26)
+      at render (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/pure.js:291:10)
+      at TestContext.<anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/AgentActivityCard.dom.test.tsx:31:20)
+      at Test.runInAsyncScope (node:async_hooks:212:14)
+      at Test.run (node:internal/test_runner/test:1109:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:786:18)
+      at Test.postRun (node:internal/test_runner/test:1238:19)
+      at Test.run (node:internal/test_runner/test:1166:12)
+
+test at src/components/chat/AgentActivityCard.dom.test.tsx:2:2289
+✖ terminal tasks stop spinning (isComplete) (0.263625ms)
+  TypeError: Cannot assign to read only property 'IS_REACT_ACT_ENVIRONMENT' of object '#<Object>'
+      at setIsReactActEnvironment (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/act-compat.js:34:44)
+      at /Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/act-compat.js:42:5
+      at renderRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/pure.js:189:26)
+      at render (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/pure.js:291:10)
+      at TestContext.<anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/AgentActivityCard.dom.test.tsx:31:20)
+      at Test.runInAsyncScope (node:async_hooks:212:14)
+      at Test.run (node:internal/test_runner/test:1109:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:786:18)
+      at Test.postRun (node:internal/test_runner/test:1238:19)
+      at Test.run (node:internal/test_runner/test:1166:12)
+
+test at src/components/chat/AgentActivityCard.dom.test.tsx:2:3233
+✖ running tasks keep their spinner and pending label (0.262708ms)
+  TypeError: Cannot assign to read only property 'IS_REACT_ACT_ENVIRONMENT' of object '#<Object>'
+      at setIsReactActEnvironment (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/act-compat.js:34:44)
+      at /Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/act-compat.js:42:5
+      at renderRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/pure.js:189:26)
+      at render (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/pure.js:291:10)
+      at TestContext.<anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/AgentActivityCard.dom.test.tsx:46:18)
+      at Test.runInAsyncScope (node:async_hooks:212:14)
+      at Test.run (node:internal/test_runner/test:1109:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:786:18)
+      at Test.postRun (node:internal/test_runner/test:1238:19)
+      at Test.run (node:internal/test_runner/test:1166:12)
+
+test at src/components/chat/AgentActivityCard.dom.test.tsx:2:3864
+✖ rerendering a finished run stops existing task spinners (0.241ms)
+  TypeError: Cannot assign to read only property 'IS_REACT_ACT_ENVIRONMENT' of object '#<Object>'
+      at setIsReactActEnvironment (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/act-compat.js:34:44)
+      at /Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/act-compat.js:42:5
+      at renderRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/pure.js:189:26)
+      at render (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/react/dist/pure.js:291:10)
+      at TestContext.<anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/AgentActivityCard.dom.test.tsx:56:18)
+      at Test.runInAsyncScope (node:async_hooks:212:14)
+      at Test.run (node:internal/test_runner/test:1109:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:786:18)
+      at Test.postRun (node:internal/test_runner/test:1238:19)
+      at Test.run (node:internal/test_runner/test:1166:12)

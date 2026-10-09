@@ -31,7 +31,6 @@ import {
   uuidV5,
 } from "../contracts.js";
 
-import { settleSourceFailureTasks } from "./default-agent-local-tools.js";
 
 const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
@@ -1098,11 +1097,8 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
       if (hostFinalization === undefined || finalAssistantEntryId === undefined) {
         throw new Error("agent_finalizer_completion_input_missing");
       }
-      const responseParts = hostFinalization.artifact_projection_json.composable_response_parts;
-      if (typeof responseParts === "object" && responseParts !== null && !Array.isArray(responseParts)) {
-        await settleSourceFailureTasks(this.session, prepared.run_id,
-          String((responseParts as Record<string, JsonValue>).answer_outcome ?? ""), hostFinalization.receipt_id);
-      }
+      // Host closeouts are qualified by Python receipts. Preserve unfinished
+      // task statuses instead of rewriting them as completed to pass the gate.
       completionReceipt = await this.hostFinalizer.verifyCompletion(
         identity,
         hostFinalization,

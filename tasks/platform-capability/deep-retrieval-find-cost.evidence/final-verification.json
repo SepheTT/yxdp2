@@ -1,0 +1,12 @@
+{
+  "source_hashes_unchanged": true,
+  "head_unchanged": true,
+  "manifest_only_tail_append": true,
+  "primary_listeners_unchanged": false,
+  "temporary_ports_closed": {
+    "8016": true,
+    "8116": true,
+    "6416": true
+  },
+  "test_database_absent": true
+}

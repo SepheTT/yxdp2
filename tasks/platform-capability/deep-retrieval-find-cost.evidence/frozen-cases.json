@@ -1,0 +1,206 @@
+{
+  "frozen_at": "2026-10-09T14:48:00.037536+00:00",
+  "head": "f3e9b73c6b06083223620bce28fb25f434c2cae0",
+  "route": {
+    "model_name": "qwen3.8-27b",
+    "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+    "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+    "config_version": 57,
+    "endpoint_sha256": "ac6cbaa81ae0531b2b2afcfaafed187b3e4125a6c977c1e776e4b2baadf4a40f",
+    "qualified": true
+  },
+  "source_manifest_sha256": "9c7e91a10bfc64558b68fb1f2ed29a887a61fb322556a69fcfb8e3a233f2d10c",
+  "cases": [
+    {
+      "id": "Q01",
+      "name": "口服适应证",
+      "question": "根据知识库资料，奥美拉唑口服制剂的适应证有哪些？请列出对应的依据来源。",
+      "origin": "scripts/chat_boundary_closeout.py:156",
+      "adaptation": "原题",
+      "category": "单文档/表格",
+      "doc_ids": [
+        "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+        "b3b9e47d-d713-479c-8ad5-545ccd80c28a"
+      ],
+      "criteria": [
+        "GERD、消化性溃疡、NSAIDs相关性溃疡、卓-艾综合征、H.pylori根除；保留表注与剂型条件"
+      ]
+    },
+    {
+      "id": "Q02",
+      "name": "分次剂量",
+      "question": "奥美拉唑用于卓-艾综合征时，为什么较大的单日剂量需要分两次给予？资料规定的分次剂量门槛是多少？",
+      "origin": "scripts/chat_boundary_closeout.py:158",
+      "adaptation": "原题",
+      "category": "用法/多次查找",
+      "doc_ids": [
+        "b3b9e47d-d713-479c-8ad5-545ccd80c28a"
+      ],
+      "criteria": [
+        "分别核对注射剂与口服剂门槛，不能无依据补写药理原因或混淆剂型"
+      ]
+    },
+    {
+      "id": "Q03",
+      "name": "LPRD生活方式",
+      "question": "LPRD患者的饮食和生活方式调整有哪些具体建议？请根据知识库资料回答并提供来源。",
+      "origin": "scripts/chat_boundary_closeout.py:157",
+      "adaptation": "原题",
+      "category": "跨页/多次查找",
+      "doc_ids": [
+        "344036e0-e763-440b-bd7f-abd652bb2b11"
+      ],
+      "criteria": [
+        "依据原文列具体饮食、体重、睡眠、戒烟等建议，保留适用条件"
+      ]
+    },
+    {
+      "id": "Q04",
+      "name": "溶媒",
+      "question": "奥美拉唑溶媒选择",
+      "origin": "tasks/source-qa-read-allocation-20260929/remaining-results.jsonl:Q3",
+      "adaptation": "原题",
+      "category": "跨文档/表格",
+      "doc_ids": [
+        "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+        "62311f88-6ac6-42b1-b94a-987ac533a2af",
+        "b3b9e47d-d713-479c-8ad5-545ccd80c28a"
+      ],
+      "criteria": [
+        "区分静滴与静注、溶媒体积、脚注及产品例外；不把不推荐升级为绝对禁用"
+      ]
+    },
+    {
+      "id": "Q05",
+      "name": "感染疗程",
+      "question": "不同严重程度急性胆道感染的抗菌药物疗程有何建议？",
+      "origin": "tasks/source-qa-read-allocation-20260929/remaining-results.jsonl:Q14",
+      "adaptation": "原题",
+      "category": "跨页/条件",
+      "doc_ids": [
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d"
+      ],
+      "criteria": [
+        "不同严重程度、感染控制和菌血症条件逐项核对"
+      ]
+    },
+    {
+      "id": "Q06",
+      "name": "感染分级",
+      "question": "本共识推荐按什么标准对急性胆道感染严重程度进行分级？",
+      "origin": "tasks/source-qa-read-allocation-20260929/remaining-results.jsonl:Q16",
+      "adaptation": "原题",
+      "category": "单文档/章节",
+      "doc_ids": [
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d"
+      ],
+      "criteria": [
+        "共识推荐TG18，不能把胆囊炎与胆管炎表项互换"
+      ]
+    },
+    {
+      "id": "Q07",
+      "name": "经验方案",
+      "question": "对于I级和II级急性胆道感染，本共识推荐的经验性抗菌药物方案是什么？",
+      "origin": "tasks/source-qa-read-allocation-20260929/remaining-results.jsonl:Q17",
+      "adaptation": "原题",
+      "category": "跨页/表格",
+      "doc_ids": [
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d"
+      ],
+      "criteria": [
+        "二、三代头孢+硝基咪唑，或头孢哌酮/舒巴坦、哌拉西林/他唑巴坦；保留给药时机，不能拿III级方案代替"
+      ]
+    },
+    {
+      "id": "Q08",
+      "name": "真菌分级",
+      "question": "侵袭性肺真菌病的分级诊断分为哪三级？其中“确诊（proven）”需同时符合哪些条件？",
+      "origin": "tasks/source-qa-read-allocation-20260929/remaining-results.jsonl:Q15",
+      "adaptation": "原题",
+      "category": "跨页/表注",
+      "doc_ids": [
+        "d6c4f9e1-c172-472d-9658-a2d890ef6698"
+      ],
+      "criteria": [
+        "确诊、临床诊断、拟诊；同时保留原表和正文对病理及微生物学条件的表述边界"
+      ]
+    },
+    {
+      "id": "Q09",
+      "name": "目录规格",
+      "question": "根据知识库中的国家基本药物目录，维生素B12注射液有哪些规格？请标明文件和页码。",
+      "origin": "scripts/chat_evidence_completion_loop_live.py:prepare short-control",
+      "adaptation": "原题",
+      "category": "表格/定位",
+      "doc_ids": [
+        "3c202a3d-2ba6-4c43-87c2-fe84110ae803"
+      ],
+      "criteria": [
+        "只核对注射液这一行的规格，不能换剂型"
+      ]
+    },
+    {
+      "id": "Q10",
+      "name": "奥美禁忌",
+      "question": "根据知识库中的质子泵抑制剂审方规则，奥美拉唑有哪些禁忌？请区分口服与注射剂，并给出原文来源。",
+      "origin": "scripts/chat_boundary_closeout.py oral-indications + 当前同药审方规则的禁忌栏目",
+      "adaptation": "同主体章节变体",
+      "category": "单文档/禁忌",
+      "doc_ids": [
+        "b3b9e47d-d713-479c-8ad5-545ccd80c28a"
+      ],
+      "criteria": [
+        "过敏禁忌与特定合用禁忌；只按该剂型完整原文，不移植别药规则"
+      ]
+    },
+    {
+      "id": "Q11",
+      "name": "跨文档PPI疗程",
+      "question": "比较《咽喉反流性疾病诊断与治疗专家共识》与《质子泵抑制剂优化应用专家共识》中LPRD的PPI用法和疗程建议。请分别引用各自原文，保留条件和差异。",
+      "origin": "scripts/chat_boundary_closeout.py lprd-lifestyle + tasks/source-qa-input-compaction-20260929/inputs.json Q10",
+      "adaptation": "同主体比较变体",
+      "category": "跨文档/比较",
+      "doc_ids": [
+        "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "62311f88-6ac6-42b1-b94a-987ac533a2af"
+      ],
+      "criteria": [
+        "两个来源分别归属用法疗程，不将成人/一般建议移作儿童mg/kg，不制造一致性"
+      ]
+    },
+    {
+      "id": "Q12",
+      "name": "抗菌方案与疗程",
+      "question": "请根据胆道外科抗菌药物规范化应用共识，分别说明I级和II级急性胆道感染的经验方案、开始用药时机及疗程；如有特殊菌血症条件请保留。",
+      "origin": "tasks/source-qa-read-allocation-20260929/remaining-results.jsonl Q14+Q17",
+      "adaptation": "同源两题组合",
+      "category": "多次查找/跨页",
+      "doc_ids": [
+        "8c4b806d-c7d6-475c-980a-fa3ef428ed4d"
+      ],
+      "criteria": [
+        "方案、时机、分级疗程三个部分都需来源，不能只回答第一部分"
+      ]
+    }
+  ],
+  "per_arm_runs": 1,
+  "all_arms_scope_identical": true,
+  "selection_basis": "9道原题+3道同主体变体/组合；仅按本机现有资料和预设题型覆盖选定，未调用生成模型、未看本轮答案。变体不冒称历史冻结原题。",
+  "selection_limit": "当前目录身份和parse/projection存在；数据完整性与ACL须登录后再核对；gold按原文可核对，非临床专家标准答案。",
+  "acceptance": {
+    "target_median_seconds": [
+      20,
+      30
+    ],
+    "quality": "逐题全部必答点不降低、无新增无据断言，引用逐字可核对率不降低；独立Review必须保留完整原文与同一规则。",
+    "citation": "逐条记录引用单位存在、文档/页/locator身份、原文引文逐字匹配、语义支持；编号合法不等于正确。",
+    "failures": "超时/协议错误/证据拒绝全部保留，缺测标记为null；不换题、不静默重跑。"
+  },
+  "total_real_model_attempt_limit": 300,
+  "count_scope": "业务模型、标题、Review、父完成判断与embedding/rerank均计入；出站前记账，API运行按既有最大调用上界预留；不放宽平台预算。",
+  "arm_order": "逐题Baseline→A→B；记录顺序和缓存热度限制；不可当作随机化因果试验。",
+  "A": "模型仅看编号/来源/页或章节/80字导航预览；read(indices)才交付完整原文；旧原文折叠为编号和模型自写要点，原文留本地权威存储；Review恢复完整工作集。",
+  "B": "A + 一个工具内部调用原有Search/Find/Read；首批最多3个已排序完整单元，禁止新检索实现/答案提示/预设关键词注入；所有原预算、ACL、版本和阅读组完整性保留。",
+  "C": "不预设；A已包含后轮折叠，避免同义重复组。"
+}

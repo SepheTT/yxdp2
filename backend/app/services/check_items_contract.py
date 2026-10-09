@@ -311,6 +311,18 @@ def render(report):
     from app.services.runtime_limits import completion_summary
     lines = [completion_summary(report), '表格逐项检查报告' if table else '病历逐项检查报告', '临床状态：待药师审核',
         f"检查完成：{c['status']}；已交代 {c['addressed_pairs']}/{c['expected_pairs']}；已核对 {c['resolved_pairs']}；宿主补缺 {c['host_missing_pairs']}"]
+    if report.get('object_scope'):
+        lines.append(report.get('overall_verdict') or f"范围已核对 {c.get('scope_checked_pairs',0)}；检查已执行 {c.get('assessed_pairs',0)}")
+        lines.append('## 范围外对象清单（已核范围，未执行后续检查，待药师核对）')
+        usage=report['object_scope'].get('call_usage')
+        if usage:
+            lines.append(f"范围调用 {usage['http_attempts']} 次（真实审计）")
+        for d in report['object_scope']['decisions']:
+            if d['decision'] != 'out_of_scope':
+                continue
+            lines.append(f"对象 {report['object_scope']['decisions'].index(d)+1} · {d['items'][0]['object_name']}；用户范围条款：{d['scope_quote']}；理由：{d['reason']}；覆盖检查项："+'、'.join(d['check_ids']))
+            for b in d['items'][0]['basis']:
+                lines.append(f"对象原文：{b['quote']}；定位：{b.get('page_no')} / {b.get('unit_id')} / {b.get('start')}–{b.get('end')}")
     for item in report['items']:
         lines.extend([f"{item['object_name']} · {item['check_label']} · {LABELS[item['conclusion_code']]}",
             item['conclusion'], '原因：'+item['reason'], '建议：'+item['recommendation']])
@@ -346,6 +358,22 @@ def validate_saved(report, *, snapshot=None):
             or completion['resolved_pairs'] != resolved
             or completion['status'] != ('complete' if resolved == len(expected) else 'partial' if resolved else 'not_completed')):
         raise ValueError('check_items_saved_completion_invalid')
+    if report.get('object_scope') is not None:
+        host = sum(i.get('origin')=='host_scope' for i in items)
+        if completion.get('host_scope_pairs') != host or completion.get('scope_checked_pairs') != host:
+            raise ValueError('check_items_scope_counts_invalid')
+        excluded = [d for d in report['object_scope']['decisions'] if d['decision']=='out_of_scope']
+        if (len({d['object_id'] for d in excluded}) != len(excluded)
+                or [d['object_id'] for d in report['object_scope']['decisions']] != coverage['object_ids']
+                or completion.get('scope_excluded_objects') != len(excluded)
+                or report['object_scope'].get('excluded_objects') != len(excluded)
+                or completion.get('uncertain_objects') != sum(d['decision']=='uncertain' for d in report['object_scope']['decisions'])
+                or completion.get('assessed_pairs') != sum(i.get('origin')=='model' and i['conclusion_code'] in ('issue','no_concern') for i in items)
+                or host != len(excluded)*len(coverage['check_ids'])
+                or any(d.get('check_ids') != coverage['check_ids'] for d in excluded)):
+            raise ValueError('check_items_scope_coverage_invalid')
+        if len(excluded)==len(coverage['object_ids']) and report.get('overall_verdict')!='本技能无范围内对象':
+            raise ValueError('check_items_scope_verdict_invalid')
     if table and report.get('overall_verdict') != table_item_verdict(items):
         raise ValueError('check_items_saved_verdict_invalid')
     return report

@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/tasks/platform-capability/deep-retrieval-find-relevance.evidence/run_baseline.py", line 67, in <module>
+    if __name__=='__main__':main()
+                            ^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/tasks/platform-capability/deep-retrieval-find-relevance.evidence/run_baseline.py", line 53, in main
+    r=client.post(API+'/chat/sessions',json={'session_type':'chat','title':'Find 文档相关性验证 '+case['id']});r.raise_for_status()
+                                                                                                               ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/.venv/lib/python3.11/site-packages/httpx/_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '503 Service Unavailable' for url 'http://127.0.0.1:8016/api/v1/chat/sessions'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/503

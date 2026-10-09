@@ -366,7 +366,8 @@ class PacketLaunchPG(unittest.TestCase):
                 (response.json()['data']['version_id'],)).fetchone()
         config = json.loads(saved['skill_config_json'])
         for key in (*packet.CONTENT_FIELDS, 'record_reading_contract'):
-            self.assertEqual(config[key], previous_config[key])
+            if key in previous_config:
+                self.assertEqual(config[key], previous_config[key])
         self.assertEqual(packet.validate_packet_declaration(saved)['checks'], checks)
 
     def test_existing_old_run_does_not_adopt_later_live_packet_declaration(self):

@@ -442,6 +442,11 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
             "record_reading_contract": config.get("record_reading_contract"),
             "input_schema": version.get("input_schema") or loads_json(version.get("input_schema_json"), {}),
         }
+    from app.services.per_check_packet_contract import object_value
+    declared_scope=object_value(version,'skill_config').get('object_scope')
+    if declared_scope is not None:
+        from app.services.per_check_packet_contract import digest
+        snapshot['object_scope']=dict(mode='scope_first/v1',declaration_hash=digest(declared_scope))
     if packet_snapshot is not None:
         from app.services.per_check_packet_contract import public_packet_snapshot
         snapshot['packet_execution'] = public_packet_snapshot(packet_snapshot)
@@ -451,9 +456,13 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
 def freeze_packet_run_options(version, run_id, options):
     """Shared by both launch APIs; never refresh an existing run from a live draft."""
     from app.services.per_check_packet_contract import packet_enabled, freeze_packet_version, INTERNAL_KEY, object_value, validate_packet_declaration
+    from app.services.per_check_packet_contract import freeze_object_scope, SCOPE_KEY
+    from app.services.patient_record_publish_service import version_fingerprint
+    scope = freeze_object_scope(version, run_id=run_id, content_hash=version_fingerprint(version)) if 'object_scope' in object_value(version, 'skill_config') else None
+    if scope is not None:
+        options[SCOPE_KEY] = scope
     if not packet_enabled(version):
         return
-    from app.services.patient_record_publish_service import version_fingerprint
     schema = object_value(version, 'input_schema')
     catalog = {'context': [f['key'] for f in schema.get('fields', []) if f.get('key')]}
     contract = validate_packet_declaration(version)
@@ -481,7 +490,7 @@ def build_inputs_snapshot(
     snapshot: dict[str, Any] = {
         "input_text": input_text or "",
         "input_files": list(input_files) if isinstance(input_files, (list, tuple)) else [],
-        "options": {k: v for k, v in options.items() if k != '_packet_execution'} if isinstance(options, dict) else {},
+        "options": {k: v for k, v in options.items() if k not in ('_packet_execution', '_object_scope')} if isinstance(options, dict) else {},
     }
     if extras:
         snapshot.update(extras)
@@ -1528,11 +1537,14 @@ def run_skill_sync(
     from app.services.per_check_packet_contract import reject_external_packet_options
     if not frozen_encounter_run_id and not frozen_record_object_run_id:
         # Existing queued runs carry host-owned options from the launch API.
-        persisted = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s', (run_id_override,)) if run_id_override and '_packet_execution' in (options_override or {}) else None
+        persisted = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s', (run_id_override,)) if run_id_override and any(k in (options_override or {}) for k in ('_packet_execution','_object_scope')) else None
         trusted_packet = (loads_json(persisted.get('options_json'), {}).get('_packet_execution') if persisted else None)
         checked_options = dict(options_override or {})
         if trusted_packet is not None and trusted_packet == checked_options.get('_packet_execution'):
             checked_options.pop('_packet_execution')
+        trusted_scope = loads_json(persisted.get('options_json'), {}).get('_object_scope') if persisted else None
+        if trusted_scope is not None and trusted_scope == checked_options.get('_object_scope'):
+            checked_options.pop('_object_scope')
         reject_external_packet_options(checked_options)
     if frozen_encounter_run_id or frozen_record_object_run_id:
         if frozen_record_object_run_id:
@@ -1759,6 +1771,10 @@ def run_skill_sync(
                 options_override.pop(key,None)
         prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
         existing = fetch_one(conn, "SELECT run_id, options_json FROM general_runs WHERE run_id = %s", (run_id,))
+        if existing:
+            saved_scope = loads_json(existing.get('options_json'), {}).get('_object_scope')
+            if saved_scope is not None:
+                options_override['_object_scope'] = saved_scope
         saved_packet = (loads_json(existing.get('options_json'), {}) or {}).get('_packet_execution') if existing else None
         if saved_packet is not None:
             from app.services.per_check_packet_contract import validate_packet_snapshot
@@ -2533,6 +2549,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
     inputs_snapshot = loads_json(row.get("inputs_json"), None)
     if isinstance(inputs_snapshot, dict) and isinstance(inputs_snapshot.get('options'), dict):
         inputs_snapshot['options'].pop('_packet_execution', None)
+        inputs_snapshot['options'].pop('_object_scope', None)
     if isinstance(inputs_snapshot, dict) and inputs_snapshot.get("supplementary_files"):
         inputs_snapshot["supplementary_files"] = [{k:f[k] for k in ("file_id", "role", "file_sha256", "association_confirmed") if k in f} for f in inputs_snapshot["supplementary_files"]]
     output_object = loads_json(row.get("output_object_json"), None)

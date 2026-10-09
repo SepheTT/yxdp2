@@ -1,0 +1,14 @@
+{
+  "head": "3b0a5e2dc8e186abe98e8f35dc06528292c46a20",
+  "source_hashes_unchanged": true,
+  "index_empty": true,
+  "test_database_deleted": true,
+  "temporary_ports_closed": {
+    "8016": true,
+    "8116": true,
+    "6416": true
+  },
+  "primary_listeners_unchanged": true,
+  "credential_fields_removed": true,
+  "report_sha256": "594c0752c23e760e3435d04cea7c11829782e22584926f8e8e608487eb68d790"
+}

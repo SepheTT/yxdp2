@@ -1,0 +1,18 @@
+{
+  "question_submissions": 1,
+  "model_calls": 18,
+  "finalizer_hash_valid": true,
+  "db_answer_matches_finalizer": true,
+  "public_answer_matches_finalizer": true,
+  "qualified": true,
+  "open_task_statuses": [
+    "in_progress"
+  ],
+  "answer_outcome": "insufficient_evidence",
+  "closed_goal_replay_reached": false,
+  "temporary_ports_listening": {
+    "8014": false,
+    "8114": false,
+    "6414": false
+  }
+}

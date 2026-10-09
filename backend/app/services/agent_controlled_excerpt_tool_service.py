@@ -3280,7 +3280,9 @@ def _record_read_request(
             "literal_keyword": keyword,
             "unit_refs": sorted(refs),
             "cursor_ref": cursor_ref,
-            **({"find_progress": progress["scanned_chunk_ids"]} if progress.get("has_more") else {}),
+            **({"find_progress": progress.get("scanned_chunk_ids") or [],
+                "find_document_progress": progress.get("scanned_document_ids") or []}
+               if progress.get("has_more") else {}),
         }
     )
     prior = [str(value or "") for value in state.get("reading_request_hashes") or []]
@@ -3380,6 +3382,7 @@ def _aggregate_find_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         ),
         "matches": matches,
         "_scanned_chunk_ids": [chunk_id for result in results for chunk_id in result.get("_scanned_chunk_ids") or []],
+        "_scanned_document_ids": [doc_id for result in results for doc_id in result.get("_scanned_document_ids") or []],
         "truncated": any(bool(result.get("truncated")) for result in results),
         "has_more": any(bool(result.get("has_more")) for result in results),
         "unsupported_unit_count": sum(
@@ -3403,11 +3406,21 @@ def _begin_scoped_action(budget: ReadingBudget) -> None:
     budget.begin()
 
 
+def _find_query_document_ids(prior: list[dict[str, Any]]) -> list[str]:
+    # Query's frozen candidate order, not the growing set of Find discoveries.
+    for result in reversed(prior):
+        state = result.get("_host_state") or {}
+        if state.get("phase") == "query":
+            return list(state.get("discovered_document_ids") or [])
+    return []
+
+
 def _find_knowledge_base_units(
     conn: Any, *, invocation: dict[str, Any], contexts: list[dict[str, Any]],
     authorization_context: AuthorizationContext, keyword: str, budget: ReadingBudget,
     binding_id: str | None, supported_source_types: set[str],
     ranking_query: str = "", exclude_chunk_ids: list[str] | None = None,
+    preferred_doc_ids: list[str] | None = None, scanned_doc_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Discover beyond Query hits, sharing one SQL deadline and preview budget."""
     from app.services.document_retrieval_gateway import (
@@ -3451,6 +3464,7 @@ def _find_knowledge_base_units(
                 guarded, resolved_scope=resolved, exact_scopes=eligible,
                 literal_keyword=keyword, limit=MAX_FIND_UNITS,
                 exclude_chunk_ids=exclude_chunk_ids,
+                preferred_doc_ids=preferred_doc_ids, scanned_doc_ids=scanned_doc_ids,
             )
         matched_count = int(documents[0]["total_document_matches"]) if documents else 0
         discovery["matched_document_count"] = matched_count
@@ -3477,6 +3491,7 @@ def _find_knowledge_base_units(
             _merge_scoped_budget(budget, scoped)
             preview_bytes -= scoped.consumed_bytes
             remaining_units -= len(found.get("matches") or [])
+            found["_scanned_document_ids"] = [doc_id]
             results.append(found)
             discovery["inspected_document_count"] += 1
         discovery["document_limit_truncated"] = matched_count > discovery["inspected_document_count"]
@@ -4451,6 +4466,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     authorization_context=auth, keyword=keyword, budget=budget,
                     binding_id=binding_id, supported_source_types=_supported_source_types(policy),
                     ranking_query=question, exclude_chunk_ids=excluded,
+                    preferred_doc_ids=_find_query_document_ids(prior),
+                    scanned_doc_ids=list(find_progress.get("scanned_document_ids") or []),
                 ))
                 find_contexts = []
             if len(find_contexts) > 1:
@@ -4475,9 +4492,11 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 found_results.append(scoped_found)
             found = _aggregate_find_results(found_results)
             if policy["continuable_reading"]:
-                if found.get("_scanned_chunk_ids"):
+                if found.get("_scanned_chunk_ids") or found.get("_scanned_document_ids"):
                     state["find_progress"][keyword] = {
-                        "scanned_chunk_ids": list(dict.fromkeys([*excluded, *found["_scanned_chunk_ids"]])),
+                        "scanned_chunk_ids": list(dict.fromkeys([*excluded, *(found.get("_scanned_chunk_ids") or [])])),
+                        "scanned_document_ids": [*(find_progress.get("scanned_document_ids") or []),
+                                                 *(found.get("_scanned_document_ids") or [])],
                         "has_more": bool(found.get("has_more")),
                     }
                 state["discovered_document_ids"] = list(dict.fromkeys([

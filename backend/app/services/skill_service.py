@@ -2038,12 +2038,12 @@ def create_skill_version(
     # is how a binding is added *and* removed, always into a new version.
     if "skill_config" not in payload:
         previous_config = loads_json((prev_structured_version or {}).get("skill_config_json"), {}) or {}
-        for key in ("material_plan", "template", "packet_execution", "shared_instructions", "local_rules"):
+        for key in ("material_plan", "template", "packet_execution", "shared_instructions", "local_rules", "object_scope"):
             if key in previous_config:
                 skill_config[key] = previous_config[key]
         # A packet declaration and its existing v1 marker are one contract.
         # Keep legacy non-packet re-save defaults unchanged.
-        if "packet_execution" in previous_config:
+        if "packet_execution" in previous_config or "object_scope" in previous_config:
             for key in ("table_review_contract", "record_reading_contract"):
                 if key in previous_config:
                     skill_config[key] = previous_config[key]
@@ -2113,7 +2113,7 @@ def create_skill_version(
         execution_protocol=execution_protocol, tools=loads_json(tool_runtime_tools_json, None),
         evidence_required=(authoring_meta or {}).get("evidence_required", False),
         material_plan=skill_config.get("material_plan"), template=skill_config.get("template"),
-        skill_config=skill_config)
+        skill_config=skill_config, logic_notes=payload.get("logic_notes"), bundle_root_path=effective_bundle)
     tool_runtime_tools_json = dumps_json(tools) if tools else None
     if launch_contract is None:
         from app.services.launch_contract_service import infer_launch_contract
@@ -2733,7 +2733,7 @@ def _create_general_version(
         runtime_mode=runtime_mode, execution_protocol=execution_protocol,
         tools=overrides.get("tool_runtime_tools"), evidence_required=authoring_meta.get("evidence_required", False),
         material_plan=skill_config.get("material_plan"), template=skill_config.get("template"),
-        skill_config=skill_config)
+        skill_config=skill_config, logic_notes=full_content, bundle_files=overrides.get("bundle_files", []), bundle_root_path=overrides.get("bundle_root_path"))
     tool_runtime_tools_json = dumps_json(tool_runtime_tools) if tool_runtime_tools else None
     from app.services.runtime_capability_catalog_service import assert_new_catalog_declarations
     assert_new_catalog_declarations(conn, {**overrides, 'input_schema': input_schema,
@@ -3168,7 +3168,7 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
                 evidence_required=loads_json(version.get("authoring_meta_json"), {}).get("evidence_required"),
                 material_plan=loads_json(version.get("skill_config_json"), {}).get("material_plan"),
                 template=loads_json(version.get("skill_config_json"), {}).get("template"),
-                skill_config=loads_json(version.get("skill_config_json"), {}),
+                skill_config=loads_json(version.get("skill_config_json"), {}), logic_notes=version.get("logic_notes"), bundle_root_path=version.get("bundle_root_path"),
             )
             compatibility = loads_json(version.get("compatibility_report_json"), {})
             capabilities = compatibility.get("required_capabilities") or []
@@ -3464,6 +3464,8 @@ def publish_version(
 
     from app.services.per_check_packet_contract import validate_packet_declaration
     validate_packet_declaration(version)
+    from app.services.per_check_packet_contract import validate_object_scope
+    validate_object_scope(version)
 
     if version.get("runtime_mode") == "workflow":
         from app.services.document_section_organize import assert_published_child

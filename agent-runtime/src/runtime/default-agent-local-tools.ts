@@ -145,24 +145,3 @@ export class DefaultAgentLocalTools {
     };
   }
 }
-
-export async function settleSourceFailureTasks(
-  session: Session, runId: string, outcome: string, finalizationRef: string,
-): Promise<void> {
-  if (!["execution_failed", "insufficient_evidence"].includes(outcome)) return;
-  const key = `${TASK_STATE_PREFIX}${runId}`;
-  const stored = await session.getRegister("fact.custom", key);
-  if (stored === undefined) return;
-  const state = record(stored.value, "agent_task_state_invalid");
-  if (!Array.isArray(state.tasks)) throw new Error("agent_task_state_invalid");
-  let changed = false;
-  const tasks = state.tasks.map((value) => {
-    const task = record(value, "agent_task_state_invalid");
-    if (task.status === "completed") return task;
-    changed = true;
-    return { ...task, status: "completed", updated_at: new Date().toISOString(),
-      metadata: { ...record(task.metadata ?? {}, "agent_task_metadata_invalid"),
-        outcome, closed_by: "host_source_finalization", finalization_ref: finalizationRef } };
-  });
-  if (changed) await session.setCustomFact(key, { ...state, tasks });
-}

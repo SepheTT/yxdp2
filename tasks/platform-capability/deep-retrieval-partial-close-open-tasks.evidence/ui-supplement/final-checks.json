@@ -1,0 +1,23 @@
+{
+  "status": "READY",
+  "platform": {
+    "tests": 2321,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "unittest_seconds": 583.421,
+    "runner": {
+      "exit_code": 0,
+      "seconds": 589.6921391487122
+    }
+  },
+  "database_absent_readonly_verified": true,
+  "database_connection_targets": [
+    "drtasks_ui_20261010_test"
+  ],
+  "prior_python_and_node_production_unchanged": true,
+  "supplement_sources_unchanged_during_platform": true,
+  "manifest_original_groups_preserved": true,
+  "original_report_prefix_preserved": true,
+  "raw_connection_uri_hits": []
+}

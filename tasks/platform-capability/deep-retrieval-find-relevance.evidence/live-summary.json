@@ -1,0 +1,57 @@
+{
+  "Q05": {
+    "actions": [
+      "query",
+      "find",
+      "read",
+      "find",
+      "find",
+      "read",
+      "find",
+      "find",
+      "find",
+      "find",
+      "find",
+      "find",
+      "explain",
+      "review",
+      "revise",
+      "review",
+      "completion_review"
+    ],
+    "partial": true,
+    "delivered": true,
+    "completion_qualified": true
+  },
+  "Q06": {
+    "actions": [
+      "query",
+      "explain",
+      "review",
+      "completion_review"
+    ],
+    "partial": false,
+    "delivered": true,
+    "completion_qualified": true
+  },
+  "Q07": {
+    "actions": [
+      "query",
+      "explain"
+    ],
+    "partial": false,
+    "delivered": false,
+    "completion_qualified": false
+  },
+  "Q09": {
+    "actions": [
+      "query",
+      "explain",
+      "review",
+      "completion_review"
+    ],
+    "partial": false,
+    "delivered": true,
+    "completion_qualified": true
+  }
+}

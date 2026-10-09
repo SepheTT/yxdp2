@@ -103,7 +103,7 @@ class BoundDocumentInput(RecordSkillInput):
             with material_connection_scope(conn, cancelled, budget=loop_budget):
                 freeze(conn,run_id,context['user_id'],list(self.delivery.expected.values()))
         # The ordinary directory endpoint is also the default prefetch source.
-        for level in (() if self.object_scope is not None else ('documents','sections')):
+        for level in (() if self.object_scope is not None or (self.per_object and config(version).get('object_scope')) else ('documents','sections')):
             cursor = 0
             while True:
                 args = dict(source_kind='record',operation='directory',level=level,cursor=cursor,page_size=50)

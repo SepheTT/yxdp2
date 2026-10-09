@@ -1,0 +1,17 @@
+{
+  "links": [
+    {
+      "path": "backend/.venv",
+      "removed": true
+    },
+    {
+      "path": "frontend/node_modules",
+      "removed": true
+    },
+    {
+      "path": "agent-runtime/node_modules",
+      "removed": true
+    }
+  ],
+  "temporary_build_removed": true
+}

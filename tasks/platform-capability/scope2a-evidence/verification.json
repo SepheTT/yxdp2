@@ -1,0 +1,32 @@
+{
+  "focused": {
+    "tests": 175,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "platform": {
+    "tests": 2472,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "test_all": {
+    "discovered": 14637,
+    "executed": 14523,
+    "skipped": 114,
+    "failures": 0,
+    "errors": 0,
+    "proxy_passed": 3
+  },
+  "scope_tests_in_test_all": {
+    "tests": 21,
+    "skipped": 0
+  },
+  "implementation_drift": [],
+  "tsc_exit": 0,
+  "dom_exit": 0,
+  "real_runs_submitted": 0,
+  "real_acceptance": "blocked_private_directory_write_permission",
+  "draft_unpublished": true
+}

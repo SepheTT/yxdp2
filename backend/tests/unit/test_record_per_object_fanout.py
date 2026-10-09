@@ -183,6 +183,8 @@ class FanoutEntriesPG(unittest.TestCase):
                 tools.redact_result_table['search_skill_kb'] = lambda payload: {'total':payload['total']}
             return tools
         def model(messages, tools, **kwargs):
+            if tools and tools[0]['function']['name']=='submit_object_scope' and hasattr(self,'scope_model'):
+                return self.scope_model(messages,tools,kwargs)
             child_id = kwargs['patient_record_run_id']
             with self.connection() as conn:
                 scope = fanout.child_scope(conn,child_id)
@@ -319,6 +321,8 @@ class FanoutEntriesPG(unittest.TestCase):
         self.assertEqual(row['status'],'success',row['error_text'])
         report=json.loads(row['output_object_json'])
         c=report['completion']
+        if hasattr(self,'scope_model'):
+            return run_id,report
         if failure=='preclaim':
             self.assertEqual(c['expected_pairs'],20)
             self.assertEqual(c['resolved_pairs'],0)
