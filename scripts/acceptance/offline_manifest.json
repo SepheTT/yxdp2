@@ -240,6 +240,11 @@
     "tests.unit.test_startup_ddl_lock_pileup",
     "tests.integration.test_startup_ddl_lock"
   ],
+  "流程卡片DTO与确定性编译及平台问题映射": [
+    "tests.unit.test_workflow_cards",
+    "tests.unit.test_workflow_cards_pg",
+    "tests.unit.test_workflow_cards_frontend"
+  ],
   "内容发布普通能力PR2精确版本导出与闭包": [
     "tests.unit.test_content_release_general_export"
   ],
