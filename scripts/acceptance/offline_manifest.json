@@ -263,6 +263,9 @@
     "tests.unit.test_authoring_dependencies",
     "tests.unit.test_authoring_dependencies_pg"
   ],
+  "二进制继承 PR1 宿主完整清单冻结与原 bytes 合并": [
+    "tests.unit.test_authoring_bundle_assets"
+  ],
   "普通能力精确版本目录下载与两处界面展示": [
     "tests.unit.test_skill_bundle_download",
     "tests.unit.test_small_ui_presentation"
