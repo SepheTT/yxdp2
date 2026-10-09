@@ -1,0 +1,371 @@
+"""Isolated PG CRUD, migration and API contracts; no private fixtures/models."""
+from tests.support import test_env  # noqa: F401
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from dataclasses import replace
+import os
+from threading import Barrier
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+import psycopg
+from psycopg.rows import dict_row
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.exc import IntegrityError
+
+from app.api.deps import get_current_user, get_db
+from app.api.v1.general_authoring import router
+from app.core import database_pg as db
+from app.core.config import get_settings
+from app.schemas.auth import CurrentUser
+from app.schemas.authoring_form import AuthoringFormInput
+from app.services import authoring_form_service as forms
+
+
+class AuthoringFormPGTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dsn = os.environ['TEST_PG_DSN']
+        test_env.validate_test_pg_dsn(cls.dsn)
+        cls.schema = 'authoring_form_' + uuid4().hex
+        cls.url = cls.dsn.replace('postgresql://', 'postgresql+psycopg://', 1)
+        cls.admin_engine = create_engine(cls.url)
+        with cls.admin_engine.begin() as conn:
+            conn.execute(text(f'CREATE SCHEMA {cls.schema}'))
+        cls.engine = create_engine(cls.url, connect_args={'options': f'-csearch_path={cls.schema}'})
+        with patch.object(db, 'get_engine', return_value=cls.engine), patch.object(
+            db, 'get_settings', return_value=replace(get_settings(), pg_schema=cls.schema)
+        ):
+            db.init_pg_tables()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.engine.dispose()
+        # Bounded cleanup like the other full-schema fixtures; private schema only.
+        with cls.admin_engine.connect() as conn:
+            names = conn.execute(text('SELECT tablename FROM pg_tables WHERE schemaname=:s'), {'s': cls.schema}).scalars().all()
+        for name in names:
+            with cls.admin_engine.begin() as conn:
+                conn.execute(text(f'DROP TABLE "{cls.schema}"."{name}" CASCADE'))
+        with cls.admin_engine.begin() as conn:
+            conn.execute(text(f'DROP SCHEMA "{cls.schema}" CASCADE'))
+        cls.admin_engine.dispose()
+
+    def setUp(self):
+        self.owner = 'form-owner-' + uuid4().hex
+        self.other = 'form-other-' + uuid4().hex
+        self.request_id = str(uuid4())
+        for uid in (self.owner, self.other):
+            with self.connection() as conn:
+                conn.execute("INSERT INTO users(user_id,username,password_hash,role,created_at,updated_at) VALUES(%s,%s,'test','member','fixture','fixture')", (uid, uid))
+        self.guards = ExitStack()
+        self.addCleanup(self.guards.close)
+        for target in ('app.services.general_authoring_session_service.create_session',
+                       'app.services.general_authoring_session_service.run_turn',
+                       'app.services.general_authoring_service.apply_session_candidate',
+                       'app.services.general_authoring_session_service.authoring_readiness'):
+            self.guards.enter_context(patch(target, side_effect=AssertionError('PR1 must not generate or check model readiness')))
+
+    def connection(self):
+        return psycopg.connect(self.dsn, options=f'-csearch_path={self.schema}', row_factory=dict_row)
+
+    def client(self, user=None, role='member'):
+        app = FastAPI()
+        app.include_router(router, prefix='/api/v1')
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user or self.owner, role, 'test', 'test', 'standard')
+        def connect():
+            with self.connection() as conn:
+                yield conn
+        app.dependency_overrides[get_db] = connect
+        return TestClient(app, raise_server_exceptions=True)
+
+    def create(self, form=None, client=None, request_id=None):
+        response = (client or self.client()).post('/api/v1/general-authoring/forms', json={
+            'create_request_id': request_id or self.request_id, 'form': form or {}})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()['data']
+
+    def path(self, draft):
+        return '/api/v1/general-authoring/forms/' + draft['form_draft_id']
+
+    def file(self, owner=None, scope='user', source='library_upload', lifecycle='active', formal=False):
+        file_id = str(uuid4())
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO files(file_id,original_name,stored_path,created_at,owner_user_id,
+                visibility_scope,source_channel,lifecycle_status,storage_key,file_sha256,file_size_bytes)
+                VALUES(%s,'sample.bin','/not/read/by/save','fixture',%s,%s,%s,%s,%s,'fixture-sha',3)''',
+                (file_id, owner or self.owner, scope, source, lifecycle, "samples/" + file_id + ".bin"))
+            if formal:
+                conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,
+                    owner_user_id,index_status,is_searchable,created_at,upload_status,parse_status) VALUES(%s,%s,'formal','guideline',%s,%s,'pending',false,'fixture','success','pending')''',
+                    (str(uuid4()), file_id, source, owner or self.owner))
+        return file_id
+
+    def test_partial_save_roundtrip_cross_connection_and_no_business_records(self):
+        raw = '  中文\r\n\r\n```\n abc\n```\n '
+        saved = self.create({'purpose': raw, 'notes': ''})
+        response = self.client().get(self.path(saved))
+        self.assertEqual(response.json()['data'], saved)
+        self.assertEqual(saved['form']['purpose'], raw)
+        self.assertEqual(saved['form']['input'], '')
+        self.assertEqual(saved['form']['name'], '未命名能力')
+        for table in ('skills', 'skill_versions', 'authoring_drafts'):
+            with self.connection() as conn:
+                self.assertEqual(conn.execute(f'SELECT count(*) AS n FROM {table}').fetchone()['n'], 0)
+
+    def test_post_retry_returns_same_id_after_edit_without_overwrite(self):
+        saved = self.create({'purpose': 'first'})
+        form = saved['form'] | {'purpose': 'edited'}
+        updated = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': form}).json()['data']
+        retry = self.create({'purpose': 'retry should not overwrite'})
+        self.assertEqual(retry, updated)
+        self.assertEqual(retry['revision'], 1)
+
+    def test_concurrent_create_same_request_is_unique(self):
+        barrier = Barrier(2)
+        def create(_):
+            with self.connection() as conn:
+                barrier.wait(timeout=5)
+                return forms.create_form(conn, create_request_id=self.request_id, form=AuthoringFormInput(), user_id=self.owner)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            rows = list(pool.map(create, range(2)))
+        self.assertEqual(rows[0]['form_draft_id'], rows[1]['form_draft_id'])
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM authoring_form_drafts WHERE owner_user_id=%s', (self.owner,)).fetchone()['n'], 1)
+
+    def test_same_request_id_different_owner_is_independent(self):
+        a = self.create()
+        b = self.create(client=self.client(self.other))
+        self.assertNotEqual(a['form_draft_id'], b['form_draft_id'])
+
+    def test_owner_only_read_write_archive_including_admin(self):
+        saved = self.create()
+        for role in ('member', 'admin'):
+            client = self.client(self.other, role)
+            for response in (client.get(self.path(saved)),
+                             client.put(self.path(saved), json={'expected_revision': 0, 'form': {}}),
+                             client.delete(self.path(saved) + '?expected_revision=0')):
+                self.assertEqual(response.status_code, 404)
+            self.assertEqual(client.get('/api/v1/general-authoring/forms').json()['data']['total'], 0)
+
+    def test_unknown_and_malformed_ids(self):
+        self.assertEqual(self.client().get('/api/v1/general-authoring/forms/' + str(uuid4())).status_code, 404)
+        self.assertEqual(self.client().get('/api/v1/general-authoring/forms/not-a-uuid').status_code, 422)
+
+    def test_viewer_cannot_use_any_crud(self):
+        saved = self.create()
+        client = self.client(role='viewer')
+        responses = [client.get('/api/v1/general-authoring/forms'), client.get(self.path(saved)),
+                     client.post('/api/v1/general-authoring/forms', json={'create_request_id': self.request_id}),
+                     client.put(self.path(saved), json={'expected_revision': 0, 'form': {}}),
+                     client.delete(self.path(saved) + '?expected_revision=0')]
+        self.assertEqual([r.status_code for r in responses], [403] * 5)
+
+    def test_conflict_preserves_saved_text_and_retry_with_fresh_revision(self):
+        saved = self.create({'purpose': 'before'})
+        a = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': {'purpose': 'winner'}})
+        self.assertEqual(a.status_code, 200)
+        conflict = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': {'purpose': 'loser'}})
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.json()['detail'], 'form_revision_conflict')
+        self.assertEqual(self.client().get(self.path(saved)).json()['data']['form']['purpose'], 'winner')
+        retry = self.client().put(self.path(saved), json={'expected_revision': 1, 'form': {'purpose': 'next'}})
+        self.assertEqual(retry.json()['data']['revision'], 2)
+
+    def test_concurrent_cas_one_winner(self):
+        saved = self.create()
+        barrier = Barrier(2)
+        def update(i):
+            with self.connection() as conn:
+                barrier.wait(timeout=5)
+                try:
+                    return forms.update_form(conn, form_draft_id=saved['form_draft_id'], expected_revision=0,
+                                             form=AuthoringFormInput(purpose=str(i)), user_id=self.owner)['revision']
+                except forms.AuthoringFormError as exc:
+                    return exc.status_code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(update, range(2))), [1, 409])
+
+    def test_put_cannot_write_host_fields_or_invalid_text(self):
+        saved = self.create({'purpose': 'keep'})
+        for body in ({'expected_revision': 0, 'form': {}, 'generation_json': {'skill_id': 'forged'}},
+                     {'expected_revision': 0, 'form': {'state': 'published'}},
+                     {'expected_revision': 0, 'form': {'purpose': 'x' * 262145}},
+                     {'expected_revision': 0, 'form': {'purpose': 'before\x00after'}},
+                     {'expected_revision': 0, 'form': {'purpose': None}}):
+            self.assertEqual(self.client().put(self.path(saved), json=body).status_code, 422)
+        self.assertEqual(self.client().get(self.path(saved)).json()['data'], saved)
+
+    def test_assets_save_binary_and_unready_basis_and_remove_only_unbinds(self):
+        sample = self.file()
+        basis = self.file(formal=True)
+        saved = self.create({'assets': [{'file_id': sample, 'role': 'input_sample'}], 'basis_file_ids': [basis]})
+        self.assertEqual(saved['form']['basis_file_ids'], [basis])
+        response = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': {}})
+        self.assertEqual(response.status_code, 200)
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT lifecycle_status FROM files WHERE file_id=%s', (sample,)).fetchone()['lifecycle_status'], 'active')
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_kb_bindings').fetchone()['n'], 0)
+
+    def test_file_acl_archived_missing_private_sources_and_nonreference(self):
+        forbidden = [str(uuid4()), self.file(owner=self.other), self.file(lifecycle='archived'), self.file(lifecycle='deleted')]
+        forbidden += [self.file(source=s) for s in ('sentinel', 'external_facade', 'patient_record_upload', 'patient_record_snapshot')]
+        for file_id in forbidden:
+            with self.subTest(file_id=file_id):
+                response = self.client().post('/api/v1/general-authoring/forms', json={
+                    'create_request_id': str(uuid4()), 'form': {'assets': [{'file_id': file_id, 'role': 'reference'}]}})
+                self.assertEqual(response.status_code, 422)
+                self.assertEqual(response.json()['detail'], 'form_file_not_accessible')
+        response = self.client().post('/api/v1/general-authoring/forms', json={
+            'create_request_id': str(uuid4()), 'form': {'basis_file_ids': [self.file()]}})
+        self.assertEqual(response.json()['detail'], 'form_basis_not_reference')
+
+    def test_shared_and_system_files_use_library_acl(self):
+        for scope in ('shared', 'system'):
+            file_id = self.file(owner='system', scope=scope)
+            saved = self.create({'assets': [{'file_id': file_id, 'role': 'template'}]}, request_id=str(uuid4()))
+            self.assertEqual(saved['form']['assets'][0]['file_id'], file_id)
+
+    def test_department_shared_file_acl_is_not_global_sharing(self):
+        file_id = self.file(owner=self.other, scope='shared')
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET department='dept-a' WHERE user_id=%s", (self.owner,))
+            conn.execute("UPDATE files SET department_id='dept-a' WHERE file_id=%s", (file_id,))
+        saved = self.create({'assets': [{'file_id': file_id, 'role': 'reference'}]})
+        with self.connection() as conn:
+            conn.execute("UPDATE files SET department_id='dept-b' WHERE file_id=%s", (file_id,))
+        failed = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': saved['form']})
+        self.assertEqual(failed.status_code, 422)
+
+    def test_update_rechecks_acl_and_failed_save_does_not_mutate(self):
+        file_id = self.file()
+        saved = self.create({'assets': [{'file_id': file_id, 'role': 'script'}]})
+        with self.connection() as conn:
+            conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (self.other, file_id))
+        failed = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': saved['form']})
+        self.assertEqual(failed.status_code, 422)
+        self.assertEqual(self.client().get(self.path(saved)).json()['data'], saved)
+        # POST retry is a read of the committed identity, not a new save.
+        self.assertEqual(self.create(), saved)
+
+    def test_input_change_keeps_host_anchor_but_returns_to_editing(self):
+        saved = self.create()
+        anchor = {'source_revision': 0, 'session_id': 'host-only', 'apply_request_id': 'host-only'}
+        from psycopg.types.json import Jsonb
+        with self.connection() as conn:
+            conn.execute("UPDATE authoring_form_drafts SET state='applied',generation_json=%s WHERE form_draft_id=%s",
+                         (Jsonb(anchor), saved['form_draft_id']))
+        changed = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': {'purpose': 'changed'}}).json()['data']
+        self.assertEqual(changed['state'], 'editing')
+        self.assertNotIn('generation_json', changed)
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT generation_json FROM authoring_form_drafts WHERE form_draft_id=%s',
+                                          (saved['form_draft_id'],)).fetchone()['generation_json'], anchor)
+
+    def test_list_paginates_owner_summaries_and_filters_finished(self):
+        saved = [self.create({'purpose': 'secret text'}, request_id=str(uuid4())) for _ in range(4)]
+        with self.connection() as conn:
+            conn.execute("UPDATE authoring_form_drafts SET state='published' WHERE form_draft_id=%s", (saved[0]['form_draft_id'],))
+        self.client().delete(self.path(saved[1]) + '?expected_revision=0')
+        first = self.client().get('/api/v1/general-authoring/forms?page_size=1').json()['data']
+        second = self.client().get('/api/v1/general-authoring/forms?page_size=1&page=2').json()['data']
+        self.assertEqual(first['total'], 2)
+        self.assertEqual(len(first['items']), 1)
+        self.assertNotEqual(first['items'][0]['form_draft_id'], second['items'][0]['form_draft_id'])
+        self.assertEqual(set(first['items'][0]), {'form_draft_id', 'schema_version', 'revision', 'state', 'created_at', 'updated_at'})
+        for query in ('page=0', 'page_size=101', 'page_size=0'):
+            self.assertEqual(self.client().get('/api/v1/general-authoring/forms?' + query).status_code, 422)
+
+    def test_archive_cas_preserves_data_files_and_blocks_edits(self):
+        file_id = self.file()
+        saved = self.create({'purpose': 'retained', 'assets': [{'file_id': file_id, 'role': 'readme'}]})
+        self.assertEqual(self.client().delete(self.path(saved) + '?expected_revision=2').status_code, 409)
+        response = self.client().delete(self.path(saved) + '?expected_revision=0')
+        self.assertEqual(response.status_code, 200)
+        archived = response.json()['data']
+        self.assertEqual(archived['state'], 'archived')
+        self.assertEqual(archived['form'], saved['form'])
+        self.assertEqual(self.client().get(self.path(saved)).json()['data'], archived)
+        self.assertEqual(self.client().put(self.path(saved), json={'expected_revision': 1, 'form': {}}).status_code, 409)
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT lifecycle_status FROM files WHERE file_id=%s', (file_id,)).fetchone()['lifecycle_status'], 'active')
+
+    def test_schema_on_existing_platform_is_additive_and_repeat_sends_no_ddl(self):
+        # Reconstruct an existing platform schema predating PR1 in this private fixture.
+        with self.engine.begin() as conn:
+            conn.execute(text('DROP TABLE authoring_form_drafts'))
+        with self.connection() as conn:
+            before = conn.execute('SELECT count(*) AS n FROM users').fetchone()['n']
+        db.ensure_authoring_form_schema(self.engine)
+        self.assert_schema_shape(self.engine)
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM users').fetchone()['n'], before)
+        self.assert_repeat_no_ddl(self.engine)
+
+    def test_schema_on_empty_pg_schema_and_repair_missing_index(self):
+        schema = 'authoring_form_empty_' + uuid4().hex
+        with self.admin_engine.begin() as conn:
+            conn.execute(text(f'CREATE SCHEMA {schema}'))
+        engine = create_engine(self.url, connect_args={'options': f'-csearch_path={schema}'})
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda _: db.ensure_authoring_form_schema(engine), range(2)))
+            self.assert_schema_shape(engine)
+            with engine.connect() as conn:
+                names = conn.execute(text('SELECT tablename FROM pg_tables WHERE schemaname=current_schema()')).scalars().all()
+                self.assertEqual(names, ['authoring_form_drafts'])
+            self.assert_repeat_no_ddl(engine)
+            with engine.begin() as conn:
+                conn.execute(text('DROP INDEX idx_authoring_form_owner_state_updated'))
+            db.ensure_authoring_form_schema(engine)
+            self.assert_repeat_no_ddl(engine)
+        finally:
+            engine.dispose()
+            with self.admin_engine.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA {schema} CASCADE'))
+
+    def assert_repeat_no_ddl(self, engine):
+        statements = []
+        def record(_conn, _cursor, sql, _params, _ctx, _many):
+            statements.append(sql.upper().strip())
+        event.listen(engine, 'before_cursor_execute', record)
+        try:
+            # An existing table locked by another transaction must not cause DDL
+            # or a lock wait merely to check its presence.
+            with engine.begin() as held:
+                held.execute(text('LOCK TABLE authoring_form_drafts IN ACCESS EXCLUSIVE MODE'))
+                db.ensure_authoring_form_schema(engine)
+                db.ensure_authoring_form_schema(engine)
+        finally:
+            event.remove(engine, 'before_cursor_execute', record)
+        self.assertFalse(any(s.startswith(('CREATE ', 'ALTER ', 'DROP ')) for s in statements))
+        self.assertFalse(any('PG_ADVISORY' in s for s in statements))
+
+    def assert_schema_shape(self, engine):
+        from sqlalchemy import inspect
+        columns = {c['name']: c for c in inspect(engine).get_columns('authoring_form_drafts')}
+        self.assertEqual(set(columns), {'form_draft_id', 'owner_user_id', 'create_request_id', 'schema_version',
+                                       'revision', 'form_json', 'generation_json', 'state', 'created_at', 'updated_at'})
+        self.assertEqual(str(columns['form_draft_id']['type']), 'UUID')
+        self.assertEqual(str(columns['form_json']['type']), 'JSONB')
+        self.assertEqual(str(columns['generation_json']['type']), 'JSONB')
+        self.assertEqual(columns['revision']['default'], '0')
+        self.assertIn('editing', columns['state']['default'])
+        self.assertIn('authoring_form_v1', columns['schema_version']['default'])
+        self.assertTrue(columns['generation_json']['nullable'])
+        self.assertTrue(columns['created_at']['type'].timezone)
+        with engine.begin() as conn:
+            row = conn.execute(text('''INSERT INTO authoring_form_drafts(form_draft_id,owner_user_id,create_request_id)
+                VALUES(:id,'schema-check',:request) RETURNING *'''), {'id': str(uuid4()), 'request': str(uuid4())}).mappings().one()
+            self.assertEqual(row['form_json'], {})
+            self.assertEqual(row['revision'], 0)
+            self.assertIsNone(row['generation_json'])
+            self.assertIsNotNone(row['created_at'])
+            for assignment in ("revision=-1", "state='forged'"):
+                with self.assertRaises(IntegrityError), conn.begin_nested():
+                    conn.execute(text(f'UPDATE authoring_form_drafts SET {assignment}'))
+        self.assertIn('idx_authoring_form_owner_state_updated', {i['name'] for i in inspect(engine).get_indexes('authoring_form_drafts')})

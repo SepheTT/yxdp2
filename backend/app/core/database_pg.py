@@ -2972,6 +2972,26 @@ agent_effect_probes = Table(
     Index("idx_agent_effect_probes_owner", "owner_user_id", "owner_department_id"),
 )
 
+authoring_form_drafts = Table(
+    "authoring_form_drafts",
+    metadata,
+    Column("form_draft_id", UUID(as_uuid=False), primary_key=True),
+    Column("owner_user_id", String, nullable=False),
+    Column("create_request_id", UUID(as_uuid=False), nullable=False),
+    Column("schema_version", String, nullable=False, server_default="authoring_form_v1"),
+    Column("revision", Integer, nullable=False, server_default="0"),
+    Column("form_json", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("generation_json", JSONB),
+    Column("state", String, nullable=False, server_default="editing"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("revision >= 0", name="ck_authoring_form_revision"),
+    CheckConstraint("state IN ('editing','generated','applied','published','archived')", name="ck_authoring_form_state"),
+    UniqueConstraint("owner_user_id", "create_request_id", name="uq_authoring_form_owner_request"),
+    Index("idx_authoring_form_owner_state_updated", "owner_user_id", "state", "updated_at"),
+)
+
+
 authoring_drafts = Table(
     "authoring_drafts",
     metadata,
@@ -5072,9 +5092,40 @@ def _ensure_patient_record_snapshot_schema(conn: Any) -> None:
     _execute_additive_migration(conn, "CREATE INDEX IF NOT EXISTS idx_content_units_order ON document_content_units(parse_run_id,order_index,unit_id)")
 
 
+def ensure_authoring_form_schema(engine: Engine) -> None:
+    """Add only the form table/index, outside the multi-table startup transaction.
+
+    A catalog hit does no DDL and takes no advisory/table mutation lock. Missing
+    objects use a bounded, short transaction scoped to this single table.
+    """
+    def exists(conn, name: str, kinds: tuple[str, ...]) -> bool:
+        # Query the catalog by name instead of repeating a regclass lookup:
+        # regclass can retain a missing-name result across the wait
+        # for a concurrent creator. Each SELECT gets a fresh catalog snapshot.
+        return bool(conn.execute(text("""SELECT 1 FROM pg_class c JOIN pg_namespace n
+            ON n.oid=c.relnamespace WHERE n.nspname=current_schema()
+            AND c.relname=:name AND c.relkind IN (:kind1,:kind2)"""),
+            {"name": name, "kind1": kinds[0], "kind2": kinds[1]}).scalar())
+
+    with engine.begin() as conn:
+        if not exists(conn, "authoring_form_drafts", ("r", "p")):
+            conn.execute(text("SET LOCAL lock_timeout = '250ms'"))
+            conn.execute(text("SELECT pg_advisory_xact_lock(2026100901)"))
+            if not exists(conn, "authoring_form_drafts", ("r", "p")):
+                authoring_form_drafts.create(conn)
+    for index in authoring_form_drafts.indexes:
+        with engine.begin() as conn:
+            if not exists(conn, index.name, ("i", "I")):
+                conn.execute(text("SET LOCAL lock_timeout = '250ms'"))
+                conn.execute(text("SELECT pg_advisory_xact_lock(2026100901)"))
+                if not exists(conn, index.name, ("i", "I")):
+                    index.create(conn)
+
+
 def init_pg_tables() -> None:
     """Create all tables in the database if they don't exist."""
     engine = get_engine()
+    ensure_authoring_form_schema(engine)
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
@@ -6968,7 +7019,7 @@ def init_pg_tables() -> None:
             {"lock_id": SCHEMA_MIGRATION_LOCK_ID},
         )
         logger.info("Schema migration lock acquired")
-        metadata.create_all(conn)
+        metadata.create_all(conn, tables=[t for t in metadata.sorted_tables if t is not authoring_form_drafts])
         _ensure_terminology_storage(conn)
         _ensure_patient_record_sourceqa_schema(conn)
         _ensure_patient_record_run_schema(conn)
