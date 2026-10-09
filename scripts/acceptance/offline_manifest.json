@@ -290,5 +290,9 @@
   ],
   "AI批注PR4已保存表单API与确定性生成复查": [
     "tests.unit.test_authoring_form_analysis_pg"
+  ],
+  "二进制继承 PR2 精确基线完整继承与正式Apply故障恢复": [
+    "tests.unit.test_authoring_binary_inheritance",
+    "tests.unit.test_authoring_binary_inheritance_pg"
   ]
 }

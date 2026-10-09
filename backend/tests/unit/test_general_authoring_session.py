@@ -592,11 +592,14 @@ class TestLegacyBaselineProjection(unittest.TestCase):
             execution_protocol="tool_runtime_v1",
             logic_notes="你是一个数据处理助手",
         )
-        with patch(
-            "app.services.general_authoring_session_service._read_bundle_files",
-            return_value=[{"path": "run.py", "content": "print(1)"}],
-        ):
-            snapshot = self._project(row)["snapshot"]
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / 'SKILL.md').write_text('---\nname: baseline\nruntime_mode: deep_agent\nexecution_profile: general_flexible\nexecution_protocol: tool_runtime_v1\n---\n\n说明\n')
+            (root / 'run.py').write_text('print(1)')
+            row['bundle_root_path'] = str(root)
+            snapshot = self._project(row)['snapshot']
         spec = snapshot["skill_spec"]
         self.assertEqual(spec["execution_protocol"], "tool_runtime_v1")
         self.assertEqual(spec["bundle_files"], [{"path": "run.py", "content": "print(1)"}])
