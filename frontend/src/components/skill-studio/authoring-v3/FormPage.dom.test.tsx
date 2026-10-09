@@ -68,6 +68,7 @@ function mock(path: string, exports: unknown) {
   require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports } as never;
 }
 mock("@/lib/api", { ...api,
+  getWorkflowV2ResourceCatalog: async () => ({ capabilities: [], documents: [], collections: [] }),
   createAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "create", args: clone(args) });
     if (saveError) throw saveError;
@@ -111,6 +112,7 @@ mock("@/lib/api", { ...api,
     files: [{ file_id: "uploaded", original_name: "sample.md" }], skipped: [], failed: [], summary: {},
   }; },
 });
+mock("next/navigation", { useRouter: () => ({ push: () => undefined }) });
 mock("@/components/layout/header", { Header: () => <header>现有页头</header> });
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: (props: any) => {
   pickerProps = props;
@@ -142,13 +144,14 @@ afterEach(() => {
   normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; dom.window.confirm = () => true;
 });
 
-test("workflow draft stays in workflow editor and cannot enter ability trial or publication", async () => {
+test("workflow draft opens cards and cannot enter ability trial or publication", async () => {
   const { processing, record_variant, ...common } = emptyForm;
   stored.form = { ...common, mode: "workflow", cards: { schema_version: "workflow_cards/v1", form_revision: 0,
     start_fields: [], steps: [], output_fields: [] } };
   stored.generation = { ...prepared(), apply_result: { skill_id: "workflow-one", version_id: "workflow-version", editor_url: "/skills/workflow-one/edit" }, preview_run_id: "workflow-trial" };
   await mount(true);
-  assert.ok(screen.getByText("这份草稿是流程，请在流程编辑中打开。"));
+  assert.ok(screen.getByText("流程设计概要"));
+  assert.ok(button("打开已保存版本"));
   assert.equal((button("保存草稿") as HTMLButtonElement).disabled, true);
   assert.equal(screen.queryByRole("button", { name: "开始试跑" }), null);
   assert.equal(screen.queryByRole("button", { name: "发布" }), null);
