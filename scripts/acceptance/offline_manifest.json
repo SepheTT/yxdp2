@@ -304,5 +304,8 @@
   ],
   "病历合并第4步只读迁移准备与运行版本冻结": [
     "tests.unit.test_record_merge_step4"
+  ],
+  "深度检索动作越界恢复、受控反馈与证据审查": [
+    "tests.unit.test_enhanced_action_not_offered"
   ]
 }
