@@ -245,8 +245,10 @@ class FormCompilePGTests(unittest.TestCase):
         prepared = self.prepare(draft)
         self.assertEqual(prepared['checks_status'], 'failed')
         self.assertEqual(prepared['checks'], [])
-        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_prepare_required'):
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_platform_issues') as caught:
             self.generate(draft, prepared, review_mode='raw_only')
+        self.assertEqual(caught.exception.status_code, 422)
+        self.assertEqual(caught.exception.detail['issues'][0]['code'], 'form_table_checks_required')
         self.model.call_structured_exact.side_effect = None
         recovered = self.prepare(draft, retry_checks=True)
         self.assertEqual(recovered['checks_status'], 'organized')

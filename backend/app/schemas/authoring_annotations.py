@@ -130,7 +130,7 @@ class RouteProvenance(ValueModel):
 class AnalysisSnapshot(ValueModel):
     schema_version: Literal['authoring_annotations_snapshot_v1'] = 'authoring_annotations_snapshot_v1'
     form_draft_id: str = Field(min_length=1)
-    revision: int = Field(ge=1)
+    revision: int = Field(ge=0)
     mode: Literal['ability', 'workflow']
     processing_kind: str
     targets: tuple[AnalysisTarget, ...] = Field(min_length=1)

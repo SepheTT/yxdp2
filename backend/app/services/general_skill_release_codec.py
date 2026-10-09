@@ -220,6 +220,8 @@ def project_general_skill_content(payload: Mapping[str, Any]) -> dict[str, Any]:
         _fail("protocol_required")
     dependencies, refs = _dependencies(value.get("dependencies"))
     version["authoring_meta"] = _project_meta(version["authoring_meta"], refs)
+    if isinstance(version.get("authoring_bundle"), dict) and isinstance(version["authoring_bundle"].get("authoring_meta"), dict):
+        version["authoring_bundle"]["authoring_meta"] = _project_meta(version["authoring_bundle"]["authoring_meta"], refs)
     batches = [item for item in dependencies if item["family"] == "general_workflow_v2"]
     entry = version["authoring_meta"].get("table_batch_entry")
     if batches != ([entry] if entry else []):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import io
 import json
 import os
 import re
@@ -593,6 +594,13 @@ def _general_configuration(skill: Mapping[str, Any], version: Mapping[str, Any])
             result[key] = value
         return result
     s, v = decoded(skill), decoded(version)
+    tools = v.get("tool_runtime_tools")
+    if tools is None:
+        v["tool_runtime_tools"] = []  # Official version owner stores empty tools as NULL.
+    elif isinstance(tools, dict):
+        if set(tools) != {"schema_version", "enabled_tools"} or tools["schema_version"] != "tool_runtime_tools_v1" or not isinstance(tools["enabled_tools"], list):
+            raise ContentReleaseError("general_skill_tool_declaration_invalid")
+        v["tool_runtime_tools"] = tools["enabled_tools"]
     # Known clinical-only fields are not general content. Populated declarations
     # are rejected rather than silently lost; future DB fields reach the codec.
     for key in ("section_schema", "facts_contract", "report_template", "rule_templates",
@@ -1304,13 +1312,50 @@ def _zip_info(path: str) -> zipfile.ZipInfo:
     return info
 
 
+def _write_zip_entries(package: zipfile.ZipFile, entries: Mapping[str, bytes]) -> None:
+    for name, data in sorted(entries.items()):
+        package.writestr(_zip_info(name), data, compresslevel=9)
+
+
+def download_general_skill_bundle(conn: Any, skill_id: str, version_id: str) -> tuple[bytes, str]:
+    """Read an exact published snapshot, including historical published versions.
+
+    is_published is the *current* release pointer; snapshot_digest identifies a
+    publish artifact even after that pointer moves. Never read the live bundle.
+    """
+    row = fetch_one(conn, """SELECT row_to_json(s) AS skill, row_to_json(v) AS version
+        FROM skills s JOIN skill_versions v ON v.skill_id=s.skill_id
+        WHERE s.skill_id=%s AND v.skill_version_id=%s""", (skill_id, version_id))
+    if not row:
+        raise ContentReleaseError("skill_version_not_found")
+    skill, version = row["skill"], row["version"]
+    if (skill.get("execution_profile") != "general_flexible"
+            or version.get("runtime_mode") not in (None, "default", "deep_agent")):
+        raise ContentReleaseError("general_skill_bundle_unsupported")
+    snapshot, bundle, _ = _read_general_snapshot(skill, version)
+    if "SKILL.md" not in bundle:
+        raise ContentReleaseError("general_skill_bundle_required")
+    # Metadata stays outside the original directory, avoiding filename collisions.
+    entries = {"bundle/" + path: data for path, data in bundle.items()}
+    manifest = {"schema_version": "yxdp2.skill-directory.v1", "skill_id": skill_id,
+                "skill_version_id": version_id, "snapshot_digest": snapshot["content_digest"],
+                "files": [{"path": path, "size_bytes": len(data), "sha256": sha256_uri(data)}
+                          for path, data in sorted(entries.items())]}
+    entries["manifest.json"] = canonical_json_bytes(manifest)
+    entries["manifest.sha256"] = (sha256_uri(entries["manifest.json"])[7:] + "  manifest.json\n").encode("ascii")
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", allowZip64=True) as package:
+        _write_zip_entries(package, entries)
+    data = output.getvalue()
+    return data, sha256_uri(data)
+
+
 def _write_deterministic_zip(path: Path, entries: Mapping[str, bytes]) -> None:
     temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with zipfile.ZipFile(temp, "w", allowZip64=True) as package:
-            for name, data in sorted(entries.items()):
-                package.writestr(_zip_info(name), data, compresslevel=9)
+            _write_zip_entries(package, entries)
         os.replace(temp, path)
         os.chmod(path, 0o600)
     finally:

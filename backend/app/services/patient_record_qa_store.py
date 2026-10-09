@@ -76,6 +76,15 @@ def accept(session_id,user,request):
         return context['qa_run_id'],True,(context,state,policy)
 
 
+def recovery_deadline(state):
+    if state.get('engine') == 'source_qa':
+        from app.services.source_qa_contract import DEADLINE_SECONDS
+        execution = state.get('source_qa_execution', {})
+        return (execution.get('deadline_epoch') or state.get('accepted_at', 0) +
+                state.get('source_qa_context', {}).get('deadline_seconds', DEADLINE_SECONDS)) + 5
+    return state.get('accepted_at', 0) + 305
+
+
 def load(session_id,user,run_id):
     with get_conn() as conn:
         bound,_=chat.binding(conn,session_id,user)
@@ -83,16 +92,23 @@ def load(session_id,user,run_id):
         if not row:raise HTTPException(404,'PATIENT_RECORD_RUN_NOT_FOUND')
         state=json.loads(row['state_json'])
         # Interrupted process has no permission to automatically rerun paid calls.
-        if state.get('status')=='running' and time.time()-state.get('accepted_at',0)>305:
+        if state.get('status')=='running' and time.time()>recovery_deadline(state):
             # The normal poll is MVCC read-only. Expiry must not wait behind a
             # live writer, nor overwrite a terminal state committed meanwhile.
             locked=fetch_one(conn,'SELECT state_json FROM patient_record_qa_runs WHERE qa_run_id=%s AND binding_id=%s FOR UPDATE SKIP LOCKED',(run_id,bound['binding_id']))
             if not locked:return state
             state=json.loads(locked['state_json'])
             if state.get('status')!='running':return state
+            if time.time()<=recovery_deadline(state):return state
             state.update(status='partial',result={'kind':'patient_record_qa','status':'partial','qa_run_id':run_id,
                 'model_name':state.get('model_name'),'comparison':state.get('comparison',False),
                 'version_id':bound['version_id'],'facts':[],'gaps':[{'reason':'运行中断或超时，未重新调用模型'}]})
+            if state.get('engine') == 'source_qa':
+                from app.services.source_qa_failure import failure_notice
+                notice = failure_notice('source_qa_worker_expired_consumption_unknown', state.get('source_qa_execution', {}))
+                state.update(status='failed')
+                state['result'].update(engine='source_qa', status='failed', answer_body='',
+                                       citations=[], failure=notice, gaps=[{'reason':notice['message']}])
             write_terminal(conn,run_id,state)
             conn.commit()
         return state
@@ -140,8 +156,8 @@ def write_terminal(conn,run_id,state):
         result['source_refresh'] = state['source_refresh']
     content={'complete':'已完成本次查找与逐条核对','partial_minor':'主要查找项已完成，部分次要范围未核实','partial':'部分完成，请先查看缺口',
              'insufficient':'在本版已查范围内未找到足够信息','failed':'本次问答失败','cancelled':'已取消'}[state['status']]
-    if result.get('engine')=='source_qa' and result.get('answer_body'):
-        content=result['answer_body']
+    if result.get('engine')=='source_qa':
+        content=result.get('failure', {}).get('message') or result.get('answer_body') or content
     # Persist only the terminal, validated body; never a draft.
     execute(conn,'UPDATE patient_record_qa_runs SET state_json=%s WHERE qa_run_id=%s',(encoded(state),run_id))
     if state.get('message_id'):

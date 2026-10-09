@@ -20,6 +20,11 @@ TEMPLATES = {
     'CD_EMAIL_UNBOUND': ('当前没有可用的所需邮件发送操作。请修改要求，或由管理员接入后重新核对。', '可选择人工发送或由管理员接入所需操作；请自行决定。'),
     'CD_UNCONNECTED_SYSTEM': ('当前没有可用的所需院内取数操作。请提供所需材料，或接入后重新核对。', '可提供所需材料或接入对应操作；请自行决定。'),
 }
+FORM_CODES = frozenset({
+    'form_email_unavailable', 'form_his_unavailable', 'form_binary_directory_dependency',
+    'form_table_checks_required', 'form_required_field', 'form_contract_unavailable',
+})
+TEMPLATES['FORM_OWNER_ISSUE'] = ('{message}', '修改后重新核对。')
 CATALOG_CODES = frozenset({
     'catalog_declaration_invalid', 'runtime_adapter_unavailable', 'runtime_tool_unavailable',
     'encounter_input_unavailable', 'material_template_unavailable', 'material_template_required',
@@ -41,6 +46,11 @@ def location_of(field) -> Location:
 
 
 def _template(check: RuleCheck):
+    if check.code in FORM_CODES and check.owner_ref in {
+        'authoring_form_compile_service.operation_requirements', 'authoring_form_compile_service.read_assets',
+        'skill_brief.table_check_declaration', 'authoring_form_compile_service.prepare_form', 'skill_brief.make_brief',
+    }:
+        return 'FORM_OWNER_ISSUE'
     if check.code in TEMPLATES:
         return check.code
     if check.code in CATALOG_CODES and check.owner_ref == 'runtime_capability_catalog_service.validate_catalog_selection':

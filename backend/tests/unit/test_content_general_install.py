@@ -1,0 +1,480 @@
+"""Public synthetic release fixtures; isolated PostgreSQL, no runtime/model calls."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+import uuid
+from unittest.mock import patch, MagicMock
+
+from app.core.config import get_settings
+from app.core.database import get_conn, init_db, fetch_one, fetch_all, dumps_json
+from app.services import content_deployment_service as service
+from app.services.content_release_service import _general_configuration, _write_deterministic_zip
+from app.services.content_release_contract import ContentReleaseError, build_manifest, build_checksums, canonical_json_bytes, sha256_uri
+from app.services.general_skill_release_codec import general_skill_content_hash, GENERAL_SKILL_CAPABILITY
+from app.services.skill_service import create_skill, create_skill_version
+from app.services.local_skill_package_service import import_local_skill_package, LocalPackageUpload
+from app.services.skill_package_service import get_skill_package
+from tests.unit.test_general_skill_release_codec import fixture
+
+
+class GeneralInstallUnitTests(unittest.TestCase):
+    def candidate(self, rows, **metadata):
+        with patch.object(service, 'fetch_all', return_value=rows):
+            return service._general_document_candidate(None, dict(source_sha256=sha256_uri(b'x'), doc_title='title', doc_type='other', **metadata), 'admin')
+
+    def test_personal_original_never_grants_system_access(self):
+        for owner in ('admin', 'other'):
+            self.assertIsNone(self.candidate([dict(file_lifecycle='active', file_scope='user', file_owner=owner)]))
+
+    def test_archived_original_not_reused(self):
+        self.assertIsNone(self.candidate([dict(file_lifecycle='archived', file_scope='system')]))
+
+    def test_unreadable_system_original_blocks(self):
+        with self.assertRaisesRegex(ContentReleaseError, 'file_unreadable'):
+            self.candidate([dict(file_lifecycle='active', file_scope='system', stored_path='/does-not-exist')])
+
+    def test_semantics_and_failed_state_and_ambiguity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'file'; path.write_bytes(b'x')
+            row = dict(file_lifecycle='active', file_scope='system', stored_path=str(path), doc_id='doc',
+                visibility_scope='system', kb_tier='system', doc_title='title', doc_type='other')
+            self.assertIsNone(self.candidate([{**row, 'doc_title':'other-title'}]))
+            self.assertIsNone(self.candidate([{**row, 'visibility_scope':'user'}]))
+            with self.assertRaisesRegex(ContentReleaseError, 'reuse_ambiguous'):
+                self.candidate([row, {**row, 'doc_id':'second'}])
+            with self.assertRaisesRegex(ContentReleaseError, 'index_failed'):
+                self.candidate([{**row, 'index_status':'failed'}])
+
+    def test_no_full_capability_advertisement(self):
+        self.assertNotIn(GENERAL_SKILL_CAPABILITY, service.CONTENT_RELEASE_SCHEMA_CAPABILITIES)
+
+    def test_source_identity_includes_environment_not_version(self):
+        asset = dict(source_identity=dict(skill_id='s', skill_version_id='v'))
+        self.assertNotEqual(service._general_source_identity(dict(source_environment_key='a'), asset),
+                            service._general_source_identity(dict(source_environment_key='b'), asset))
+
+    def test_target_refs_hash_mismatch(self):
+        with self.assertRaisesRegex(ContentReleaseError, 'hash_mismatch'):
+            service._check_general_target(None, dict(content_hash='a'), dict(content_projection_hash='b'))
+
+    def test_binding_existing_different_semantics_blocks(self):
+        conn = MagicMock()
+        refs = dict(skill_id='s', document_map={'kb:a':'d'}, source_payload=dict(bindings=[dict(asset_key='kb:a',role='reference',scope='specific_skill',enabled=False,priority=2)]))
+        with patch.object(service, '_renew_content_install_lease_or_raise'), patch.object(service,'fetch_one',return_value=dict(binding_role='reference',binding_scope='specific_skill',enabled=True,priority=2)):
+            with self.assertRaisesRegex(ContentReleaseError, 'semantics_conflict'):
+                service._rebuild_general_skill_kb_bindings(conn,deployment_id='i',generation=1,owner_token='o',item_refs=[(dict(family='general_skill'),refs)])
+        conn.commit.assert_not_called()
+
+    def test_missing_source_identity_fails_closed(self):
+        for source in ({}, {'skill_id':'s'}, {'skill_id':'','skill_version_id':'v'}):
+            with self.assertRaisesRegex(ContentReleaseError,'source_identity_required'):
+                service._general_source_identity({'source_environment_key':'source'}, {'source_identity':source})
+            with self.assertRaisesRegex(ContentReleaseError,'source_identity_required'):
+                service._check_general_upgrade(None, {'source_environment_key':'source'}, {'source_identity':source}, fixture(), None)
+
+
+class GeneralInstallPGTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        test_env.validate_test_pg_dsn(os.environ['TEST_PG_DSN'])
+        init_db()  # Unified #805 startup migration owner; no request-time DDL.
+        with get_conn() as conn:
+            conn.execute("""INSERT INTO users(user_id,username,password_hash,display_name,role,is_active,created_at,updated_at)
+                VALUES('pr3-owner','pr3-owner','fixture','Fixture','admin',TRUE,'2026-10-09','2026-10-09') ON CONFLICT(user_id) DO NOTHING""")
+            conn.commit()
+
+    def setUp(self):
+        self.context=get_conn(); self.conn=self.context.__enter__()
+        self.addCleanup(self.context.__exit__,None,None,None)
+        self.directory=tempfile.TemporaryDirectory(); self.addCleanup(self.directory.cleanup)
+        self.root=Path(self.directory.name)
+        self.target='pr3-'+uuid.uuid4().hex
+        self.source_skill='source-'+uuid.uuid4().hex
+        settings=get_settings()
+        from dataclasses import replace
+        self.settings=replace(settings, content_environment_key=self.target, feature_general_engine=True, deep_agent_tool_runtime_enabled=True)
+        for owner in ['app.services.runtime_capability_catalog_service.get_settings','app.services.skill_service.get_settings']:
+            flag_patch=patch(owner,return_value=self.settings);flag_patch.start();self.addCleanup(flag_patch.stop)
+        self.setting_patch=patch.object(service,'get_settings',return_value=self.settings); self.setting_patch.start(); self.addCleanup(self.setting_patch.stop)
+        self.payload=self.make_payload()
+        self.documents=[]
+        self.bundle={}
+        self.addCleanup(self.conn.rollback)
+        self.addCleanup(self.release_fence)
+
+    def release_fence(self):
+        self.conn.rollback()
+        self.conn.execute("DELETE FROM system_settings WHERE setting_key='content_release_write_fence'")
+        self.conn.commit()
+
+    def make_payload(self, deep=False):
+        p=fixture(); p['skill'].update(skill_code='pr3_'+uuid.uuid4().hex, skill_name='fixture_'+uuid.uuid4().hex,
+            skill_category='general',applicable_review_type='general_task',skill_scope='general')
+        v=p['version']; v['runtime_mode']='deep_agent' if deep else 'default'; v['runtime_adapter']='deep_agent' if deep else None
+        v['execution_protocol']='tool_runtime_v1' if deep else 'code_block_v1'
+        v['tool_runtime_tools']=['search_skill_kb'] if deep else []
+        if deep:
+            p['skill']['skill_kind']='package'
+            package=import_local_skill_package(self.conn,owner_user_id='pr3-owner',files=[LocalPackageUpload(filename='SKILL.md',content=b'---\nname: fixture\nexecution_profile: general_flexible\nruntime_mode: deep_agent\n---\n\nOriginal content.')])
+            pkg=get_skill_package(self.conn,package['package_id'],owner_user_id='pr3-owner',is_admin=True)
+            v.update(package_id=package['package_id'],bundle_root_path=pkg['bundle_root_path'])
+        sid=create_skill(self.conn,p['skill']); vid=create_skill_version(self.conn,sid,v,caller_is_admin=True)
+        row=fetch_one(self.conn,"SELECT row_to_json(s) AS skill,row_to_json(v) AS version FROM skills s JOIN skill_versions v ON v.skill_id=s.skill_id WHERE v.skill_version_id=%s",(vid,))
+        p['skill'],p['version']=_general_configuration(row['skill'],row['version'])
+        self.conn.rollback()  # Source-only fixture never persists to target inventory.
+        return p
+
+    def knowledge(self, data=None, title='Public document'):
+        data=data or ('public original '+self.target).encode()
+        key='kb:'+uuid.uuid4().hex; prefix='payload/'+key.replace(':','-')
+        metadata=dict(schema_version='yxdp2_uploaded_knowledge_asset/v1',asset_key=key,source_doc_id='source-'+key,
+            doc_title=title,doc_type='other',version_label=None,effective_date=None,original_name='original.txt',
+            source_sha256=sha256_uri(data),source_size_bytes=len(data),target_scope=dict(visibility_scope='system',kb_tier='system'),retrieval_probe={'query':title})
+        files={prefix+'/asset.json':canonical_json_bytes(metadata),prefix+'/original.txt':data}
+        digest=sha256_uri(canonical_json_bytes(metadata)+b"\n"+data)
+        asset=dict(asset_type='knowledge',asset_key=key,family='uploaded_knowledge',content_hash=digest,required=True,
+                   dependencies=[],payload_prefix=prefix,source_identity={'doc_id':'source-'+key,'file_sha256':sha256_uri(data)})
+        self.documents.append((asset,files,metadata))
+        self.payload['dependencies'].append(dict(asset_key=key,family='uploaded_knowledge',content_hash=digest,source_refs={'doc_id':'source-'+key}))
+        self.payload['bindings'].append(dict(asset_key=key,role='reference',scope='specific_skill',enabled=False,priority=3))
+        self.payload['version']['skill_config']['kb_scope']={'doc_ids':['source-'+key],'collection_ids':[]}
+        return metadata
+
+    def archive(self, *, source='source-a', based_on=None):
+        p=deepcopy(self.payload)
+        p['bundle_files']=[dict(path=k,size_bytes=len(v),sha256=sha256_uri(v)) for k,v in sorted(self.bundle.items())]
+        batch_asset=None;batch_files={}
+        if getattr(self,'batch_required',False):
+            from app.services.user_table_review import definition
+            from app.services.general_skill_release_codec import general_skill_judge_content_hash,project_general_batch_content
+            batch_key='skill:'+p['skill']['skill_code']+'_batch'
+            p['dependencies'].append(dict(asset_key=batch_key,family='general_workflow_v2',content_hash=sha256_uri(b'pending'),source_refs={'skill_id':'source-batch','skill_version_id':'source-batch-version'}))
+            p['version']['authoring_meta'].update(table_batch_intent={'draft_id':'source-draft'},table_batch_entry={'skill_id':'source-batch','skill_version_id':'source-batch-version'})
+            graph=definition('public instructions',reviewer={'skill_id':self.source_skill,'skill_version_id':'source-version'})
+            skill={**p['skill'],'skill_code':p['skill']['skill_code']+'_batch','skill_name':'Public batch','skill_kind':'workflow'}
+            version=deepcopy(p['version']);version.update(runtime_mode='workflow',runtime_adapter='workflow')
+            for key in ('table_batch_intent','table_batch_entry'):version['authoring_meta'].pop(key,None)
+            batch=dict(projection_version='general_batch_content/v1',skill=skill,version=version,editable_definition=graph,
+                judge_dependency={'asset_key':'skill:'+p['skill']['skill_code'],'content_hash':general_skill_judge_content_hash(p)})
+            digest=sha256_uri(canonical_json_bytes(project_general_batch_content(batch)))
+            batch.update(content_hash=digest,schema_version='yxdp2_workflow_v2_asset/v1')
+            p['dependencies'][-1]['content_hash']=digest
+            batch_asset=dict(asset_type='workflow',asset_key=batch_key,family='general_workflow_v2',content_hash=digest,required=True,
+                dependencies=['skill:'+p['skill']['skill_code']],payload_prefix='payload/batch',source_identity={'skill_id':'source-batch','skill_version_id':'source-batch-version'})
+            batch_files={'payload/batch/workflow.json':canonical_json_bytes(batch)}
+        p['content_hash']=general_skill_content_hash(p)
+        key='skill:'+p['skill']['skill_code']; prefix='payload/general'
+        asset=dict(asset_type='skill',asset_key=key,family='general_skill',content_hash=p['content_hash'],required=True,
+            dependencies=[d['asset_key'] for d in p['dependencies']],payload_prefix=prefix,source_identity={'skill_id':self.source_skill,'skill_version_id':'source-version'})
+        files={prefix+'/asset.json':canonical_json_bytes(p),prefix+'/source-provenance.json':b'{}'}
+        files.update({prefix+'/bundle/'+k:v for k,v in self.bundle.items()})
+        assets=[asset]
+        if batch_asset:assets.append(batch_asset);files.update(batch_files)
+        for a,f,m in self.documents: assets.append(a); files.update(f)
+        entries=[dict(path=k,size_bytes=len(v),sha256=sha256_uri(v)) for k,v in sorted(files.items())]
+        manifest=build_manifest(release_id=str(uuid.uuid4()),source_environment_key=source,target_environment_key=self.target,
+            created_at='2026-10-09',target_git_commit_sha=service.current_build_git_commit(),target_schema_capabilities=['content_release_v1',GENERAL_SKILL_CAPABILITY],
+            assets=assets,files=entries,based_on=based_on)
+        files.update({'manifest.json':canonical_json_bytes(manifest),'CHECKSUMS.json':canonical_json_bytes(build_checksums(entries))})
+        path=self.root/(manifest['release_id']+'.zip');_write_deterministic_zip(path,files)
+        self.payload=p;self.manifest=manifest;self.asset=asset
+        return path
+
+    def upload(self, path=None):
+        dep=service.create_content_deployment_from_archive(self.conn,incoming_path=path or self.archive(),created_by='pr3-owner')
+        self.conn.commit()
+        return dep['deployment_id']
+
+    def preflight(self, dep, backup=None):
+        with patch('app.services.knowledge_ocr_policy_service.cutover_allowed',return_value=True):
+            result=service.preflight_content_deployment(self.conn,dep,backup_receipt=backup)
+        self.conn.commit();return result
+
+    def install(self, dep):
+        with patch('app.services.kb_service.enqueue_canonical_ingest'),patch('app.services.kb_service._sync_enqueue'):
+            return service.install_content_deployment(self.conn,dep,maintenance_confirmed=True)
+
+    def test_default_install_roundtrip_replay_unpublished(self):
+        path=self.archive();dep=self.upload(path)
+        pre=self.preflight(dep);self.assertEqual(pre['status'],'preflight_passed',pre)
+        result=self.install(dep); self.assertEqual(result['status'],'validation_required',result)
+        refs=result['items'][0]['target_refs'];self.assertEqual(refs['install_stage'],'content_verified')
+        self.assertEqual(service._check_general_target(self.conn,self.asset,refs),None)
+        v=fetch_one(self.conn,'SELECT is_published,runtime_status,source_type FROM skill_versions WHERE skill_version_id=%s',(refs['skill_version_id'],))
+        self.assertEqual(v['is_published'],0);self.assertEqual(v['source_type'],'content_release')
+        again=service.create_content_deployment_from_archive(self.conn,incoming_path=path,created_by='pr3-owner')
+        self.assertEqual(again['deployment_id'],dep);self.assertEqual(again['items'][0]['target_refs']['skill_version_id'],refs['skill_version_id'])
+
+    def test_deep_bundle_binary_exact(self):
+        self.payload=self.make_payload(deep=True)
+        self.bundle={'SKILL.md':b'---\nname: fixture\nexecution_profile: general_flexible\nruntime_mode: deep_agent\n---\n\nOriginal content.', 'references/public.bin':b'\x00\xff\x01'}
+        dep=self.upload();pre=self.preflight(dep);self.assertEqual(pre['status'],'preflight_passed',pre)
+        result=self.install(dep);self.assertEqual(result['status'],'validation_required',result)
+        refs=result['items'][0]['target_refs'];service._check_general_target(self.conn,self.asset,refs)
+        row=fetch_one(self.conn,'SELECT bundle_root_path FROM skill_versions WHERE skill_version_id=%s',(refs['skill_version_id'],))
+        self.assertEqual((Path(row['bundle_root_path'])/'references/public.bin').read_bytes(),b'\x00\xff\x01')
+
+    def test_knowledge_first_bindings_and_enqueue_failure_retry(self):
+        self.knowledge();dep=self.upload();pre=self.preflight(dep);self.assertEqual(pre['status'],'preflight_passed',pre)
+        with patch('app.services.kb_service.enqueue_canonical_ingest',side_effect=RuntimeError('queue unavailable')):
+            failed=service.install_content_deployment(self.conn,dep,maintenance_confirmed=True)
+        self.assertEqual(failed['status'],'install_failed',failed);self.assertEqual(failed['error_code'],'content_kb_enqueue_failed')
+        original={i['asset_key']:i['target_refs'] for i in failed['items']}
+        retried=self.install(dep);self.assertEqual(retried['status'],'indexing',retried)
+        for i in retried['items']:
+            self.assertEqual(i['target_refs'].get('skill_version_id'),original[i['asset_key']].get('skill_version_id'))
+            self.assertEqual(i['target_refs'].get('kb_doc_id'),original[i['asset_key']].get('kb_doc_id'))
+        self.assertEqual(retried['job_generation'],2)
+        binding=fetch_one(self.conn,'SELECT * FROM skill_kb_bindings WHERE skill_id=%s',(original[self.asset['asset_key']]['skill_id'],))
+        self.assertFalse(binding['enabled']);self.assertEqual(binding['priority'],3)
+        self.assertEqual(service.reconcile_content_deployment(self.conn,dep,generation=1)['status'],'stale_generation_ignored')
+        self.assertEqual(service.reconcile_content_deployment(self.conn,dep,generation=2,owner_token='wrong')['status'],'stale_owner_ignored')
+
+    def test_unmanaged_same_name_and_code_block(self):
+        create_skill(self.conn,self.payload['skill']);self.conn.commit()
+        dep=self.upload();result=self.preflight(dep)
+        self.assertEqual(result['status'],'preflight_failed');self.assertIn('unmanaged_asset_key_collision',[b['code'] for b in result['blockers']])
+
+    def test_package_configuration_conflict_retains_failed_journal(self):
+        self.payload=self.make_payload(deep=True);self.bundle={'SKILL.md':b'# Original','skill.pkg.json':canonical_json_bytes({'runtime_mode':'default'})}
+        dep=self.upload();self.preflight(dep);result=self.install(dep)
+        self.assertEqual(result['status'],'install_failed');self.assertEqual(result['error_code'],'general_skill_package_configuration_conflict')
+        self.assertFalse(result['items'][0]['target_refs'])
+
+    def managed_baseline(self, result):
+        """Synthetic prior activation fixture only, never invokes publish/runtime."""
+        dep=result['deployment_id'];receipt={'receipt_id':'fixture-receipt'}
+        raw=fetch_one(self.conn,'SELECT result_json FROM skill_asset_imports WHERE import_id=%s',(dep,))
+        data=json.loads(raw['result_json']);data['receipt']=receipt
+        self.conn.execute("UPDATE skill_asset_imports SET is_current=TRUE,status='activated',result_json=%s WHERE import_id=%s",(dumps_json(data),dep))
+        for item in result['items']:
+            refs=item['target_refs']
+            if refs.get('skill_version_id'):
+                self.conn.execute("UPDATE skill_versions SET is_published=1,runtime_status='ready' WHERE skill_version_id=%s",(refs['skill_version_id'],))
+            self.conn.execute("""INSERT INTO content_managed_assets(target_environment_key,asset_type,asset_key,current_content_hash,target_refs_json,
+                managed_release_id,managed_desired_state_hash,last_import_id,lifecycle_state,row_version,created_at,updated_at)
+                VALUES(%s,%s,%s,%s,%s,%s,%s,%s,'active',1,'fixture','fixture')""",
+                (self.target,item['asset_type'],item['asset_key'],item['content_hash'],dumps_json(refs),result['release_id'],result['desired_state_hash'],dep))
+        self.conn.commit()
+        self.release_fence()
+        self.base=dict(desired_state_hash=result['desired_state_hash'],receipt_id='fixture-receipt')
+        self.backup=dict(status='verified',target_environment_key=self.target,backup_id='fixture-backup',manifest_hash=sha256_uri(b'backup'),
+            current_release_id=result['release_id'],current_desired_state_hash=result['desired_state_hash'],current_receipt_id='fixture-receipt')
+        self.conn.commit()
+
+    def baseline(self, knowledge=False):
+        if knowledge:self.knowledge()
+        dep=self.upload();pre=self.preflight(dep);self.assertEqual(pre['status'],'preflight_passed',pre)
+        result=self.install(dep);self.assertIn(result['status'],('validation_required','indexing'),result)
+        self.managed_baseline(result);return result
+
+    def test_same_source_upgrade_preserves_old_version(self):
+        old=self.baseline();oldref=old['items'][0]['target_refs']
+        self.payload['version']['logic_notes']+='\nNew immutable version.'
+        dep=self.upload(self.archive(based_on=self.base));pre=self.preflight(dep,self.backup)
+        self.assertEqual(pre['status'],'preflight_passed',pre)
+        new=self.install(dep);self.assertEqual(new['status'],'validation_required',new)
+        newref=new['items'][0]['target_refs']
+        self.assertEqual(oldref['skill_id'],newref['skill_id']);self.assertNotEqual(oldref['skill_version_id'],newref['skill_version_id'])
+        self.assertEqual(fetch_one(self.conn,'SELECT is_published FROM skill_versions WHERE skill_version_id=%s',(oldref['skill_version_id'],))['is_published'],1)
+        self.assertEqual(newref['before_refs']['skill_version_id'],oldref['skill_version_id'])
+
+    def test_same_source_same_hash_reuses_exact_version(self):
+        old=self.baseline();dep=self.upload(self.archive(based_on=self.base))
+        pre=self.preflight(dep,self.backup);self.assertEqual(pre['status'],'preflight_passed',pre)
+        new=self.install(dep);self.assertEqual(new['status'],'validation_required',new)
+        self.assertEqual(new['items'][0]['target_refs']['skill_version_id'],old['items'][0]['target_refs']['skill_version_id'])
+        self.assertTrue(new['items'][0]['target_refs']['unchanged'])
+
+    def test_different_source_environment_rejected(self):
+        self.baseline();dep=self.upload(self.archive(source='source-b',based_on=self.base))
+        pre=self.preflight(dep,self.backup)
+        self.assertIn('general_skill_source_identity_mismatch',[b['code'] for b in pre['blockers']])
+
+    def test_same_source_rename_cannot_evade_managed_identity(self):
+        self.baseline();self.payload['skill'].update(skill_name='renamed',skill_code='renamed_'+uuid.uuid4().hex)
+        # Complete desired state omission is an independent blocker; exercise source check directly.
+        with self.assertRaisesRegex(ContentReleaseError,'source_collision'):
+            service._check_general_upgrade(self.conn,self.manifest,self.asset,self.payload,None)
+
+    def test_binding_change_upgrade_blocked_before_writes(self):
+        old=self.baseline(knowledge=True)
+        self.payload['bindings'][0]['priority']=4
+        dep=self.upload(self.archive(based_on=self.base));pre=self.preflight(dep,self.backup)
+        self.assertIn('general_skill_upgrade_bindings_changed',[b['code'] for b in pre['blockers']])
+        oldref=next(i['target_refs'] for i in old['items'] if i['family']=='general_skill')
+        binding=fetch_one(self.conn,'SELECT priority FROM skill_kb_bindings WHERE skill_id=%s',(oldref['skill_id'],))
+        self.assertEqual(binding['priority'],3)
+
+    def test_target_content_drift_and_ready_requirement(self):
+        old=self.baseline();ref=old['items'][0]['target_refs']
+        self.conn.execute("UPDATE skill_versions SET runtime_status='failed' WHERE skill_version_id=%s",(ref['skill_version_id'],));self.conn.commit()
+        dep=self.upload(self.archive(based_on=self.base));pre=self.preflight(dep,self.backup)
+        self.assertIn('general_skill_managed_version_not_ready',[b['code'] for b in pre['blockers']])
+        self.conn.execute("UPDATE skill_versions SET runtime_status='ready',logic_notes='tampered' WHERE skill_version_id=%s",(ref['skill_version_id'],));self.conn.commit()
+        pre=self.preflight(dep,self.backup)
+        self.assertIn('general_skill_target_content_drift',[b['code'] for b in pre['blockers']])
+
+    def test_missing_managed_asset_blocks_implicit_removal(self):
+        old=self.baseline()
+        self.conn.execute("""INSERT INTO content_managed_assets(target_environment_key,asset_type,asset_key,current_content_hash,target_refs_json,managed_release_id,managed_desired_state_hash,last_import_id,lifecycle_state,created_at,updated_at)
+            VALUES(%s,'knowledge','kb:must-keep',%s,%s,'fixture',%s,%s,'active','fixture','fixture')""",(self.target,sha256_uri(b'keep'),dumps_json({'reused':True}),sha256_uri(b'base'),old['deployment_id']));self.conn.commit()
+        dep=self.upload(self.archive(based_on=self.base));pre=self.preflight(dep,self.backup)
+        self.assertIn('general_skill_implicit_removal_blocked',[b['code'] for b in pre['blockers']])
+
+    def existing_document(self, metadata, *, personal=False, ready=True):
+        from app.services.upload_service import register_copied_file, create_pending_kb_document
+        path=self.root/'reuse.txt';path.write_bytes(self.documents[-1][1][self.documents[-1][0]['payload_prefix']+'/original.txt'])
+        file=register_copied_file(self.conn,source_path=path,original_name='reuse.txt',user_id='pr3-owner',source_channel='library',
+            owner_user_id='pr3-owner',visibility_scope='user' if personal else 'system')
+        doc=create_pending_kb_document(self.conn,file_record=file,doc_type='other',kb_tier='personal' if personal else 'system')
+        self.conn.execute("UPDATE kb_documents SET doc_title=%s,index_status=%s,is_searchable=%s,availability_state=%s WHERE doc_id=%s",
+            (metadata['doc_title'],'success' if ready else 'pending',ready,'ready' if ready else 'pending',doc['doc_id']))
+        self.conn.commit();return file,doc
+
+    def test_same_hash_ready_doc_reused_without_mutation_or_enqueue(self):
+        metadata=self.knowledge();file,doc=self.existing_document(metadata)
+        before=fetch_one(self.conn,'SELECT * FROM kb_documents WHERE doc_id=%s',(doc['doc_id'],))
+        dep=self.upload();self.preflight(dep)
+        with patch('app.services.kb_service.enqueue_canonical_ingest') as enqueue,patch('app.services.kb_service._sync_enqueue'):
+            result=service.install_content_deployment(self.conn,dep,maintenance_confirmed=True)
+        self.assertEqual(result['status'],'indexing',result);enqueue.assert_not_called()
+        ref=next(i['target_refs'] for i in result['items'] if i['family']=='uploaded_knowledge')
+        self.assertEqual(ref['kb_doc_id'],doc['doc_id']);self.assertTrue(ref['reused']);self.assertFalse(ref['owned_by_deployment'])
+        self.assertEqual(before,fetch_one(self.conn,'SELECT * FROM kb_documents WHERE doc_id=%s',(doc['doc_id'],)))
+        service._check_general_knowledge_refs(self.conn,ref)
+        # Simulate restarted reconciler with deterministic scoped candidates.
+        with patch('app.services.document_retrieval_gateway.search',return_value=type('Bundle',(),dict(candidates=[{'doc_id':doc['doc_id']}],trace={},receipt={}))()):
+            reconciled=service.reconcile_content_deployment(self.conn,dep,generation=1)
+        self.assertEqual(reconciled['status'],'validation_required',reconciled)
+
+    def test_personal_doc_unchanged_separate_system_copy(self):
+        metadata=self.knowledge();file,doc=self.existing_document(metadata,personal=True)
+        before=fetch_one(self.conn,'SELECT * FROM kb_documents WHERE doc_id=%s',(doc['doc_id'],))
+        dep=self.upload();self.preflight(dep);result=self.install(dep)
+        self.assertEqual(result['status'],'indexing',result)
+        refs=next(i['target_refs'] for i in result['items'] if i['family']=='uploaded_knowledge')
+        self.assertNotEqual(refs['file_id'],file['file_id']);self.assertNotEqual(refs['kb_doc_id'],doc['doc_id'])
+        self.assertEqual(before,fetch_one(self.conn,'SELECT * FROM kb_documents WHERE doc_id=%s',(doc['doc_id'],)))
+
+    def test_reused_original_drift_blocks_reconciler(self):
+        metadata=self.knowledge();file,doc=self.existing_document(metadata)
+        dep=self.upload();self.preflight(dep);self.install(dep)
+        Path(file['stored_path']).write_bytes(b'changed')
+        result=service.reconcile_content_deployment(self.conn,dep,generation=1)
+        self.assertEqual(result['status'],'install_failed');self.assertEqual(result['error_code'],'general_knowledge_target_file_drift')
+
+    def test_file_landed_db_create_failure_retains_journal_and_retry(self):
+        self.payload=self.make_payload(deep=True);self.bundle={'SKILL.md':b'# public exact content'}
+        self.knowledge();dep=self.upload();self.preflight(dep)
+        from app.services.local_skill_package_service import persist_skill_package_files
+        landed=[]
+        def persist(pid,files):
+            root=persist_skill_package_files(pid,files);landed.append(root);return root
+        with patch('app.services.local_skill_package_service.persist_skill_package_files',side_effect=persist),patch('app.services.skill_service.create_skill_version',side_effect=RuntimeError('injected DB save failure')):
+            failed=service.install_content_deployment(self.conn,dep,maintenance_confirmed=True)
+        self.assertEqual(failed['status'],'install_failed',failed);self.assertTrue(landed[0].is_dir())
+        knowledge=next(i for i in failed['items'] if i['family']=='uploaded_knowledge');self.assertTrue(knowledge['target_refs']['kb_doc_id'])
+        self.assertFalse(next(i for i in failed['items'] if i['family']=='general_skill')['target_refs'])
+        retried=self.install(dep);self.assertEqual(retried['status'],'indexing',retried)
+        self.assertEqual(knowledge['target_refs']['kb_doc_id'],next(i for i in retried['items'] if i['family']=='uploaded_knowledge')['target_refs']['kb_doc_id'])
+
+    def test_activation_and_restore_remain_closed(self):
+        dep=self.upload();self.preflight(dep);self.install(dep)
+        for operation,code in [(service.activate_content_deployment,'activation_not_available'),(service.prepare_content_restore_handoff,'restore_not_available')]:
+            with self.assertRaisesRegex(ContentReleaseError,code):operation(self.conn,dep)
+
+    def test_file_only_reuse_formal_ensure_enqueued(self):
+        metadata=self.knowledge()
+        from app.services.upload_service import register_copied_file
+        source=self.root/'raw.txt';source.write_bytes(self.documents[0][1][self.documents[0][0]['payload_prefix']+'/original.txt'])
+        file=register_copied_file(self.conn,source_path=source,original_name='raw.txt',user_id='pr3-owner',owner_user_id='pr3-owner',
+            visibility_scope='system',source_channel='library');self.conn.commit()
+        dep=self.upload();self.preflight(dep)
+        with patch('app.services.kb_service.enqueue_canonical_ingest') as enqueue,patch('app.services.kb_service._sync_enqueue'):
+            result=service.install_content_deployment(self.conn,dep,maintenance_confirmed=True)
+        self.assertEqual(result['status'],'indexing',result)
+        refs=next(i['target_refs'] for i in result['items'] if i['family']=='uploaded_knowledge')
+        self.assertEqual(refs['file_id'],file['file_id']);self.assertTrue(refs['reused'])
+        self.assertEqual(enqueue.call_args.kwargs['operation_kind'],'ensure')
+
+    def test_same_hash_metadata_conflict_separate_logical_document(self):
+        metadata=self.knowledge();file,doc=self.existing_document(metadata)
+        self.conn.execute("UPDATE kb_documents SET doc_title='Other semantic identity' WHERE doc_id=%s",(doc['doc_id'],));self.conn.commit()
+        dep=self.upload();self.preflight(dep);result=self.install(dep)
+        self.assertEqual(result['status'],'indexing',result)
+        refs=next(i['target_refs'] for i in result['items'] if i['family']=='uploaded_knowledge')
+        self.assertNotEqual(refs['kb_doc_id'],doc['doc_id'])
+        self.assertEqual(fetch_one(self.conn,'SELECT doc_title FROM kb_documents WHERE doc_id=%s',(doc['doc_id'],))['doc_title'],'Other semantic identity')
+
+    def test_same_name_different_code_unmanaged_blocks(self):
+        create_skill(self.conn,{**self.payload['skill'],'skill_code':'other_'+uuid.uuid4().hex});self.conn.commit()
+        dep=self.upload();result=self.preflight(dep)
+        self.assertIn('unmanaged_asset_key_collision',[b['code'] for b in result['blockers']])
+
+    def test_target_ref_pair_mismatch(self):
+        dep=self.upload();self.preflight(dep);result=self.install(dep)
+        ref=result['items'][0]['target_refs'];ref['skill_id']='wrong-skill'
+        self.assertFalse(service._staged_target_refs_exist(self.conn,self.asset,ref))
+
+    def test_partial_commit_reconcile_enqueue_failure_reuses_every_ref(self):
+        self.knowledge();dep=self.upload();self.preflight(dep)
+        with patch('app.services.kb_service.enqueue_canonical_ingest'),patch('app.services.kb_service._sync_enqueue',side_effect=RuntimeError('lost reconcile receipt')):
+            failed=service.install_content_deployment(self.conn,dep,maintenance_confirmed=True)
+        self.assertEqual(failed['error_code'],'content_reconcile_enqueue_failed')
+        retried=self.install(dep);self.assertEqual(retried['status'],'indexing',retried)
+        self.assertEqual([i['target_refs'].get('kb_doc_id') for i in failed['items']],[i['target_refs'].get('kb_doc_id') for i in retried['items']])
+        self.assertEqual([i['target_refs'].get('skill_version_id') for i in failed['items']],[i['target_refs'].get('skill_version_id') for i in retried['items']])
+
+    def test_batch_remains_pending_without_source_ids_in_target_config(self):
+        self.batch_required=True
+        dep=self.upload();pre=self.preflight(dep);self.assertEqual(pre['status'],'preflight_passed',pre)
+        result=self.install(dep);self.assertEqual(result['status'],'validation_required',result)
+        general=next(i for i in result['items'] if i['family']=='general_skill')
+        batch=next(i for i in result['items'] if i['family']=='general_workflow_v2')
+        self.assertEqual(batch['target_refs']['install_stage'],'awaiting_single_publish');self.assertNotIn('skill_version_id',batch['target_refs'])
+        row=fetch_one(self.conn,'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(general['target_refs']['skill_version_id'],))
+        meta=json.loads(row['authoring_meta_json']);self.assertNotIn('table_batch_entry',meta);self.assertNotIn('table_batch_intent',meta)
+        service._check_general_target(self.conn,general,general['target_refs'])
+
+    def test_two_logical_bindings_cannot_collapse_into_one_target(self):
+        data=('same bytes '+self.target).encode();self.knowledge(data=data);self.knowledge(data=data)
+        dep=self.upload();self.preflight(dep);result=self.install(dep)
+        self.assertEqual(result['status'],'install_failed',result)
+        self.assertEqual(result['error_code'],'general_skill_binding_duplicate_target')
+        self.assertFalse(next(i['target_refs'] for i in result['items'] if i['family']=='general_skill'))
+
+    def test_active_run_blocks_upgrade(self):
+        self.baseline();self.payload['version']['logic_notes']+=' new'
+        from app.core.database import fetch_one as actual_fetch
+        def fetch(conn,sql,params=None):
+            if "FROM general_runs" in sql:return {'exists':1}
+            return actual_fetch(conn,sql,params)
+        dep=self.upload(self.archive(based_on=self.base))
+        with patch.object(service,'fetch_one',side_effect=fetch):pre=self.preflight(dep,self.backup)
+        self.assertIn('general_skill_active_run',[b['code'] for b in pre['blockers']])
+
+    def test_ref_hash_mismatch_while_version_saved_rejected(self):
+        dep=self.upload();self.preflight(dep);result=self.install(dep)
+        ref=result['items'][0]['target_refs'];ref.update(content_projection_hash=sha256_uri(b'wrong'),install_stage='version_saved')
+        self.assertFalse(service._staged_target_refs_exist(self.conn,self.asset,ref))
+
+    def test_knowledge_logical_hash_not_only_transport_hash(self):
+        self.knowledge();self.documents[0][0]['content_hash']=sha256_uri(b'false logical hash')
+        self.payload['dependencies'][0]['content_hash']=self.documents[0][0]['content_hash']
+        dep=self.upload();pre=self.preflight(dep)
+        self.assertIn('general_knowledge_content_hash_mismatch',[b['code'] for b in pre['blockers']])
+        self.assertEqual(pre['job_generation'],0)
+
+    def test_legacy_managed_knowledge_without_hash_audit_fails_closed(self):
+        old=self.baseline(knowledge=True)
+        item=next(i for i in old['items'] if i['family']=='uploaded_knowledge')
+        refs=item['target_refs'];refs.pop('knowledge_metadata')
+        self.conn.execute('UPDATE content_managed_assets SET target_refs_json=%s WHERE target_environment_key=%s AND asset_key=%s',
+                          (dumps_json(refs),self.target,item['asset_key']));self.conn.commit()
+        dep=self.upload(self.archive(based_on=self.base));pre=self.preflight(dep,self.backup)
+        self.assertIn('general_knowledge_managed_metadata_missing',[b['code'] for b in pre['blockers']])
