@@ -590,12 +590,13 @@ def build_batch_candidate(conn, *, brief, user_id):
 
 def table_check_declaration(checks):
     from app.services.check_items_contract import validate_declaration, SCHEMA
+    from app.services.per_check_packet_contract import CHECK_FIELDS
     if not isinstance(checks,list) or not checks:
         raise ValueError('请先核对并确认逐项检查清单')
     normalized=[]
     for check in checks:
         if not isinstance(check,dict) or set(check)-{'check_id','label','instruction','source_quote',
-                'assessed_basis_roles','scope_basis_roles','no_concern_basis_roles'}:
+                'assessed_basis_roles','scope_basis_roles','no_concern_basis_roles', *CHECK_FIELDS}:
             raise ValueError('check_items_check_invalid')
         normalized.append(dict(check,assessed_basis_roles=['object_original','reference_original'],
             scope_basis_roles=['object_original'],no_concern_basis_roles=check.get('no_concern_basis_roles',['object_original'])))

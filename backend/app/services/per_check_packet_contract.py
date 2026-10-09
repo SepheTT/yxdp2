@@ -1,0 +1,286 @@
+"""Declaration and immutable content only. No executor, retrieval or evidence grant."""
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import PurePosixPath
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_serializer, model_validator
+
+MODE = 'per_check_packet/v1'
+INTERNAL_KEY = '_packet_execution'
+CHECK_FIELDS = ('local_instructions', 'focus_fields', 'references', 'local_rule_ids',
+                'aspects', 'input_scope', 'basis_policy')
+CONTENT_FIELDS = ('packet_execution', 'shared_instructions', 'local_rules')
+
+
+class ContentModel(BaseModel):
+    model_config = {'extra': 'forbid', 'strict': True}
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        return {k: v for k, v in handler(self).items() if v is not None}
+
+
+class PacketExecution(ContentModel):
+    mode: Literal['per_check_packet/v1']
+    packet_spec_version: Literal[1]
+
+    @model_validator(mode='before')
+    @classmethod
+    def strict_version(cls, value):
+        if isinstance(value, dict) and type(value.get('packet_spec_version')) is not int:
+            raise ValueError('packet_spec_version_invalid')
+        return value
+
+
+class FieldSelector(ContentModel):
+    field_key: str = Field(min_length=1, max_length=100)
+    scope: Literal['object', 'related_objects', 'context']
+
+
+class ReferenceSelector(ContentModel):
+    doc_id: str = Field(min_length=1, max_length=160)
+    section_path: list[str] | None = None
+
+    @model_validator(mode='after')
+    def validate_path(self):
+        if not self.doc_id.strip() or self.section_path == [] or any(not p.strip() for p in self.section_path or []):
+            raise ValueError('packet_reference_selector_invalid')
+        return self
+
+
+class InputScope(ContentModel):
+    complete_object: bool
+    fields: list[FieldSelector] | None = None
+
+
+class BasisRequirement(ContentModel):
+    all_of: list[Literal['object_original', 'reference_original', 'local_rule_original']]
+    any_of: list[Literal['object_original', 'reference_original', 'local_rule_original']] | None = None
+
+    @model_validator(mode='after')
+    def validate_roles(self):
+        if not self.all_of or any(len(v) != len(set(v)) for v in (self.all_of, self.any_of or [])):
+            raise ValueError('packet_basis_policy_invalid')
+        if self.any_of == []:
+            raise ValueError('packet_basis_policy_invalid')
+        return self
+
+
+class BasisPolicy(ContentModel):
+    issue: BasisRequirement
+    no_concern: BasisRequirement
+    not_applicable: BasisRequirement
+    out_of_scope: BasisRequirement
+
+    @model_validator(mode='after')
+    def object_required(self):
+        if any('object_original' not in getattr(self, code).all_of for code in
+               ('issue', 'no_concern', 'not_applicable', 'out_of_scope')):
+            raise ValueError('packet_policy_object_required')
+        if (not {'reference_original', 'local_rule_original'} & set(self.issue.all_of)
+                and (not self.issue.any_of or 'object_original' in self.issue.any_of)):
+            raise ValueError('packet_policy_issue_basis_required')
+        return self
+
+
+class RuleLocator(ContentModel):
+    path: str = Field(min_length=1)
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+    text_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+    @model_validator(mode='after')
+    def validate_range(self):
+        path = PurePosixPath(self.path)
+        if path.is_absolute() or '..' in path.parts or '\\' in self.path or self.end <= self.start:
+            raise ValueError('packet_rule_locator_invalid')
+        return self
+
+
+class LocalRule(ContentModel):
+    rule_id: str = Field(pattern=r'^[A-Za-z][A-Za-z0-9_.-]{0,99}$')
+    label: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+    check_ids: list[str] = Field(min_length=1)
+    source_locator: RuleLocator
+
+    @model_validator(mode='after')
+    def validate_original(self):
+        if (hashlib.sha256(self.text.encode()).hexdigest() != self.source_locator.text_hash
+                or self.source_locator.end - self.source_locator.start != len(self.text)
+                or len(self.check_ids) != len(set(self.check_ids))):
+            raise ValueError('packet_rule_original_invalid')
+        return self
+
+
+class PacketCheckFields(ContentModel):
+    local_instructions: str | None = None
+    focus_fields: list[FieldSelector] | None = None
+    references: list[ReferenceSelector] | None = None
+    local_rule_ids: list[str] | None = None
+    aspects: list[str] | None = None
+    input_scope: InputScope | None = None
+    basis_policy: BasisPolicy | None = None
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
+        separators=(',', ':')).encode()).hexdigest()
+
+
+def object_value(version, name):
+    raw = version.get(name, version.get(name + '_json'))
+    return (json.loads(raw) if isinstance(raw, str) else raw) or {}
+
+
+def packet_enabled(version):
+    cfg = object_value(version, 'skill_config')
+    if 'packet_execution' not in cfg:
+        return False
+    PacketExecution.model_validate(cfg['packet_execution'])
+    return True
+
+
+def validate_check_content(check):
+    """Validate optional content without changing v1 roles or inventing defaults."""
+    content = PacketCheckFields.model_validate({k: check[k] for k in CHECK_FIELDS if k in check}).model_dump()
+    for key in ('local_rule_ids', 'aspects'):
+        values = content.get(key) or []
+        if any(not v.strip() for v in values) or len(values) != len(set(values)):
+            raise ValueError('packet_check_content_invalid')
+    return content
+
+
+def validate_packet_declaration(version, *, field_catalog=None, authorized_doc_ids=None):
+    if not packet_enabled(version):
+        return None
+    from app.services.check_items_contract import declaration
+    cfg = object_value(version, 'skill_config')
+    contract = declaration(version)
+    meta = object_value(version, 'authoring_meta')
+    if (version.get('runtime_mode') != 'deep_agent' or version.get('execution_protocol') != 'tool_runtime_v1'
+            or meta.get('evidence_required', version.get('evidence_required')) is not True):
+        raise ValueError('packet_requires_evidence_tool_runtime')
+    if contract is None or contract.get('schema_version') != 'check_items/v1':
+        raise ValueError('packet_check_items_v1_required')
+    # Bindings contain ids, not trustworthy effects. Until the packet executor
+    # can authorize a read-only operation set, reject all managed operations.
+    if cfg.get('external_operations') or version.get('external_operations'):
+        raise ValueError('packet_external_operations_not_supported')
+    tools = version.get('tool_runtime_tools', version.get('tool_runtime_tools_json')) or []
+    tools = json.loads(tools) if isinstance(tools, str) else tools
+    names = tools.get('enabled_tools', []) if isinstance(tools, dict) else tools
+    if any(n in ('write_external_data', 'run_skill', 'run_workflow') for n in names):
+        raise ValueError('packet_external_write_not_allowed')
+    shared = cfg.get('shared_instructions')
+    if shared is not None and not isinstance(shared, str):
+        raise ValueError('packet_shared_instructions_invalid')
+    raw_rules = cfg.get('local_rules', [])
+    if not isinstance(raw_rules, list):
+        raise ValueError('packet_local_rules_invalid')
+    rules = [LocalRule.model_validate(r).model_dump() for r in raw_rules]
+    rule_map = {r['rule_id']: r for r in rules}
+    check_ids = {c['check_id'] for c in contract['checks']}
+    if len(rules) != len(rule_map) or any(not set(r['check_ids']) <= check_ids for r in rules):
+        raise ValueError('packet_rule_association_invalid')
+    for check in contract['checks']:
+        if set(check) - {'check_id', 'label', 'instruction', 'source_quote', 'assessed_basis_roles',
+                         'scope_basis_roles', 'no_concern_basis_roles', *CHECK_FIELDS}:
+            raise ValueError('packet_check_fields_invalid')
+        content = validate_check_content(check)
+        if not isinstance(check.get('source_quote'), str) or not check['source_quote'].strip():
+            raise ValueError('packet_source_quote_required')
+        if content.get('input_scope') is None:
+            raise ValueError('packet_input_scope_required')
+        for rid in content.get('local_rule_ids') or []:
+            if rid not in rule_map or check['check_id'] not in rule_map[rid]['check_ids']:
+                raise ValueError('packet_rule_association_invalid')
+        # Pending policy/associations are content, never an evidence grant. PR1
+        # freezes them; require_packet_executor prevents all consumption.
+        selectors = (content.get('focus_fields') or []) + (content['input_scope'].get('fields') or [])
+        if field_catalog is not None:
+            for selector in selectors:
+                if selector['field_key'] not in field_catalog.get(selector['scope'], ()):
+                    raise ValueError('packet_selector_unknown')
+        if authorized_doc_ids is not None:
+            if any(r['doc_id'] not in authorized_doc_ids for r in content.get('references') or []):
+                raise ValueError('packet_reference_outside_scope')
+    return deepcopy(contract)
+
+
+def reject_external_packet_options(options):
+    if isinstance(options, dict):
+        if INTERNAL_KEY in options or 'packet_execution' in options:
+            raise ValueError('packet_options_host_owned')
+        for value in options.values():
+            reject_external_packet_options(value)
+    elif isinstance(options, (list, tuple)):
+        for value in options:
+            reject_external_packet_options(value)
+
+
+def freeze_packet_version(version, *, run_id, references=(), field_catalog=None, content_hash):
+    """The host supplies ACL-checked identities/catalog and the existing fingerprint."""
+    if not packet_enabled(version):
+        return None
+    references = deepcopy(list(references))
+    catalog = deepcopy(field_catalog or {})
+    contract = validate_packet_declaration(version, field_catalog=catalog,
+        authorized_doc_ids={r['doc_id'] for r in references})
+    cfg = object_value(version, 'skill_config')
+    if not run_id or not version.get('skill_version_id') or not content_hash:
+        raise ValueError('packet_version_identity_required')
+    snapshot = dict(mode=MODE, packet_spec_version=1, execution_available=False,
+        run_id=run_id, skill_version_id=version['skill_version_id'], content_hash=content_hash,
+        business_content={k: deepcopy(version[k]) for k in
+            ('logic_notes', 'clinical_intent', 'system_prompt', 'prompt_template') if k in version},
+        packet_spec=deepcopy(cfg['packet_execution']), shared_instructions=cfg.get('shared_instructions'),
+        local_rules=deepcopy(cfg.get('local_rules', [])), checks=contract['checks'],
+        object_collection=contract['object_collection'], input_schema=deepcopy(object_value(version, 'input_schema')),
+        field_catalog=catalog, references=references, limits=dict(max_checks=100, max_pairs=10000))
+    snapshot['packet_spec_hash'] = digest({k: v for k, v in snapshot.items() if k != 'run_id'})
+    snapshot['snapshot_hash'] = digest(snapshot)
+    return snapshot
+
+
+def validate_packet_snapshot(snapshot, *, run_id, version_id):
+    if (not isinstance(snapshot, dict) or snapshot.get('run_id') != run_id
+            or snapshot.get('skill_version_id') != version_id
+            or digest({k: v for k, v in snapshot.items() if k != 'snapshot_hash'}) != snapshot.get('snapshot_hash')
+            or digest({k: v for k, v in snapshot.items() if k not in ('run_id', 'packet_spec_hash', 'snapshot_hash')}) != snapshot.get('packet_spec_hash')):
+        raise ValueError('packet_snapshot_identity_invalid')
+
+
+def public_packet_snapshot(snapshot):
+    if snapshot is None:
+        return None
+    return dict(mode=snapshot['mode'], execution_available=False, packet_spec_version=1,
+        packet_spec_hash=snapshot['packet_spec_hash'], limits=deepcopy(snapshot['limits']),
+        checks=[dict(check_id=c['check_id'], label=c['label']) for c in snapshot['checks']])
+
+
+def require_packet_executor(options):
+    # Activation is exclusively the persisted run snapshot, never the live draft.
+    if isinstance(options, dict) and INTERNAL_KEY in options:
+        raise ValueError('packet_executor_not_available')
+
+
+def preview_packet_declaration(version):
+    """Read-only content preview, including gaps; never claims input delivery."""
+    cfg = object_value(version, 'skill_config')
+    contract = object_value(version, 'output_schema').get('result_contract') or {}
+    checks = contract.get('checks') or []
+    gaps = []
+    if not packet_enabled(version):
+        gaps.append('packet_not_declared')
+    if contract.get('schema_version') != 'check_items/v1':
+        gaps.append('check_items_v1_required')
+    for check in checks:
+        for field in ('source_quote', 'input_scope'):
+            if not check.get(field):
+                gaps.append(check.get('check_id', '') + ':' + field + '_required')
+    return dict(mode=MODE, execution_available=False, structural_only=True, input_delivery='not_prepared',
+        shared_instructions=deepcopy(cfg.get('shared_instructions')), local_rules=deepcopy(cfg.get('local_rules', [])),
+        checks=deepcopy(checks), gaps=gaps, declaration_hash=digest(dict(config=cfg, contract=contract)))

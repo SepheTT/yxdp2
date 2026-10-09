@@ -9,6 +9,7 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, RootModel
 
 
 from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS, validate_authoring_message
+from app.services.per_check_packet_contract import PacketCheckFields, PacketExecution, LocalRule, CHECK_FIELDS
 
 AuthoringMessage = Annotated[str, AfterValidator(validate_authoring_message), Field(max_length=AUTHORING_MAX_MESSAGE_CHARS)]
 
@@ -48,8 +49,9 @@ class AuthoringOutputField(AuthoringField):
     type: Literal["text", "number", "textarea", "select", "date", "switch"]
 
 
-class OrganizedTableCheck(BaseModel):
-    model_config = {'extra':'forbid'}
+class OrganizedTableCheck(PacketCheckFields):
+    # New content must not change coercion of the existing v1 DTO fields.
+    model_config = {'extra':'forbid', 'strict': False}
     label: str = Field(min_length=1)
     instruction: str = Field(min_length=1)
     source_quote: str = Field(min_length=1)
@@ -70,8 +72,8 @@ class TableChecksOrganizeOutput(BaseModel):
     checks: list[OrganizedTableCheck] = Field(default_factory=list)
 
 
-class CheckDeclaration(BaseModel):
-    model_config = {'extra':'forbid'}
+class CheckDeclaration(PacketCheckFields):
+    model_config = {'extra':'forbid', 'strict': False}
     check_id: str = Field(pattern=r'^[A-Za-z][A-Za-z0-9_.-]{0,99}$')
     label: str = Field(min_length=1)
     instruction: str = Field(min_length=1)
@@ -83,7 +85,7 @@ class CheckDeclaration(BaseModel):
     @model_serializer(mode='wrap')
     def serialize(self,handler):
         value=handler(self)
-        for key in ('source_quote','no_concern_basis_roles'):
+        for key in ('source_quote','no_concern_basis_roles', *CHECK_FIELDS):
             if value.get(key) is None: value.pop(key,None)
         return value
 
@@ -241,10 +243,21 @@ class SkillDraftSpec(BaseModel):
     bundle_files: list[BundleFile] = Field(default_factory=list, max_length=32)
     template: dict[str, Any] | None = None
     material_plan: dict[str, Any] | None = None
+    packet_execution: PacketExecution | None = None
+    shared_instructions: str | None = None
+    local_rules: list[LocalRule] | None = None
     tool_runtime_tools: list[str] = Field(default_factory=list, max_length=32)
     external_operations: list[AuthoringExternalOperation] = Field(
         default_factory=list, max_length=50
     )
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        for key in ('packet_execution', 'shared_instructions', 'local_rules'):
+            if value.get(key) is None:
+                value.pop(key, None)
+        return value
 
     @model_validator(mode="before")
     @classmethod
@@ -287,11 +300,20 @@ class SkillDraftSpec(BaseModel):
             self.input_schema.model_dump(), runtime_mode=self.runtime_mode, execution_protocol=self.execution_protocol or '', authoring=True)
         self.template = config.get('template')
         self.material_plan = config.get('material_plan')
+        packet_config = {}
+        if self.packet_execution is not None:
+            packet_config['packet_execution'] = self.packet_execution.model_dump()
+        if self.shared_instructions is not None:
+            packet_config['shared_instructions'] = self.shared_instructions
+        if self.local_rules is not None:
+            packet_config['local_rules'] = [r.model_dump() for r in self.local_rules]
         normalized = normalize_runtime_declarations(
             input_schema=self.input_schema.model_dump(), output_schema=self.output_schema.model_dump(by_alias=True),
             runtime_mode=self.runtime_mode, execution_protocol=self.execution_protocol or "",
             tools=self.tool_runtime_tools, evidence_required=self.evidence_required,
             material_plan=self.material_plan, template=self.template,
+            skill_config=packet_config,
+            external_operations=[o.model_dump() for o in self.external_operations],
         )
         self.tool_runtime_tools = (normalized or {}).get("enabled_tools", [])
         if self.runtime_mode == "default":
