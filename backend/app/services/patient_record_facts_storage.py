@@ -69,6 +69,7 @@ def load_input(conn,version,row):
         units=[{**u,'source':{**u['source'],'locator':{**u['source']['locator'],'record_document_id':owners[u['unit_id']]}}} for u in frozen['units']]
         return dict(version_id=version['version_id'],parse_run_id=row['parse_run_id'],structure_id=row['structure_id'],
             source_kind='mda_medcase',mapping_version=MAPPING_VERSION,processing_mode=mode,
+            **({'narrative_retry':metadata['narrative_retry']} if 'narrative_retry' in metadata else {}),
             manifest_ref=frozen['units'][0]['source']['locator']['manifest_sha256'] if frozen['units'] else his.digest(frozen['manifest']),
             source_manifest=frozen['manifest'],expected_detail_count=len(frozen['payload'].data),details=frozen['payload'].data,
             units=units,documents=directory['items'],selected_sources={},roles={},failed_pages=[])
@@ -120,6 +121,39 @@ def schedule(conn,version):
     execute(conn,"""UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL,updated_at=%s
         WHERE version_id=%s AND generation_id<>%s AND status IN ('pending','running','failed')""",(now,version['version_id'],gid))
     return gid
+
+
+def organize_narrative(conn, version):
+    """Upgrade the frozen snapshot in place; queue work without any outbound calls.
+
+    Caller holds the version lock. The published generation is never rewritten.
+    Repeated pending requests reuse the input hash. Failed jobs resume; partial
+    published results retry in a fresh generation.
+    """
+    from app.services import patient_record_snapshots as his, patient_record_sourceqa_jobs as indexes
+    if version.get('source_kind') != 'mda_medcase': raise ValueError('PATIENT_RECORD_SNAPSHOT_REQUIRED')
+    if version['status'] != 'active': raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
+    if not his.snapshot_readiness(conn, version): raise ValueError('SNAPSHOT_NOT_READY')
+    meta = dict(version['source_metadata_json'])
+    if meta.get('processing_mode') not in ('readable_only', 'full'): raise ValueError('PROCESSING_MODE_INVALID')
+    latest=fetch_one(conn,"""SELECT generation_id,status FROM encounter_fact_generations
+        WHERE version_id=%s AND status<>'superseded' ORDER BY created_at DESC LIMIT 1""",(version['version_id'],))
+    if meta['processing_mode']=='full' and latest and latest['status']=='published':
+        failed=fetch_one(conn,"SELECT count(*) AS n FROM encounter_fact_work_items WHERE generation_id=%s AND status='failed'",(latest['generation_id'],))
+        if failed['n']:
+            # Published partial results are immutable. Retry in a fresh generation,
+            # distinguished in the frozen input, rather than editing old receipts.
+            meta['narrative_retry']=latest['generation_id']
+    meta['processing_mode'] = 'full'
+    execute(conn, "UPDATE encounter_versions SET source_metadata_json=%s::jsonb WHERE version_id=%s",
+            (facts.encode(meta), version['version_id']))
+    generation = schedule(conn, {**version, 'source_metadata_json':meta})
+    if not generation: raise ValueError('SNAPSHOT_NOT_READY')
+    execute(conn, """UPDATE encounter_fact_generations SET status='pending',attempts=0,
+        error_code=NULL,lease_token=NULL,updated_at=%s WHERE generation_id=%s AND status='failed'""",
+        (utc_now_iso(), generation))
+    indexes.schedule_version(conn, version['version_id'])
+    return {'generation_id':generation, 'status':'queued'}
 
 
 def schedule_version(conn,version_id):
@@ -343,7 +377,14 @@ def summary(conn,version,run):
                            'message':QUOTA_MESSAGE if stage['error_code']==QUOTA_CODE else facts.REASONS.get(stage['error_code'],'整理失败，请查看原件')} ]
     extra={}
     if version.get('source_kind')=='mda_medcase':
-        extra=dict(source_kind='mda_medcase',processing_mode=(json.loads(row['snapshot_json'])['processing_mode'] if row else 'readable_only'))
+        mode=version['source_metadata_json']['processing_mode']
+        narrative_status=('not_started' if mode=='readable_only' else
+                          'partial' if stage['status']=='failed' or (stage['status']=='published' and stage['failed']) else
+                          'complete' if stage['status']=='published' else 'running')
+        extra=dict(source_kind='mda_medcase',processing_mode=mode,narrative_status=narrative_status,
+                   can_organize_narrative=version['status']=='active' and run['parse_status']=='success'
+                       and (mode=='readable_only' or stage['status']=='failed' or
+                            (stage['status']=='published' and stage['failed']>0)))
         if row and version.get('encounter_id'):
             from app.services.patient_record_medication_service import compute_medication_list
             from app.services.patient_record_medication_projection import catalog_from_text

@@ -77,11 +77,11 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
   const facts = progress?.facts;
   const quotaPaused = facts?.error_code === "provider_quota_exhausted";
   const factsText = quotaPaused ? "模型账号额度不足，已暂停，充值后可继续" : facts?.status === "published"
-    ? `已完成${facts.failed ? "，部分内容未能整理" : ""}`
+    ? facts.failed ? "部分未能整理" : "已整理"
     : facts?.status === "failed" || (facts?.failed && facts.completed === facts.total)
       ? "整理未完成，原文仍可查阅"
       : facts?.status === "running" || facts?.status === "pending"
-        ? `进行中（${facts.completed}/${facts.total}）`
+        ? `整理中（${facts.completed}/${facts.total}）`
         : "文书目录整理完成后会自动开始";
 
   useEffect(() => {
@@ -130,7 +130,7 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
     <p>读取时间：{patientRecordReadTime(progress.read_at)}</p>
     {progress.total_details !== 0 ? <p>{progress.document_structure?.status === "complete" ? "文书目录已完成，可查阅原文。" : "正在整理文书目录，完成后可查阅原文。"}</p> : null}
     <p>原件和版本已冻结。{progress.is_readable ? "可问答、使用技能与逐项检查；结论按实际材料与依据核对。" : "原文与目录尚未就绪，问答、技能与逐项检查不可用。"}</p>
-    {facts ? <p>整理分类信息：{factsText}。叙述抽取取决于版本处理模式；快照计数不表示医院资料已齐。</p> : null}
+    {facts ? <p>整理分类信息：{factsText}。本次读入的资料不表示医院资料已齐。</p> : null}
 
     {progress.operation_status === "failed" && canRetry && progress.operation_id ? <Button onClick={() => {
       void retryPatientRecordSnapshot(progress.operation_id!).then(() => { setRefresh(v => v + 1); onRetry?.(); })

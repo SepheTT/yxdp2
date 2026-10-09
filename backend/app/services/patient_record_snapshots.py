@@ -1,6 +1,6 @@
 """Read colleague-owned rows; freeze private versions and fenced transcription jobs.
 
-Deterministic transcription and directory only; no PDF/OCR, model, fact or index work.
+Deterministic transcription and directory; downstream full processing uses existing jobs.
 """
 from __future__ import annotations
 import asyncio
@@ -173,7 +173,7 @@ def import_snapshot(conn, actor_id, source_id, key):
             ORDER BY created_at DESC,version_id DESC LIMIT 1""", (actor_id,payload.source.inst_id,source_id))
         metadata = {'source':payload.source.model_dump(), 'raw_sha256':raw_hash,
                     'mapping_version':MAPPING_VERSION,'segment_version':SEGMENT_VERSION,
-                    'processing_mode':'readable_only','imported_at':utc_now_iso()}
+                    'processing_mode':'full','imported_at':utc_now_iso()}
         if latest and latest['source_metadata_json']['raw_sha256'] == raw_hash:
             version_id = latest['version_id']
             execute(conn, """UPDATE patient_record_snapshot_imports SET request_hash=%s,source_identity_json=%s::jsonb,
