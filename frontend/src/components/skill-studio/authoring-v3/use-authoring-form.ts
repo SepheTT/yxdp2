@@ -5,7 +5,18 @@ import { ApiRequestError, createAuthoringForm, generateAuthoringForm, getAuthori
 import type { AuthoringFormApplyResult, AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest } from "@/lib/api";
 import { emptyForm } from "./form-content";
 
-function same(a: AbilityAuthoringFormInput, b: AbilityAuthoringFormInput) { return JSON.stringify(a) === JSON.stringify(b); }
+// Compare by content: the server returns the normalized form (with `mode: "ability"` and its own key
+// order), so a byte-wise JSON comparison would report a change forever and autosave in a loop.
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value as Record<string, unknown>).sort().map(key => [key, canonical((value as Record<string, unknown>)[key])]));
+  }
+  return value;
+}
+function same(a: AbilityAuthoringFormInput, b: AbilityAuthoringFormInput) {
+  return JSON.stringify(canonical({ ...a, mode: a.mode ?? "ability" })) === JSON.stringify(canonical({ ...b, mode: b.mode ?? "ability" }));
+}
 // This page edits ability forms only; workflow drafts are opened by the workflow editor.
 function isAbility(form: AuthoringFormInput): form is AbilityAuthoringFormInput { return form.mode !== "workflow"; }
 export function formError(error: unknown) {
