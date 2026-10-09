@@ -28,6 +28,9 @@ const { emptyForm, sections, assetRoles, assetPath } = require("./form-content")
 const calls: { name: string; args: any[] }[] = [];
 let stored = draft();
 let saveError: Error | null = null;
+let normalizeServer = false;
+// Real server returns the normalized form: `mode` added and its own key order.
+function serverForm(form: any) { return normalizeServer ? Object.fromEntries(Object.entries({ mode: "ability", ...form }).reverse()) : form; }
 let loadError: Error | null = null;
 let delayedSave: (() => Promise<AuthoringFormDraft>) | null = null;
 let delayedPrepare: (() => Promise<AuthoringFormPrepared>) | null = null;
@@ -69,14 +72,14 @@ mock("@/lib/api", { ...api,
     calls.push({ name: "create", args: clone(args) });
     if (saveError) throw saveError;
     if (delayedSave) return delayedSave();
-    stored = draft(args[0].form); return clone(stored);
+    stored = draft(serverForm(args[0].form)); return clone(stored);
   },
   updateAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "update", args: clone(args) });
     if (saveError) throw saveError;
     if (delayedSave) return delayedSave();
     if (args[1].preview_run_id) { stored.generation = { ...stored.generation!, preview_run_id: args[1].preview_run_id }; return clone(stored); }
-    stored = { ...stored, revision: stored.revision + 1, form: clone(args[1].form), generation: undefined }; return clone(stored);
+    stored = { ...stored, revision: stored.revision + 1, form: clone(serverForm(args[1].form)), generation: undefined }; return clone(stored);
   },
   getAuthoringForm: async (...args: any[]) => { calls.push({ name: "get", args }); if (loadError) throw loadError; return clone(stored); },
   prepareAuthoringForm: async (...args: any[]) => {
@@ -136,7 +139,7 @@ function button(label: string) { return screen.getByRole("button", { name: label
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
 afterEach(() => {
   cleanup(); calls.length = 0; stored = draft(); saveError = null; loadError = null; delayedSave = null;
-  delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; dom.window.confirm = () => true;
+  normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; dom.window.confirm = () => true;
 });
 
 test("workflow draft stays in workflow editor and cannot enter ability trial or publication", async () => {
@@ -258,6 +261,17 @@ test("partial form autosaves with stable draft ID and manual save uses the lates
   assert.equal(new URL(window.location.href).searchParams.get("draft_id"), "draft-one");
   edit("notes", "补充"); await click("保存草稿");
   assert.equal(calls.find(call => call.name === "update")!.args[1].expected_revision, 0); assert.equal(stored.form.input, "");
+});
+test("server-normalized form (mode added, other key order) is not a change and does not autosave in a loop", async () => {
+  normalizeServer = true;
+  stored = draft(serverForm({ ...emptyForm, purpose: "已有用途" }) as any);
+  await mount(true);
+  assert.equal(screen.queryByText("有未保存的修改"), null);
+  edit("input", "新写的输入");
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1650)); });
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 3400)); });
+  assert.equal(calls.filter(call => call.name === "update").length, 1);
+  assert.ok(screen.getByText("已保存"));
 });
 test("save failure preserves original text and explicit retry reuses create request ID", async () => {
   saveError = new Error("offline"); await mount(); edit("purpose", "不丢失"); await click("保存草稿");
