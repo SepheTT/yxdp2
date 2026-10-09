@@ -78,9 +78,9 @@ function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
   </div>;
 }
 
-export function TrialCompare({ version, form, files, stale, previewRunId, recordPreview, disabled, onPublishingChange }: {
+export function TrialCompare({ version, form, files, stale, previewRunId, recordPreview, disabled, onPublishingChange, onPublished }: {
   version: AuthoringFormApplyResult; form: AbilityAuthoringFormInput; files: Record<string, LibraryFile>;
-  stale: boolean; previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void;
+  stale: boolean; previewRunId: string | null; recordPreview: (id: string) => Promise<void>; disabled: boolean; onPublishingChange?: (value: boolean) => void; onPublished?: (versionId: string) => Promise<void>;
 }) {
   const [input, setInput] = useState("");
   const [inputFile, setInputFile] = useState(form.assets.find(a => a.role === "input_sample")?.file_id || "");
@@ -105,7 +105,7 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
   const seenRun = useRef<string | null>(null);
   const record = useRef(recordPreview); record.current = recordPreview;
   const valid = !obsolete && !disabled && !active && !linking && trialCanPublish(detail, version);
-  const editorUrl = `/skills/${encodeURIComponent(version.skill_id)}/edit?version_id=${encodeURIComponent(version.version_id)}`;
+  const editorUrl = `/skills/${encodeURIComponent(version.skill_id)}/edit?version_id=${encodeURIComponent(version.version_id)}${onPublished ? `&returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}` : ""}`;
   const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : { input };
   const inputFiles = form.processing === "encounter" || !inputFile ? [] : [inputFile];
   const outputSamples = form.assets.filter(a => a.role === "output_sample");
@@ -170,6 +170,7 @@ export function TrialCompare({ version, form, files, stale, previewRunId, record
       const result = await publishSkillVersion(version.skill_id, version.version_id, releaseNote);
       setPublished(true); setConfirmOpen(false); toast.success("能力已发布");
       if (result.warnings?.length) setError(result.warnings.join("；"));
+      await onPublished?.(version.version_id);
     } catch (reason) { setError(publishError(reason)); }
     finally { setPublishing(false); onPublishingChange?.(false); }
   }

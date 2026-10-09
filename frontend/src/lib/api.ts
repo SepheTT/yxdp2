@@ -1508,6 +1508,7 @@ export type WorkflowValidationIssue = {
 };
 
 export type SkillVersion = {
+  published_at?: string | null;
   snapshot_digest?: string | null;
   skill_version_id: string;
   skill_id: string;

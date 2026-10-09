@@ -165,3 +165,19 @@ export function getSkillStudioEditorLabel(skill: SkillItem): string {
   }
   return "编辑";
 }
+
+/** Identifiers come from the durable host context, never from a free return URL. */
+export function workflowChildFormHref(parentId: string, contextId: string, childId: string): string {
+  const params = new URLSearchParams({ draft_id: childId, workflow_parent: parentId, workflow_context: contextId });
+  return `/skill-studio/create?${params}`;
+}
+export function workflowParentFormHref(parentId: string): string {
+  return `/skill-studio/create?${new URLSearchParams({ draft_id: parentId })}`;
+}
+export function workflowSavedVersionHref(skillId: string, versionId: string): string {
+  return `/skills/${encodeURIComponent(skillId)}/edit?${new URLSearchParams({ version_id: versionId })}`;
+}
+
+export function workflowCardEditingHref(skillId: string, versionId: string): string {
+  return `/skill-studio/create?${new URLSearchParams({ mode: 'workflow', skill_id: skillId, version_id: versionId })}`;
+}

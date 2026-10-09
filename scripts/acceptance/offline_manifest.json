@@ -297,5 +297,8 @@
   "创建能力PR4试跑指针精确版本恢复与既有发布门和离线DOM": [
     "tests.unit.test_authoring_form_trial_pg",
     "tests.unit.test_authoring_form_trial_frontend"
+  ],
+  "流程模式 PR4 共用填写页卡片设计稿与精确发布返回 DOM": [
+    "tests.unit.test_workflow_form_page_frontend"
   ]
 }
