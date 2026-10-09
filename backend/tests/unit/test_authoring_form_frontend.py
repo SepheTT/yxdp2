@@ -16,4 +16,4 @@ class AuthoringFormFrontendTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('tests 40', result.stdout)
-        self.assertIn('pass 38', result.stdout)
+        self.assertIn('pass 40', result.stdout)
