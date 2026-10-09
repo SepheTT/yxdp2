@@ -95,6 +95,20 @@ class WorkflowFormPG(unittest.TestCase):
             count = conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s', (result['skill_id'],)).fetchone()['n']
             self.assertEqual(count, 1)
 
+    def test_ability_trial_pointer_cannot_modify_workflow_generation(self):
+        form = self.create()
+        prepared = self.prepare(form)
+        self.generate(form, prepared)
+        with self.connection() as conn:
+            before = forms.get_form(conn, form_draft_id=form['form_draft_id'], user_id=self.user)
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'form_preview_ability_required'):
+                forms.update_form(conn, form_draft_id=form['form_draft_id'], expected_revision=form['revision'],
+                    form=parse_form(form['form']), user_id=self.user, preview_run_id='ability-trial')
+            after = forms.get_form(conn, form_draft_id=form['form_draft_id'], user_id=self.user)
+        self.assertEqual(after, before)
+        self.assertIsNone(after['generation'].get('preview_run_id'))
+        self.assertEqual(after['generation']['workflow_cards'], prepared['workflow_cards'])
+
     def test_cross_connection_restore_revision_acl_and_incomplete_save(self):
         value = draft();value['steps'][0]['skill_ref'] = None
         form = self.create(value)

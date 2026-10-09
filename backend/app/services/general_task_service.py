@@ -1712,14 +1712,14 @@ def run_skill_sync(
         prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
         options_json = dumps_json(options_override) if options_override else None
 
-        skill_version_snapshot_json = dumps_json(build_skill_version_snapshot(version))
-        inputs_snapshot_json = dumps_json(
-            build_inputs_snapshot(
-                input_text=input_text,
-                input_files=runtime_file_ids,
-                options=options_override,
-            )
-        )
+        version_snapshot = build_skill_version_snapshot(version)
+        inputs_snapshot = build_inputs_snapshot(input_text=input_text, input_files=runtime_file_ids, options=options_override)
+        from app.services.content_deployment_service import capture_content_release_run_proof
+        release_proof = capture_content_release_run_proof(conn, version, inputs_snapshot)
+        if release_proof:
+            version_snapshot["content_release_proof"] = release_proof
+        skill_version_snapshot_json = dumps_json(version_snapshot)
+        inputs_snapshot_json = dumps_json(inputs_snapshot)
 
         # Phase 2: snapshot user department for access control
         _run_dept_id = None

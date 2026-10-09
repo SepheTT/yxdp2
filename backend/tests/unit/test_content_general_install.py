@@ -49,8 +49,8 @@ class GeneralInstallUnitTests(unittest.TestCase):
             with self.assertRaisesRegex(ContentReleaseError, 'index_failed'):
                 self.candidate([{**row, 'index_status':'failed'}])
 
-    def test_no_full_capability_advertisement(self):
-        self.assertNotIn(GENERAL_SKILL_CAPABILITY, service.CONTENT_RELEASE_SCHEMA_CAPABILITIES)
+    def test_full_capability_available_after_pr4(self):
+        self.assertIn(GENERAL_SKILL_CAPABILITY, service.CONTENT_RELEASE_SCHEMA_CAPABILITIES)
 
     def test_source_identity_includes_environment_not_version(self):
         asset = dict(source_identity=dict(skill_id='s', skill_version_id='v'))
@@ -149,13 +149,14 @@ class GeneralInstallPGTests(unittest.TestCase):
         p['bundle_files']=[dict(path=k,size_bytes=len(v),sha256=sha256_uri(v)) for k,v in sorted(self.bundle.items())]
         batch_asset=None;batch_files={}
         if getattr(self,'batch_required',False):
+            p['dependencies'] = [d for d in p['dependencies'] if d['family'] != 'general_workflow_v2']
             from app.services.user_table_review import definition
             from app.services.general_skill_release_codec import general_skill_judge_content_hash,project_general_batch_content
             batch_key='skill:'+p['skill']['skill_code']+'_batch'
             p['dependencies'].append(dict(asset_key=batch_key,family='general_workflow_v2',content_hash=sha256_uri(b'pending'),source_refs={'skill_id':'source-batch','skill_version_id':'source-batch-version'}))
             p['version']['authoring_meta'].update(table_batch_intent={'draft_id':'source-draft'},table_batch_entry={'skill_id':'source-batch','skill_version_id':'source-batch-version'})
             graph=definition('public instructions',reviewer={'skill_id':self.source_skill,'skill_version_id':'source-version'})
-            skill={**p['skill'],'skill_code':p['skill']['skill_code']+'_batch','skill_name':'Public batch','skill_kind':'workflow'}
+            skill={**p['skill'],'skill_code':p['skill']['skill_code']+'_batch','skill_name':p['skill']['skill_name']+' batch','skill_kind':'workflow'}
             version=deepcopy(p['version']);version.update(runtime_mode='workflow',runtime_adapter='workflow')
             for key in ('table_batch_intent','table_batch_entry'):version['authoring_meta'].pop(key,None)
             batch=dict(projection_version='general_batch_content/v1',skill=skill,version=version,editable_definition=graph,
@@ -312,10 +313,10 @@ class GeneralInstallPGTests(unittest.TestCase):
 
     def test_target_content_drift_and_ready_requirement(self):
         old=self.baseline();ref=old['items'][0]['target_refs']
-        self.conn.execute("UPDATE skill_versions SET runtime_status='failed' WHERE skill_version_id=%s",(ref['skill_version_id'],));self.conn.commit()
+        self.conn.execute("UPDATE skill_versions SET is_published=0 WHERE skill_version_id=%s",(ref['skill_version_id'],));self.conn.commit()
         dep=self.upload(self.archive(based_on=self.base));pre=self.preflight(dep,self.backup)
         self.assertIn('general_skill_managed_version_not_ready',[b['code'] for b in pre['blockers']])
-        self.conn.execute("UPDATE skill_versions SET runtime_status='ready',logic_notes='tampered' WHERE skill_version_id=%s",(ref['skill_version_id'],));self.conn.commit()
+        self.conn.execute("UPDATE skill_versions SET is_published=1,runtime_status='ready',logic_notes='tampered' WHERE skill_version_id=%s",(ref['skill_version_id'],));self.conn.commit()
         pre=self.preflight(dep,self.backup)
         self.assertIn('general_skill_target_content_drift',[b['code'] for b in pre['blockers']])
 
@@ -383,9 +384,9 @@ class GeneralInstallPGTests(unittest.TestCase):
         retried=self.install(dep);self.assertEqual(retried['status'],'indexing',retried)
         self.assertEqual(knowledge['target_refs']['kb_doc_id'],next(i for i in retried['items'] if i['family']=='uploaded_knowledge')['target_refs']['kb_doc_id'])
 
-    def test_activation_and_restore_remain_closed(self):
+    def test_unvalidated_activation_and_restore_are_rejected(self):
         dep=self.upload();self.preflight(dep);self.install(dep)
-        for operation,code in [(service.activate_content_deployment,'activation_not_available'),(service.prepare_content_restore_handoff,'restore_not_available')]:
+        for operation,code in [(service.activate_content_deployment,'activation_state_invalid'),(service.prepare_content_restore_handoff,'restore_handoff_state_invalid')]:
             with self.assertRaisesRegex(ContentReleaseError,code):operation(self.conn,dep)
 
     def test_file_only_reuse_formal_ensure_enqueued(self):

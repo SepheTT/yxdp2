@@ -92,6 +92,9 @@ def _content_maintenance_mutation_allowed(path: str) -> bool:
     }:
         # Transient case upload used by the target-side full sandbox proof.
         return True
+    if path in {f"{settings.api_prefix}/skill-runs/table-review/inspect",
+                f"{settings.api_prefix}/skill-runs/table-review/preview"}:
+        return True
     if path.startswith(f"{settings.api_prefix}/skill-editor/"):
         return path.endswith("/preview-stream") or "/previews/" in path
     return any(

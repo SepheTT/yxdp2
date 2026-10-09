@@ -4463,6 +4463,8 @@ export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
 };
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
+  name?: string;
+  processing?: AbilityAuthoringFormInput["processing"];
   form_draft_id: string;
   schema_version: "authoring_form_v1";
   revision: number;
@@ -4496,6 +4498,7 @@ export type AuthoringFormPrepared = {
   external_assets?: Array<{ file_id: string; role: AuthoringFormAssetRole; name: string; status: "library_only"; message: string }>;
   candidate?: Record<string, unknown> | null;
   apply_result?: AuthoringFormApplyResult | null;
+  preview_run_id?: string | null;
 };
 export type PrepareAuthoringFormRequest = {
   expected_revision: number; retry_checks?: boolean; no_concern_reference_check_ids?: string[];
@@ -4511,7 +4514,7 @@ export function generateAuthoringForm(formDraftId: string, payload: GenerateAuth
 }
 export type AuthoringFormList = { items: AuthoringFormSummary[]; total: number; page: number; page_size: number };
 export type CreateAuthoringFormRequest = { create_request_id: string; form?: Partial<AuthoringFormInput> };
-export type UpdateAuthoringFormRequest = { expected_revision: number; form: AuthoringFormInput };
+export type UpdateAuthoringFormRequest = { expected_revision: number; form: AuthoringFormInput; preview_run_id?: string };
 
 export function createAuthoringForm(payload: CreateAuthoringFormRequest): Promise<AuthoringFormDraft> {
   return requestJson("/general-authoring/forms", { method: "POST", body: JSON.stringify(payload) });

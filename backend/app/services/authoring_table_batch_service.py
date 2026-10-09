@@ -7,13 +7,22 @@ that exact reviewer version passes the unchanged publish gates.
 from app.core.database import fetch_one, execute, loads_json, dumps_json
 
 
-def materialize_table_batch_after_publish(conn, *, skill_id, version_id):
+def materialize_table_batch_after_publish(conn, *, skill_id, version_id, content_release=None):
     from app.services.general_authoring_service import apply_general_workflow_v2_draft, _find_existing_apply, _editor_contract
     from app.services.user_table_review import definition
     row = fetch_one(conn, '''SELECT sv.authoring_meta_json, sv.input_schema_json, s.owner_user_id,
         sv.is_published FROM skill_versions sv JOIN skills s ON s.skill_id=sv.skill_id
         WHERE sv.skill_id=%s AND sv.skill_version_id=%s''', (skill_id, version_id))
     meta = loads_json((row or {}).get('authoring_meta_json'), {})
+    release = meta.get('content_release') if isinstance(meta, dict) else None
+    if isinstance(release, dict) and release.get('schema_version') == 'content_release_general_install/v1':
+        # Publication hooks must not synthesize a batch from the source draft.
+        # Only the explicit deployment action carries a checked exact payload.
+        if content_release is None:
+            return meta.get('table_batch_entry')
+        if not row.get('is_published'):
+            raise ValueError('table_reviewer_not_published')
+        return _materialize_content_release_batch(conn, meta=meta, **content_release)
     intent = meta.get('table_batch_intent') if isinstance(meta, dict) else None
     if not intent or meta.get('schema_version') != 'general_authoring_apply_v1':
         return None
@@ -42,3 +51,78 @@ def materialize_table_batch_after_publish(conn, *, skill_id, version_id):
     execute(conn, 'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
         (dumps_json(meta), version_id))
     return meta['table_batch_entry']
+
+
+def _materialize_content_release_batch(conn, *, meta, deployment, single, single_refs, batch, asset):
+    """Install the transported graph through formal version creation, never regenerate it."""
+    from copy import deepcopy
+    from pathlib import Path
+    from app.services import content_deployment_service as owner
+    from app.services.general_skill_release_codec import project_general_batch_content, general_skill_judge_content_hash
+    from app.services.content_release_contract import sha256_uri, canonical_json_bytes, ContentReleaseError
+    from app.services.skill_service import create_skill, create_skill_version
+    from app.services.general_workflow_v2_service import compile_workflow_v2_for_version
+    deployment_id = deployment['import_id']
+    generation = int(deployment['job_generation'])
+    root = Path(deployment['archive_path']).parent / 'staging' / f'generation-{generation}'
+    payload = owner._read_json_file(owner._safe_staging_path(root, asset['payload_prefix']) / 'workflow.json', 'general_batch_payload_invalid')
+    if (sha256_uri(canonical_json_bytes(project_general_batch_content(payload))) != batch['content_hash']
+            or payload['judge_dependency'] != dict(asset_key=single['asset_key'], content_hash=general_skill_judge_content_hash(single_refs['source_payload']))):
+        raise ContentReleaseError('general_batch_judge_content_mismatch')
+    definition = deepcopy(payload['editable_definition'])
+    def rebind(graph):
+        for node in graph.get('nodes') or []:
+            if node['type'] == 'skill':
+                node['config'].update(skill_id=single_refs['skill_id'], skill_version_id=single_refs['skill_version_id'])
+            if node['type'] == 'iteration':
+                rebind(node['config']['body'])
+    rebind(definition)
+    managed = fetch_one(conn, '''SELECT * FROM content_managed_assets WHERE target_environment_key=%s
+        AND asset_type=%s AND asset_key=%s''', (deployment['target_environment_key'], batch['asset_type'], batch['asset_key']))
+    before = loads_json((managed or {}).get('target_refs_json'), {}) or {}
+    if before:
+        if managed['current_content_hash'] == batch['content_hash'] and before.get('judge_refs') == dict(skill_id=single_refs['skill_id'], skill_version_id=single_refs['skill_version_id']):
+            owner._check_general_batch_target(conn, batch, before, published=True)
+            before['unchanged'] = True
+            owner._save_general_refs(conn, deployment_id, batch, before, generation)
+            conn.execute("UPDATE content_deployment_items SET status='validation_required' WHERE import_id=%s AND asset_key=%s", (deployment_id, batch['asset_key']))
+            return meta.get('table_batch_entry')
+        if before.get('source_identity') != owner._general_source_identity((loads_json(deployment['result_json'], {}) or {})['manifest'], asset):
+            raise ContentReleaseError('general_skill_source_identity_mismatch')
+        owner._check_general_batch_target(conn, {'content_hash': managed['current_content_hash']}, before, published=True, check_dependencies=False)
+    skill = deepcopy(payload['skill'])
+    actor = deployment['created_by']
+    skill_id = before.get('skill_id') or create_skill(conn, dict(skill, owner_user_id=actor, updated_by=actor, visibility_scope='system'))
+    parent = fetch_one(conn, 'SELECT * FROM skills WHERE skill_id=%s', (skill_id,))
+    validation, issues, frozen = compile_workflow_v2_for_version(conn, parent_skill=parent,
+        workflow_definition=definition, user_id=actor, is_admin=True, freeze_dependencies=True)
+    if validation == 'error' or issues:
+        raise ContentReleaseError('general_batch_target_freeze_failed', detail=str(issues))
+    version = deepcopy(payload['version'])
+    release = dict(schema_version='content_release_general_install/v1', deployment_id=deployment_id,
+        asset_key=batch['asset_key'], source_identity=owner._general_source_identity((loads_json(deployment['result_json'], {}) or {})['manifest'], asset))
+    version['authoring_meta']['content_release'] = release
+    version.update(workflow_definition=frozen, version_label='content-'+batch['content_hash'][7:23])
+    version_id = create_skill_version(conn, skill_id, version, caller_is_admin=True, caller_user_id=actor,
+        content_release_metadata={'source_ref': f"content_release:{deployment_id}:{batch['asset_key']}"})
+    saved = fetch_one(conn, 'SELECT compiled_dsl_json,validation_result FROM skill_versions WHERE skill_version_id=%s', (version_id,))
+    if saved['validation_result'] == 'error':
+        raise ContentReleaseError('general_batch_target_freeze_failed')
+    editable = loads_json(saved['compiled_dsl_json'], {}) or {}
+    editable.pop('frozen_dependencies', None)
+    refs = dict(skill_id=skill_id, skill_version_id=version_id, owner_user_id=actor,
+        install_stage='content_verified', source_payload=payload, release_metadata=release,
+        content_projection_hash=batch['content_hash'], source_identity=release['source_identity'],
+        judge_refs=dict(skill_id=single_refs['skill_id'], skill_version_id=single_refs['skill_version_id']),
+        mapped_source_definition=definition, editable_target=editable,
+        before_refs=before, owned_by_deployment=before.get('owned_by_deployment', True), reused=False)
+    owner._check_general_batch_target(conn, batch, refs)
+    owner._save_general_refs(conn, deployment_id, batch, refs, generation)
+    conn.execute("UPDATE content_deployment_items SET status='validation_required',proof_refs_json='{}',error_code=NULL,error_detail=NULL WHERE import_id=%s AND asset_key=%s", (deployment_id, batch['asset_key']))
+    link = dict(skill_id=skill_id, skill_version_id=version_id, editor_kind='workflow', editor_url=f'/skill-editor/{skill_id}?version={version_id}')
+    meta['table_batch_entry'] = link
+    execute(conn, 'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s', (dumps_json(meta), single_refs['skill_version_id']))
+    single_refs['batch_link'] = link
+    owner._save_general_refs(conn, deployment_id, single, single_refs, generation)
+    owner._check_general_target(conn, single, single_refs, published=True)
+    return link

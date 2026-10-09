@@ -179,7 +179,8 @@ def project_generation(g):
         return None
     return {k: deepcopy(g.get(k)) for k in ('source_revision', 'source_hash', 'assembler_version', 'prepared_hash',
         'catalog_revision', 'checks', 'checks_status', 'checks_error', 'checks_review_hash', 'issues', 'notices',
-        'preview', 'external_assets', 'candidate', 'apply_result', 'workflow_cards', 'step_node_map', 'projection', 'warnings')}
+        'preview', 'external_assets', 'candidate', 'apply_result', 'preview_run_id',
+        'workflow_cards', 'step_node_map', 'projection', 'warnings')}
 
 
 def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None):

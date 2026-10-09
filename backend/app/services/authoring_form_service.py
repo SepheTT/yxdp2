@@ -22,9 +22,12 @@ class AuthoringFormError(ValueError):
 
 
 def _project(row: dict, *, detail: bool = True) -> dict:
-    # Lists expose neither raw text nor file names/paths. Generation is host-owned.
+    # Owner-only summaries expose identification, never section prose or file paths.
     result = {k: row[k] for k in ('schema_version', 'revision', 'state')}
     result['form_draft_id'] = str(row['form_draft_id'])
+    data = row.get('form_json') or {}
+    result['name'] = data.get('name') or '未命名能力'
+    result['processing'] = data.get('processing') or 'material'
     for key in ('created_at', 'updated_at'):
         result[key] = row[key].isoformat()
     if detail:
@@ -100,7 +103,8 @@ def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20) -> dic
         raise AuthoringFormError('form_pagination_invalid')
     where = "owner_user_id=%s AND state NOT IN ('published','archived')"
     total = fetch_one(conn, f'SELECT count(*) AS total FROM authoring_form_drafts WHERE {where}', (user_id,))['total']
-    rows = fetch_all(conn, f'''SELECT form_draft_id,schema_version,revision,state,created_at,updated_at
+    rows = fetch_all(conn, f'''SELECT form_draft_id,schema_version,revision,state,created_at,updated_at,
+        jsonb_build_object('name',form_json->'name','processing',form_json->'processing') AS form_json
         FROM authoring_form_drafts WHERE {where}
         ORDER BY updated_at DESC, form_draft_id DESC LIMIT %s OFFSET %s''',
         (user_id, page_size, (page - 1) * page_size))
@@ -108,7 +112,7 @@ def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20) -> dic
 
 
 def update_form(conn, *, form_draft_id: str, expected_revision: int, form: AuthoringForm,
-                user_id: str, is_admin: bool = False) -> dict:
+                user_id: str, is_admin: bool = False, preview_run_id: str | None = None) -> dict:
     current = _owned(conn, form_draft_id, user_id)
     if current['revision'] != expected_revision:
         raise AuthoringFormError('form_revision_conflict', 409)
@@ -116,6 +120,8 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
         raise AuthoringFormError('form_archived', 409)
     if parse_form(current['form_json']).mode != form.mode and (current.get('generation_json') or {}).get('generations'):
         raise AuthoringFormError('form_mode_change_requires_new_form', 409)
+    if preview_run_id is not None:
+        return _attach_preview(conn, current, form=form, run_id=preview_run_id, user_id=user_id, expected_revision=expected_revision)
     validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     row = fetch_one(conn, '''UPDATE authoring_form_drafts
         SET form_json=%s, revision=revision+1, state='editing', updated_at=now()
@@ -161,3 +167,30 @@ def cancel_current_analysis(*, user_id, form_draft_id):
     except (DraftStoreUnavailable, DraftConflict):
         # Optional AI work must not introduce a new generation availability gate.
         pass
+
+
+def _attach_preview(conn, current, *, form, run_id, user_id, expected_revision):
+    """Store only a pointer to the owner's exact-version studio trial, never its verdict."""
+    if form.mode != 'ability':
+        raise AuthoringFormError('form_preview_ability_required')
+    from copy import deepcopy
+    from app.services.authoring_form_compile_service import _generation, _result
+    from app.services.patient_record_run_access import bound_run_read_access
+    current = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE form_draft_id=%s AND owner_user_id=%s FOR UPDATE',
+                        (current['form_draft_id'], user_id))
+    if current['revision'] != expected_revision or current['form_json'] != form.model_dump() or current['state'] == 'archived':
+        raise AuthoringFormError('form_source_changed', 409)
+    generation = _generation(current, current['revision'])
+    applied = _result(conn, generation, user_id=user_id, is_admin=False) if generation else None
+    run = fetch_one(conn, "SELECT * FROM general_runs WHERE run_id=%s AND user_id=%s AND run_purpose='studio_eval'", (run_id, user_id))
+    if (not applied or not run or str(run['skill_id']) != applied['skill_id']
+            or str(run['skill_version_id']) != applied['version_id']):
+        raise AuthoringFormError('form_preview_mismatch', 422)
+    _, error = bound_run_read_access(conn, run_id, user_id)
+    if error:
+        raise AuthoringFormError('form_preview_unavailable', 403)
+    data = deepcopy(current['generation_json'])
+    next(g for g in data['generations'] if g['source_revision'] == current['revision'])['preview_run_id'] = run_id
+    conn.execute('UPDATE authoring_form_drafts SET generation_json=%s WHERE form_draft_id=%s AND owner_user_id=%s',
+                 (Jsonb(data), current['form_draft_id'], user_id))
+    return _project({**current, 'generation_json': data})

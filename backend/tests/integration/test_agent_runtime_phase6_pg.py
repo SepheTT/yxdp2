@@ -2140,6 +2140,12 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertEqual(host["state"], "lifecycle_blocked")
 
     def test_input_measurement_failure_cannot_be_qualified_by_completion_review(self) -> None:
+        self._assert_controlled_failure_finalization("agent_controlled_input_measurement_unavailable", rejected=True)
+
+    def test_on_time_source_stage_failure_allows_execution_failed_finalization(self) -> None:
+        self._assert_controlled_failure_finalization("retrieval_deadline_exceeded", rejected=False)
+
+    def _assert_controlled_failure_finalization(self, code: str, *, rejected: bool) -> None:
         self._start_host()
         self._insert_model_audit()
         from backend.tests.unit.test_agent_composable_completion_loop import ComposableCompletionLoopFixedTests
@@ -2162,17 +2168,24 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 "INSERT INTO agent_entries(session_id,id,entry_type,payload) VALUES ('runtime-session-1',%s,'message','{}'::jsonb)",
                 ("batch:" + identifier,),
             )
-        code = "agent_controlled_input_measurement_unavailable"
         failed_result = controlled_execution_failure_result(self.conn, {
             **fixture.invocation, "run_id": "runtime-run-1", "attempt_id": "attempt-1",
             "invocation_id": "00000000-0000-4000-8000-000000000001", "resource_id": "chat-1",
             "subject_user_id": "user-1", "frozen_target_json": frozen, "args_json": {"action": "query"},
         }, code)
+        if not rejected:
+            from app.services import agent_controlled_excerpt_tool_service as source_tool
+            from app.services.document_source_reading_service import ReadingBudget
+            stage_result = source_tool._fixed_terminal(
+                context=contract["document_context"], phase="query", publication_status="retrieval_failed",
+                failure_kind=code, prior=[], budget=ReadingBudget(), policy=fixture.policy,
+                retrieval_failure_details={"deadline_stage": "unit_validation", "limitations": [code]})
+            failed_result = source_tool._localize_terminal(stage_result, fixture.policy)
         self.assertEqual(failed_result["publication_result"]["publication"]["status"], "retrieval_failed")
         self._insert_tool_receipt(
             invocation_id="00000000-0000-4000-8000-000000000001", receipt_id="measurement-failed",
-            tool_name="document_source_quote", receipt_status="failed", effect_committed=False,
-            result=failed_result,
+            tool_name="document_source_quote", receipt_status="failed" if rejected else "succeeded",
+            effect_committed=not rejected, result=failed_result,
         )
         self._insert_tool_receipt(
             invocation_id="00000000-0000-4000-8000-000000000002", receipt_id="completion-approved",
@@ -2187,18 +2200,27 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 "tool_receipt_refs": ["measurement-failed", "completion-approved"],
                 "model_receipt_refs": ["audit-1"]}
         body["request_hash"] = canonical_domain_hash("assistant_finalization_request_hash", body)
-        with self.assertRaisesRegex(AgentAssistantFinalizationError, code):
-            finalize_default_agent_assistant(self.conn, run_id="runtime-run-1", body=body,
-                                             now=self.now, allow_default_agent=True)
-        self.assertEqual(self.conn.execute(
-            "SELECT count(*) AS n FROM assistant_finalization_receipts WHERE run_id='runtime-run-1'"
-        ).fetchone()["n"], 0)
-        self.assertEqual(self.conn.execute(
-            "SELECT count(*) AS n FROM completion_receipts WHERE run_id='runtime-run-1'"
-        ).fetchone()["n"], 0)
-        self.assertEqual(self.conn.execute(
-            "SELECT state FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"
-        ).fetchone()["state"], "lifecycle_blocked")
+        if rejected:
+            with self.assertRaisesRegex(AgentAssistantFinalizationError, code):
+                finalize_default_agent_assistant(self.conn, run_id="runtime-run-1", body=body,
+                                                 now=self.now, allow_default_agent=True)
+            self.assertEqual(self.conn.execute(
+                "SELECT count(*) AS n FROM assistant_finalization_receipts WHERE run_id='runtime-run-1'"
+            ).fetchone()["n"], 0)
+            self.assertEqual(self.conn.execute(
+                "SELECT count(*) AS n FROM completion_receipts WHERE run_id='runtime-run-1'"
+            ).fetchone()["n"], 0)
+            self.assertEqual(self.conn.execute(
+                "SELECT state FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"
+            ).fetchone()["state"], "lifecycle_blocked")
+
+        else:
+            receipt = finalize_default_agent_assistant(self.conn, run_id="runtime-run-1", body=body,
+                now=self.now, allow_default_agent=True)
+            self.assertEqual("execution_failed", receipt["artifact_projection_json"]["composable_response_parts"]["answer_outcome"])
+            self.assertEqual([], receipt["evidence_refs"])
+            host = self.conn.execute("SELECT state FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'").fetchone()
+            self.assertEqual("finalizing", host["state"])
 
     def test_finalizer_is_unique_per_attempt_even_when_retry_changes_request_id(self) -> None:
         self._start_host()

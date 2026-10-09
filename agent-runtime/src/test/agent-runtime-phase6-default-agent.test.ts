@@ -25,7 +25,8 @@ function json(response: ServerResponse, value: unknown, status = 200): void {
   response.end(JSON.stringify(value));
 }
 
-test("default agent finalizes model text before commit and qualifies only the committed host text", async () => {
+for (const scenario of ["qualified", "tasks_open", "assistant_error", "execution_failed", "insufficient_evidence"] as const) {
+test(`default agent finalization and terminal reason: ${scenario}`, async () => {
   const sessionId = `phase6-default-session-${randomUUID()}`;
   const runId = `phase6-default-run-${randomUUID()}`;
   const schema = `agent_phase6_default_${randomUUID().replaceAll("-", "")}`;
@@ -105,14 +106,15 @@ test("default agent finalizes model text before commit and qualifies only the co
           },
           {
             schema_version: "agent-runtime.v1", event: "model.terminal",
-            logical_call_id: logicalCallId, stop_reason: "stop", error_code: null,
+            logical_call_id: logicalCallId, stop_reason: scenario === "assistant_error" ? "error" : "stop",
+            error_code: scenario === "assistant_error" ? "agent_finalizer_host_state_invalid" : null,
             receipt: {
               schema_version: "agent-runtime.v1", logical_call_id: logicalCallId,
               audit_call_id: "audit-default-agent", request_hash: "a".repeat(64),
               provider_id: "provider-qualified", model_id: "model-qualified",
               model_name: "qualified-model", config_version: 9,
               task_name: "default_agent_turn_v1", route_binding_id: "route-default",
-              route_binding_epoch: 1, retry_index: 0, status: "succeeded",
+              route_binding_epoch: 1, retry_index: 0, status: scenario === "assistant_error" ? "failed" : "succeeded",
               usage: { input_tokens: 5, output_tokens: 3, total_tokens: 8, usage_unavailable: false },
               elapsed_ms: 4, created_at: "2026-08-16T01:02:03.004000Z",
             },
@@ -138,7 +140,9 @@ test("default agent finalizes model text before commit and qualifies only the co
           request_id: body.request_id, request_hash: body.request_hash, run_id: runId,
           attempt_id: attemptId, finalization_kind: "generic_citation_audit",
           final_text: "HOST FINAL", final_text_hash: "b".repeat(64),
-          artifact_projection_json: {}, evidence_refs: [], tool_receipt_refs: [],
+          artifact_projection_json: ["execution_failed", "insufficient_evidence"].includes(scenario)
+            ? { composable_response_parts: { answer_outcome: scenario } } : {},
+          evidence_refs: [], tool_receipt_refs: [],
           model_receipt_refs: ["audit-default-agent"], created_at: "2026-08-16T01:02:04.004000Z",
         };
         json(response, finalizationReceipt);
@@ -147,6 +151,13 @@ test("default agent finalizes model text before commit and qualifies only the co
       if (request.method === "POST" && request.url === "/internal/agent-runtime/v1/completions/verify") {
         const body = await jsonBody(request);
         callOrder.push("completion");
+        if (["execution_failed", "insufficient_evidence"].includes(scenario)) {
+          const task = await admin.query(`SELECT value FROM "${schema}".agent_registers
+            WHERE session_id=$1 AND namespace='fact.custom' AND register_key=$2`, [sessionId, `yxdp.tasks/${runId}`]);
+          assert.equal(task.rows[0].value.tasks[0].status, "completed");
+          assert.equal(task.rows[0].value.tasks[0].metadata.outcome, scenario);
+          assert.equal(task.rows[0].value.tasks[0].metadata.closed_by, "host_source_finalization");
+        }
         const entryRef = (body.business_refs as string[]).find((ref) => ref.startsWith("entry:"));
         assert.ok(entryRef);
         const committed = await admin.query<{ text: string }>(`
@@ -157,10 +168,10 @@ test("default agent finalizes model text before commit and qualifies only the co
         json(response, {
           schema_version: "agent-runtime.v1", completion_receipt_id: "completion_default",
           verification_id: body.verification_id, request_hash: body.request_hash, run_id: runId,
-          completion_kind: "default_agent_turn_v1", qualified: true,
+          completion_kind: "default_agent_turn_v1", qualified: scenario !== "tasks_open",
           tool_receipt_refs: [], model_receipt_refs: ["audit-default-agent"],
           business_refs: body.business_refs, validation_refs: body.business_refs,
-          failure_codes: [], created_at: "2026-08-16T01:02:05.004000Z",
+          failure_codes: scenario === "tasks_open" ? ["completion_default_tasks_open"] : [], created_at: "2026-08-16T01:02:05.004000Z",
         });
         return;
       }
@@ -189,6 +200,11 @@ test("default agent finalizes model text before commit and qualifies only the co
       initial_grant_id: "grant-default-agent", prepare_request_id: "prepare-default-agent",
     };
     const prepared = await service.prepare(prepareBody, "2099-08-16T02:02:03.004000Z");
+    if (["execution_failed", "insufficient_evidence"].includes(scenario)) {
+      await admin.query(`INSERT INTO "${schema}".agent_registers(session_id,namespace,register_key,value,seq)
+        SELECT session_id,'fact.custom',$2,$3::jsonb,next_seq-1 FROM "${schema}".agent_sessions WHERE session_id=$1`,
+        [sessionId, `yxdp.tasks/${runId}`, JSON.stringify({next_id:2,tasks:[{task_id:"1",status:"in_progress",metadata:{}}]})]);
+    }
     await service.start(
       runId, prepared.attempt_id, prepared.initial_grant_id, grantToken,
       "2099-08-16T02:02:03.004000Z",
@@ -199,7 +215,13 @@ test("default agent finalizes model text before commit and qualifies only the co
       lookup = await service.lookupRun(runId);
     }
     assert.equal(lookup.engine_state, "terminal", JSON.stringify({ lookup, callOrder }));
-    assert.equal(lookup.terminal_outcome, "succeeded", JSON.stringify({ lookup, callOrder }));
+    assert.equal(lookup.terminal_outcome, ["tasks_open", "assistant_error"].includes(scenario) ? "failed" : "succeeded", JSON.stringify({ lookup, callOrder }));
+    if (scenario === "tasks_open") assert.equal(lookup.terminal_error_code, "completion_default_tasks_open");
+    if (scenario === "assistant_error") {
+      assert.equal(lookup.terminal_error_code, "agent_finalizer_host_state_invalid");
+      assert.equal(callOrder.includes("finalizer"), false);
+      return;
+    }
     assert.deepEqual(callOrder, ["host.start", "round.start", "model", "finalizer", "completion"]);
     const messages = await service.committedMessages(sessionId, 0, 100);
     const assistants = (messages.items as Array<Record<string, unknown>>)
@@ -227,3 +249,5 @@ test("default agent finalizes model text before commit and qualifies only the co
     );
   }
 });
+
+}

@@ -176,13 +176,17 @@ export class AgentRuntimeService {
             && !Array.isArray(laneLastResult.error)
             ? laneLastResult.error
             : undefined);
-        const terminalErrorCode = typeof terminalError?.code === "string"
+        const specificAssistantCode = terminalError?.code === "assistant_error"
+            && typeof terminalError.message === "string"
+            && /^agent_[a-z0-9_.:-]{2,153}$/.test(terminalError.message)
+            ? terminalError.message : undefined;
+        const terminalErrorCode = specificAssistantCode ?? (typeof terminalError?.code === "string"
             ? terminalError.code.slice(0, 160)
             : row.terminal_outcome === "failed"
                 ? "agent_runtime_unqualified_completion"
                 : row.terminal_outcome === "cancelled"
                     ? "agent_runtime_cancelled"
-                    : undefined;
+                    : undefined);
         return {
             ...prepared,
             engine_state: row.engine_state ?? "unknown",
