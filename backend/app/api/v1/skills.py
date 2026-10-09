@@ -908,6 +908,33 @@ def get_skill_resources_item(
     return ok(result)
 
 
+@router.get("/{skill_id}/versions/{version_id}/bundle-download")
+def download_skill_bundle_item(
+    skill_id: str,
+    version_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    from app.services.content_release_service import download_general_skill_bundle
+    from app.services.content_release_contract import ContentReleaseError
+
+    skill = get_skill_detail(conn, skill_id)
+    if not skill:
+        raise HTTPException(404, "skill not found")
+    deny = check_skill_export(skill, current_user)
+    if deny:
+        raise HTTPException(403, deny)
+    try:
+        data, package_hash = download_general_skill_bundle(conn, skill_id, version_id)
+    except ContentReleaseError as exc:
+        raise HTTPException(404 if exc.code == "skill_version_not_found" else 409, exc.code) from exc
+    return Response(data, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{skill_id}_{version_id}.skill.zip"',
+        "X-Skill-Bundle-Hash": package_hash,
+        "Cache-Control": "no-store",
+    })
+
+
 def _raise_for_agent_profile_error(exc: AgentProductProfileServiceError) -> None:
     if exc.code == "skill_not_found":
         raise HTTPException(status_code=404, detail=exc.code) from exc

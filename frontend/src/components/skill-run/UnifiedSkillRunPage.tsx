@@ -1,5 +1,8 @@
 "use client";
 
+import { RunWarningContent } from "./RunWarningContent";
+import { patientRecordReportText } from "@/lib/patient-record-report";
+
 import SupplementaryFilesControl, { supplementaryRequest, type SupplementarySelection } from "./SupplementaryFilesControl";
 import { TableReviewPrepare } from './TableReviewPrepare';
 import { BatchCheckLauncher } from './BatchCheckLauncher';
@@ -2603,7 +2606,7 @@ export function UnifiedSkillRunPage({
                     <Label>输出结果</Label>
                     {isDocumentSections ? <DocumentSectionResult value={documentSectionTable} /> : typeof generalOutput === "string" ? (
                       <pre className="max-h-[360px] overflow-auto rounded-md border border-faint bg-surface-subtle p-4 text-sm leading-6">
-                        {generalOutput}
+                        {patientRecordReportText(generalOutput)}
                       </pre>
                     ) : (
                       <StructuredResultPreview value={generalOutput} />
@@ -2653,7 +2656,7 @@ export function UnifiedSkillRunPage({
                     <div className="space-y-2">
                       {generalWarnings.map((warning, index) => (
                         <Alert key={`${warning}-${index}`}>
-                          <AlertDescription>{warning}</AlertDescription>
+                          <AlertDescription><RunWarningContent warning={warning} /></AlertDescription>
                         </Alert>
                       ))}
                     </div>
@@ -2795,13 +2798,9 @@ export function UnifiedSkillRunPage({
                     <Label>平台执行校验</Label>
                     <div className="space-y-2">
                       {platformWarnings.map((warning, index) => {
-                        const warningRecord = asRecord(warning);
-                        const message = typeof warningRecord.message === "string"
-                          ? warningRecord.message
-                          : formatJson(warning);
                         return (
                           <Alert key={`platform-warning-${index}`}>
-                            <AlertDescription>{message}</AlertDescription>
+                            <AlertDescription><RunWarningContent warning={warning} /></AlertDescription>
                           </Alert>
                         );
                       })}
@@ -2814,13 +2813,9 @@ export function UnifiedSkillRunPage({
                     <Label>运行警告</Label>
                     <div className="space-y-2">
                       {otherCaseWarnings.map((warning, index) => {
-                        const warningRecord = asRecord(warning);
-                        const message = typeof warningRecord.message === "string"
-                          ? warningRecord.message
-                          : formatJson(warning);
                         return (
                           <Alert key={`case-warning-${index}`}>
-                            <AlertDescription>{message}</AlertDescription>
+                            <AlertDescription><RunWarningContent warning={warning} /></AlertDescription>
                           </Alert>
                         );
                       })}
