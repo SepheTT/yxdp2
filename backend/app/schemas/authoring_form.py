@@ -78,3 +78,17 @@ class GenerateAuthoringFormRequest(BaseModel):
     prepared_hash: str
     checks_review_hash: str
     review_mode: Literal['organized', 'raw_only'] = 'organized'
+
+
+class BeginAuthoringFormAnalysisRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    request_id: str = Field(strict=True, min_length=1, max_length=128)
+    targets: list[str] | None = Field(default=None, min_length=1, max_length=7)
+    mode: Literal['ability', 'workflow'] = 'ability'
+
+
+class AnalyzeAuthoringFormTargetRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    target_id: Literal['purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes']
+    attempt_id: str = Field(strict=True, min_length=1, max_length=128)

@@ -180,6 +180,32 @@ def project_generation(g):
         'preview', 'external_assets', 'candidate', 'apply_result')}
 
 
+def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None):
+    """Shared current owner predicates; no AI analysis or persistent writes."""
+    errors = list(asset_errors)
+    missing = [k for k in ('purpose', 'input', 'output') if not getattr(form, k).strip()]
+    if not form.name.strip() or form.name == '未命名能力':
+        missing.append('name')
+    if missing:
+        errors.append(issue('form_required_field', missing))
+    brief = make_brief(assemble_body(form), form_choices(form), catalog, resources=resources)
+    if brief['platform_gaps']:
+        errors.append(issue('form_contract_unavailable', ['processing']))
+    operation_errors, notices = operation_requirements(form, catalog)
+    errors += operation_errors
+    candidate = None
+    if checks is not None:
+        if form.processing == 'table' and not checks:
+            errors.append(issue('form_table_checks_required', ['checks']))
+        if not errors:
+            candidate = assemble_form_candidate(form, checks=checks, bundle_files=bundle, resources=resources)
+            if form.processing != 'material':
+                brief = make_brief(assemble_body(form), form_choices(form), catalog, resources=resources, table_checks=checks)
+                if choice_errors(brief, candidate):
+                    errors.append(issue('form_contract_unavailable', ['processing']))
+    return errors, notices, brief, candidate
+
+
 def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=False,
                  retry_checks=False, no_concern_reference_check_ids=None, llm_client=None):
     row = forms._owned(conn, form_draft_id, user_id)
@@ -221,20 +247,8 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         _persist(conn, form_draft_id=form_draft_id, user_id=user_id, generation=generation)
     else:
         conn.commit()
-    errors = []
-    missing = [k for k in ('purpose', 'input', 'output') if not getattr(form, k).strip()]
-    if not form.name.strip() or form.name == '未命名能力':
-        missing.append('name')
-    if missing:
-        errors.append(issue('form_required_field', missing))
     resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in form.basis_file_ids], user_id=user_id, is_admin=is_admin)
-    brief = make_brief(assemble_body(form), form_choices(form), catalog, resources=resources)
-    if brief['platform_gaps']:
-        errors.append(issue('form_contract_unavailable', ['processing']))
     bundle, external, asset_errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin)
-    errors += asset_errors
-    operation_errors, notices = operation_requirements(form, catalog)
-    errors += operation_errors
     checks, status, checks_error = generation.get('checks') or [], generation.get('checks_status', 'empty'), None
     if form.checks.strip() and (retry_checks or not generation.get('checks_status')):
         try:
@@ -250,16 +264,8 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
             raise forms.AuthoringFormError('form_check_selection_invalid')
         for c in checks:
             c['no_concern_basis_roles'] = ['object_original', 'reference_original'] if c['check_id'] in no_concern_reference_check_ids else ['object_original']
-    if form.processing == 'table' and not checks:
-        errors.append(issue('form_table_checks_required', ['checks']))
-    candidate = None
-    if not errors:
-        candidate = assemble_form_candidate(form, checks=checks, bundle_files=bundle, resources=resources)
-        if form.processing != 'material':
-            brief = make_brief(assemble_body(form), form_choices(form), catalog, resources=resources, table_checks=checks)
-            choice_problems = choice_errors(brief, candidate)
-            if choice_problems:
-                errors.append(issue('form_contract_unavailable', ['processing']))
+    errors, notices, brief, candidate = deterministic_form_checks(form, catalog, resources,
+        bundle=bundle, asset_errors=asset_errors, checks=checks)
     generation.update(catalog_revision=catalog['catalog_revision'], route=brief['route'], checks=checks,
         checks_status=status, checks_error=checks_error, issues=errors, notices=notices + [NOTICE],
         external_assets=external, candidate=candidate,
@@ -286,29 +292,39 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     if row['revision'] != expected_revision or row['state'] == 'archived':
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     g = _generation(row, expected_revision)
-    if not g or not g.get('candidate') or g.get('issues'):
+    if not g or not g.get('prepared_hash'):
         raise forms.AuthoringFormError('form_prepare_required', 409)
     if g['prepared_hash'] != prepared_hash or g['checks_review_hash'] != checks_review_hash:
         raise forms.AuthoringFormError('form_review_required', 409)
     if g['checks_status'] == 'failed' and review_mode != 'raw_only':
         raise forms.AuthoringFormError('form_review_required', 409)
-    if g['source_form']['processing'] == 'table' and review_mode == 'raw_only':
-        raise forms.AuthoringFormError('form_table_checks_required')
     existing = _result(conn, g, user_id=user_id, is_admin=is_admin)
     if existing:
         g['apply_result'] = existing
         _persist(conn, form_draft_id=form_draft_id, user_id=user_id, generation=g, state='applied')
         return existing
     assert_text_baseline(conn, g['base'])
-    form = AuthoringFormInput.model_validate(g['source_form'])
+    form = AuthoringFormInput.model_validate(row['form_json'])
+    if digest(form.model_dump()) != g['source_hash']:
+        raise forms.AuthoringFormError('form_source_changed', 409)
     forms.validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
-    catalog = sessions._brief_catalog(conn, user_id=user_id, is_admin=is_admin)
+    try:
+        catalog = sessions._brief_catalog(conn, user_id=user_id, is_admin=is_admin)
+    except Exception as exc:
+        raise forms.AuthoringFormError('form_catalog_unavailable', 503) from exc
     if catalog['catalog_revision'] != g['catalog_revision']:
         raise forms.AuthoringFormError('form_catalog_changed', 409)
     resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in form.basis_file_ids], user_id=user_id, is_admin=is_admin)
     bundle, external, errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin)
-    candidate = assemble_form_candidate(form, checks=g['checks'], bundle_files=bundle, resources=resources)
-    if errors or form_candidate_hash(candidate) != form_candidate_hash(g['candidate']) or external != g['external_assets']:
+    errors, _, _, candidate = deterministic_form_checks(form, catalog, resources,
+        bundle=bundle, asset_errors=errors, checks=g['checks'])
+    if errors:
+        raise forms.AuthoringFormError('form_platform_issues', 422, detail=dict(code='form_platform_issues', issues=errors))
+    if form.processing == 'table' and review_mode == 'raw_only':
+        raise forms.AuthoringFormError('form_table_checks_required')
+    if not g.get('candidate'):
+        raise forms.AuthoringFormError('form_prepare_required', 409)
+    if form_candidate_hash(candidate) != form_candidate_hash(g['candidate']) or external != g['external_assets']:
         raise forms.AuthoringFormError('form_source_changed', 409)
     source = dict(form_draft_id=form_draft_id, source_revision=expected_revision, source_hash=g['source_hash'],
         assembler_version=ASSEMBLER_VERSION, processing=form.processing, choices=form_choices(form),
@@ -322,6 +338,7 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     g['started'] = True
     g['failed'] = False
     _persist(conn, form_draft_id=form_draft_id, user_id=user_id, generation=g)
+    forms.cancel_current_analysis(user_id=user_id, form_draft_id=form_draft_id)
     try:
         return _apply_generation(conn, form_draft_id=form_draft_id, g=g, source=source,
             candidate=candidate, resources=resources, user_id=user_id, is_admin=is_admin, store=store)

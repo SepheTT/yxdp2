@@ -45,20 +45,28 @@ def safe_asset_path(name: str, role: str) -> str:
     return 'README.md' if role == 'readme' else ROLE_PATHS[role] + '/' + name
 
 
+def form_input_schema(form):
+    """The selected form's actual runtime contract, also consumed by analysis."""
+    if form.processing == 'encounter':
+        from app.services.material_blocks.templates import resolve_template
+        return resolve_template(dict(id='check_one_record', version=1, variant=form.record_variant)).catalog(privileged=True)['input_schema']
+    from app.services.general_authoring_service import _input_schema
+    return _input_schema(dict(fields=[dict(key='input', label='本次输入文字',
+        type='text' if form.processing == 'table' else 'textarea', required=form.processing == 'table')]))
+
+
 def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list) -> dict:
-    from app.services.general_authoring_service import _input_schema, _output_schema, _normalized_draft_tools
+    from app.services.general_authoring_service import _output_schema, _normalized_draft_tools
     from app.services.general_authoring_session_service import validate_skill_candidate
     from app.services.material_blocks.templates import resolve_template
     spec = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=assemble_body(form),
                 evidence_required=True, bundle_files=deepcopy(bundle_files), tool_runtime_tools=['search_skill_kb'])
+    spec['input_schema'] = form_input_schema(form)
     if form.processing == 'encounter':
         template = resolve_template(dict(id='check_one_record', version=1, variant=form.record_variant))
-        declaration = template.catalog(privileged=True)
         spec.update(template=template.reference(), material_plan=template.default_plan(),
-                    input_schema=declaration['input_schema'], output_schema=declaration['output_schema'])
+                    output_schema=template.catalog(privileged=True)['output_schema'])
     else:
-        spec['input_schema'] = _input_schema(dict(fields=[dict(key='input', label='本次输入文字', type='text' if form.processing == 'table' else 'textarea',
-                                                            required=form.processing == 'table')]))
         contract = table_check_declaration(checks) if form.processing == 'table' else dict(kind='text', description=form.output)
         spec['output_schema'] = _output_schema(dict(input_schema=spec['input_schema'], output_schema=dict(result_contract=contract)))
     if form.processing == 'table':

@@ -262,5 +262,8 @@
   "创建能力PR3精确目标分析、临时CAS状态与取消审计": [
     "tests.unit.test_authoring_analysis",
     "tests.unit.test_authoring_analysis_transport"
+  ],
+  "AI批注PR4已保存表单API与确定性生成复查": [
+    "tests.unit.test_authoring_form_analysis_pg"
   ]
 }
