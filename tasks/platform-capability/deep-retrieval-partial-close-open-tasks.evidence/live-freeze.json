@@ -1,0 +1,34 @@
+{
+  "case_sha256": "5f33b4d329b8e4557a935699b0019c2c6d1f2378d7ce1091ff508f930b245603",
+  "head": "d759a2334a0d8b0974c641a2162adba392b82886",
+  "ports": [
+    8014,
+    8114,
+    6414
+  ],
+  "pg_schema": "drtasks_live_20261010",
+  "baseline_script_sha256": "063616485b981c0024863e18f6c0bd15a2082876be808fb122d44c1fef7db47e",
+  "source_hashes": {
+    "backend/app/services/agent_completion_service.py": "d0c374f703924e56b028a2224e635d3b5dea4911939bbd1a891c709d65fb14e3",
+    "agent-runtime/src/runtime/manual-drive-adapter.ts": "79e76f3801f73fe5d1a59b8050f37ebd96cce7540bd8d9a6d55573ccee2cb35f",
+    "agent-runtime/dist/runtime/manual-drive-adapter.js": "e32f2067912704fb71430243422285f0e567d24c17636e77b0708427592c685b"
+  },
+  "processes": [
+    {
+      "name": "private-redis",
+      "pid": 99935
+    },
+    {
+      "name": "temporary-worker",
+      "pid": 99936
+    },
+    {
+      "name": "temporary-backend",
+      "pid": 99937
+    },
+    {
+      "name": "temporary-runtime",
+      "pid": 99945
+    }
+  ]
+}

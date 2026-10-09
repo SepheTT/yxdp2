@@ -1,0 +1,15 @@
+PHASE6_CAPACITY_GATEWAY=http://127.0.0.1:58177 SCHEMA=agent_phase6_capacity_py_ada38e7f422a49cfad6fbd8dbed6fc51
+
+fixture exit 0
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/tasks/platform-capability/deep-retrieval-partial-close-open-tasks.evidence/diagnose-node-env.py", line 6, in <module>
+    out,_=p.communicate(timeout=35)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/subprocess.py", line 1209, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/subprocess.py", line 2116, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/subprocess.py", line 1253, in _check_timeout
+    raise TimeoutExpired(
+subprocess.TimeoutExpired: Command '['/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/backend/.venv/bin/python', '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/agent-runtime/src/test/fixtures/phase6-capacity-python-gateway.py']' timed out after 35 seconds

@@ -11,4 +11,3 @@ export declare class DefaultAgentLocalTools {
     private executeTask;
     private result;
 }
-export declare function settleSourceFailureTasks(session: Session, runId: string, outcome: string, finalizationRef: string): Promise<void>;
