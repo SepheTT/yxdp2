@@ -1,0 +1,16 @@
+{
+  "phase": "platform",
+  "command": [
+    "bash",
+    "scripts/acceptance/run_platform_acceptance.sh"
+  ],
+  "checks": [
+    {
+      "utc": "2026-10-09T16:38:38.577453+00:00",
+      "pg_stat_activity": 39
+    }
+  ],
+  "exitcode": 1,
+  "test_database": "dra4_a4_platform_22809_test",
+  "test_database_deleted": true
+}

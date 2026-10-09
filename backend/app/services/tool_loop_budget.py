@@ -46,10 +46,15 @@ class ToolLoopBudget:
             getattr(settings, "skill_tool_loop_finalize_reserve_seconds", None), 120))
         self.finalizing = False
         self.final_output_tokens = int(_positive(getattr(settings, "skill_tool_loop_final_output_tokens", None), 8192))
+        self.max_output = None
+        self.frozen_limits = None
         self.input_observer = None
         self.message_compactor = self.output_observer = None
         self.max_total_input = self.max_attempts = None
         self.total_input = self.attempts = 0
+
+    def output_limit(self, requested):
+        return min(requested, self.max_output) if self.max_output else requested
 
     def reserve_attempt(self, payload):
         self.admit(payload)
@@ -128,8 +133,10 @@ class ToolLoopBudget:
             self.message_compactor(messages, [], kwargs, force=True)
         final_messages = copy.deepcopy(messages)
         final_messages.append({"role": "system", "content": _FINAL_INSTRUCTION.format(reason=reason)})
+        from app.services.runtime_limits import stop_label
         before = estimate_tokens(self.payload(final_messages, [], kwargs))
-        audit = {"reason": reason, "input_tokens_before": before, "compressed_results": 0}
+        audit = {"reason": reason, "input_tokens_before": before, "compressed_results": 0,
+            'runtime_limits':copy.deepcopy(self.frozen_limits),'cumulative_input_estimated':self.total_input}
         content = ''
         try:
             # Earlier results are reduced first. Protocol pairs and host metadata
@@ -152,7 +159,7 @@ class ToolLoopBudget:
             self.admit(self.payload(final_messages, [], kwargs))
             # The final answer must cover every requested item at once; the
             # per-round output cap of the tool loop is too small for that.
-            final_kwargs = {**kwargs, "max_tokens": max(int(kwargs.get("max_tokens") or 0), self.final_output_tokens)}
+            final_kwargs = {**kwargs, "max_tokens": self.output_limit(max(int(kwargs.get("max_tokens") or 0), self.final_output_tokens))}
             with self.activate():
                 before_attempts = self.attempts
                 response = call_model(final_messages, [], **final_kwargs)
@@ -175,7 +182,7 @@ class ToolLoopBudget:
             code = exc.reason if isinstance(exc, ToolLoopBudgetExceeded) else type(exc).__name__
             audit["failure"] = code
             result = {"status": "failed", "error": f"tool_loop_finalize_failed:{code}",
-                    "output": f"本轮未能完成收尾（{code}）；已停止工具调用，需人工复核已检索资料。",
+                    "output": f"本轮未能完成收尾：{stop_label(code)}；已停止工具调用，需人工复核已保存资料。",
                     "audit": audit}
             if preserve_partial_output and code == 'finalize_output_truncated':
                 # Private hand-off to the table qualifier, never published raw.
@@ -191,8 +198,9 @@ class ToolLoopBudget:
         from app.services.check_items_contract import ItemIdentityError
         from app.services.tool_call_protocol import validate_tool_call_response
         audit = dict(reason=reason, mode='submit_only', rounds=0, submitted_batches=0,
+                     runtime_limits=copy.deepcopy(self.frozen_limits),cumulative_input_estimated=self.total_input,
                      compressed_results=0, input_tokens_before=estimate_tokens(self.payload(messages, tools, kwargs)))
-        final_kwargs = {**kwargs, 'max_tokens': max(int(kwargs.get('max_tokens') or 0), self.final_output_tokens)}
+        final_kwargs = {**kwargs, 'max_tokens': self.output_limit(max(int(kwargs.get('max_tokens') or 0), self.final_output_tokens))}
         self.finalizing = True
         content = '{"complete":true}'
         try:

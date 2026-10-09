@@ -1,0 +1,155 @@
+{
+  "run_summaries": [
+    "Ran 14459 tests in 1188.573s",
+    "FAILED (failures=3, errors=15, skipped=114)"
+  ],
+  "failures": [
+    {
+      "test": "ERROR: test_frontend_dockerfile_freezes_flags_before_build_without_enabling_them (tests.unit.test_document_deployment_closeout.DocumentDeploymentCloseoutTests.test_frontend_dockerfile_freezes_flags_before_build_without_enabling_them)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_example_env_files_document_opt_in_flags (tests.unit.test_feature_flag_deployment_wiring.FeatureFlagDeploymentWiringTests.test_example_env_files_document_opt_in_flags)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_prod_deployment_forwards_and_documents_kb_fast_settings (tests.unit.test_feature_flag_deployment_wiring.FeatureFlagDeploymentWiringTests.test_prod_deployment_forwards_and_documents_kb_fast_settings)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_repo_validator_never_imports_code_from_supplied_delivery_data (tests.unit.test_general_skill_release_codec.GeneralSkillArchiveTests.test_repo_validator_never_imports_code_from_supplied_delivery_data)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_reads_normal_directory (tests.unit.test_nanobot_config.TestGetConfigSnapshot.test_reads_normal_directory)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_append_new_key (tests.unit.test_nanobot_config.TestUpdateEnvVar.test_append_new_key)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_update_existing_key (tests.unit.test_nanobot_config.TestUpdateEnvVar.test_update_existing_key)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_backup_created_on_env_update (tests.unit.test_nanobot_config_backup.TestBackupBeforeWrite.test_backup_created_on_env_update)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_nanosecond_timestamps_unique (tests.unit.test_nanobot_config_backup.TestBackupBeforeWrite.test_nanosecond_timestamps_unique)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_prune_keeps_latest_3 (tests.unit.test_nanobot_config_backup.TestBackupBeforeWrite.test_prune_keeps_latest_3)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_hospital_document_ir_cutover_mode_reaches_prod_containers (tests.unit.test_ocr_adapter_deployment.OcrAdapterDeploymentTests.test_hospital_document_ir_cutover_mode_reaches_prod_containers)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_acceptance_harness_static_mode_writes_receipt (tests.unit.test_offline_delivery_acceptance_packaging.OfflineDeliveryAcceptancePackagingTests.test_acceptance_harness_static_mode_writes_receipt)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_validate_delivery_accepts_complete_release_payload (tests.unit.test_offline_delivery_acceptance_packaging.OfflineDeliveryAcceptancePackagingTests.test_validate_delivery_accepts_complete_release_payload)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_validate_delivery_fails_when_release_payload_is_missing_required_file (tests.unit.test_offline_delivery_acceptance_packaging.OfflineDeliveryAcceptancePackagingTests.test_validate_delivery_fails_when_release_payload_is_missing_required_file)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "ERROR: test_offline_asset_scripts_and_runbook_exist (tests.unit.test_reranker_offline_deployment.RerankerOfflineDeploymentTests.test_offline_asset_scripts_and_runbook_exist)",
+      "read_ban": true,
+      "exception": [
+        "PermissionError: DRA4_USER_READ_BAN: prohibited configuration file read blocked"
+      ]
+    },
+    {
+      "test": "FAIL: test_foreign_worker_cannot_consume_and_global_keys_do_not_collide (tests.integration.test_document_distillation_runtime_queue_e2e.DocumentDistillationRuntimeQueueE2ETests.test_foreign_worker_cannot_consume_and_global_keys_do_not_collide)",
+      "read_ban": false,
+      "exception": [
+        "AssertionError: 'document-distillation:distill-crossworktree:1' != 'document-distillation:local-2a23deda08dfd2b87dc0:distill-crossworktree:1'"
+      ]
+    },
+    {
+      "test": "FAIL: test_get_config_success (tests.unit.test_nanobot_config_api.TestNanobotConfigAPI.test_get_config_success)",
+      "read_ban": false,
+      "exception": [
+        "AssertionError: 500 != 200"
+      ]
+    },
+    {
+      "test": "FAIL: test_put_env_valid_returns_ok (tests.unit.test_nanobot_config_api.TestNanobotConfigAPI.test_put_env_valid_returns_ok)",
+      "read_ban": false,
+      "exception": [
+        "AssertionError: 500 != 200"
+      ]
+    }
+  ],
+  "read_ban_errors": 15,
+  "blocked_read_count": 17,
+  "blocked_filenames": {
+    ".env.production.template": 7,
+    ".env.example": 2,
+    ".env": 8
+  },
+  "queue_recheck": {
+    "tests_run": 2,
+    "passed": 1,
+    "skipped": 1,
+    "failed": 0,
+    "skip_reason": "OS ps lstart unavailable; host process metadata required"
+  },
+  "read_ban_related_failures": 2,
+  "read_ban_related_total": 17,
+  "hmac": {
+    "passed": 3,
+    "skipped": 0,
+    "failed": 0
+  }
+}

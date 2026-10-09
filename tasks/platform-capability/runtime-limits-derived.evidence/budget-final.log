@@ -1,0 +1,29 @@
+test_old_schema_seed_idempotence_and_no_reader_lock_pileup (tests.unit.test_runtime_limits_derived.CapacityMigrationTests.test_old_schema_seed_idempotence_and_no_reader_lock_pileup) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_capacity_validation (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_capacity_validation) ... ok
+test_check_object_scale_bounds_and_concurrency (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_check_object_scale_bounds_and_concurrency) ... ok
+test_complete_request_input_below_equal_above (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_complete_request_input_below_equal_above) ... ok
+test_cumulative_boundary_is_independent_of_single_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_cumulative_boundary_is_independent_of_single_capacity) ... ok
+test_missing_unknown_and_known_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_missing_unknown_and_known_capacity) ... ok
+test_old_freeze_remains_and_record_input_follows_model (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_old_freeze_remains_and_record_input_follows_model) ... ok
+test_output_below_equal_above_model_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_output_below_equal_above_model_capacity) ... ok
+test_parent_deadline_is_shared_with_child_loop (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_parent_deadline_is_shared_with_child_loop) ... ok
+test_pi_new_capacity_and_old_contract_are_independent (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_pi_new_capacity_and_old_contract_are_independent) ... ok
+test_ppi_saved_not_applicable_is_done_but_unstarted_skip_is_missing (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_ppi_saved_not_applicable_is_done_but_unstarted_skip_is_missing) ... ok
+test_table_ledger_success_does_not_hide_missing_checks (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_table_ledger_success_does_not_hide_missing_checks) ... ok
+test_text_completion_preserves_the_evidence_floor_and_omissions (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_text_completion_preserves_the_evidence_floor_and_omissions) ... ok
+test_text_omission_does_not_claim_clinical_completion (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_text_omission_does_not_claim_clinical_completion) ... ok
+test_three_stops_preserve_qualified_item_and_export_denominator (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_three_stops_preserve_qualified_item_and_export_denominator) ... <frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
+ok
+test_unknown_new_pi_freeze_keeps_sixty_thousand_input_guard (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unknown_new_pi_freeze_keeps_sixty_thousand_input_guard) ... ok
+test_workflow_cost_counts_iterations_and_parallel_work (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_workflow_cost_counts_iterations_and_parallel_work) ... ok
+test_workflow_uses_critical_path_not_sum_of_parallel_nodes (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_workflow_uses_critical_path_not_sum_of_parallel_nodes) ... ok
+test_concurrent_children_share_atomic_cumulative_limit_and_usage (tests.unit.test_runtime_limits_derived.SharedInputPoolTests.test_concurrent_children_share_atomic_cumulative_limit_and_usage) ... ok
+
+----------------------------------------------------------------------
+Ran 19 tests in 1.302s
+
+OK

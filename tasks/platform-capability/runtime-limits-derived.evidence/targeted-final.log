@@ -1,0 +1,119 @@
+test_old_schema_seed_idempotence_and_no_reader_lock_pileup (tests.unit.test_runtime_limits_derived.CapacityMigrationTests.test_old_schema_seed_idempotence_and_no_reader_lock_pileup) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_capacity_validation (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_capacity_validation) ... ok
+test_check_object_scale_bounds_and_concurrency (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_check_object_scale_bounds_and_concurrency) ... ok
+test_complete_request_input_below_equal_above (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_complete_request_input_below_equal_above) ... ok
+test_cumulative_boundary_is_independent_of_single_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_cumulative_boundary_is_independent_of_single_capacity) ... ok
+test_missing_unknown_and_known_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_missing_unknown_and_known_capacity) ... ok
+test_old_freeze_remains_and_record_input_follows_model (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_old_freeze_remains_and_record_input_follows_model) ... ok
+test_output_below_equal_above_model_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_output_below_equal_above_model_capacity) ... ok
+test_parent_deadline_is_shared_with_child_loop (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_parent_deadline_is_shared_with_child_loop) ... ok
+test_pi_new_capacity_and_old_contract_are_independent (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_pi_new_capacity_and_old_contract_are_independent) ... ok
+test_pi_whole_workflow_uses_the_same_graph_budget_and_existing_grant (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_pi_whole_workflow_uses_the_same_graph_budget_and_existing_grant) ... ok
+test_ppi_saved_not_applicable_is_done_but_unstarted_skip_is_missing (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_ppi_saved_not_applicable_is_done_but_unstarted_skip_is_missing) ... ok
+test_table_ledger_success_does_not_hide_missing_checks (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_table_ledger_success_does_not_hide_missing_checks) ... ok
+test_text_completion_preserves_the_evidence_floor_and_omissions (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_text_completion_preserves_the_evidence_floor_and_omissions) ... ok
+test_text_omission_does_not_claim_clinical_completion (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_text_omission_does_not_claim_clinical_completion) ... ok
+test_three_stops_preserve_qualified_item_and_export_denominator (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_three_stops_preserve_qualified_item_and_export_denominator) ... ok
+test_unknown_new_pi_freeze_keeps_sixty_thousand_input_guard (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unknown_new_pi_freeze_keeps_sixty_thousand_input_guard) ... ok
+test_workflow_cost_counts_iterations_and_parallel_work (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_workflow_cost_counts_iterations_and_parallel_work) ... ok
+test_workflow_uses_critical_path_not_sum_of_parallel_nodes (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_workflow_uses_critical_path_not_sum_of_parallel_nodes) ... ok
+test_concurrent_children_share_atomic_cumulative_limit_and_usage (tests.unit.test_runtime_limits_derived.SharedInputPoolTests.test_concurrent_children_share_atomic_cumulative_limit_and_usage) ... ok
+test_a_skipped_branch_emits_a_stable_event (tests.unit.test_general_workflow_v2_runtime.TestBranchingAndMerge.test_a_skipped_branch_emits_a_stable_event) ... ok
+test_else_branch_when_no_case_matches (tests.unit.test_general_workflow_v2_runtime.TestBranchingAndMerge.test_else_branch_when_no_case_matches) ... ok
+test_second_case_wins_and_other_branches_are_not_executed (tests.unit.test_general_workflow_v2_runtime.TestBranchingAndMerge.test_second_case_wins_and_other_branches_are_not_executed) ... ok
+test_wait_all_merge_fails_when_a_branch_was_not_executed (tests.unit.test_general_workflow_v2_runtime.TestBranchingAndMerge.test_wait_all_merge_fails_when_a_branch_was_not_executed) ... ok
+test_wait_all_merges_independent_fan_out (tests.unit.test_general_workflow_v2_runtime.TestBranchingAndMerge.test_wait_all_merges_independent_fan_out) ... ok
+test_a_failed_write_stops_the_rest_of_the_same_ready_wave (tests.unit.test_general_workflow_v2_runtime.TestExternalWrites.test_a_failed_write_stops_the_rest_of_the_same_ready_wave)
+``stop`` means the second parallel write never reaches the network. ... ok
+test_an_unknown_write_also_stops_the_same_ready_wave (tests.unit.test_general_workflow_v2_runtime.TestExternalWrites.test_an_unknown_write_also_stops_the_same_ready_wave) ... ok
+test_both_parallel_writes_run_when_the_first_succeeds (tests.unit.test_general_workflow_v2_runtime.TestExternalWrites.test_both_parallel_writes_run_when_the_first_succeeds) ... ok
+test_duplicate_write_is_reported_and_not_resent (tests.unit.test_general_workflow_v2_runtime.TestExternalWrites.test_duplicate_write_is_reported_and_not_resent) ... ok
+test_production_run_never_requests_sample_mode (tests.unit.test_general_workflow_v2_runtime.TestExternalWrites.test_production_run_never_requests_sample_mode) ... ok
+test_studio_eval_may_request_a_sample_write (tests.unit.test_general_workflow_v2_runtime.TestExternalWrites.test_studio_eval_may_request_a_sample_write) ... ok
+test_two_write_nodes_use_distinct_invocation_keys (tests.unit.test_general_workflow_v2_runtime.TestExternalWrites.test_two_write_nodes_use_distinct_invocation_keys) ... ok
+test_unknown_write_result_needs_manual_confirmation (tests.unit.test_general_workflow_v2_runtime.TestExternalWrites.test_unknown_write_result_needs_manual_confirmation) ... ok
+test_write_nodes_in_two_iterations_do_not_collide (tests.unit.test_general_workflow_v2_runtime.TestExternalWrites.test_write_nodes_in_two_iterations_do_not_collide) ... ok
+test_write_nodes_run_on_the_coordinator_thread (tests.unit.test_general_workflow_v2_runtime.TestExternalWrites.test_write_nodes_run_on_the_coordinator_thread)
+A write is never handed to a discardable future. ... ok
+test_a_config_revision_change_blocks_the_published_run (tests.unit.test_general_workflow_v2_runtime.TestFrozenChildContractDrift.test_a_config_revision_change_blocks_the_published_run) ... ok
+test_a_contract_hash_change_blocks_the_published_run (tests.unit.test_general_workflow_v2_runtime.TestFrozenChildContractDrift.test_a_contract_hash_change_blocks_the_published_run) ... ok
+test_a_newly_added_child_binding_blocks_the_published_run (tests.unit.test_general_workflow_v2_runtime.TestFrozenChildContractDrift.test_a_newly_added_child_binding_blocks_the_published_run) ... ok
+test_a_vanished_child_version_blocks_the_published_run (tests.unit.test_general_workflow_v2_runtime.TestFrozenChildContractDrift.test_a_vanished_child_version_blocks_the_published_run) ... ok
+test_an_unchanged_child_contract_runs (tests.unit.test_general_workflow_v2_runtime.TestFrozenChildContractDrift.test_an_unchanged_child_contract_runs) ... ok
+test_body_node_trace_entries_carry_the_item_index (tests.unit.test_general_workflow_v2_runtime.TestIteration.test_body_node_trace_entries_carry_the_item_index) ... ok
+test_more_than_fifty_items_is_rejected (tests.unit.test_general_workflow_v2_runtime.TestIteration.test_more_than_fifty_items_is_rejected) ... ok
+test_one_failing_item_preserves_other_items (tests.unit.test_general_workflow_v2_runtime.TestIteration.test_one_failing_item_preserves_other_items) ... ok
+test_results_keep_input_order_under_concurrency (tests.unit.test_general_workflow_v2_runtime.TestIteration.test_results_keep_input_order_under_concurrency) ... ok
+test_a_filter_treats_a_missing_path_as_data (tests.unit.test_general_workflow_v2_runtime.TestListOperator.test_a_filter_treats_a_missing_path_as_data) ... ok
+test_a_missing_sort_key_is_a_stable_failure (tests.unit.test_general_workflow_v2_runtime.TestListOperator.test_a_missing_sort_key_is_a_stable_failure) ... ok
+test_a_missing_unique_key_is_a_stable_failure (tests.unit.test_general_workflow_v2_runtime.TestListOperator.test_a_missing_unique_key_is_a_stable_failure) ... ok
+test_filter_unique_sort_and_slice_run_in_the_frozen_order (tests.unit.test_general_workflow_v2_runtime.TestListOperator.test_filter_unique_sort_and_slice_run_in_the_frozen_order) ... ok
+test_a_failed_retry_records_the_real_attempt_count (tests.unit.test_general_workflow_v2_runtime.TestRetryAndBudget.test_a_failed_retry_records_the_real_attempt_count) ... workflow_v2 llm call failed on llm: provider down
+workflow_v2 llm call failed on llm: provider down
+workflow_v2 llm call failed on llm: provider down
+ok
+test_a_node_that_exceeds_its_ceiling_does_not_block_the_coordinator (tests.unit.test_general_workflow_v2_runtime.TestRetryAndBudget.test_a_node_that_exceeds_its_ceiling_does_not_block_the_coordinator) ... ok
+test_an_internal_error_becomes_a_stable_code_with_a_partial_trace (tests.unit.test_general_workflow_v2_runtime.TestRetryAndBudget.test_an_internal_error_becomes_a_stable_code_with_a_partial_trace) ... workflow_v2 node llm (llm) raised an unexpected error in run run-1
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/general_workflow_v2_runtime.py", line 546, in _run_node_slot
+    result, attempts = _execute_node(
+                       ^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/general_workflow_v2_runtime.py", line 475, in _execute_node
+    return executor(state.ctx, node, resolver, **kwargs), attempt
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_general_workflow_v2_runtime.py", line 728, in broken
+    raise KeyError("doc_id")
+KeyError: 'doc_id'
+ok
+test_cancel_request_returns_the_cancelled_terminal_contract (tests.unit.test_general_workflow_v2_runtime.TestRetryAndBudget.test_cancel_request_returns_the_cancelled_terminal_contract) ... ok
+test_exhausted_run_budget_stops_the_run (tests.unit.test_general_workflow_v2_runtime.TestRetryAndBudget.test_exhausted_run_budget_stops_the_run) ... ok
+test_non_whitelisted_error_is_not_retried (tests.unit.test_general_workflow_v2_runtime.TestRetryAndBudget.test_non_whitelisted_error_is_not_retried) ... ok
+test_quota_escapes_retry_policy_and_preserves_partial_workflow_trace (tests.unit.test_general_workflow_v2_runtime.TestRetryAndBudget.test_quota_escapes_retry_policy_and_preserves_partial_workflow_trace) ... ok
+test_stop_policy_never_retries (tests.unit.test_general_workflow_v2_runtime.TestRetryAndBudget.test_stop_policy_never_retries) ... workflow_v2 llm call failed on llm: provider down
+ok
+test_whitelisted_llm_error_is_retried_and_attempts_are_recorded (tests.unit.test_general_workflow_v2_runtime.TestRetryAndBudget.test_whitelisted_llm_error_is_retried_and_attempts_are_recorded) ... workflow_v2 llm call failed on llm: provider blip
+workflow_v2 llm call failed on llm: provider blip
+ok
+test_a_file_outside_the_run_is_rejected (tests.unit.test_general_workflow_v2_runtime.TestRuntimeValueSafety.test_a_file_outside_the_run_is_rejected) ... ok
+test_a_nullable_output_field_tolerates_an_unreached_branch (tests.unit.test_general_workflow_v2_runtime.TestRuntimeValueSafety.test_a_nullable_output_field_tolerates_an_unreached_branch) ... ok
+test_a_path_into_a_missing_field_fails_closed (tests.unit.test_general_workflow_v2_runtime.TestRuntimeValueSafety.test_a_path_into_a_missing_field_fails_closed) ... ok
+test_a_reference_into_a_skipped_branch_is_not_silently_filled (tests.unit.test_general_workflow_v2_runtime.TestRuntimeValueSafety.test_a_reference_into_a_skipped_branch_is_not_silently_filled)
+Statically legal, dynamically unreachable: the output must fail closed. ... ok
+test_required_start_input_is_enforced (tests.unit.test_general_workflow_v2_runtime.TestRuntimeValueSafety.test_required_start_input_is_enforced) ... ok
+test_typed_inputs_are_not_coerced_from_strings (tests.unit.test_general_workflow_v2_runtime.TestRuntimeValueSafety.test_typed_inputs_are_not_coerced_from_strings)
+V2 does no implicit runtime string conversion. ... ok
+test_concurrent_retrieval_mints_distinct_source_refs (tests.unit.test_general_workflow_v2_runtime.TestSingleWriterUnderConcurrency.test_concurrent_retrieval_mints_distinct_source_refs)
+Two parallel retrieval nodes must not collide in the run registry. ... ok
+test_parallel_nodes_run_on_worker_threads_but_never_write (tests.unit.test_general_workflow_v2_runtime.TestSingleWriterUnderConcurrency.test_parallel_nodes_run_on_worker_threads_but_never_write) ... ok
+test_a_checkpoint_is_written_after_every_terminal_node (tests.unit.test_general_workflow_v2_runtime.TestStaleRunAndEvents.test_a_checkpoint_is_written_after_every_terminal_node) ... ok
+test_a_stale_run_does_not_replay_a_write (tests.unit.test_general_workflow_v2_runtime.TestStaleRunAndEvents.test_a_stale_run_does_not_replay_a_write)
+The host guard, not the scheduler, is what stops a replay. ... ok
+test_every_node_emits_start_and_finish_events (tests.unit.test_general_workflow_v2_runtime.TestStaleRunAndEvents.test_every_node_emits_start_and_finish_events) ... ok
+test_checkpoint_carries_hashes_dependency_snapshot_and_step_detail (tests.unit.test_general_workflow_v2_runtime.TestTwelveNodeHappyPath.test_checkpoint_carries_hashes_dependency_snapshot_and_step_detail) ... ok
+test_every_node_type_executes (tests.unit.test_general_workflow_v2_runtime.TestTwelveNodeHappyPath.test_every_node_type_executes) ... ok
+test_only_the_coordinator_thread_writes_events_and_checkpoints (tests.unit.test_general_workflow_v2_runtime.TestTwelveNodeHappyPath.test_only_the_coordinator_thread_writes_events_and_checkpoints) ... ok
+test_a_child_that_overruns_the_skill_ceiling_is_not_reported_as_success (tests.unit.test_general_workflow_v2_runtime.TestWriteCapableChildSkill.test_a_child_that_overruns_the_skill_ceiling_is_not_reported_as_success)
+The Skill node ceiling is enforced by the Coordinator, not by hope. ... ok
+test_a_read_only_child_uses_a_host_generated_run_id (tests.unit.test_general_workflow_v2_runtime.TestWriteCapableChildSkill.test_a_read_only_child_uses_a_host_generated_run_id) ... ok
+test_a_write_capable_child_is_refused_before_it_starts (tests.unit.test_general_workflow_v2_runtime.TestWriteCapableChildSkill.test_a_write_capable_child_is_refused_before_it_starts)
+M3 cannot bound an uninterruptible child that may write, so it refuses. ... ok
+test_an_unconfirmed_child_write_is_not_reported_as_a_plain_cancellation (tests.unit.test_general_workflow_v2_runtime.TestWriteCapableChildSkill.test_an_unconfirmed_child_write_is_not_reported_as_a_plain_cancellation) ... ok
+test_an_unreadable_child_write_log_fails_closed (tests.unit.test_general_workflow_v2_runtime.TestWriteCapableChildSkill.test_an_unreadable_child_write_log_fails_closed)
+Cannot prove the write did not happen ⇒ cannot report success. ... workflow_v2 could not read child write events for ebd69002-787f-497a-b002-58ae9411b01e: event store unavailable
+ok
+test_the_parent_cancellation_reaches_the_child_run_row (tests.unit.test_general_workflow_v2_runtime.TestWriteCapableChildSkill.test_the_parent_cancellation_reaches_the_child_run_row) ... ok
+test_two_read_only_child_skills_still_run_concurrently (tests.unit.test_general_workflow_v2_runtime.TestWriteCapableChildSkill.test_two_read_only_child_skills_still_run_concurrently) ... ok
+test_composable_local_model_guard_runs_before_write_but_not_on_round_replay (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_composable_local_model_guard_runs_before_write_but_not_on_round_replay) ... ok
+test_composable_qfo_records_real_input_without_applying_session_budget (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_composable_qfo_records_real_input_without_applying_session_budget) ... ok
+test_controlled_model_round_requires_measured_payload_and_hard_round_cap (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_controlled_model_round_requires_measured_payload_and_hard_round_cap) ... ok
+test_disabled_host_and_invalid_round_fail_before_database_access (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_disabled_host_and_invalid_round_fail_before_database_access) ... ok
+test_doctor_policy_records_cumulative_usage_but_enforces_each_request (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_doctor_policy_records_cumulative_usage_but_enforces_each_request) ... ok
+test_host_api_rejects_non_object_state_and_invalid_finalizer_contract (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_host_api_rejects_non_object_state_and_invalid_finalizer_contract) ... ok
+test_host_state_rejects_unknown_fields_and_noncanonical_sets (tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_host_state_rejects_unknown_fields_and_noncanonical_sets) ... ok
+
+----------------------------------------------------------------------
+Ran 85 tests in 1.597s
+
+OK

@@ -1,0 +1,383 @@
+"""Host-owned limits for new runs. Old snapshots deliberately have no v1 budget.
+
+Calibration: runtime-limits-audit.md §5.1 (2026-10-09). These are admission
+ceilings, not clinical quality claims. Single-request capacity and total cost
+are independent; a larger context does not multiply the cumulative allowance.
+"""
+from copy import deepcopy
+import json
+import math
+
+QWEN_CAPACITY = dict(accepted_input_tokens=191239, effective_input_tokens=100000,
+                     output_tokens=16384, source='runtime-limits-audit:2026-10-09:5.1; L7 56643 pass/113242 fail')
+STOP_LABELS = dict(input_cap='单次输入已达到模型的有效容量',
+    cumulative_input_cap='本次累计输入额度已用完', time_cap='本次检查时间已用完',
+    max_steps='本次工具次数已用完', max_rounds='本次模型轮次已用完',
+    model_attempt_cap='本次模型调用次数已用完', cancelled='用户已停止本次检查',
+    finalize_output_truncated='收尾答复过长，未能完整保存',
+    finalize_empty_output='模型未返回可保存的答复',
+    object_timeout='该对象的检查时间已用完',object_cancelled='该对象检查已停止',
+    record_object_parent_budget_exhausted='本次检查时间已用完')
+
+
+def stop_label(reason):
+    return STOP_LABELS.get(reason, '本次未能形成完整结果，请复核已保存部分')
+
+
+def validate_capacity(value):
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) - set(QWEN_CAPACITY):
+        raise ValueError('model_capacity_invalid')
+    for key in ('accepted_input_tokens', 'effective_input_tokens', 'output_tokens'):
+        if type(value.get(key)) is not int or value[key] <= 0:
+            raise ValueError('model_capacity_invalid')
+    if value['effective_input_tokens'] > value['accepted_input_tokens']:
+        raise ValueError('model_capacity_invalid')
+    return deepcopy(value)
+
+
+def capacity_limits(target):
+    resolved = getattr(target, 'resolved', target)
+    value = getattr(resolved, 'model_capacity', None)
+    if not isinstance(value, dict):
+        return dict(S=60000, O=None, capacity_source='unknown')
+    capacity = validate_capacity(value)
+    return dict(S=min(capacity['effective_input_tokens'], capacity['accepted_input_tokens']),
+                O=capacity['output_tokens'], capacity_source=capacity.get('source', 'registry'))
+
+
+def admit_target_payload(target, payload):
+    """Use the resolved target, never a name-based lookup or a different route."""
+    from app.services.material_blocks.run_budget import estimate_tokens
+    from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudgetExceeded
+    loop = ACTIVE_TOOL_LOOP_BUDGET.get()
+    limits = capacity_limits(target)
+    frozen = target_run_limits(target)
+    source = getattr(target,'source_context',None)
+    if isinstance(source,dict) and isinstance(source.get('_runtime_capacity'),dict):
+        frozen={**source['_runtime_capacity'],'enforce_input':True}
+    if frozen is not None:
+        limits = frozen
+    # An existing loop owns its immutable snapshot, including legacy caps.
+    maximum = loop.max_input if loop else limits['S']
+    output = loop.max_output if loop else limits['O']
+    if output:
+        payload['max_tokens'] = min(payload.get('max_tokens') or output, output)
+    if (loop is not None or limits.get('enforce_input') or limits['capacity_source'] != 'unknown') and estimate_tokens(payload) > maximum:
+        raise ToolLoopBudgetExceeded('input_cap')
+    return {**limits, 'S':maximum, 'O':output, **(dict(C=loop.max_total_input,T=loop.max_seconds) if loop else {})}
+
+
+def target_run_limits(target):
+    """Non-loop requests also use the run's snapshot, never current capacity."""
+    from app.core.database import get_conn, fetch_one, loads_json
+    source = getattr(target, 'source_context', None)
+    run_id = source.get('general_run_id') if isinstance(source, dict) else None
+    if not run_id:
+        return None
+    with get_conn() as conn:
+        row = fetch_one(conn, 'SELECT skill_version_snapshot_json,inputs_json,options_json FROM general_runs WHERE run_id=%s', (run_id,))
+    if not row:
+        return None
+    snapshot = loads_json(row['skill_version_snapshot_json'], {}) or {}
+    frozen = snapshot.get('_runtime_limits')
+    workflow = (loads_json(row['options_json'], {}) or {}).get('_workflow_runtime_limits', {})
+    if workflow.get('model_capacity'):
+        return {**workflow['model_capacity'],'enforce_input':True}
+    marker = (loads_json(row['inputs_json'], {}) or {}).get('_table_review', {})
+    frozen = marker.get('runtime_limits') if marker.get('kind') == 'ppi_table_review/v1' else frozen
+    if isinstance(frozen, dict) and frozen.get('schema_version') == 'runtime-limits/v1':
+        return frozen
+    # Historical runs have no capacity snapshot; retain their original guards.
+    return dict(S=60000, O=None, capacity_source='unknown')
+
+
+def freeze_pool(conn, run_id, frozen):
+    """One existing run row owns C for all of its concurrent model attempts."""
+    # Ordinary native/deep loops historically have no cumulative input cap.
+    # A derived cost estimate must not become a new database admission guard.
+    if frozen.get('route') == 'general':
+        return
+    from app.core.database import execute, dumps_json
+    execute(conn, '''UPDATE general_runs SET options_json=(COALESCE(options_json,'{}')::jsonb ||
+        jsonb_build_object('_runtime_input_pool',%s::jsonb))::text
+        WHERE run_id=%s AND NOT COALESCE(options_json,'{}')::jsonb ? '_runtime_input_pool' ''',
+        (dumps_json(dict(limits=frozen, estimated=0, actual=0, attempts=0, actual_attempts=0)), run_id))
+
+
+def reserve_pool(target, payload):
+    """Atomic admission prevents N children from independently spending C."""
+    from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
+    loop = ACTIVE_TOOL_LOOP_BUDGET.get()
+    if loop is not None and loop.max_total_input is None:
+        return None
+    from app.core.database import get_conn, fetch_one, loads_json
+    from app.services.material_blocks.run_budget import estimate_tokens
+    from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+    source = getattr(target, 'source_context', None)
+    run_id = source.get('general_run_id') if isinstance(source, dict) else None
+    if not run_id:
+        return None
+    tokens = estimate_tokens(payload)
+    with get_conn() as conn:
+        row = fetch_one(conn, '''SELECT p.run_id,p.options_json FROM general_runs r JOIN general_runs p
+            ON p.run_id IN (r.run_id,r.parent_run_id)
+            WHERE r.run_id=%s AND COALESCE(p.options_json,'{}')::jsonb ? '_runtime_input_pool'
+            ORDER BY (p.run_id=r.parent_run_id) DESC LIMIT 1''', (run_id,))
+        if not row:
+            return None
+        accepted = fetch_one(conn, '''UPDATE general_runs SET options_json=jsonb_set(jsonb_set(
+            options_json::jsonb,'{_runtime_input_pool,estimated}',
+            to_jsonb((options_json::jsonb #>> '{_runtime_input_pool,estimated}')::bigint+%s)),
+            '{_runtime_input_pool,attempts}',to_jsonb((options_json::jsonb #>> '{_runtime_input_pool,attempts}')::bigint+1))::text
+            WHERE run_id=%s AND GREATEST((options_json::jsonb #>> '{_runtime_input_pool,estimated}')::bigint,
+            (options_json::jsonb #>> '{_runtime_input_pool,actual}')::bigint)+%s
+            <= (options_json::jsonb #>> '{_runtime_input_pool,limits,C}')::bigint RETURNING run_id''',
+            (tokens,row['run_id'],tokens))
+        conn.commit()
+    if not accepted:
+        raise ToolLoopBudgetExceeded('cumulative_input_cap')
+    return dict(run_id=row['run_id'], estimated=tokens, limits=loads_json(row['options_json'], {})['_runtime_input_pool']['limits'])
+
+
+def record_pool_usage(reservation, usage):
+    if not reservation or not isinstance(usage, dict) or type(usage.get('prompt_tokens')) is not int:
+        return
+    from app.core.database import get_conn, execute
+    with get_conn() as conn:
+        execute(conn, '''UPDATE general_runs SET options_json=jsonb_set(jsonb_set(options_json::jsonb,
+            '{_runtime_input_pool,actual}',to_jsonb((options_json::jsonb #>>
+            '{_runtime_input_pool,actual}')::bigint+%s)),
+            '{_runtime_input_pool,actual_attempts}',to_jsonb((options_json::jsonb #>> '{_runtime_input_pool,actual_attempts}')::bigint+1))::text WHERE run_id=%s''',
+            (max(0,usage['prompt_tokens']),reservation['run_id']))
+        conn.commit()
+
+
+def declared_checks(version):
+    from app.services.check_items_contract import declaration
+    contract = declaration(version)
+    if contract:
+        return [dict(check_id=c['check_id'], label=c['label']) for c in contract['checks']]
+    # Numbered instructions are prose, not a frozen denominator.
+    return []
+
+
+def derive_budget(capacity, *, route, checks, objects=1, concurrency=1):
+    if type(objects) is not int or objects < 0 or type(concurrency) is not int or concurrency < 1:
+        raise ValueError('runtime_work_size_invalid')
+    count = len(checks)
+    # Same-route measured per-call p95, with 25% margin. A user check can
+    # require search + assessment + correction (3 calls); record check 2.
+    profiles = dict(general=(21.18, 3, 900), user_table=(21.18, 3, 480), record=(69.65, 2, 900),
+                    ppi_table=(66.01, 1, 480))
+    p95, calls, lower = profiles[route]
+    work = max(1, count)
+    item_seconds = min(7200, max(lower, math.ceil(120 + work * calls * p95 * 1.25)))
+    # Historical one-object cumulative baseline is 360k. Work increments use
+    # measured route p95 prompt sizes, never S times a round count.
+    prompt_p95 = dict(general=57304, user_table=57304, record=44436, ppi_table=17959)[route]
+    cumulative = min(12000000, max(360000,
+        max(1, objects) * math.ceil(work * calls * prompt_p95 * 1.25 + 60000)))
+    waves = (max(1, objects) + concurrency - 1) // concurrency
+    return dict(schema_version='runtime-limits/v1', **capacity, route=route,
+        checks=deepcopy(checks), check_count=count, object_count=objects, concurrency=concurrency,
+        item_seconds=item_seconds, T=min(432600, waves * item_seconds + 600), C=cumulative,
+        p95_seconds=p95, calls_per_check=calls,
+        calibration='audit per-HTTP-call p95; calls_per_check is a conservative reservation, not a measured per-check distribution',
+        formula='item=clamp(120+max(1,checks)*calls*p95*1.25,route_floor,7200); T=min(432600,ceil(max(1,objects)/concurrency)*item+600); C=clamp(max(1,objects)*ceil(max(1,checks)*calls*prompt_p95*1.25+60000),360000,12000000)')
+
+
+def freeze_version(conn, version, *, record=False):
+    from app.llm.registry_runtime import resolve_chat_completion_target
+    from app.core.database import loads_json
+    cfg = version.get('llm_config') or loads_json(version.get('llm_config_json'), {}) or {}
+    if record:
+        from app.services.patient_record_models import resolve_skill_run_model
+        target = resolve_skill_run_model(conn)
+    else:
+        target = resolve_chat_completion_target(task_name='general_task', model_override=cfg.get('model') or None,
+            source_context=dict(source_kind='skill_version',source_id=str(version.get('skill_version_id') or 'runtime_budget')))
+    budget = derive_budget(capacity_limits(target), route='record' if record else 'general',
+                           checks=declared_checks(version))
+    resolved = getattr(target, 'resolved', target)
+    budget.update(model_name=target.model_name if isinstance(target.model_name, str) else None,
+        model_id=resolved.model_id if isinstance(getattr(resolved, 'model_id', None), str) else None,
+        config_version=resolved.config_version if type(getattr(resolved, 'config_version', None)) is int else None)
+    return budget
+
+
+def freeze_workflow_limits(conn, definition, manifest):
+    from app.core.database import fetch_one
+    from app.services.patient_record_publish_service import has_encounter_input
+    from app.services.general_workflow_v2_runtime import NODE_TIMEOUT_SECONDS, MAX_RUN_SECONDS
+    skills={}
+    for key, child in manifest.get('skills',{}).items():
+        version=fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(child['skill_version_id'],))
+        if version:
+            skills[key]=freeze_version(conn,dict(version),record=has_encounter_input(version))
+    return dict(skills=skills,T=max(MAX_RUN_SECONDS,workflow_seconds(definition,skills,NODE_TIMEOUT_SECONDS)+120),
+        C=max(360000,workflow_cumulative(definition,skills)))
+
+
+def workflow_tool_budget(base, workflow):
+    # Node grants already expire in two hours. Preserve that policy and bound
+    # the selected whole graph with it rather than timing one node as the graph.
+    seconds=min(7200,workflow['T'])
+    return {**base,'item_seconds':seconds,'T':seconds,'C':workflow['C'],
+        'workflow':deepcopy(workflow)}
+
+
+def apply_budget(loop, frozen, *, objects=None):
+    if not isinstance(frozen, dict) or frozen.get('schema_version') != 'runtime-limits/v1':
+        return False
+    budget = frozen if objects is None else derive_budget(
+        {k:frozen[k] for k in ('S','O','capacity_source')}, route=frozen['route'],
+        checks=frozen['checks'], objects=objects, concurrency=frozen['concurrency'])
+    loop.max_input = budget['S']
+    loop.max_output = budget['O']
+    if budget['route'] != 'general' or loop.max_total_input is not None:
+        loop.max_total_input = budget['C']
+    loop.max_seconds = budget['item_seconds'] if objects is None else budget['T'] - 600
+    if frozen.get('parent_deadline_at'):
+        from datetime import datetime, timezone
+        deadline = datetime.fromisoformat(frozen['parent_deadline_at'].replace('Z','+00:00'))
+        loop.max_seconds = min(loop.max_seconds, max(0,(deadline-datetime.now(timezone.utc)).total_seconds()))
+    loop.reserve_seconds = min(120, loop.max_seconds)
+    loop.frozen_limits = {**deepcopy(budget), 'cumulative_input_limit_enabled':loop.max_total_input is not None}
+    if loop.max_output:
+        loop.final_output_tokens = min(loop.final_output_tokens, loop.max_output)
+    return True
+
+
+def parent_seconds(seconds, snapshot):
+    deadline=(snapshot.get('_runtime_limits') or {}).get('parent_deadline_at')
+    if not deadline:
+        return seconds
+    from datetime import datetime, timezone
+    return min(seconds,max(0,(datetime.fromisoformat(deadline.replace('Z','+00:00'))-datetime.now(timezone.utc)).total_seconds()))
+
+
+def completion_summary(report):
+    c = report['completion']
+    reasons = list(dict.fromkeys(i.get('reason') or '尚未形成可核对结论' for i in report['items']
+        if i['conclusion_code'] in ('manual_required','not_checked')))
+    return f"完成 {c['resolved_pairs']}/{c['expected_pairs']} 项，未完成原因：" + ('；'.join(reasons) or '无')
+
+
+def text_coverage(checks, output, *, stop_reason=None):
+    """Presence reconciliation only; no claim of evidence or clinical validity."""
+    rows = []
+    for check in checks:
+        present = check['label'] in output
+        rows.append({**check, 'status':'manual_required' if present else 'not_checked',
+            'reason':'已交付文本，需人工核对结论与依据' if present else
+                     stop_label(stop_reason) if stop_reason else '答复没有交代该检查项'})
+    submitted = sum(r['status'] != 'not_checked' for r in rows)
+    return dict(expected=len(checks), submitted=submitted, resolved=0,
+        missing=len(checks)-submitted, items=rows, stop_reason=stop_reason,
+        notice=f'完成 0/{len(checks)} 项，未完成原因：普通文本待人工核对；声明 {len(checks)} 项，交付 {submitted} 项。')
+
+
+def expose_text_completion(result, frozen, *, reason=None):
+    obj = result.get('output_object')
+    if not frozen or (obj is not None and (not isinstance(obj, dict) or obj.get('schema_version')!='evidence_floor/v1')):
+        return result
+    output = result.get('output') or ''
+    if not frozen.get('checks'):
+        if not output.strip():
+            result.update(status='failed', output='本次未形成可保存的答复；请复核任务要求后重试。')
+        return result
+    coverage = text_coverage(frozen['checks'], output, stop_reason=reason)
+    result.setdefault('trace', {})['text_completion'] = coverage
+    result['trace']['runtime_limits'] = deepcopy(frozen)
+    result['completion'] = coverage
+    if frozen['checks']:
+        lines = [coverage['notice']]
+        lines.extend(f"{r['label']}：{r['reason']}" for r in coverage['items'] if r['status']=='not_checked')
+        result['output'] = '\n'.join([*lines, output])
+    if not output.strip():
+        result.update(status='failed', output='本次未形成可保存的答复；请复核任务要求后重试。')
+    return result
+
+
+def workflow_seconds(graph, skills, ceilings):
+    """Longest DAG path; iteration waves include the frozen bounded body."""
+    nodes = {n['id']:n for n in graph['nodes']}
+    parents = {key:[] for key in nodes}
+    for edge in graph.get('edges', []):
+        parents[edge['target']].append(edge['source'])
+    memo = {}
+    def end(key):
+        if key in memo:
+            return memo[key]
+        node = nodes[key]
+        kind = node['type']
+        cfg = node.get('config') or {}
+        if kind == 'skill' and key in skills:
+            cost = skills[key]['item_seconds']
+        elif kind == 'iteration':
+            waves = math.ceil(cfg.get('max_items', 50)/cfg.get('max_concurrency', 1))
+            cost = waves * workflow_seconds(cfg['body'], skills, ceilings)
+        else:
+            cost = ceilings.get(kind, 30)
+        cost *= (node.get('error_policy') or {}).get('max_attempts', 1)
+        memo[key] = max((end(p) for p in parents[key]), default=0) + cost
+        return memo[key]
+    return min(432600, max((end(k) for k in nodes), default=0))
+
+
+def workflow_cumulative(graph, skills):
+    # Unlike wall-clock critical paths, parallel work still adds to cost.
+    total=0
+    for node in graph['nodes']:
+        cfg=node.get('config') or {}
+        if node['type']=='iteration':
+            cost=cfg.get('max_items',50)*workflow_cumulative(cfg['body'],skills)
+        elif node['type']=='skill' and node['id'] in skills:
+            cost=skills[node['id']]['C']
+        elif node['type']=='llm':
+            cost=math.ceil(57304*1.25)
+        else:
+            cost=0
+        total+=cost*(node.get('error_policy') or {}).get('max_attempts',1)
+    return min(12000000,total)
+
+
+def table_completion(projection, marker):
+    """Public coverage is independent of the ledger's persistence success."""
+    frozen = marker.get('runtime_limits') or {}
+    checks = (frozen.get('checks', []) if marker['kind']=='ppi_table_review/v1' else
+              [c for b in frozen.values() for c in b.get('checks', [])])
+    rows = []
+    for item in projection['items']:
+        result = item.get('result') or {}
+        nested = result.get('check_items_report')
+        if nested:
+            rows.extend(dict(object_id=i['object_id'],check_id=i['check_id'],label=i['check_label'],
+                status='done' if i['conclusion_code'] in ('issue','no_concern','not_applicable','out_of_scope') and not i['gap_reasons'] else
+                    'not_checked' if i['conclusion_code']=='not_checked' else 'manual_required',reason=i['reason']) for i in nested['items'])
+            continue
+        delivered = item.get('checks', result.get('findings', []))
+        declarations = checks or [dict(check_id=str(i),label=d.get('check_label',d.get('check_key','审核结果'))) for i,d in enumerate(delivered)] or [dict(check_id='legacy',label='审核结果')]
+        for check in declarations:
+            found = next((d for d in delivered if check['label'] in
+                (d.get('check_label'),d.get('check_key'))),None)
+            if found is None and not checks and len(delivered)==1:
+                found=delivered[0]
+            if marker['kind']=='ppi_table_review/v1' and item.get('status')=='skipped' and item.get('execution_status')=='success':
+                state='done'; reason='宿主已确认无PPI，本项不适用'
+            elif found is None:
+                state='not_checked'
+                reason=item.get('safe_reason') or (stop_label(item.get('error_code')) if item.get('error_code') else '该检查项尚未交付结论')
+            elif found.get('verdict')=='需人工' or found.get('gap_reasons'):
+                state='manual_required'; reason=found.get('reason') or '判断与依据仍需人工核对'
+            else:
+                state='done'; reason=''
+            rows.append(dict(object_id=str(item['item_index']),check_id=check['check_id'],label=check['label'],status=state,reason=reason))
+    resolved=sum(r['status']=='done' for r in rows)
+    submitted=sum(r['status']!='not_checked' for r in rows)
+    reasons=list(dict.fromkeys(r['reason'] for r in rows if r['status']!='done'))
+    return dict(expected=len(rows),submitted=submitted,resolved=resolved,missing=len(rows)-submitted,
+        status='complete' if resolved==len(rows) else 'partial' if resolved else 'not_completed',items=rows,
+        notice=f'完成 {resolved}/{len(rows)} 项，未完成原因：'+('；'.join(reasons) or '无'))

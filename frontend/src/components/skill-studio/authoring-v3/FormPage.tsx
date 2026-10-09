@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FileText, Upload, X } from "lucide-react";
@@ -11,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
-import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type LibraryFile } from "@/lib/api";
+import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type LibraryFile, type AuthoringBundleAsset, type FormAssetOperation } from "@/lib/api";
 import { availabilityBadge } from "@/lib/document-availability";
 import { AssetRoleDialog, AssetRoleSelect, type UploadedAsset } from "./AssetRoleDialog";
 import { ChecksReview } from "./ChecksReview";
@@ -21,7 +22,7 @@ import { TrialCompare } from "./TrialCompare";
 import { SectionFields } from "./SectionFields";
 import { assetPath, processingOptions, sections } from "./form-content";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { workflowChildFormHref, workflowSavedVersionHref, workflowParentFormHref, workflowCardEditingHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
+import { normalizeStudioReturnHref, workflowChildFormHref, workflowSavedVersionHref, workflowParentFormHref, workflowCardEditingHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
 import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
 import { WorkflowCardDraftPreview } from "./workflow-cards/WorkflowCardDraftPreview";
 import { useWorkflowReturn } from "./workflow-cards/use-workflow-return";
@@ -37,6 +38,11 @@ export function FormPage({ savedVersion }: { savedVersion?: { skillId: string; v
 function FormEntryPage() {
   const router = useRouter();
   const state = useAuthoringForm();
+  const [returnTo, setReturnTo] = useState("/skill-studio");
+  useEffect(() => {
+    const params = new URL(window.location.href).searchParams;
+    setReturnTo(normalizeStudioReturnHref(params.get("return_to") || params.get("returnTo")));
+  }, []);
   const returning = useWorkflowReturn(state.draft, state.save, href => router.push(href));
   const { form, prepared, busy, loading, dirty, conflict } = state;
   const analysis = useAuthoringAnalysis(form, state.draft, dirty);
@@ -90,6 +96,23 @@ function FormEntryPage() {
     } catch (err) { setUploadError(formError(err)); }
     finally { setUploading(false); }
   }
+  const appliedAssets = !workflow ? (state.draft?.last_applied_generation || (state.draft?.generation?.apply_result ? state.draft.generation : undefined))?.bundle_assets?.files || [] : [];
+  function removeAsset(fileId: string) {
+    const target = appliedAssets.find(f => f.source_file_id === fileId);
+    if (target && state.generated && !window.confirm(`从下一个版本删除 ${target.path}？旧 SHA-256：${target.sha256}。文件库原件和旧版本会保留。`)) return;
+    const next = { ...formRef.current, assets: formRef.current.assets.filter(a => a.file_id !== fileId) };
+    if (next.mode !== 'workflow' && target && state.generated) next.asset_operations = [...(next.asset_operations || []), {
+      operation_id: crypto.randomUUID(), action: 'delete', target_ref: target.asset_ref, before_sha256: target.sha256, confirmed: true,
+    }];
+    state.change(next);
+  }
+  function replaceAsset(target: AuthoringBundleAsset, newFileId: string) {
+    const current = formRef.current;
+    if (current.mode === 'workflow' || !window.confirm(`用所选文件替换 ${target.path}？旧 SHA-256：${target.sha256}。新版本保留该落点。`)) return;
+    state.change({ ...current, assets: current.assets.filter(a => a.file_id !== target.source_file_id || a.file_id === newFileId),
+      asset_operations: [...(current.asset_operations || []), { operation_id: crypto.randomUUID(), action: 'replace',
+        target_ref: target.asset_ref, before_sha256: target.sha256, file_id: newFileId, confirmed: true }] });
+  }
   function openPreview(path: string) {
     setPreviewPath(path);
     if (!prepared?.preview) void state.prepare();
@@ -99,11 +122,11 @@ function FormEntryPage() {
   const missing = workflow ? [] : sections.filter(item => item.required && !form[item.key].trim());
 
   return <>
-    <Header breadcrumbs={[{ label: "能力", href: "/skills" }, { label: "创建能力" }]} />
+    <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: "创建能力" }]} />
     <Main className="min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h1 className="text-xl font-semibold">{workflow ? "把几个能力串成流程" : "创建能力"}</h1><p className="mt-1 text-sm text-muted-foreground">把你的工作方法写下来，随时保存、回来继续。</p></div>
-        <Button variant="outline" disabled={busy || loading || uploading || pending.length > 0 || publishing} onClick={() => setResumeOpen(true)}>继续填写</Button>
+        <div className="flex flex-wrap gap-2"><Button asChild variant="ghost"><Link href={returnTo}>返回</Link></Button><Button variant="outline" disabled={busy || loading || uploading || pending.length > 0 || publishing} onClick={() => setResumeOpen(true)}>继续填写</Button></div>
       </div>
       {loading && <p role="status">正在加载保存的填写内容…</p>}
       {state.error && <div role="alert" className="space-y-3 rounded-md border p-4 text-sm">
@@ -178,7 +201,7 @@ function FormEntryPage() {
               </div>)}
             </div>} />
           <Card className="min-w-0"><CardHeader><CardTitle className="text-base">随附文件</CardTitle>
-            <p className="text-sm text-muted-foreground">上传后选择用途，文本可进入对应目录，其余文件保留在文件库。</p></CardHeader>
+            <p className="text-sm text-muted-foreground">{workflow ? "上传后选择用途，流程附件沿用文件库引用。" : "上传后选择用途，六类文件在核对后按原内容复制到能力目录。参考文件与知识库依据分别管理。"}</p></CardHeader>
             <CardContent className="min-w-0 space-y-3">
               <input ref={uploadRef} aria-label="上传随附文件" hidden multiple type="file" onChange={event => { void upload(event.target.files); event.target.value = ""; }} />
               <Button variant="outline" disabled={disabled || uploading} onClick={() => uploadRef.current?.click()}><Upload className="size-4" />{uploading ? "正在上传…" : "添加文件"}</Button>
@@ -186,14 +209,22 @@ function FormEntryPage() {
               {form.assets.map(asset => {
                 const external = prepared?.external_assets?.some(item => item.file_id === asset.file_id);
                 const path = assetPath(asset.role, names[asset.file_id] || "待确认");
-                const verified = prepared?.preview?.bundle_files.some(item => item.path === path);
+                const copied = prepared?.bundle_assets?.files.find(item => item.source_file_id === asset.file_id);
+                const verified = !!copied || prepared?.preview?.bundle_files.some(item => item.path === path);
+                const replaceTarget = !workflow && appliedAssets.find(f => f.path === path && f.source_file_id !== asset.file_id);
                 return <div key={asset.file_id} className="grid min-w-0 gap-2 rounded-md border p-3 sm:grid-cols-[minmax(0,1fr)_144px_auto]">
                   <div className="min-w-0"><p title={names[asset.file_id]} className="truncate text-sm font-medium">{names[asset.file_id] || "文件信息暂不可用"}</p>
-                    <p title={path} className="mt-1 truncate text-xs text-muted-foreground">{external ? "保存在文件库，尚未进入目录" : verified ? `放入：${path}` : `预定落点：${path} · 待服务器核对`}</p></div>
+                    <p title={path} className="mt-1 truncate text-xs text-muted-foreground">{external ? "保存在文件库，尚未进入目录" : verified ? `已核对落点：${copied?.path || path}` : `预定落点：${path} · 待服务器核对`}</p></div>
                   <AssetRoleSelect disabled={disabled} role={asset.role} name={names[asset.file_id] || asset.file_id}
-                    onChange={role => update({ assets: form.assets.map(item => item.file_id === asset.file_id ? { ...item, role } : item) })} />
+                    onChange={role => { if (state.generated && appliedAssets.some(f => f.source_file_id === asset.file_id)) { setUploadError("请先确认移除原目录文件，再按新用途添加。"); return; } update({ assets: form.assets.map(item => item.file_id === asset.file_id ? { ...item, role } : item) }); }} />
                   <Button variant="ghost" size="sm" disabled={disabled} aria-label={`移除文件 ${names[asset.file_id] || asset.file_id}`}
-                    onClick={() => update({ assets: form.assets.filter(item => item.file_id !== asset.file_id) })}><X className="size-4" /></Button>
+                    onClick={() => removeAsset(asset.file_id)}><X className="size-4" /></Button>
+                  {!workflow && state.generated && !appliedAssets.some(f => f.source_file_id === asset.file_id) && appliedAssets.length > 0 && <label className="text-xs">选择替换目标
+                    <select aria-label={`替换目标 ${names[asset.file_id] || asset.file_id}`} value="" disabled={disabled || busy} onChange={e => { const target = appliedAssets.find(f => f.asset_ref === e.target.value); if (target) replaceAsset(target, asset.file_id); }}>
+                      <option value="">保留为新增文件</option>{appliedAssets.filter(f => !["SKILL.md", "skill.pkg.json", "checksums.json"].includes(f.path)).map(f => <option key={f.asset_ref} value={f.asset_ref}>{f.path}</option>)}
+                    </select></label>}
+                  {replaceTarget && <Button variant="outline" size="sm" disabled={disabled || busy} onClick={() => replaceAsset(replaceTarget, asset.file_id)}>替换 {replaceTarget.path}</Button>}
+                  {external && !workflow && <Button variant="outline" size="sm" disabled={disabled || busy} onClick={() => state.change({ ...form, asset_operations: [...(form.asset_operations || []), {operation_id: crypto.randomUUID(), action: 'add', file_id: asset.file_id}] })}>显式添加到新版本</Button>}
                 </div>;
               })}
               {form.assets.length === 0 && <p className="text-sm text-muted-foreground">还没有随附文件，可以先保存文字。</p>}

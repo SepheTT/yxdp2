@@ -48,13 +48,17 @@ COMPOSABLE_PARENT_MAX_MODEL_ATTEMPTS = 48
 COMPOSABLE_PARENT_MAX_SINGLE_MODEL_INPUT_BYTES = 192_000
 
 
-def composable_parent_runtime_contract() -> dict[str, Any]:
-    return {
+def composable_parent_runtime_contract(capacity=None) -> dict[str, Any]:
+    value = {
         "schema_version": COMPOSABLE_PARENT_RUNTIME_CONTRACT_VERSION,
         "max_model_attempts": COMPOSABLE_PARENT_MAX_MODEL_ATTEMPTS,
         "max_single_model_input_bytes": COMPOSABLE_PARENT_MAX_SINGLE_MODEL_INPUT_BYTES,
         "cumulative_model_input_limit_enabled": False,
     }
+    if capacity and capacity['capacity_source'] != 'unknown':
+        value.update(schema_version='default-agent-composable-parent/v2', model_capacity=capacity,
+            max_single_model_input_bytes=capacity['S']*8)
+    return value
 
 
 def _composable_parent_limits(frozen: dict[str, Any]) -> dict[str, Any]:
@@ -63,7 +67,7 @@ def _composable_parent_limits(frozen: dict[str, Any]) -> dict[str, Any]:
         # Active runs created before v1 keep their identity but receive the safe
         # finite parent bound. Historical receipts are never rewritten.
         return composable_parent_runtime_contract()
-    expected = composable_parent_runtime_contract()
+    expected = composable_parent_runtime_contract(value.get('model_capacity') if isinstance(value, dict) else None)
     if value != expected:
         raise AgentHostPolicyError(
             "agent_composable_parent_runtime_contract_invalid", status_code=409
@@ -497,7 +501,7 @@ def create_default_host_run_from_binding(
                   session.subject_user_id,session.department_id,chat.model_name,
                   chat.default_skill_id,turn.dispatch_context_json,
                   message.content AS current_user_message,
-                  route.route_binding_id,route.route_fingerprint
+                  route.route_binding_id,route.route_fingerprint,model.model_capacity
              FROM agent_run_bindings run
              JOIN agent_session_bindings session ON session.session_id=run.session_id
              JOIN chat_sessions chat ON chat.session_id=session.resource_id
@@ -508,6 +512,7 @@ def create_default_host_run_from_binding(
         LEFT JOIN agent_model_route_bindings route
                ON route.session_id=session.session_id AND route.task_name='default_agent_turn_v1'
               AND route.state='active'
+        LEFT JOIN llm_model_registry model ON model.model_id=route.model_id
             WHERE run.run_id=%s""",
         (runtime_run_id,),
     )
@@ -556,7 +561,11 @@ def create_default_host_run_from_binding(
         version_metadata,
         tool_specs=tool_specs,
     )
+    from types import SimpleNamespace
+    from app.services.runtime_limits import capacity_limits
+    model_capacity = capacity_limits(SimpleNamespace(model_capacity=row.get('model_capacity')))
     frozen_target = {
+        'model_capacity': model_capacity,
         "chat_session_id": str(row["chat_session_id"]),
         "subject_user_id": str(row["subject_user_id"]),
         "department_id": str(row["department_id"]),
@@ -612,7 +621,7 @@ def create_default_host_run_from_binding(
         )
         frozen_target["composable_qfo_enabled"] = True
         frozen_target["composable_parent_runtime_contract"] = (
-            composable_parent_runtime_contract()
+            composable_parent_runtime_contract(model_capacity)
         )
         if composable_contract is not None:
             frozen_target["composable_qfo_contract"] = composable_contract
@@ -633,6 +642,27 @@ def create_default_host_run_from_binding(
     structured = context.get("structured_skill_target")
     if isinstance(structured, dict):
         frozen_target["structured_skill_target"] = dict(structured)
+        child_version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s AND skill_id=%s',
+            (structured.get('skill_version_id'), structured.get('skill_id')))
+        if child_version:
+            from app.services.runtime_limits import freeze_version
+            from app.services.patient_record_publish_service import has_encounter_input
+            child_budget = freeze_version(conn, dict(child_version), record=has_encounter_input(child_version))
+            from app.core.database import loads_json
+            definition=loads_json(child_version.get('compiled_dsl_json'),{}) or {}
+            if definition.get('format')=='general_workflow_v2':
+                from app.services.general_workflow_v2_service import prepare_workflow_v2_run
+                from app.services.runtime_limits import freeze_workflow_limits, workflow_tool_budget
+                definition,manifest,_=prepare_workflow_v2_run(conn,parent_skill_id=str(child_version['skill_id']),
+                    workflow_definition=definition,user_id=str(row['subject_user_id']),
+                    is_admin=str(context.get('caller_role') or '').lower()=='admin',
+                    skill_version_id=str(child_version['skill_version_id']),
+                    version_is_published=bool(child_version.get('is_published')))
+                child_budget=workflow_tool_budget(child_budget,freeze_workflow_limits(conn,definition,manifest))
+            frozen_target['skill_runtime_limits'] = {str(child_version['skill_version_id']):child_budget}
+            for spec in tool_specs:
+                if spec['name']=='run_skill':
+                    spec['timeout_ms']=(child_budget['item_seconds']+120)*1000
     return create_host_run(
         conn, runtime_run_id=runtime_run_id, attempt_id=attempt_id,
         capability_state=default_capability_state(frozen_target=frozen_target),

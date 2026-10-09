@@ -417,6 +417,20 @@ async def stream_model(
             raise AgentModelGatewayError("agent_runtime_model_unqualified")
         from app.services.system_settings_service import get_effective_qwen36_thinking_mode
 
+        if str(request['task_name']) == DEFAULT_AGENT_TASK:
+            host = fetch_one(conn, 'SELECT frozen_target_json FROM agent_host_runs WHERE runtime_run_id=%s AND attempt_id=%s',
+                (request['run_id'], request['attempt_id']))
+            frozen = (host or {}).get('frozen_target_json') or {}
+            frozen_capacity = frozen.get('model_capacity')
+            if frozen_capacity:
+                source_context['_runtime_capacity'] = frozen_capacity
+            if hasattr(resolved, '__dataclass_fields__'):
+                from dataclasses import replace
+                capacity = None
+                if frozen_capacity and frozen_capacity.get('O'):
+                    capacity = dict(accepted_input_tokens=frozen_capacity['S'], effective_input_tokens=frozen_capacity['S'],
+                        output_tokens=frozen_capacity['O'], source=frozen_capacity['capacity_source'])
+                resolved = replace(resolved, model_capacity=capacity)
         thinking_mode, thinking_source = get_effective_qwen36_thinking_mode(
             conn, task_name=str(request["task_name"]),
         )

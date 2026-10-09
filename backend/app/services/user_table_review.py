@@ -157,8 +157,27 @@ def prepare(ctx, inputs):
                   'started_at': utc_now_iso(),
                   'item_count':len(material['objects']), 'budget_seconds':len(material['objects'])*480+600,
                   'sources':[{'doc_id':d} for d in sorted({d for s in ctx.manifest.get('knowledge_scopes',{}).values() for d in s.get('resolved_doc_ids',[])})]}
+        from app.services.runtime_limits import freeze_version, derive_budget, freeze_pool
+        original=fetch_one(conn,'SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
+        child_limits = {}
+        for node_id, child in (ctx.manifest.get('skills', {}) if loads_json(original['skill_version_snapshot_json'], {}).get('_runtime_limits_enabled') else {}).items():
+            child_version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (child['skill_version_id'],))
+            if child_version:
+                from app.services.patient_record_publish_service import has_encounter_input
+                record = has_encounter_input(child_version)
+                one = freeze_version(conn, dict(child_version),record=record)
+                concurrency = next(n for n in ctx.user_table_definition['nodes'] if n['id']==ITERATION_ID)['config']['max_concurrency']
+                child_limits[node_id] = derive_budget({k:one[k] for k in ('S','O','capacity_source')},
+                    route='record' if record else 'user_table', checks=one['checks'], objects=len(material['objects']),concurrency=concurrency)
+        if child_limits:
+            item_seconds = sum(b['item_seconds'] for b in child_limits.values())
+            concurrency = next(n for n in ctx.user_table_definition['nodes'] if n['id']==ITERATION_ID)['config']['max_concurrency']
+            import math
+            marker['runtime_limits'] = child_limits
+            marker['item_seconds'] = item_seconds
+            marker['concurrency'] = concurrency
+            marker['budget_seconds'] = math.ceil(len(material['objects'])/concurrency)*item_seconds+600
         # Immutable item inputs and the run marker are committed before dispatch.
-        original=fetch_one(conn,'SELECT inputs_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
         prior = store.items(conn,ctx.parent_run_id)
         if prior:
             old_marker = loads_json(original['inputs_json'], {}).get('_table_review') or {}
@@ -172,12 +191,23 @@ def prepare(ctx, inputs):
         if prior:
             marker['started_at'] = old_marker.get('started_at')
             marker['budget_seconds'] = old_marker['budget_seconds']
+            for key in ('runtime_limits','item_seconds','concurrency'):
+                if key in old_marker: marker[key] = deepcopy(old_marker[key])
+                else: marker.pop(key, None)
         marker['skills'] = deepcopy(ctx.manifest.get('skills', {}))
         execute(conn,'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
                 (dumps_json({**loads_json(original['inputs_json'],{}),'_table_review':marker}),ctx.parent_run_id))
+        if marker.get('runtime_limits'):
+            budgets=list(marker['runtime_limits'].values())
+            freeze_pool(conn,ctx.parent_run_id,{**budgets[0], 'T':marker['budget_seconds'],
+                'C':min(12000000,sum(b['C'] for b in budgets))})
         conn.commit()
     from app.services.workflow_item_dispatch import remaining_budget
-    ctx.deadline = time.monotonic() + remaining_budget(marker['budget_seconds'], marker.get('started_at'))
+    ctx.user_table_limits = marker.get('runtime_limits', {})
+    ctx.user_table_item_seconds = marker.get('item_seconds', 480)
+    from app.services.runtime_limits import parent_seconds
+    ctx.deadline = time.monotonic() + parent_seconds(remaining_budget(marker['budget_seconds'], marker.get('started_at')),
+        loads_json(original.get('skill_version_snapshot_json'), {}))
     return NodeResult(outputs={'items':RuntimeValue([{'object':o,'material':render_object(o),'query':' '.join(dict.fromkeys(k+':'+v for r in o['rows'] for k,v in r['fields'].items() if v))} for o in material['objects']]),
                                'preview':RuntimeValue(material['structure_preview'])},trace={'item_count':len(material['objects'])})
 
@@ -544,7 +574,7 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
         item_ctx.registry=WorkflowReceiptRegistry(run_id=ctx.parent_run_id,request_id=f"table:{row['item_key']}")
         item_ctx.user_table_item=row
         item_ctx.user_table_started_at=time.monotonic()
-        item_ctx.table_item_deadline=time.monotonic()+480
+        item_ctx.table_item_deadline=min(getattr(ctx, 'deadline', float('inf')), time.monotonic()+getattr(ctx, 'user_table_item_seconds', 480))
         item_ctx.user_table_passages=()
         item_ctx.user_table_deliveries=()
         item_ctx.user_table_child={}
@@ -658,7 +688,7 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
             last_heartbeat = time.monotonic()
 
     dispatch_items(rows, concurrency=concurrency, start=start, observe=observe, cancel=cancel,
-                   check=check, tick=tick, timeout_seconds=480)
+                   check=check, tick=tick, timeout_seconds=getattr(ctx, 'user_table_item_seconds', 480))
     # A child ignoring cancellation remains live in its durable ledger. Include
     # its unfinished range instead of dropping it from the parent projection.
     represented = {v["item_index"] for v in values}
@@ -686,8 +716,11 @@ def summary(conn,run_id,*,user_id):
                           row_indices=obj['row_indices'],rows=obj.get('rows',[]),status=status,execution_status=r['status'],attempt=r['attempt'],
                           result=result,tool_calls=saved.get('tool_calls',[]),deliveries=saved.get('deliveries',[]),
                           child_run=saved.get('child_run'),error_code=r['error_code'],safe_reason=r.get('safe_reason')))
-    return dict(kind=PROFILE,run_id=run_id,status=row['status'],counts=dict(counts),items=items,
+    projection = dict(kind=PROFILE,run_id=run_id,status=row['status'],counts=dict(counts),items=items,
                 unfinished=any(i['execution_status'] in ('pending','running') for i in items))
+    from app.services.runtime_limits import table_completion
+    projection['completion']=table_completion(projection,marker)
+    return projection
 
 
 def continue_table(conn, run_id, *, user_id):

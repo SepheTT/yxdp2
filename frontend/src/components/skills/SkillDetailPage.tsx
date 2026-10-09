@@ -1,0 +1,201 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { savedVersionPreviewErrorMessage } from "@/components/skill-editor/saved-version-preview-error";
+import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
+import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
+import { canAccessProductCapability, matchProductCapability } from "@/lib/product-capabilities";
+import { getLegacySkillStudioEntryHref } from "@/lib/skill-studio-navigation";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { useAuth } from "@/lib/auth-context";
+import {
+  ApiRequestError, chartStudioDiffSnapshots, downloadSkillVersionBundle, getAuthoringForm, getSavedVersionPreview,
+  getFeatureFlagsResult, getSkillDetail, getSkillResources, listSkillRuns, listSkillVersions,
+  type ReviewListResponse, type SavedVersionPreviewDetail, type SkillItem, type SkillResourceItem,
+  type SkillResourcesResponse, type SkillVersion, type SnapshotDiff,
+} from "@/lib/api";
+import { normalizeStudioReturnHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
+import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
+
+const statusLabels: Record<string, string> = { success: "成功", failed: "失败", error: "失败", blocked: "未完成", cancelled: "已取消", running: "运行中", queued: "排队中", completed: "已完成" };
+const message = (error: unknown) => error instanceof ApiRequestError
+  ? error.status === 403 ? "你没有执行此操作的权限。" : error.status === 404 ? "能力或所选版本已不可用，请重新打开。" : "操作暂时未完成，请稍后重试。"
+  : error instanceof Error ? error.message : "暂时无法加载，请稍后重试。";
+const versionState = (version: SkillVersion) => version.is_published ? "当前发布" : version.snapshot_digest ? "历史发布" : "草稿";
+const date = (value: string) => new Date(value).toLocaleString("zh-CN");
+const versionDate = (value: string) => new Date(value).toLocaleString("zh-CN", {
+  year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
+});
+const versionLabel = (version: SkillVersion) => `${version.version_label} · ${versionDate(version.created_at)} · ${versionState(version)}`;
+
+export function SkillDetailPage() {
+  const { skillId } = useParams<{ skillId: string }>();
+  const query = useSearchParams();
+  const { user } = useAuth();
+  const returnTo = normalizeStudioReturnHref(query.get("return_to") || query.get("returnTo") || "/my-skills");
+  const [studioEnabled, setStudioEnabled] = useState(false);
+  useEffect(() => { let active = true; void getFeatureFlagsResult().then(result => { if (active) setStudioEnabled(result.flags.skill_studio); }).catch(() => {}); return () => { active = false; }; }, []);
+  const [skill, setSkill] = useState<SkillItem | null>(null);
+  const [versions, setVersions] = useState<SkillVersion[]>([]);
+  const [versionId, setVersionId] = useState("");
+  const [tab, setTab] = useState("files");
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [resources, setResources] = useState<SkillResourcesResponse | null>(null);
+  const [resourceError, setResourceError] = useState<string | null>(null);
+  const [runs, setRuns] = useState<ReviewListResponse | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [trial, setTrial] = useState<SavedVersionPreviewDetail | null>(null);
+  const [trialError, setTrialError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [preview, setPreview] = useState<{ title: string; content: string } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [compareId, setCompareId] = useState("");
+  const [diff, setDiff] = useState<SnapshotDiff | null>(null);
+  const epoch = useRef(0);
+  const version = versions.find(item => item.skill_version_id === versionId);
+  const versionOptionLabel = (item: SkillVersion) => {
+    const label = versionLabel(item);
+    return versions.some(other => other.skill_version_id !== item.skill_version_id && versionLabel(other) === label)
+      ? `${label} · ${item.skill_version_id}` : label;
+  };
+  const canAuthor = !!skill && (user?.role === "admin" || (user?.role === "member" && (skill.owner_user_id || skill.updated_by) === user.user_id));
+  const editorEntry = skill ? matchProductCapability(getLegacySkillStudioEntryHref(skill, null).split("?")[0]) : undefined;
+  const canEdit = canAuthor && studioEnabled && !!editorEntry && !!user && canAccessProductCapability(editorEntry, { role: user.role === "admin" ? "admin" : "member", accessProfile: user.access_profile, featureFlags: { skill_studio: studioEnabled } });
+  const canExport = !!skill && (user?.role === "admin" || (skill.owner_user_id || skill.updated_by) === user?.user_id);
+  const canRead = !!skill && (user?.role === "admin" || (skill.updated_by || skill.owner_user_id) === user?.user_id);
+
+  useEffect(() => {
+    let active = true;
+    setError(null); setSkill(null); setVersions([]); setVersionId("");
+    void Promise.all([getSkillDetail(skillId), listSkillVersions(skillId)]).then(([detail, items]) => {
+      if (!active) return;
+      setSkill(detail); setVersions(items);
+      const requested = query.get("version_id");
+      if (requested && !items.some(item => item.skill_version_id === requested)) {
+        setError("找不到所选版本，请从能力列表重新打开。"); return;
+      }
+      setVersionId(requested || items.find(item => item.is_published)?.skill_version_id || items[0]?.skill_version_id || "");
+    }).catch(err => { if (active) setError(message(err)); });
+    return () => { active = false; };
+  }, [skillId, query, retry]);
+
+  useEffect(() => {
+    let active = true;
+    epoch.current += 1;
+    setResources(null); setResourceError(null); setPreview(null); setDiff(null); setActionError(null);
+    if (versionId) void getSkillResources(skillId, versionId).then(value => { if (active) setResources(value); })
+      .catch(err => { if (active) setResourceError(message(err)); });
+    return () => { active = false; };
+  }, [skillId, versionId, retry]);
+
+  useEffect(() => {
+    let active = true;
+    setRuns(null); setRunError(null);
+    if (versionId && tab === "runs") void listSkillRuns({ skill_id: skillId, skill_version_id: versionId, page, page_size: 10 })
+      .then(value => { if (active) setRuns(value); }).catch(err => { if (active) setRunError(message(err)); });
+    return () => { active = false; };
+  }, [skillId, versionId, tab, page, retry]);
+
+  useEffect(() => {
+    let active = true;
+    setTrial(null); setTrialError(null);
+    const source = version?.authoring_meta?.form_source as { form_draft_id?: string } | undefined;
+    if (source?.form_draft_id && canAuthor && tab === "runs") void getAuthoringForm(source.form_draft_id).then(async form => {
+      const generation = form.generation;
+      if (generation?.apply_result?.skill_id !== skillId || generation.apply_result.version_id !== versionId || !generation.preview_run_id) return;
+      const result = await getSavedVersionPreview(generation.preview_run_id);
+      if (active && result.skill_id === skillId && result.skill_version_id === versionId && result.run_purpose === "studio_eval") setTrial(result);
+    }).catch(() => { if (active) setTrialError("发布前试跑暂时无法查看，或你没有访问权限。"); });
+    return () => { active = false; };
+  }, [skillId, versionId, version, canAuthor, tab, retry]);
+
+  function selectVersion(id: string) {
+    epoch.current += 1; setPreview(null); setResources(null); setRuns(null); setTrial(null); setDiff(null);
+    setPage(1); setVersionId(id);
+    const url = new URL(window.location.href); url.searchParams.set("version_id", id);
+    window.history.replaceState(window.history.state, "", url);
+  }
+  function openFile(item: SkillResourceItem) {
+    if (typeof item.content === "string") setPreview({ title: String(item.path), content: item.content });
+  }
+  async function download() {
+    const current = epoch.current; setDownloading(true); setActionError(null);
+    try { await downloadSkillVersionBundle(skillId, versionId); }
+    catch (err) { if (current === epoch.current) setActionError(message(err)); }
+    finally { setDownloading(false); }
+  }
+  async function compare() {
+    const current = epoch.current; setActionError(null);
+    try { const result = await chartStudioDiffSnapshots(skillId, compareId, versionId); if (current === epoch.current) setDiff(result); }
+    catch (err) { if (current === epoch.current) setActionError(message(err)); }
+  }
+  const files = resources?.groups.find(group => group.kind === "package_file");
+  const external = (version?.authoring_meta?.form_source as { external_assets?: Array<{ file_id: string; name: string }> } | undefined)?.external_assets || [];
+  const selfHref = withStudioReturnTo(`/skills/${encodeURIComponent(skillId)}?version_id=${encodeURIComponent(versionId)}`, returnTo);
+
+  return <>
+    <Header fixed breadcrumbs={[{ label: "能力", href: returnTo }, { label: skill?.skill_name || "能力详情" }]} />
+    <Main className="min-w-0 max-w-[1180px] space-y-5">
+      {error ? <Card role="alert" className="p-5"><p>{error}</p><Button variant="outline" onClick={() => setRetry(value => value + 1)}>重新加载</Button></Card>
+        : !skill ? <Card className="p-6" role="status">正在加载能力…</Card> : <>
+        <section className="flex min-w-0 flex-col gap-4 sm:flex-row sm:justify-between">
+          <div className="min-w-0"><h1 className="break-words text-page-title">{skill.skill_name}</h1><p className="mt-2 text-sm text-muted-foreground">查看能力文件、版本与运行记录。</p></div>
+          <div className="flex flex-wrap items-start gap-2">
+            {versions.some(item => item.is_published) && <Button asChild><Link href={skill.skill_category === "workflow" ? `/skills/${encodeURIComponent(skillId)}/run` : getSkillPrimaryRunHref(skillId, skill.preferred_entry_shell, skill.launch_contract)}>运行已发布能力</Link></Button>}
+            {canEdit && versionId && <Button asChild variant="outline"><Link href={withStudioReturnTo(`/skills/${encodeURIComponent(skillId)}/edit?version_id=${encodeURIComponent(versionId)}`, selfHref)}>专业编辑</Link></Button>}
+          </div>
+        </section>
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor="ability-version" className="text-sm">当前版本</label>
+          <select id="ability-version" aria-label="当前版本" className="h-9 max-w-full min-w-0 rounded-md border bg-surface px-3 text-sm" value={versionId} onChange={event => selectVersion(event.target.value)}>
+            {versions.map(item => <option key={item.skill_version_id} value={item.skill_version_id}>{versionOptionLabel(item)}</option>)}
+          </select>
+          {canExport && versionId && skill.execution_profile === "general_flexible" && skill.skill_category !== "workflow" && <Button variant="outline" disabled={downloading || !version?.snapshot_digest} title={!version?.snapshot_digest ? "发布并保存目录后可下载" : undefined} onClick={() => void download()}>{downloading ? "正在下载…" : "下载目录包"}</Button>}
+        </div>
+        {actionError && <p role="alert" className="break-words text-sm text-danger-fg">{actionError}</p>}
+        {!versionId ? <EmptyState title="还没有保存的版本" description="保存版本后可查看能力文件与运行记录。" /> : <Tabs value={tab} onValueChange={setTab}>
+          <TabsList className="w-full sm:w-fit"><TabsTrigger className="flex-1" value="files">能力文件</TabsTrigger><TabsTrigger className="flex-1" value="versions">版本</TabsTrigger><TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger></TabsList>
+          <TabsContent value="files"><Card className="min-w-0 gap-3 p-4">
+            {resourceError ? <p role="alert">{resourceError}</p> : !resources ? <p role="status">正在加载文件…</p> : <Tabs defaultValue="directory">
+              <TabsList className="max-w-full"><TabsTrigger value="directory">目录文件</TabsTrigger><TabsTrigger value="references">随附资料</TabsTrigger></TabsList>
+              <TabsContent value="directory">
+                {files?.message && <p className="mb-3 text-sm text-muted-foreground">{files.message}</p>}
+                {!files?.items.length ? <EmptyState title="暂时没有可查看的文件" description="该版本未保存目录，或当前账号无法读取。可由创建者进入专业编辑查看配置。" /> : <div className="divide-y rounded-md border">
+                  {files.items.map(item => <div key={String(item.resource_id)} className="flex min-w-0 items-center gap-3 p-3">
+                    <div className="min-w-0 flex-1"><p className="break-all text-sm">{String(item.path)}</p><p className="text-xs text-muted-foreground">{Number(item.size_bytes || 0).toLocaleString()} 字节</p></div>
+                    {typeof item.content === "string" ? <Button size="sm" variant="ghost" onClick={() => void openFile(item)}>查看</Button> : <span className="text-xs text-muted-foreground">仅文件信息</span>}
+                  </div>)}
+                </div>}
+              </TabsContent>
+              <TabsContent value="references">{external.length === 0 ? <EmptyState title="没有随附资料记录" description="历史版本只显示该版本实际保存的资料引用。" /> : <div className="divide-y rounded-md border">{external.map(item => <div key={item.file_id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 p-3"><span className="min-w-0 break-all text-sm">{item.name} · 保存在文件库</span><Button asChild size="sm" variant="ghost"><Link href={`/library?file_id=${encodeURIComponent(item.file_id)}`}>查看资料</Link></Button></div>)}</div>}</TabsContent>
+            </Tabs>}
+          </Card></TabsContent>
+          <TabsContent value="versions"><Card className="min-w-0 p-4">
+            <div className="mb-4 flex flex-wrap gap-2"><select aria-label="对比版本" className="max-w-full rounded-md border bg-surface px-3 text-sm" value={compareId} onChange={event => setCompareId(event.target.value)}><option value="">选择已发布版本</option>{versions.filter(item => item.snapshot_digest && item.skill_version_id !== versionId).map(item => <option key={item.skill_version_id} value={item.skill_version_id}>{versionOptionLabel(item)}</option>)}</select><Button variant="outline" disabled={!compareId || !version?.snapshot_digest || compareId === versionId || user?.role === "viewer" || !canRead} onClick={() => void compare()}>对比当前版本</Button></div>
+            <Table className="table-fixed"><TableHeader><TableRow><TableHead>版本</TableHead><TableHead className="w-28 text-right">操作</TableHead></TableRow></TableHeader><TableBody>{versions.map(item => <TableRow key={item.skill_version_id}><TableCell className="min-w-0"><p className="break-words text-sm font-medium">{item.version_label}</p><Badge variant={item.is_published ? "success" : "secondary"}>{versionState(item)}</Badge><p className="mt-1 break-words text-xs text-muted-foreground">{versionDate(item.created_at)}{item.release_note ? ` · ${item.release_note}` : ""}</p></TableCell><TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => { selectVersion(item.skill_version_id); setTab("files"); }}>查看文件</Button></TableCell></TableRow>)}</TableBody></Table>
+          </Card></TabsContent>
+          <TabsContent value="runs"><Tabs defaultValue="production">
+            <TabsList className="max-w-full"><TabsTrigger value="production">正式运行</TabsTrigger><TabsTrigger value="trial">发布前试跑</TabsTrigger></TabsList>
+            <TabsContent value="production"><Card className="min-w-0 p-4">
+              {runError ? <p role="alert">{runError}</p> : !runs ? <p role="status">正在加载运行记录…</p> : !runs.items.length ? <EmptyState title="暂无可查看的运行记录" description="这里只显示当前版本且你有权访问的正式运行。" /> : <><Table className="table-fixed"><TableHeader><TableRow><TableHead>运行记录</TableHead><TableHead className="w-28 text-right">操作</TableHead></TableRow></TableHeader><TableBody>{runs.items.map(run => <TableRow key={run.run_id}><TableCell className="min-w-0"><p className="break-words text-sm">{run.display_title || run.case_name}</p><p className="text-xs text-muted-foreground">{date(run.created_at)} · {statusLabels[run.status] || "状态未知"}</p></TableCell><TableCell className="text-right"><Button asChild size="sm" variant="ghost"><Link href={withStudioReturnTo(`/skill-runs/${encodeURIComponent(run.run_id)}`, selfHref)}>查看结果</Link></Button></TableCell></TableRow>)}</TableBody></Table><div className="mt-4 flex items-center justify-between gap-2"><Button variant="outline" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>上一页</Button><span className="text-xs">第 {page} 页 · {runs.total} 条</span><Button variant="outline" disabled={page * 10 >= runs.total} onClick={() => setPage(value => value + 1)}>下一页</Button></div></>}
+            </Card></TabsContent>
+            <TabsContent value="trial"><Card className="min-w-0 p-4">{trialError ? <p role="alert">{trialError}</p> : trial ? <><p className="mb-3 text-sm">发布前试跑 · {statusLabels[trial.status] || "状态未知"}</p><RunResultRenderer detail={{ run_id: trial.run_id, runner_scope: "general", status: trial.status, events: [], error: trial.error_text ? savedVersionPreviewErrorMessage(trial.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null, warnings: trial.warnings, knowledge_grounding: trial.knowledge_grounding, analysis_result: { output: trial.output, output_object: trial.output_object, artifacts: trial.artifacts } }} sourceOwner={generalRunKnowledgeSourceOwner(trial.run_id)} /></> : <EmptyState title="暂无可查看的发布前试跑" description="只显示本人表单关联且与当前版本一致的试跑。" />}</Card></TabsContent>
+          </Tabs></TabsContent>
+        </Tabs>}
+      </>}
+    </Main>
+    <Dialog open={!!preview || !!diff} onOpenChange={open => { if (!open) { setPreview(null); setDiff(null); } }}><DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-3xl"><DialogHeader><DialogTitle className="break-all">{preview?.title || "版本对比"}</DialogTitle><DialogDescription>当前所选版本的只读内容</DialogDescription></DialogHeader><pre className="min-w-0 whitespace-pre-wrap break-all text-sm">{preview?.content || (diff && [`新增文件：${diff.added_files.join("、") || "无"}`, `移除文件：${diff.removed_files.join("、") || "无"}`, ...diff.changed_files.map(file => `修改文件：${file.name}\n${file.diff_summary}`)].join("\n\n"))}</pre></DialogContent></Dialog>
+  </>;
+}

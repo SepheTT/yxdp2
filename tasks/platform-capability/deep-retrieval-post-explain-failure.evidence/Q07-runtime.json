@@ -1,0 +1,254 @@
+{
+  "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+  "runtime_session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a",
+  "snapshot": {
+    "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+    "attempt_id": "01a12135-ae4a-75ce-ae23-2cbe045bb7bf",
+    "custom_type": "yxdp.run-terminal.v1",
+    "terminal_at": "2026-10-09T15:09:15.020000Z",
+    "operation_id": "01a12135-ae4b-75ce-ae23-2cc12086c85c",
+    "business_refs": [],
+    "schema_version": "agent-runtime.v1",
+    "lane_last_result": {
+      "kind": "run",
+      "error": {
+        "code": "assistant_error",
+        "message": "agent_runtime_model_request_invalid:/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4/role must be equal to constant|/context/messages/4/content must be string|/context/messages/4/content/0/text must NOT have more than 262144 characters|/context/messages/4/content must match exactly one schema in oneOf|/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4/role must be equal to constant|/context/messages/4/content/0/text must NOT have more than 262144 characters|/context/messages/4/content/0 must have required property 'thinking'|/context/messages/4/content/0 must NOT have additional properties|/context/messages/4/content/0/type must be equal to constant|/context/messages/4/content/0 must have required property 'id'|/context/messages/4/content/0 must have required property 'name'|/context/messages/4/content/0 must have required property 'arguments'|/context/messages/4/content/0 must NOT have additional properties|/context/messages/4/content/0/type must be equal to constant|/context/messages/4/content/0 must match exactly one schema in oneOf|/context/messages/4/content/0/text must NOT have more than 262144 characters|/context/messages/4 must match exactly one schema in oneOf"
+      },
+      "leafId": "01a12136-1559-75ce-ae23-2cddba0e2703",
+      "outcome": "failed",
+      "operationId": "01a12135-ae4b-75ce-ae23-2cc12086c85c",
+      "finalAssistantEntryId": "01a12136-1559-75ce-ae23-2cddba0e2703"
+    },
+    "terminal_outcome": "failed",
+    "committed_tool_receipt_refs": [],
+    "cancelled_with_committed_effect": false,
+    "qualifying_completion_receipt_ref": null
+  },
+  "events": [
+    [
+      1,
+      "run.accepted",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "status": "prepared",
+        "attempt_id": "01a12135-ae4a-75ce-ae23-2cbe045bb7bf",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      2,
+      "run.started",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "status": "running",
+        "attempt_id": "01a12135-ae4a-75ce-ae23-2cbe045bb7bf",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      4,
+      "model.started",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      5,
+      "model.completed",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      6,
+      "message.committed",
+      {
+        "kind": "assistant",
+        "ref_id": "entry:01a12135-aea1-75ce-ae23-2cc8175f287a",
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      7,
+      "tool.started",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "tool_name": "document_source_quote",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a",
+        "tool_call_id": "call_3235b3cacfe74e44b24c6c2c"
+      }
+    ],
+    [
+      8,
+      "tool.completed",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "succeeded": true,
+        "tool_name": "document_source_quote",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a",
+        "tool_call_id": "call_3235b3cacfe74e44b24c6c2c"
+      }
+    ],
+    [
+      9,
+      "message.committed",
+      {
+        "kind": "toolResult",
+        "ref_id": "entry:01a12135-b943-75ce-ae23-2ccd6fd8aed4",
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      10,
+      "model.started",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      11,
+      "model.completed",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      12,
+      "message.committed",
+      {
+        "kind": "assistant",
+        "ref_id": "entry:01a12135-e6f8-75ce-ae23-2cd24be57540",
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      13,
+      "tool.started",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "tool_name": "document_source_quote",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a",
+        "tool_call_id": "call_9b3a4be597da4d08ba0b770e"
+      }
+    ],
+    [
+      14,
+      "tool.completed",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "succeeded": true,
+        "tool_name": "document_source_quote",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a",
+        "tool_call_id": "call_9b3a4be597da4d08ba0b770e"
+      }
+    ],
+    [
+      15,
+      "message.committed",
+      {
+        "kind": "toolResult",
+        "ref_id": "entry:01a12136-108b-75ce-ae23-2cd6283b6cb1",
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      16,
+      "model.started",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      17,
+      "model.completed",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      18,
+      "message.committed",
+      {
+        "kind": "assistant",
+        "ref_id": "entry:01a12136-1559-75ce-ae23-2cddba0e2703",
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ],
+    [
+      19,
+      "run.failed",
+      {
+        "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+        "status": "failed",
+        "attempt_id": "01a12135-ae4a-75ce-ae23-2cbe045bb7bf",
+        "session_id": "agent_chat_0b351c1e871654a8be34f3bc01b25a2a"
+      }
+    ]
+  ],
+  "message_sizes": [
+    {
+      "seq": 4,
+      "role": "user",
+      "toolName": null,
+      "text_chars": [
+        34
+      ],
+      "errorMessage": null
+    },
+    {
+      "seq": 20,
+      "role": "assistant",
+      "toolName": null,
+      "text_chars": [
+        0
+      ],
+      "errorMessage": null
+    },
+    {
+      "seq": 31,
+      "role": "toolResult",
+      "toolName": "document_source_quote",
+      "text_chars": [
+        62522
+      ],
+      "errorMessage": null
+    },
+    {
+      "seq": 43,
+      "role": "assistant",
+      "toolName": null,
+      "text_chars": [
+        0
+      ],
+      "errorMessage": null
+    },
+    {
+      "seq": 54,
+      "role": "toolResult",
+      "toolName": "document_source_quote",
+      "text_chars": [
+        307014
+      ],
+      "errorMessage": null
+    },
+    {
+      "seq": 65,
+      "role": "assistant",
+      "toolName": null,
+      "text_chars": [],
+      "errorMessage": "agent_runtime_model_request_invalid:/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4/role must be equal to constant|/context/messages/4/content must be string|/context/messages/4/content/0/text must NOT have more than 262144 characters|/context/messages/4/content must match exactly one schema in oneOf|/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4/role must be equal to constant|/context/messages/4/content/0/text must NOT have more than 262144 characters|/context/messages/4/content/0 must have required property 'thinking'|/context/messages/4/content/0 must NOT have additional properties|/context/messages/4/content/0/type must be equal to constant|/context/messages/4/content/0 must have required property 'id'|/context/messages/4/content/0 must have required property 'name'|/context/messages/4/content/0 must have required property 'arguments'|/context/messages/4/content/0 must NOT have additional properties|/context/messages/4/content/0/type must be equal to constant|/context/messages/4/content/0 must match exactly one schema in oneOf|/context/messages/4/content/0/text must NOT have more than 262144 characters|/context/messages/4 must match exactly one schema in oneOf"
+    }
+  ]
+}

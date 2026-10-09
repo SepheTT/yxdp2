@@ -36,10 +36,14 @@ class BoundDocumentInput(RecordSkillInput):
         self.plan = validate_plan(config(version).get('material_plan') or default_plan(),
             version.get('input_schema') or loads_json(version.get('input_schema_json'),{}))
         limits = self.plan['limits']
-        loop_budget.max_input = min(loop_budget.max_input, limits['max_prompt_tokens'])
-        loop_budget.max_seconds = min(loop_budget.max_seconds, limits['max_run_seconds'])
-        loop_budget.max_total_input = min(loop_budget.max_total_input or limits['max_total_prompt_tokens'],
-                                        limits['max_total_prompt_tokens'])
+        if loop_budget.frozen_limits is None:
+            from app.services.material_blocks.run_budget import LIMITS
+            for key in ('max_prompt_tokens', 'max_total_prompt_tokens', 'max_run_seconds', 'stop_supplement_seconds'):
+                limits[key] = min(limits[key], LIMITS[key])
+            loop_budget.max_input = min(loop_budget.max_input, limits['max_prompt_tokens'])
+            loop_budget.max_seconds = min(loop_budget.max_seconds, limits['max_run_seconds'])
+            loop_budget.max_total_input = min(loop_budget.max_total_input or limits['max_total_prompt_tokens'],
+                                            limits['max_total_prompt_tokens'])
         loop_budget.reserve_seconds = min(loop_budget.reserve_seconds,loop_budget.max_seconds)
         if self.object_scope is not None:
             loop_budget.max_attempts = limits['max_model_attempts_total']
@@ -109,6 +113,12 @@ class BoundDocumentInput(RecordSkillInput):
                 if payload.get('next_cursor') is None:
                     break
                 cursor = payload['next_cursor']
+        if loop_budget.frozen_limits is not None:
+            from app.services.runtime_limits import apply_budget, freeze_pool
+            apply_budget(loop_budget, version['_runtime_limits'], objects=1 if self.object_scope is not None else len(self.delivery.expected))
+            if conn is not None and self.object_scope is None:
+                freeze_pool(conn,run_id,loop_budget.frozen_limits)
+                conn.commit()
         self.index_snapshot = deepcopy(self.index_objects())
         from app.services.material_blocks.record_index import catalogue
         self.record_index = catalogue(self.index_snapshot)

@@ -1,0 +1,4 @@
+{
+  "changed_logs": [],
+  "scope": "login credential literals and database connection URIs only"
+}

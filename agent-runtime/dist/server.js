@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { loadRuntimeConfig } from "./config.js";
+import { writeHttpRequestLog } from "./http-request-log.js";
 import { runtimeHttpErrorStatus } from "./http-error.js";
 import { AgentRuntimeService } from "./runtime/agent-runtime.js";
 function loadConfigOrExit() {
@@ -96,7 +97,7 @@ async function handle(request, response) {
     response.once("finish", () => {
         const sessionId = /^\/internal\/v1\/sessions\/([^/]+)/.exec(url.pathname)?.[1];
         const runId = /^\/internal\/v1\/runs\/([^/]+)/.exec(url.pathname)?.[1];
-        process.stdout.write(`${JSON.stringify({
+        writeHttpRequestLog({
             event: "agent_runtime_http",
             request_id: currentRequestId,
             session_id: sessionId === undefined ? undefined : decodeURIComponent(sessionId),
@@ -104,8 +105,8 @@ async function handle(request, response) {
             method: request.method,
             route: url.pathname.replaceAll(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ":id"),
             status: response.statusCode,
-            duration_ms: Math.round(performance.now() - startedAt),
-        })}\n`);
+            duration_ms: performance.now() - startedAt,
+        });
     });
     if (request.method === "GET" && url.pathname === "/healthz") {
         json(response, 200, { status: "ok", phase: "phase6a-foundation" });
