@@ -1,0 +1,48 @@
+{
+  "database": "deepfail_20261009_4627_test",
+  "database_deleted": true,
+  "idle_checks": [
+    {
+      "suite": "create_database",
+      "at": 1791559665.3069482,
+      "pg_stat_activity": 47
+    },
+    {
+      "suite": "node",
+      "at": 1791559665.367842,
+      "pg_stat_activity": 47
+    },
+    {
+      "suite": "acceptance",
+      "at": 1791559708.840991,
+      "pg_stat_activity": 49
+    },
+    {
+      "suite": "test-all",
+      "at": 1791560336.601794,
+      "pg_stat_activity": 61
+    },
+    {
+      "suite": "test-all",
+      "at": 1791560396.623296,
+      "pg_stat_activity": 55
+    }
+  ],
+  "results": [
+    {
+      "suite": "node",
+      "exit_code": 1,
+      "seconds": 43.44394898414612
+    },
+    {
+      "suite": "acceptance",
+      "exit_code": 0,
+      "seconds": 627.7421021461487
+    },
+    {
+      "suite": "test-all",
+      "exit_code": 0,
+      "seconds": 1301.2135291099548
+    }
+  ]
+}

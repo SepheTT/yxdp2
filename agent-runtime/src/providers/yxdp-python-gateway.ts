@@ -210,8 +210,9 @@ function buildRequest(
     ),
     grant_id: authorization.grantId,
   };
-  const validation = validateContract("model-gateway-request.schema.json", request);
-  if (!validation.valid) throw new Error(`agent_runtime_model_request_invalid:${validation.errors.join("|")}`);
+  // This is the local carrier, which can include a complete frozen tool
+  // receipt. beforeRequest owns the existing Host review projection. Apply
+  // transport limits to its dispatched result below, not to this carrier.
   return request;
 }
 

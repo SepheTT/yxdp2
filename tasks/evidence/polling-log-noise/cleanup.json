@@ -1,0 +1,41 @@
+{
+  "source_hashes_match": true,
+  "databases": {
+    "polling_log_20261009_test": {
+      "connections_before_drop": 0,
+      "existed": true,
+      "deleted": true
+    },
+    "polling_runtime_20261009_test": {
+      "connections_before_drop": 0,
+      "existed": true,
+      "deleted": true
+    },
+    "polling_full_20261009_test": {
+      "connections_before_drop": 0,
+      "existed": true,
+      "deleted": true
+    },
+    "polling_acceptance_final_20261009_test": {
+      "connections_before_drop": 0,
+      "existed": true,
+      "deleted": true
+    },
+    "polling_full_final_20261009_test": {
+      "connections_before_drop": 0,
+      "existed": true,
+      "deleted": true
+    }
+  },
+  "dependency_links": {
+    "backend/.venv": {
+      "removed": true
+    },
+    "frontend/node_modules": {
+      "removed": true
+    },
+    "agent-runtime/node_modules": {
+      "removed": true
+    }
+  }
+}

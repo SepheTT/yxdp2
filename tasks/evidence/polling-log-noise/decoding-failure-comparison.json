@@ -1,0 +1,17 @@
+{
+  "before_failure_logged": false,
+  "after": [
+    {
+      "streaming": false,
+      "original_exception_preserved": true,
+      "failure_logged": true,
+      "successful_receipt_suppressed": true
+    },
+    {
+      "streaming": true,
+      "original_exception_preserved": true,
+      "failure_logged": true,
+      "successful_receipt_suppressed": true
+    }
+  ]
+}

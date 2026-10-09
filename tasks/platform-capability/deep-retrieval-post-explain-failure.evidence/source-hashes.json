@@ -1,0 +1,10 @@
+{
+  "agent-runtime/src/providers/yxdp-python-gateway.ts": "458b0fb13e592210d22c81c4efed59d1780383658242c89e9745068798de7a2f",
+  "agent-runtime/src/test/gateway-provider.test.ts": "dfcfd9bbcfd149b2d1af98567a29ae2075c390eb98c7341a3874f0691853cbd8",
+  "agent-runtime/dist/providers/yxdp-python-gateway.js": "77b4f6372146e769da5bfef00e0be745b34082af18dfc80f1d9e0e0e319c3c82",
+  "agent-runtime/dist/providers/yxdp-python-gateway.js.map": "2e2f17f0d2402ccdd595b20f66d4b11bb4d6a3c419def666b93c10bc16495a90",
+  "agent-runtime/dist/test/gateway-provider.test.js": "c27a8dd50b6100f55ac132c943ad575c1e62993577606cb516c3afa3bee35800",
+  "agent-runtime/dist/test/gateway-provider.test.js.map": "52b18630490fa306635204ac0a9183e018ca46af4855f7c5ab6c7853be39a1c6",
+  "backend/tests/unit/test_deep_retrieval_post_explain_failure.py": "1165e6395471b63b261a496f6da099a542869f6981b3acab4d39d1f7c327da31",
+  "scripts/acceptance/offline_manifest.json": "fb11dc0bf0492f736e1e0d0afbeb53392a6effd658d392680e0bae5f5526db76"
+}

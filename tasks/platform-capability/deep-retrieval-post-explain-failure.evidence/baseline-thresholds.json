@@ -1,0 +1,86 @@
+[
+  {
+    "q": "Q01",
+    "error_code": null,
+    "frozen_carrier_chars": [],
+    "crosses_262144": false
+  },
+  {
+    "q": "Q02",
+    "error_code": null,
+    "frozen_carrier_chars": [],
+    "crosses_262144": false
+  },
+  {
+    "q": "Q03",
+    "error_code": null,
+    "frozen_carrier_chars": [],
+    "crosses_262144": false
+  },
+  {
+    "q": "Q04",
+    "error_code": null,
+    "frozen_carrier_chars": [],
+    "crosses_262144": false
+  },
+  {
+    "q": "Q05",
+    "error_code": "assistant_error",
+    "frozen_carrier_chars": [
+      307425
+    ],
+    "crosses_262144": true
+  },
+  {
+    "q": "Q06",
+    "error_code": "assistant_error",
+    "frozen_carrier_chars": [
+      320130
+    ],
+    "crosses_262144": true
+  },
+  {
+    "q": "Q07",
+    "error_code": "assistant_error",
+    "frozen_carrier_chars": [
+      307014
+    ],
+    "crosses_262144": true
+  },
+  {
+    "q": "Q08",
+    "error_code": "assistant_error",
+    "frozen_carrier_chars": [
+      327195
+    ],
+    "crosses_262144": true
+  },
+  {
+    "q": "Q09",
+    "error_code": null,
+    "frozen_carrier_chars": [],
+    "crosses_262144": false
+  },
+  {
+    "q": "Q10",
+    "error_code": "assistant_error",
+    "frozen_carrier_chars": [
+      409798
+    ],
+    "crosses_262144": true
+  },
+  {
+    "q": "Q11",
+    "error_code": null,
+    "frozen_carrier_chars": [
+      178665
+    ],
+    "crosses_262144": false
+  },
+  {
+    "q": "Q12",
+    "error_code": null,
+    "frozen_carrier_chars": [],
+    "crosses_262144": false
+  }
+]

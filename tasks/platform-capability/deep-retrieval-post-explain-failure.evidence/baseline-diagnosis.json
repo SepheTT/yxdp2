@@ -1,0 +1,296 @@
+[
+  {
+    "q": "Q05",
+    "run_id": "agent_run_801e7326bd72557f878a1e27e77da939b6f327dcafb9e487",
+    "actions": [
+      "query",
+      "find",
+      "find",
+      "find",
+      "find",
+      "find",
+      "find",
+      "explain"
+    ],
+    "baseline_error": "assistant_error",
+    "baseline_seconds": 121.062256,
+    "baseline_answer": null,
+    "host_state": "terminal",
+    "host_round": 8,
+    "audits": [
+      [
+        "default_agent_turn_v1",
+        8
+      ]
+    ],
+    "captures": [
+      {
+        "file": "cd9d97ae-bf08-4094-b356-a6811b09d67f.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "e7ec1eae-4bf1-432d-9b4a-66d6e02556b7.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "b9d9c94e-e357-45f6-aec4-1d196712357b.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "92349dbf-12be-40a8-b63c-e593dfb390f7.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "0e6870f4-ee0a-49a3-963e-e6c5a6c674c4.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "d07d7f3e-d765-4cd2-b8b5-eadaa9ad7019.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "4daff031-465f-4959-b879-b4a7dd218132.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "90fa89f6-64ae-4e0c-ae4c-d04a221c32b6.json",
+        "task_name": "default_agent_turn_v1"
+      }
+    ],
+    "frozen_segments": [
+      {
+        "text": "在已读取的《胆道外科抗菌药物规范化应用专家共识(2019版)》相关单元中，未找到按不同严重程度（如Ⅰ级、Ⅱ级、Ⅲ级）分别给出抗菌药物疗程天数或时长的建议。现有内容主要涉及用药时机与选药原则：I 级和 II 级急性胆道感染应在诊断明确后 6 h 内使用抗菌药物；Ⅲ级急性胆道感染通常合并感染性休克表现，需在诊断明确 1 h 内使用抗菌药物，以便及时控制局部及全身炎症反应。",
+        "segment_id": "segment-1",
+        "evidence_unit_refs": [
+          "unit:db3f028632e1a47b1fecdc8593396916"
+        ]
+      },
+      {
+        "text": "该共识还强调：胆道感染一旦确诊或高度怀疑，应依据患者全身情况、实验室检查和辅助检查结果等评估其严重程度分级，并依据分级不同选用不同的抗菌药物治疗方案，同时进行细菌学检查及药物敏感试验；重症患者需要转入 ICU 进行专门治疗。但上述单元未提供各严重程度对应的具体疗程时长。",
+        "segment_id": "segment-2",
+        "evidence_unit_refs": [
+          "unit:e4bc594728f9bec99fdb3d1715a033d0"
+        ]
+      }
+    ],
+    "finalization": null,
+    "actual_review_invoked": false,
+    "underlying_error": "agent_runtime_model_request_invalid:/context/messages/16 must NOT have additional properties|/context/messages/16 must NOT have additional properties|/context/messages/16 must NOT have additional properties|/context/messages/16/role must be equal to constant|/context/messages/16/content must be string|/context/messages/16/content/0/text must NOT have more than 262144 characters|/context/messages/16/content must match exactly one schema in oneOf|/context/messages/16 must NOT have additional properties|/context/messages/16 must NOT have additional properties|/context/messages/16 must NOT have additional properties|/context/messages/16/role must be equal to constant|/context/messages/16/content/0/text must NOT have more than 262144 characters|/context/messages/16/content/0 must have required property 'thinking'|/context/messages/16/content/0 must NOT have additional properties|/context/messages/16/content/0/type must be equal to constant|/context/messages/16/content/0 must have required property 'id'|/context/messages/16/content/0 must have required property 'name'|/context/messages/16/content/0 must have required property 'arguments'|/context/messages/16/content/0 must NOT have additional properties|/context/messages/16/content/0/type must be equal to constant|/context/messages/16/content/0 must match exactly one schema in oneOf|/context/messages/16/content/0/text must NOT have more than 262144 characters|/context/messages/16 must match exactly one schema in oneOf",
+    "assistant_finalization_receipts": 0,
+    "underlying_error_characters": 1486
+  },
+  {
+    "q": "Q06",
+    "run_id": "agent_run_04c62f9180eb1385d702a709f48241cade6db45b1ade8054",
+    "actions": [
+      "query",
+      "explain"
+    ],
+    "baseline_error": "assistant_error",
+    "baseline_seconds": 28.838029,
+    "baseline_answer": null,
+    "host_state": "terminal",
+    "host_round": 2,
+    "audits": [
+      [
+        "default_agent_turn_v1",
+        2
+      ]
+    ],
+    "captures": [
+      {
+        "file": "1e798ca6-9e59-49e9-84c8-38567a4833e7.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "11d52227-0d5b-4d53-9578-e13145a0fa14.json",
+        "task_name": "default_agent_turn_v1"
+      }
+    ],
+    "frozen_segments": [
+      {
+        "text": "本共识推荐按照 **TG18 分级标准**（2018年发布的《急性胆道感染东京指南（2018）》，Tokyo guidelines 2018，TG18）对急性胆道感染严重程度进行分级。该推荐强度为强、证据等级为低。\n\n其判断依据是：胆道感染严重程度以是否影响机体重要器官功能、血流动力学是否稳定，同时结合重要实验室检测指标为标准；TG18 为国际上最新指南并得到国内外同行广泛认可，因此本共识推荐参考 TG18 的分级。",
+        "segment_id": "segment-1",
+        "evidence_unit_refs": [
+          "unit:cdc8f962e5bd48d5b90b3518cef8d074",
+          "unit:c67ba9051c056ec8aa6d9dd05abba64d"
+        ]
+      }
+    ],
+    "finalization": null,
+    "actual_review_invoked": false,
+    "underlying_error": "agent_runtime_model_request_invalid:/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4/role must be equal to constant|/context/messages/4/content must be string|/context/messages/4/content/0/text must NOT have more than 262144 characters|/context/messages/4/content must match exactly one schema in oneOf|/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4/role must be equal to constant|/context/messages/4/content/0/text must NOT have more than 262144 characters|/context/messages/4/content/0 must have required property 'thinking'|/context/messages/4/content/0 must NOT have additional properties|/context/messages/4/content/0/type must be equal to constant|/context/messages/4/content/0 must have required property 'id'|/context/messages/4/content/0 must have required property 'name'|/context/messages/4/content/0 must have required property 'arguments'|/context/messages/4/content/0 must NOT have additional properties|/context/messages/4/content/0/type must be equal to constant|/context/messages/4/content/0 must match exactly one schema in oneOf|/context/messages/4/content/0/text must NOT have more than 262144 characters|/context/messages/4 must match exactly one schema in oneOf",
+    "assistant_finalization_receipts": 0,
+    "underlying_error_characters": 1463
+  },
+  {
+    "q": "Q07",
+    "run_id": "agent_run_9cd0d27cfbe2e8ed24597c42521a3563f64e97fe61e4b8ef",
+    "actions": [
+      "query",
+      "explain"
+    ],
+    "baseline_error": "assistant_error",
+    "baseline_seconds": 26.985845,
+    "baseline_answer": null,
+    "host_state": "terminal",
+    "host_round": 2,
+    "audits": [
+      [
+        "default_agent_turn_v1",
+        2
+      ]
+    ],
+    "captures": [
+      {
+        "file": "25b665de-c57a-463b-937e-c4b7f8803a2d.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "6d90db79-dc6d-4c6c-b53f-f4969618400b.json",
+        "task_name": "default_agent_turn_v1"
+      }
+    ],
+    "frozen_segments": [
+      {
+        "text": "对于I级和II级急性胆道感染，本共识推荐的经验性抗菌药物方案为：给予第二、三代头孢菌素（如头孢呋辛、头孢曲松等），同时联合硝基咪唑类药物；或直接选择头孢哌酮/舒巴坦、哌拉西林/他唑巴坦。",
+        "segment_id": "segment-1",
+        "evidence_unit_refs": [
+          "unit:ac0183d41c55c69e9fda43cf46fa720d"
+        ]
+      }
+    ],
+    "finalization": null,
+    "actual_review_invoked": false,
+    "underlying_error": "agent_runtime_model_request_invalid:/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4/role must be equal to constant|/context/messages/4/content must be string|/context/messages/4/content/0/text must NOT have more than 262144 characters|/context/messages/4/content must match exactly one schema in oneOf|/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4 must NOT have additional properties|/context/messages/4/role must be equal to constant|/context/messages/4/content/0/text must NOT have more than 262144 characters|/context/messages/4/content/0 must have required property 'thinking'|/context/messages/4/content/0 must NOT have additional properties|/context/messages/4/content/0/type must be equal to constant|/context/messages/4/content/0 must have required property 'id'|/context/messages/4/content/0 must have required property 'name'|/context/messages/4/content/0 must have required property 'arguments'|/context/messages/4/content/0 must NOT have additional properties|/context/messages/4/content/0/type must be equal to constant|/context/messages/4/content/0 must match exactly one schema in oneOf|/context/messages/4/content/0/text must NOT have more than 262144 characters|/context/messages/4 must match exactly one schema in oneOf",
+    "assistant_finalization_receipts": 0,
+    "underlying_error_characters": 1463
+  },
+  {
+    "q": "Q08",
+    "run_id": "agent_run_51af0a58d8c4ea5952e945029c13888d265df5a07865e5ee",
+    "actions": [
+      "query",
+      "find",
+      "explain"
+    ],
+    "baseline_error": "assistant_error",
+    "baseline_seconds": 39.123818,
+    "baseline_answer": null,
+    "host_state": "terminal",
+    "host_round": 3,
+    "audits": [
+      [
+        "default_agent_turn_v1",
+        3
+      ]
+    ],
+    "captures": [
+      {
+        "file": "07db02c3-7370-439f-8ec4-f98ccdd1983a.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "182dc523-65f9-45c8-a717-b34b2900eeaa.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "8cd86b2c-fa2a-4fcb-a343-7a298c489078.json",
+        "task_name": "default_agent_turn_v1"
+      }
+    ],
+    "frozen_segments": [
+      {
+        "text": "侵袭性肺真菌病的分级诊断分为三级：拟诊（possible）、临床诊断（probable）和确诊（proven）。",
+        "segment_id": "segment-1",
+        "evidence_unit_refs": [
+          "unit:87c6be191a22a3e359e9d71f20cf96b5",
+          "unit:9b33ace9a34d9b4d7433c0ddff732159",
+          "unit:27f51b856e2222f0d3bd444bbf3f336a"
+        ]
+      },
+      {
+        "text": "“确诊（proven）”需同时符合以下条件：\n- 宿主发病危险因素≥1项；\n- 具有侵袭性肺真菌病的临床特征；\n- 具有肺组织病理学和（或）如下任何一项微生物学证据：\n  - 无菌术下取得的肺组织、胸腔积液或血液标本培养有真菌生长。但血液标本曲霉或青霉（除外马尼菲青霉）培养阳性时，需结合临床排除标本污染的可能；\n  - 肺组织标本、胸腔积液或血液镜检发现隐球菌；\n  - 肺组织标本、BALF或痰液用组织化学或细胞化学方法染色发现肺孢子菌包囊、滋养体或囊内小体。",
+        "segment_id": "segment-2",
+        "evidence_unit_refs": [
+          "unit:27f51b856e2222f0d3bd444bbf3f336a"
+        ]
+      }
+    ],
+    "finalization": null,
+    "actual_review_invoked": false,
+    "underlying_error": "agent_runtime_model_request_invalid:/context/messages/6 must NOT have additional properties|/context/messages/6 must NOT have additional properties|/context/messages/6 must NOT have additional properties|/context/messages/6/role must be equal to constant|/context/messages/6/content must be string|/context/messages/6/content/0/text must NOT have more than 262144 characters|/context/messages/6/content must match exactly one schema in oneOf|/context/messages/6 must NOT have additional properties|/context/messages/6 must NOT have additional properties|/context/messages/6 must NOT have additional properties|/context/messages/6/role must be equal to constant|/context/messages/6/content/0/text must NOT have more than 262144 characters|/context/messages/6/content/0 must have required property 'thinking'|/context/messages/6/content/0 must NOT have additional properties|/context/messages/6/content/0/type must be equal to constant|/context/messages/6/content/0 must have required property 'id'|/context/messages/6/content/0 must have required property 'name'|/context/messages/6/content/0 must have required property 'arguments'|/context/messages/6/content/0 must NOT have additional properties|/context/messages/6/content/0/type must be equal to constant|/context/messages/6/content/0 must match exactly one schema in oneOf|/context/messages/6/content/0/text must NOT have more than 262144 characters|/context/messages/6 must match exactly one schema in oneOf",
+    "assistant_finalization_receipts": 0,
+    "underlying_error_characters": 1463
+  },
+  {
+    "q": "Q10",
+    "run_id": "agent_run_f50136aeb8a3435a5834c3c08aeb0403ca1f322e80d4a3e7",
+    "actions": [
+      "query",
+      "find",
+      "read",
+      "find",
+      "read",
+      "explain"
+    ],
+    "baseline_error": "assistant_error",
+    "baseline_seconds": 77.765218,
+    "baseline_answer": null,
+    "host_state": "terminal",
+    "host_round": 6,
+    "audits": [
+      [
+        "default_agent_turn_v1",
+        6
+      ]
+    ],
+    "captures": [
+      {
+        "file": "4d76931e-7f05-44d7-83f4-02f00d017f22.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "e16f1606-316a-4f77-8e91-bcfb7ed587ce.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "f93103b1-a2c6-4bfd-b7dd-2443d2804c6e.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "bdeef129-5773-4a93-af03-433879b4e4eb.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "d7ec0833-474e-4c9b-bab2-c72ac9482a5e.json",
+        "task_name": "default_agent_turn_v1"
+      },
+      {
+        "file": "12a3de4f-8340-4e86-a498-21a1745cf905.json",
+        "task_name": "default_agent_turn_v1"
+      }
+    ],
+    "frozen_segments": [
+      {
+        "text": "根据《质子泵抑制剂审方规则专家共识》，奥美拉唑的禁忌按剂型分别列于表5（口服制剂）和表4（注射剂），两者内容不同：\n\n**口服制剂（表5）**\n- (1) 已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者；\n- (2) 禁与奈非那韦、阿扎那韦、利匹韦林联用。\n超出规则的警示级别为“禁用”。",
+        "segment_id": "segment-1",
+        "evidence_unit_refs": [
+          "unit:ae50e095f119449944ea5bf5ca878835"
+        ]
+      },
+      {
+        "text": "**注射剂（表4）**\n- (1) 已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者；\n- (2) 禁与奈非那韦、利匹韦林合用。\n超出规则的警示级别为“禁用”。\n\n可见，口服制剂额外列出“阿扎那韦”为禁止联用药物，而注射剂未列出该药。",
+        "segment_id": "segment-2",
+        "evidence_unit_refs": [
+          "unit:a2f8bcd46b7ae6e77ccb4232317ec19e"
+        ]
+      }
+    ],
+    "finalization": null,
+    "actual_review_invoked": false,
+    "underlying_error": "agent_runtime_model_request_invalid:/context/messages/12 must NOT have additional properties|/context/messages/12 must NOT have additional properties|/context/messages/12 must NOT have additional properties|/context/messages/12/role must be equal to constant|/context/messages/12/content must be string|/context/messages/12/content/0/text must NOT have more than 262144 characters|/context/messages/12/content must match exactly one schema in oneOf|/context/messages/12 must NOT have additional properties|/context/messages/12 must NOT have additional properties|/context/messages/12 must NOT have additional properties|/context/messages/12/role must be equal to constant|/context/messages/12/content/0/text must NOT have more than 262144 characters|/context/messages/12/content/0 must have required property 'thinking'|/context/messages/12/content/0 must NOT have additional properties|/context/messages/12/content/0/type must be equal to constant|/context/messages/12/content/0 must have required property 'id'|/context/messages/12/content/0 must have required property 'name'|/context/messages/12/content/0 must have required property 'arguments'|/context/messages/12/content/0 must NOT have additional properties|/context/messages/12/content/0/type must be equal to constant|/context/messages/12/content/0 must match exactly one schema in oneOf|/context/messages/12/content/0/text must NOT have more than 262144 characters|/context/messages/12 must match exactly one schema in oneOf",
+    "assistant_finalization_receipts": 0,
+    "underlying_error_characters": 1486
+  }
+]
