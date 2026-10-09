@@ -3052,7 +3052,7 @@ def search(
         with _measure_retrieval_stage(retrieval_trace, "hydration_ms"), deadline_budget.in_stage("structure_hydration"):
             _hydrate_structural_refs(guarded_conn, candidates)
             _freeze_public_structural_refs(candidates)
-        with deadline_budget.in_stage("parent_hydration_sql"):
+        with _measure_retrieval_stage(retrieval_trace, "parent_hydration_ms"), deadline_budget.in_stage("parent_hydration_sql"):
             parent_contexts, context_truncated, omitted_parent_ids = _expand_parent_contexts(
                 guarded_conn,
                 candidates,
