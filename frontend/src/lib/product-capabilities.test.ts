@@ -51,6 +51,7 @@ assert.deepEqual([...managementRoutes].sort(), [
   "/platform-config/runtime-diagnostics",
   "/sandbox-settings",
   "/users",
+  "/vocabulary",
 ].sort());
 for (const route of [
   "/skills",
@@ -128,7 +129,7 @@ assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.scheduled"
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.runs")?.label, "运行记录");
 assert.deepEqual(
   [...new Set(getManagementCapabilities(admin).map((entry) => entry.managementGroup))].sort(),
-  ["operations", "people", "platform"],
+  ["knowledge_admin", "operations", "people", "platform"],
 );
 assert.equal(
   PRODUCT_CAPABILITIES.find((entry) => entry.id === "agent_admin.sandbox_settings")?.managementGroup,
