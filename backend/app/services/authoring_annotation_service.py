@@ -8,6 +8,42 @@ from app.schemas.authoring_annotations import (
 from app.services.authoring_annotation_rules import build_cannot_do_catalog, location_of, render_rule
 
 
+class AnnotationOutputError(ValueError):
+    """Safe, fixed classification; never persist provider text or validation details."""
+
+    def __init__(self, category: str):
+        self.reason_code = 'analysis_' + category
+        super().__init__(self.reason_code)
+
+
+def parse_annotation_submission(response) -> ModelAnnotationOutput:
+    import json
+    from pydantic import ValidationError
+
+    if response.get('finish_reason') not in ('tool_calls', 'stop'):
+        raise AnnotationOutputError('invalid_finish_reason')
+    if response.get('content'):
+        raise AnnotationOutputError('non_empty_content')
+    calls, raw = response.get('tool_calls'), response.get('raw_tool_calls')
+    if not isinstance(calls, list) or len(calls) != 1 or not isinstance(raw, list) or len(raw) != 1:
+        raise AnnotationOutputError('tool_call_count')
+    if not isinstance(calls[0], dict) or calls[0].get('name') != 'submit_annotations':
+        raise AnnotationOutputError('tool_call_name')
+    arguments = calls[0].get('arguments')
+    if not isinstance(arguments, str):
+        raise AnnotationOutputError('arguments_type')
+    try:
+        values = json.loads(arguments)
+    except (ValueError, TypeError):
+        raise AnnotationOutputError('arguments_json') from None
+    if not isinstance(values, dict) or set(values) != {'annotations', 'required_information'}:
+        raise AnnotationOutputError('arguments_keys')
+    try:
+        return ModelAnnotationOutput.model_validate_json(arguments)
+    except ValidationError:
+        raise AnnotationOutputError('schema_error') from None
+
+
 def utf16_length(text: str) -> int:
     return len(text.encode('utf-16-le', errors='surrogatepass')) // 2
 
@@ -73,15 +109,15 @@ def _validate_model_locations(target: AnalysisTarget, output: ModelAnnotationOut
     related = {location_of(f): f for f in (*target.fields, *target.context)}
     for annotation in output.annotations:
         if location_of(annotation) not in fields:
-            raise ValueError('annotation location is outside requested target')
+            continue  # discarded in projection; its references never reach the user
         for ref in annotation.related_locations:
             field = related.get(location_of(ref))
             if field is None or ref.quote not in field.text:
-                raise ValueError('related quote is outside supplied original context')
+                raise AnnotationOutputError('envelope_quote_mismatch')
     for info in output.required_information:
         field = fields.get(location_of(info))
         if field is None or info.quote not in field.text:
-            raise ValueError('required information must cite requested original target')
+            raise AnnotationOutputError('envelope_quote_mismatch')
     return fields
 
 
@@ -114,8 +150,8 @@ def project_annotations(snapshot: AnalysisSnapshot, target_id: str,
                         model_output: str | ModelAnnotationOutput | None = None) -> AnnotationProjection:
     """Validate the whole target, project independent issues, then downgrade AI.
 
-    JSON violations/foreign fields fail the target rather than returning a
-    silently truncated success. Missing primary quotes stay visible suggestions.
+    Schema and reference quote violations fail the target. Foreign primary
+    locations are discarded; missing primary quotes stay visible suggestions.
     No result claims analysis success, lifecycle freshness or generation authority.
     """
     target = next((t for t in snapshot.targets if t.target_id == target_id), None)
@@ -131,6 +167,8 @@ def project_annotations(snapshot: AnalysisSnapshot, target_id: str,
     annotations = [_platform_annotation(snapshot, item, fields[item.scope]) for item in items]
     rule_ids = [item.id for item in items]
     for model in output.annotations:
+        if location_of(model) not in fields:
+            continue
         field = fields[location_of(model)]
         associated = next((item for item in items if _associated(item, model, field)), None)
         if associated:
@@ -321,6 +359,7 @@ class AuthoringAnnotationAnalysisService:
         target = next(t for t in snapshot.targets if t.target_id == target_id)
         source_id = f'general_authoring_analysis:{analysis_id}:{target_id}:{attempt_id}'
         status, reason, envelope, usage = 'failed', 'analysis_failed', None, None
+        out_of_target_dropped = 0
 
         def continuing():
             if should_continue is not None and not should_continue():
@@ -371,15 +410,15 @@ class AuthoringAnnotationAnalysisService:
             if not continuing():
                 raise LLMCallCancelled('analysis_not_active')
             exact_route()
-            calls, raw = response.get('tool_calls'), response.get('raw_tool_calls')
-            if (response.get('finish_reason') not in ('tool_calls', 'stop') or response.get('content') or
-                    not isinstance(calls, list) or len(calls) != 1 or not isinstance(raw, list) or len(raw) != 1 or
-                    calls[0].get('name') != 'submit_annotations' or not isinstance(calls[0].get('arguments'), str)):
-                raise ValueError('invalid annotation submission')
-            if set(json.loads(calls[0]['arguments'])) != {'annotations', 'required_information'}:
-                raise ValueError('incomplete annotation submission')
-            output = ModelAnnotationOutput.model_validate_json(calls[0]['arguments'])
-            envelope = self._envelope(snapshot, target_id, dependency_map[target_id], output, usage)
+            output = parse_annotation_submission(response)
+            fields = {location_of(f) for f in target.fields}
+            out_of_target_dropped = sum(location_of(a) not in fields for a in output.annotations)
+            try:
+                envelope = self._envelope(snapshot, target_id, dependency_map[target_id], output, usage)
+            except AnnotationOutputError:
+                raise
+            except (ValueError, TypeError, KeyError):
+                raise AnnotationOutputError('envelope_error') from None
             status, reason = 'completed', None
         except httpx.TimeoutException:
             reason = 'analysis_timeout'
@@ -387,6 +426,8 @@ class AuthoringAnnotationAnalysisService:
             reason = 'analysis_cancelled_or_expired'
         except (DraftConflict, ForbiddenModelError) as exc:
             reason = str(exc) if isinstance(exc, DraftConflict) else 'analysis_forbidden_route'
+        except AnnotationOutputError as exc:
+            reason = exc.reason_code
         except (ValueError, TypeError, KeyError):
             reason = 'analysis_invalid_output'
         except Exception:
@@ -399,5 +440,6 @@ class AuthoringAnnotationAnalysisService:
             analysis_id=analysis_id, target_id=target_id, attempt_id=attempt_id, status=status, reason_code=reason,
             envelope=envelope.model_dump(mode='json') if envelope else None,
             usage=usage.model_dump(mode='json') if usage else None,
+            out_of_target_dropped=out_of_target_dropped,
             model_analyzed=status == 'completed', now=self.clock())
         return self._state(value)
