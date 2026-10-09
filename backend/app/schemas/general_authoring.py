@@ -9,7 +9,7 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, RootModel
 
 
 from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS, validate_authoring_message
-from app.services.per_check_packet_contract import PacketCheckFields, PacketExecution, LocalRule, CHECK_FIELDS
+from app.services.per_check_packet_contract import PacketCheckFields, PacketExecution, LocalRule, ObjectScope, CHECK_FIELDS
 
 AuthoringMessage = Annotated[str, AfterValidator(validate_authoring_message), Field(max_length=AUTHORING_MAX_MESSAGE_CHARS)]
 
@@ -243,6 +243,7 @@ class SkillDraftSpec(BaseModel):
     bundle_files: list[BundleFile] = Field(default_factory=list, max_length=32)
     template: dict[str, Any] | None = None
     material_plan: dict[str, Any] | None = None
+    object_scope: ObjectScope | None = None
     packet_execution: PacketExecution | None = None
     shared_instructions: str | None = None
     local_rules: list[LocalRule] | None = None
@@ -254,7 +255,7 @@ class SkillDraftSpec(BaseModel):
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
-        for key in ('packet_execution', 'shared_instructions', 'local_rules'):
+        for key in ('packet_execution', 'shared_instructions', 'local_rules', 'object_scope'):
             if value.get(key) is None:
                 value.pop(key, None)
         return value
@@ -301,6 +302,10 @@ class SkillDraftSpec(BaseModel):
         self.template = config.get('template')
         self.material_plan = config.get('material_plan')
         packet_config = {}
+        if self.object_scope is not None:
+            packet_config['object_scope'] = self.object_scope.model_dump()
+            from app.services.check_items_contract import PER_OBJECT_MARKER
+            packet_config['record_reading_contract'] = PER_OBJECT_MARKER
         if self.packet_execution is not None:
             packet_config['packet_execution'] = self.packet_execution.model_dump()
         if self.shared_instructions is not None:
@@ -312,7 +317,7 @@ class SkillDraftSpec(BaseModel):
             runtime_mode=self.runtime_mode, execution_protocol=self.execution_protocol or "",
             tools=self.tool_runtime_tools, evidence_required=self.evidence_required,
             material_plan=self.material_plan, template=self.template,
-            skill_config=packet_config,
+            skill_config=packet_config, logic_notes=self.system_prompt, bundle_files=[f.model_dump() for f in self.bundle_files],
             external_operations=[o.model_dump() for o in self.external_operations],
         )
         self.tool_runtime_tools = (normalized or {}).get("enabled_tools", [])

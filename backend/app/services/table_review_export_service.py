@@ -249,7 +249,21 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     state=book.create_sheet(prefix+'检查状态')
     append_row(state,['就诊','完成状态','应答组合','已交代组合','已核对组合','模型提交组合','宿主补缺组合','停止原因','药师审核'])
     c=report['completion']
+    if report.get('object_scope'):
+        scope=book.create_sheet(prefix+'范围外对象清单',0)
+        append_row(scope,['对象','对象原文','定位','用户范围条款','理由','覆盖检查项','药师审核'])
+        for d in report['object_scope']['decisions']:
+            if d['decision']=='out_of_scope':
+                for b in d['items'][0]['basis']:
+                    append_row(scope,[str(report['object_scope']['decisions'].index(d)+1)+' · '+d['items'][0]['object_name'],b['quote'],f"{b.get('page_no')} / {b.get('unit_id')} / {b.get('start')}–{b.get('end')}",
+                        d['scope_quote'],d['reason'],'、'.join(d['check_ids']),'待药师审核'])
+        usage=report['object_scope'].get('call_usage')
+        if usage:
+            append_row(scope,['范围调用',usage['http_attempts'],'累计已知输入',usage['prompt_tokens'],'未知用量次数',usage['unknown_usage_attempts']])
+        append_row(state,['范围已核对',c.get('scope_checked_pairs',0),'检查已执行',c.get('assessed_pairs',0),report.get('overall_verdict')])
     overview=book.create_sheet(prefix+'完成度', 0)
+    if report.get('object_scope'):
+        append_row(overview,[report.get('overall_verdict') or '范围判断待药师核对'])
     append_row(overview,[completion_summary(report)])
     append_row(overview,['对象','检查项','完成状态','未完成原因'])
     for item in report['items']:

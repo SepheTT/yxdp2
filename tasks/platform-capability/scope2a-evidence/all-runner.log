@@ -1,0 +1,3 @@
+pg_stat_activity 39
+suite all exit 0
+isolated_test_database_deleted

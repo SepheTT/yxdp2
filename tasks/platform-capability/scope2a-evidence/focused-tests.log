@@ -1,0 +1,157 @@
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+Exception ignored in: <function ConnectionPool.__del__ at 0x107324400>
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py", line 122, in __del__
+    gather(*workers, timeout=5.0, timeout_hint=hint)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/_acompat.py", line 152, in gather
+    t.join(timeout)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/threading.py", line 1116, in join
+    raise RuntimeError("cannot join current thread")
+RuntimeError: cannot join current thread
+General task f5989980-7797-46f6-9311-398d361c4b4c failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_task_service.py", line 5541, in _run_task
+    require_packet_executor(loads_json((run_row or {}).get('options_json'), {}))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/per_check_packet_contract.py", line 342, in require_packet_executor
+    raise ValueError('packet_executor_not_available')
+ValueError: packet_executor_not_available
+Streamed deep_agent execution failed for run_id=0029bff9-37d7-4721-a6fd-3a783ca97da7
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_run_lifecycle_service.py", line 459, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_task_service.py", line 5246, in _execute_deep_agent
+    require_packet_executor(runtime_options)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/per_check_packet_contract.py", line 342, in require_packet_executor
+    raise ValueError('packet_executor_not_available')
+ValueError: packet_executor_not_available
+public run-stream error for run_id=0029bff9-37d7-4721-a6fd-3a783ca97da7
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_run_lifecycle_service.py", line 459, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_task_service.py", line 5246, in _execute_deep_agent
+    require_packet_executor(runtime_options)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/per_check_packet_contract.py", line 342, in require_packet_executor
+    raise ValueError('packet_executor_not_available')
+ValueError: packet_executor_not_available
+Streamed deep_agent execution failed for run_id=a7ff3605-b4b2-4454-86b2-a5717f4e0e07
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/deep_agent_tool_runtime_service.py", line 4161, in run_tool_runtime_agent
+    result = run_object_fanout(record_input, table_rows, version_meta,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/record_per_object_fanout.py", line 530, in run
+    dispatch_items([r for r in rows if r['item_key'] not in excluded],concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/workflow_item_dispatch.py", line 61, in dispatch_items
+    check()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/record_per_object_fanout.py", line 415, in check
+    authority()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/record_per_object_fanout.py", line 407, in authority
+    revalidate(conn,record_input.context)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/patient_record_run_context.py", line 105, in revalidate
+    current,version,run=start_run_context(conn,context['general_run_id'],context.get('qa_run_id'),lock=lock)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/patient_record_run_context.py", line 82, in start_run_context
+    raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+fastapi.exceptions.HTTPException: 409: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_run_lifecycle_service.py", line 459, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_task_service.py", line 5460, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/deep_agent_tool_runtime_service.py", line 6291, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+public run-stream error for run_id=a7ff3605-b4b2-4454-86b2-a5717f4e0e07
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/deep_agent_tool_runtime_service.py", line 4161, in run_tool_runtime_agent
+    result = run_object_fanout(record_input, table_rows, version_meta,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/record_per_object_fanout.py", line 530, in run
+    dispatch_items([r for r in rows if r['item_key'] not in excluded],concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/workflow_item_dispatch.py", line 61, in dispatch_items
+    check()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/record_per_object_fanout.py", line 415, in check
+    authority()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/record_per_object_fanout.py", line 407, in authority
+    revalidate(conn,record_input.context)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/patient_record_run_context.py", line 105, in revalidate
+    current,version,run=start_run_context(conn,context['general_run_id'],context.get('qa_run_id'),lock=lock)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/patient_record_run_context.py", line 82, in start_run_context
+    raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+fastapi.exceptions.HTTPException: 409: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_run_lifecycle_service.py", line 459, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/general_task_service.py", line 5460, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-scope2a/backend/app/services/deep_agent_tool_runtime_service.py", line 6291, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+FACT_SCHEDULE_DEFERRED
+FACT_SCHEDULE_DEFERRED
+----------------------------------------------------------------------
+Ran 173 tests in 59.439s
+
+OK
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.

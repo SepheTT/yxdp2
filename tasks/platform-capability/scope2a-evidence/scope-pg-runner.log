@@ -1,0 +1,3 @@
+pg_stat_activity 31
+suite scope-pg exit 1
+isolated_test_database_deleted

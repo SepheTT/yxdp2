@@ -13,7 +13,7 @@ from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tool
 
 def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
                                     execution_protocol, tools, evidence_required, material_plan=None, template=None,
-                                    skill_config=None, external_operations=None):
+                                    skill_config=None, external_operations=None, logic_notes=None, bundle_files=(), bundle_root_path=None):
     from app.services.per_check_packet_contract import validate_packet_declaration
     packet_config = dict(skill_config or {})
     if 'packet_execution' in packet_config:
@@ -25,6 +25,10 @@ def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
         runtime_mode=runtime_mode, execution_protocol=execution_protocol, tool_runtime_tools=tools,
         evidence_required=evidence_required, skill_config=packet_config,
         external_operations=external_operations))
+    from app.services.per_check_packet_contract import validate_object_scope
+    validate_object_scope(dict(input_schema=input_schema, output_schema=output_schema, runtime_mode=runtime_mode,
+        execution_protocol=execution_protocol, evidence_required=evidence_required, skill_config=packet_config,
+        logic_notes=logic_notes, bundle_files=bundle_files, bundle_root_path=bundle_root_path))
     contract = output_schema.get('result_contract') or {}
     if contract.get('export_formats') and (runtime_mode != 'deep_agent'
             or execution_protocol != 'tool_runtime_v1' or evidence_required is not True):

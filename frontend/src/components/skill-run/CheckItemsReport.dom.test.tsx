@@ -24,3 +24,8 @@ for (const [code,label] of Object.entries({input_cap:'单次输入已达到模�
  assert.match(stopped,/完成 0\/1 项/);assert.ok(stopped.includes(label));
 }
 console.log('Completion DOM: three budget stop reasons passed');
+
+const excluded:CheckItemsReportValue={...report,overall_verdict:'本技能无范围内对象',completion:{...report.completion,status:'complete',resolved_pairs:1,model_submitted_pairs:0,host_scope_pairs:1,scope_checked_pairs:1,assessed_pairs:0},object_scope:{mode:'scope_first/v1',excluded_objects:1,decisions:[{object_id:'o',decision:'out_of_scope',scope_quote:'明确排除家具',reason:'属于家具',check_ids:['c'],items:[{...report.items[0],origin:'host_scope',basis:report.items[0].basis}]}]}};
+const scopeHtml=renderToStaticMarkup(<CheckItemsReport report={excluded}/>);
+assert.match(scopeHtml,/范围外对象清单/);assert.match(scopeHtml,/本技能无范围内对象/);assert.match(scopeHtml,/范围已核对 1 项/);assert.match(scopeHtml,/检查已执行 0 项/);assert.match(scopeHtml,/用户范围条款：明确排除家具/);assert.match(scopeHtml,/覆盖检查项：c/);assert.doesNotMatch(scopeHtml,/总体结论：合理/);
+console.log('Scope-first exclusion list, separate counters and all-excluded label passed');

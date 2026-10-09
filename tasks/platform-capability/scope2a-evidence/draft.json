@@ -1,0 +1,29 @@
+{
+  "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+  "source_version_id": "3fb15a5f-9f71-476d-99f1-bbf9e3b195c2",
+  "draft_version_id": "b4407a2e-1636-4a59-b1a9-a47032c681d7",
+  "is_published": false,
+  "source_unchanged": true,
+  "only_executable_change": "skill_config.object_scope",
+  "source_fingerprint": "9489977cce3c8d5e5381330a93bd98baf999c49c506f20599e8e6eadb789b9aa",
+  "draft_fingerprint": "6da71344f99a9eb1790c43c7155048b5be266db4ebe95a25715b058152c161ad",
+  "declaration": {
+    "mode": "scope_first/v1",
+    "text": "针对本次住院就诊，逐台手术、逐种围手术期抗菌药物核对以下6项：",
+    "source_locator": {
+      "path": "logic_notes",
+      "start": 223,
+      "end": 254,
+      "text_hash": "951e0910cb78666dba6bee8eb4c4ce7327e5fa7ee186d3d07eec1ab6b62234a7"
+    },
+    "check_ids": [
+      "selection",
+      "duration",
+      "first_dose_timing",
+      "pediatric_dose"
+    ],
+    "input_scope": "object_original_rows"
+  },
+  "note": "测试资料 Claude 代确认；范围逐字摘自原稿，无新增医学阈值。真实运行尚未完成。",
+  "live_readback_unpublished_verified": true
+}
