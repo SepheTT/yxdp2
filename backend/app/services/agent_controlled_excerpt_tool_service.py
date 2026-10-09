@@ -2475,9 +2475,10 @@ def _budgeted_result(
 
     maximum_completion_reserve_considered = 0
     measurement_receipt: dict[str, Any] | None = None
+    reviewer_input_reserve: int | None = None
 
     def measured(actions: list[str]) -> tuple[dict[str, Any], int, int]:
-        nonlocal maximum_completion_reserve_considered, measurement_receipt
+        nonlocal maximum_completion_reserve_considered, measurement_receipt, reviewer_input_reserve
         visible = dict(public_payload)
         if policy.get("delivery_obligation") and host_state.get("reading_closed_for_input_budget"):
             # These are navigation previews/handles, never source evidence.
@@ -2528,13 +2529,18 @@ def _budgeted_result(
         )
         completion_reserve = 0
         if policy.get("completion_chain_budget") and ({"explain", "revise"} & set(actions)):
-            completion_reserve = _maximum_reviewer_input_bytes(
-                invocation=invocation,
-                context=context,
-                host_state=host_state,
-                projection=projection,
-                policy=policy,
-            )
+            # Removing navigation actions changes the generator request, not
+            # the review workset/question/projection. Reuse this exact reserve
+            # only within this budget decision; a later read computes it anew.
+            if reviewer_input_reserve is None:
+                reviewer_input_reserve = _maximum_reviewer_input_bytes(
+                    invocation=invocation,
+                    context=context,
+                    host_state=host_state,
+                    projection=projection,
+                    policy=policy,
+                )
+            completion_reserve = reviewer_input_reserve
         maximum_completion_reserve_considered = max(
             maximum_completion_reserve_considered, completion_reserve
         )

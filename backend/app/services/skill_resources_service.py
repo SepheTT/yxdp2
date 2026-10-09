@@ -117,6 +117,51 @@ def _load_best_version(conn: Any, skill_id: str) -> dict[str, Any] | None:
     )
 
 
+
+def _exact_file_group(conn: Any, skill_id: str, version: dict[str, Any], *,
+                      viewer_user_id: str, can_read_content: bool, is_admin: bool) -> dict[str, Any]:
+    # Published directories are immutable snapshots. Never substitute today's package.
+    from app.services.skill_snapshot_service import get_version_snapshot
+    manifest = get_version_snapshot(skill_id, version["skill_version_id"])
+    root = str((manifest or {}).get("bundle_root_path") or "")
+    entries = (manifest or {}).get("bundle_files", [])
+    if not manifest and (version.get("is_published") or version.get("snapshot_digest")):
+        return _group("package_file", state="blocked", items=[], actions={},
+                      reason_code="snapshot_missing", message="该历史版本没有保存能力文件。")
+    if not manifest:
+        # An unpublished package retains its existing package ACL.
+        package_id = version.get("package_id")
+        package = get_skill_package(conn, package_id, owner_user_id=viewer_user_id,
+                                    is_admin=is_admin, include_system=True) if package_id else None
+        if package_id and not package:
+            return _group("package_file", state="blocked", items=[], actions={},
+                          reason_code="package_not_visible", message="你没有查看该版本文件的权限。")
+        root = str(version.get("bundle_root_path") or (package or {}).get("bundle_root_path") or "")
+        entries, _ = _bundle_file_items_from_root(root, resource_prefix="version")
+    items = []
+    resolved = resolve_legacy_stored_path(root).resolve() if root else None
+    text_extensions = {".md", ".txt", ".json", ".yaml", ".yml", ".csv", ".tsv", ".py", ".js", ".ts", ".html", ".css", ".sh", ".sql"}
+    for entry in entries:
+        rel = str(entry.get("path") or "")
+        if not rel:
+            continue
+        path = (resolved / rel).resolve() if resolved else None
+        safe = bool(path and resolved and path.is_relative_to(resolved) and path.is_file())
+        content = None
+        if safe and can_read_content and path.suffix.lower() in text_extensions and path.stat().st_size <= 512_000:
+            try:
+                content = path.read_bytes().decode("utf-8", errors="strict")
+                if "\x00" in content:
+                    content = None
+            except (OSError, UnicodeError):
+                pass  # Binary/unknown files remain manifest-only.
+        items.append({"resource_id": f"{version['skill_version_id']}:{rel}", "path": rel,
+                      "filename": Path(rel).name, "size_bytes": entry.get("size_bytes", entry.get("size", 0)),
+                      "sha256": entry.get("sha256"), "content": content,
+                      "actions": {"preview": _action("ready" if content is not None else "disabled")}})
+    return _group("package_file", state="ready" if items else "empty", items=items, actions={},
+                  message=None if can_read_content else "仅创建者和管理员可查看文件正文。")
+
 def _bundle_file_items_from_root(
     bundle_root_path: str,
     *,
@@ -479,6 +524,7 @@ def get_skill_resources(
     role: str,
     is_department_head: bool = False,
     department: str | None = None,
+    version_id: str | None = None,
 ) -> dict[str, Any]:
     skill = _load_skill(conn, skill_id)
     _assert_skill_visible(
@@ -488,22 +534,21 @@ def get_skill_resources(
         is_department_head=is_department_head,
         department=department,
     )
-    version = _load_best_version(conn, skill_id)
+    version = _load_best_version(conn, skill_id) if version_id is None else fetch_one(
+        conn, "SELECT * FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s", (skill_id, version_id))
+    if version_id is not None and not version:
+        raise SkillResourcesError("skill_version_not_found")
     settings = get_settings()
     is_admin = role == "admin"
     groups = [
-        _kb_document_group(
-            conn,
-            skill_id=skill_id,
-            can_bind=is_admin,
-            kb_flex_enabled=bool(getattr(settings, "feature_kb_flex_binding", False)),
-        ),
-        _package_file_group(
-            conn,
-            version=version,
-            viewer_user_id=viewer_user_id,
-            is_admin=is_admin,
-        ),
+        (_kb_document_group(conn, skill_id=skill_id, can_bind=is_admin,
+                            kb_flex_enabled=bool(getattr(settings, "feature_kb_flex_binding", False)))
+         if version_id is None else _group("kb_document", state="empty", items=[], actions={},
+                                          message="版本文件中的依据说明可在能力文件中查看。")),
+        (_package_file_group(conn, version=version, viewer_user_id=viewer_user_id, is_admin=is_admin)
+         if version_id is None else _exact_file_group(conn, skill_id, version,
+             viewer_user_id=viewer_user_id, is_admin=is_admin,
+             can_read_content=is_admin or (skill.get("updated_by") or skill.get("owner_user_id")) == viewer_user_id)),
         _rule_asset_group(conn, version=version),
     ]
     logger.info(

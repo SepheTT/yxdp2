@@ -889,6 +889,7 @@ def export_portable_skill_package_item(
 @router.get("/{skill_id}/resources")
 def get_skill_resources_item(
     skill_id: str,
+    version_id: Optional[str] = Query(default=None),
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
@@ -900,9 +901,10 @@ def get_skill_resources_item(
             role=current_user.role,
             is_department_head=current_user.is_department_head,
             department=current_user.department,
+            version_id=version_id,
         )
     except SkillResourcesError as exc:
-        if exc.code == "skill_not_found":
+        if exc.code in {"skill_not_found", "skill_version_not_found"}:
             raise HTTPException(status_code=404, detail="skill not found") from exc
         raise HTTPException(status_code=400, detail=exc.code) from exc
     return ok(result)

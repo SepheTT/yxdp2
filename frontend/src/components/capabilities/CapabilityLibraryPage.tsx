@@ -54,6 +54,7 @@ import {
   parseCapabilityPresentation,
   parseCapabilityRelation,
 } from "@/lib/capability-library-presenter";
+import { withStudioReturnTo } from "@/lib/skill-studio-navigation";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { getPageScrollTop, scrollPageTo } from "@/lib/page-scroll";
 import { Header } from "@/components/layout/header";
@@ -207,9 +208,7 @@ function CapabilityCard({
   const visual = item.ability_kind === "workflow"
     ? { Icon: Workflow, className: "border-purple-border bg-purple-bg text-purple-fg" }
     : CATEGORY_VISUALS[item.display.category ?? ""] ?? DEFAULT_VISUAL;
-  const detailHref = item.agent_detail_available
-    ? `/agents/${encodeURIComponent(item.skill_id)}?returnTo=${encodeURIComponent(returnTo)}`
-    : null;
+  const detailHref = `/skills/${encodeURIComponent(item.skill_id)}?returnTo=${encodeURIComponent(returnTo)}`;
   // Skills: owners already see "not mine" / "published, no draft" from the status line,
   // so only surface the reasons that would otherwise be a silent dead end.
   const editBlockedReason = item.authoring.blocked_reason
@@ -429,7 +428,10 @@ export function CapabilityLibraryPage(): JSX.Element {
           <div><h1 className="text-page-title">{title}</h1><p className="mt-2 text-sm text-muted-foreground">统一查看你能使用或继续编辑的 Skill 与 Workflow。</p></div>
           <div className="flex flex-wrap gap-2">
             <CapabilityManagementToolsMenu role={user?.role} productRegistryEnabled={flags.product_registry_v1} />
-            {canCreate && flags.skill_studio ? <Button asChild variant="outline"><Link href="/skill-studio">进入创作中心<ArrowRight className="size-4" /></Link></Button> : null}
+            {canCreate && flags.skill_studio ? <>
+              <Button asChild><Link href={withStudioReturnTo("/skill-studio/create", returnTo)}>创建能力</Link></Button>
+              <Button asChild variant="outline"><Link href="/skill-studio">进入创作中心<ArrowRight className="size-4" /></Link></Button>
+            </> : null}
           </div>
         </section>
 
@@ -455,7 +457,7 @@ export function CapabilityLibraryPage(): JSX.Element {
                 <div className="flex items-center justify-between text-caption text-muted-foreground"><span>共 {result.total} 个能力</span><span>第 {result.page} / {totalPages} 页</span></div>
                 <section aria-label="能力列表" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] items-start gap-4">{result.items.map((item) => <CapabilityCard key={item.skill_id} item={item} returnTo={returnTo} storeScroll={storeScroll} onShare={(value) => void handleShare(value)} onLifecycle={requestLifecycle} />)}</section>
                 {totalPages > 1 ? <nav aria-label="能力分页" className="flex items-center justify-center gap-2"><Button variant="outline" disabled={page <= 1} onClick={() => updateQuery({ page: Math.max(1, page - 1) })}><ChevronLeft className="size-4" />上一页</Button><Button variant="outline" disabled={page >= totalPages} onClick={() => updateQuery({ page: Math.min(totalPages, page + 1) })}>下一页<ChevronRight className="size-4" /></Button></nav> : null}
-              </> : <section className="rounded-md border border-border bg-surface">{hasFilters ? <EmptyState icon={<Search />} title="没有符合条件的能力" description="调整类型、归属、状态、分类或关键词后重试。" action={<Button variant="outline" onClick={clearFilters}>清除筛选</Button>} /> : <EmptyState icon={<Sparkles />} title="暂时没有可用能力" description="当前账号还没有可用的 Skill 或 Workflow。" action={canCreate && flags.skill_studio ? <Button asChild variant="outline"><Link href="/skill-studio">进入创作中心</Link></Button> : undefined} />}</section>}
+              </> : <section className="rounded-md border border-border bg-surface">{hasFilters ? <EmptyState icon={<Search />} title="没有符合条件的能力" description="调整类型、归属、状态、分类或关键词后重试。" action={<Button variant="outline" onClick={clearFilters}>清除筛选</Button>} /> : <EmptyState icon={<Sparkles />} title="暂时没有可用能力" description="当前账号还没有可用的 Skill 或 Workflow。" action={canCreate && flags.skill_studio ? <Button asChild variant="outline"><Link href={withStudioReturnTo("/skill-studio/create", returnTo)}>创建能力</Link></Button> : undefined} />}</section>}
       </Main>
       <LifecycleConfirmDialog op={pendingOp} executing={executing} isAdmin={isAdmin} onCancel={() => !executing && setPendingOp(null)} onConfirm={() => void executeLifecycle()} />
     </>

@@ -1,0 +1,9 @@
+{
+  "module_in_platform_manifest": "tests.unit.test_general_skill_release_codec",
+  "test": "GeneralSkillArchiveTests.test_repo_validator_never_imports_code_from_supplied_delivery_data",
+  "indirect_reader": "OfflineDeliveryAcceptancePackagingTests._write_minimal_delivery -> _write_release_tar -> tar.add",
+  "strict_result_from_test_all": "ERROR: DRA4_USER_READ_BAN",
+  "standard_platform_tests_run": 2133,
+  "standard_platform_skips": 0,
+  "strict_platform_acceptance_qualified": false
+}
