@@ -1,0 +1,16 @@
+{
+  "phase": "test-all",
+  "command": [
+    "bash",
+    "scripts/test-all.sh"
+  ],
+  "checks": [
+    {
+      "utc": "2026-10-09T16:56:46.566156+00:00",
+      "pg_stat_activity": 39
+    }
+  ],
+  "exitcode": 1,
+  "test_database": "dra4_a4_test_all_80367_test",
+  "test_database_deleted": true
+}

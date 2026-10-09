@@ -1,0 +1,40 @@
+{
+  "phase": "focused",
+  "command": [
+    "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python",
+    "-m",
+    "unittest",
+    "tests.unit.test_composable_delivery_boundary",
+    "tests.unit.test_agent_composable_qfo_integration",
+    "-v"
+  ],
+  "checks": [
+    {
+      "utc": "2026-10-09T16:47:43.092740+00:00",
+      "pg_stat_activity": 50
+    },
+    {
+      "utc": "2026-10-09T16:48:43.119208+00:00",
+      "pg_stat_activity": 52
+    },
+    {
+      "utc": "2026-10-09T16:49:43.146209+00:00",
+      "pg_stat_activity": 67
+    },
+    {
+      "utc": "2026-10-09T16:50:43.200452+00:00",
+      "pg_stat_activity": 51
+    },
+    {
+      "utc": "2026-10-09T16:51:43.221434+00:00",
+      "pg_stat_activity": 51
+    },
+    {
+      "utc": "2026-10-09T16:52:43.245170+00:00",
+      "pg_stat_activity": 47
+    }
+  ],
+  "exitcode": 0,
+  "test_database": "dra4_a4_focused_50228_test",
+  "test_database_deleted": true
+}
