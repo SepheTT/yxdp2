@@ -4435,6 +4435,51 @@ export async function createSkillPlatformDraft(
   });
 }
 
+/** Saved partial input only. Generation identities and owner are server-owned. */
+export type AuthoringFormAssetRole = "input_sample" | "output_sample" | "template" | "reference" | "script" | "readme";
+export type AuthoringFormState = "editing" | "generated" | "applied" | "published" | "archived";
+export type AuthoringFormInput = {
+  name: string;
+  purpose: string;
+  input: string;
+  checks: string;
+  steps: string;
+  output: string;
+  basis: string;
+  notes: string;
+  assets: { file_id: string; role: AuthoringFormAssetRole }[];
+  basis_file_ids: string[];
+};
+export type AuthoringFormSummary = {
+  form_draft_id: string;
+  schema_version: "authoring_form_v1";
+  revision: number;
+  state: AuthoringFormState;
+  created_at: string;
+  updated_at: string;
+};
+export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput };
+export type AuthoringFormList = { items: AuthoringFormSummary[]; total: number; page: number; page_size: number };
+export type CreateAuthoringFormRequest = { create_request_id: string; form?: Partial<AuthoringFormInput> };
+export type UpdateAuthoringFormRequest = { expected_revision: number; form: AuthoringFormInput };
+
+export function createAuthoringForm(payload: CreateAuthoringFormRequest): Promise<AuthoringFormDraft> {
+  return requestJson("/general-authoring/forms", { method: "POST", body: JSON.stringify(payload) });
+}
+export function listAuthoringForms(params: { page?: number; page_size?: number } = {}): Promise<AuthoringFormList> {
+  return requestJson(withQuery("/general-authoring/forms", params), { cache: "no-store" });
+}
+export function getAuthoringForm(formDraftId: string): Promise<AuthoringFormDraft> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}`, { cache: "no-store" });
+}
+export function updateAuthoringForm(formDraftId: string, payload: UpdateAuthoringFormRequest): Promise<AuthoringFormDraft> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}`, { method: "PUT", body: JSON.stringify(payload) });
+}
+/** Archive the form only; library files and saved generation anchors survive. */
+export function archiveAuthoringForm(formDraftId: string, expectedRevision: number): Promise<AuthoringFormDraft> {
+  return requestJson(withQuery(`/general-authoring/forms/${encodeURIComponent(formDraftId)}`, { expected_revision: expectedRevision }), { method: "DELETE" });
+}
+
 export type GeneralAuthoringResource = {
   file_id: string;
   role: "reference" | "sample" | "data_source";

@@ -232,6 +232,10 @@
     "tests.unit.test_his_narrative_medication_sources",
     "tests.unit.test_his_narrative_medication_sources_pg"
   ],
+  "持久创作表单 PR1 owner CAS 文件引用与幂等迁移": [
+    "tests.unit.test_authoring_form_service",
+    "tests.unit.test_authoring_form_pg"
+  ],
   "启动DDL与鉴权事务锁链": [
     "tests.unit.test_startup_ddl_lock_pileup",
     "tests.integration.test_startup_ddl_lock"

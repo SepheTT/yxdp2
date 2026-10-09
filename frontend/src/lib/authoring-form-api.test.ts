@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  ApiRequestError, archiveAuthoringForm, createAuthoringForm, getAuthoringForm,
+  listAuthoringForms, updateAuthoringForm,
+  type AuthoringFormAssetRole, type AuthoringFormDraft, type AuthoringFormInput,
+} from "./api";
+
+const roles: AuthoringFormAssetRole[] = ["input_sample", "output_sample", "template", "reference", "script", "readme"];
+const form: AuthoringFormInput = {
+  name: "未命名能力", purpose: "  原文\r\n\r\n```\n x\n```\n ", input: "", checks: "", steps: "", output: "", basis: "", notes: "",
+  assets: roles.map((role, i) => ({ file_id: `file-${i}`, role })), basis_file_ids: ["formal-file"],
+};
+const draft: AuthoringFormDraft = {
+  form_draft_id: "draft-1", revision: 0, schema_version: "authoring_form_v1", state: "editing",
+  created_at: "2026-10-09T00:00:00Z", updated_at: "2026-10-09T00:00:00Z", form,
+};
+async function withFetch(body: unknown, status: number, run: (calls: { url: string; init: RequestInit }[]) => Promise<void>) {
+  const previous = globalThis.fetch;
+  const calls: { url: string; init: RequestInit }[] = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  };
+  try { await run(calls); } finally { globalThis.fetch = previous; }
+}
+
+test("create transports partial raw form and six asset roles without model or owner fields", async () => {
+  await withFetch({ success: true, data: draft, error: null }, 200, async (calls) => {
+    assert.deepEqual(await createAuthoringForm({ create_request_id: "request", form }), draft);
+    assert.ok(calls[0].url.endsWith("/general-authoring/forms"));
+    assert.equal(calls[0].init.method, "POST");
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)), { create_request_id: "request", form });
+    assert.deepEqual(form.assets.map((a) => a.role), roles);
+  });
+});
+test("list is paginated and reads do not use browser cache or session ids", async () => {
+  const summary = { ...draft };
+  delete (summary as Partial<AuthoringFormDraft>).form;
+  const response = { items: [summary], total: 1, page: 2, page_size: 10 };
+  await withFetch({ success: true, data: response, error: null }, 200, async (calls) => {
+    assert.deepEqual(await listAuthoringForms({ page: 2, page_size: 10 }), response);
+    const query = new URL(calls[0].url, "http://test").searchParams;
+    assert.equal(query.get("page"), "2");
+    assert.equal(query.get("page_size"), "10");
+    assert.equal(calls[0].init.cache, "no-store");
+  });
+  await withFetch({ success: true, data: draft, error: null }, 200, async (calls) => {
+    assert.deepEqual(await getAuthoringForm("a/b"), draft);
+    assert.ok(calls[0].url.endsWith("/forms/a%2Fb"));
+    assert.equal(calls[0].init.cache, "no-store");
+  });
+});
+test("update preserves raw strings and sends expected_revision", async () => {
+  await withFetch({ success: true, data: { ...draft, revision: 1 }, error: null }, 200, async (calls) => {
+    assert.equal((await updateAuthoringForm("draft-1", { expected_revision: 0, form })).revision, 1);
+    assert.equal(calls[0].init.method, "PUT");
+    const payload = JSON.parse(String(calls[0].init.body));
+    assert.equal(payload.expected_revision, 0);
+    assert.equal(payload.form.purpose, form.purpose);
+    assert.deepEqual(Object.keys(payload).sort(), ["expected_revision", "form"]);
+  });
+});
+test("409 and 422 propagate without retrying or changing caller input", async () => {
+  for (const status of [409, 422]) {
+    await withFetch({ detail: status === 409 ? "form_revision_conflict" : "form_file_not_accessible" }, status, async (calls) => {
+      const snapshot = JSON.stringify(form);
+      await assert.rejects(updateAuthoringForm("draft-1", { expected_revision: 0, form }), (error: unknown) =>
+        error instanceof ApiRequestError && error.status === status);
+      assert.equal(calls.length, 1);
+      assert.equal(JSON.stringify(form), snapshot);
+    });
+  }
+});
+test("archive transports CAS and never targets library deletion", async () => {
+  await withFetch({ success: true, data: { ...draft, revision: 1, state: "archived" }, error: null }, 200, async (calls) => {
+    assert.equal((await archiveAuthoringForm("a/b", 0)).state, "archived");
+    assert.ok(calls[0].url.endsWith("/forms/a%2Fb?expected_revision=0"));
+    assert.equal(calls[0].init.method, "DELETE");
+    assert.equal(calls.length, 1);
+  });
+});

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from uuid import UUID
 
 from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
@@ -63,8 +64,56 @@ from app.services.general_workflow_v2_service import (
     workflow_v2_enabled,
 )
 from app.services.managed_external_connection_service import build_operation_catalog
+from app.schemas.authoring_form import CreateAuthoringFormRequest, UpdateAuthoringFormRequest
+from app.services import authoring_form_service as forms
 
 router = APIRouter(prefix="/general-authoring", tags=["general-authoring"])
+
+# Form persistence uses the router's existing Skill Studio feature gate and
+# member role; no model-readiness/session/experimental flag is required.
+
+
+def _form_call(fn, conn, current_user, **kwargs):
+    try:
+        return ok(fn(conn, user_id=current_user.user_id, **kwargs))
+    except forms.AuthoringFormError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.code) from exc
+
+
+@router.post("/forms")
+def create_form_endpoint(payload: CreateAuthoringFormRequest, conn=Depends(get_db),
+                         current_user: CurrentUser = Depends(require_role("member"))):
+    return _form_call(forms.create_form, conn, current_user,
+                      create_request_id=str(payload.create_request_id), form=payload.form,
+                      is_admin=current_user.role == "admin")
+
+
+@router.get("/forms")
+def list_forms_endpoint(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                        conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
+    return _form_call(forms.list_forms, conn, current_user, page=page, page_size=page_size)
+
+
+@router.get("/forms/{form_draft_id}")
+def get_form_endpoint(form_draft_id: UUID, conn=Depends(get_db),
+                      current_user: CurrentUser = Depends(require_role("member"))):
+    return _form_call(forms.get_form, conn, current_user, form_draft_id=str(form_draft_id))
+
+
+@router.put("/forms/{form_draft_id}")
+def update_form_endpoint(form_draft_id: UUID, payload: UpdateAuthoringFormRequest, conn=Depends(get_db),
+                         current_user: CurrentUser = Depends(require_role("member"))):
+    return _form_call(forms.update_form, conn, current_user, form_draft_id=str(form_draft_id),
+                      expected_revision=payload.expected_revision, form=payload.form,
+                      is_admin=current_user.role == "admin")
+
+
+@router.delete("/forms/{form_draft_id}")
+def archive_form_endpoint(form_draft_id: UUID, expected_revision: int = Query(..., ge=0), conn=Depends(get_db),
+                          current_user: CurrentUser = Depends(require_role("member"))):
+    return _form_call(forms.archive_form, conn, current_user, form_draft_id=str(form_draft_id),
+                      expected_revision=expected_revision)
+
 
 _PRIVATE_AUTHORING_FIELDS = frozenset({
     "owner_user_id",

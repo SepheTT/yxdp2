@@ -2974,6 +2974,26 @@ agent_effect_probes = Table(
     Index("idx_agent_effect_probes_owner", "owner_user_id", "owner_department_id"),
 )
 
+authoring_form_drafts = Table(
+    "authoring_form_drafts",
+    metadata,
+    Column("form_draft_id", UUID(as_uuid=False), primary_key=True),
+    Column("owner_user_id", String, nullable=False),
+    Column("create_request_id", UUID(as_uuid=False), nullable=False),
+    Column("schema_version", String, nullable=False, server_default="authoring_form_v1"),
+    Column("revision", Integer, nullable=False, server_default="0"),
+    Column("form_json", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("generation_json", JSONB),
+    Column("state", String, nullable=False, server_default="editing"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("revision >= 0", name="ck_authoring_form_revision"),
+    CheckConstraint("state IN ('editing','generated','applied','published','archived')", name="ck_authoring_form_state"),
+    UniqueConstraint("owner_user_id", "create_request_id", name="uq_authoring_form_owner_request"),
+    Index("idx_authoring_form_owner_state_updated", "owner_user_id", "state", "updated_at"),
+)
+
+
 authoring_drafts = Table(
     "authoring_drafts",
     metadata,
@@ -7221,6 +7241,9 @@ def init_pg_tables() -> None:
         metadata.create_all(raw)
         raw.commit()
         raw.execution_options(isolation_level="READ COMMITTED")
+        # create_all skips indexes on existing tables; repair under the same
+        # startup owner, catalog checks, short transactions and lock deferral.
+        _execute_additive_migration(conn, "CREATE INDEX IF NOT EXISTS idx_authoring_form_owner_state_updated ON authoring_form_drafts(owner_user_id,state,updated_at)")
         _ensure_terminology_storage(conn)
         _ensure_patient_record_sourceqa_schema(conn)
         _ensure_patient_record_run_schema(conn)
