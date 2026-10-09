@@ -443,8 +443,9 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
 
 
 def render_report(report):
+    from app.services.patient_record_report_presentation import report_status_label
     lines = ['病历分析报告', '临床状态：待药师审核',
-             '病历引用状态：' + report['record_evidence_status']]
+             '病历引用状态：' + report_status_label(report['record_evidence_status'])]
     if report.get('report_degradation'):
         lines.append('【需人工】' + report['report_degradation']['detail'])
     if report.get('scope_summary'):
@@ -480,7 +481,8 @@ def render_report(report):
         basis = {r['source_ref']: r for r in issue['basis_refs']}
         if issue.get('evidence_floor_verdict') == '需人工':
             lines.append('【需人工】' + ' '.join(issue.get('evidence_floor_reasons', [])))
-        lines.append('问题提示；病历引用状态：' + issue['record_evidence_status'] + '；依据状态：' + issue['basis_status'])
+        lines.append('问题提示；病历引用状态：' + report_status_label(issue['record_evidence_status'])
+                     + '；依据状态：' + report_status_label(issue['basis_status']))
         if issue['basis_status'] in ('not_found', 'unverified'):
             lines.append('依据未核实，需药师确认')
         from app.services.patient_record_report_presentation import issue_fields

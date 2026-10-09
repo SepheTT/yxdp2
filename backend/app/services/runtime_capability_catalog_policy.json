@@ -5554,6 +5554,19 @@
     },
     {
       "binding_scope": "support",
+      "canonical_ref": "source.frontend_navigation/agent_admin.structured_create",
+      "decision_ref": "tasks/platform-capability/authoring-v3-phase1-implementation-plan.md#4.6; user-approved-2026-10-09",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "agent_admin.structured_create",
+        "source_id": "frontend_navigation"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "support",
       "canonical_ref": "source.frontend_navigation/agent_admin.studio",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
       "excluded_reason": null,
@@ -13595,6 +13608,9 @@
       "scope": "support"
     },
     "source.frontend_navigation/agent_admin.skills": {
+      "scope": "support"
+    },
+    "source.frontend_navigation/agent_admin.structured_create": {
       "scope": "support"
     },
     "source.frontend_navigation/agent_admin.studio": {

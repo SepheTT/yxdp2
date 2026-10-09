@@ -252,7 +252,7 @@ class AuthoringAnnotationAnalysisService:
             'form_hash', 'snapshot_hash', 'dependency_hash', 'status', 'full_scope', 'started_at', 'deadline')},
             scope=tuple(payload['scope']), targets=targets, message=message)
 
-    def begin(self, conn, *, user_id, request_id, snapshot, dependencies, targets=None):
+    def begin(self, conn, *, user_id, request_id, snapshot, dependencies, targets=None, form_metadata=None):
         from app.core.config import get_settings
         from app.services.general_authoring_draft_store import DraftConflict
         dependency_map = self._inputs(snapshot, dependencies)
@@ -277,7 +277,11 @@ class AuthoringAnnotationAnalysisService:
             status='ready' if any(t['status'] == 'pending' for t in target_states) else 'completed',
             scope=list(scope), full_scope=set(scope) == set(dependency_map), started_at=now,
             deadline=now + get_settings().general_authoring_turn_budget_seconds, targets=target_states,
-            request_hash=content_hash(dict(snapshot=snapshot.snapshot_hash, scope=scope)), route=provenance)
+            request_hash=content_hash(dict(snapshot=snapshot.snapshot_hash, scope=scope)), route=provenance,
+            frozen_snapshot=snapshot.model_dump(mode='json'),
+            frozen_dependencies=[d.model_dump(mode='json') for d in dependencies])
+        if form_metadata is not None:
+            payload.update(form_metadata)
         return self._state(self.store.create_analysis(user_id=user_id, payload=payload))
 
     def get(self, *, user_id, form_id, analysis_id):
@@ -292,7 +296,7 @@ class AuthoringAnnotationAnalysisService:
         return self._state(self.store.stale_analysis(user_id=user_id, form_id=form_id,
                               analysis_id=analysis_id, now=self.clock()))
 
-    def analyze_target(self, conn, *, user_id, analysis_id, snapshot, dependencies, target_id, attempt_id):
+    def analyze_target(self, conn, *, user_id, analysis_id, snapshot, dependencies, target_id, attempt_id, should_continue=None):
         import json
         import httpx
         from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS
@@ -319,6 +323,8 @@ class AuthoringAnnotationAnalysisService:
         status, reason, envelope, usage = 'failed', 'analysis_failed', None, None
 
         def continuing():
+            if should_continue is not None and not should_continue():
+                return False
             try:
                 value = self.store.get_analysis(user_id=user_id, form_id=snapshot.form_draft_id,
                                                 analysis_id=analysis_id, now=self.clock())
@@ -349,6 +355,8 @@ class AuthoringAnnotationAnalysisService:
                 raise DraftConflict('analysis_prompt_unavailable')
             schema = ModelAnnotationOutput.model_json_schema()
             schema['required'] = ['annotations', 'required_information']
+            if not continuing():
+                raise LLMCallCancelled('analysis_not_active')
             response = self.llm.chat_tools_exact(task_name='general_capability_authoring_v1', resolved=resolved,
                 messages=[{'role': 'system', 'content': prompt}, {'role': 'user', 'content': text}],
                 tools=[{'type': 'function', 'function': {'name': 'submit_annotations',
@@ -385,6 +393,8 @@ class AuthoringAnnotationAnalysisService:
             # Provider/qualification failures cannot become a "no issues" result.
             # Deliberately retain no raw exception text or provider secrets.
             reason = 'analysis_route_or_provider_unavailable'
+        if should_continue is not None:
+            should_continue()  # Recheck PG immediately before the Redis commit CAS.
         value = self.store.finish_analysis_target(user_id=user_id, form_id=snapshot.form_draft_id,
             analysis_id=analysis_id, target_id=target_id, attempt_id=attempt_id, status=status, reason_code=reason,
             envelope=envelope.model_dump(mode='json') if envelope else None,

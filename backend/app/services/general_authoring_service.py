@@ -598,6 +598,8 @@ def _authoring_meta(draft: dict[str, Any]) -> dict[str, Any]:
         **({'document_batch_intent': document_intent}
            if draft.get('object_type')=='skill' and document_table_choices((draft.get('brief') or {}).get('choices',{})) else {}),
         **({'form_source': draft['form_source']} if draft.get('form_source') else {}),
+        **({'workflow_cards': draft['form_source']['workflow_cards']}
+           if (draft.get('form_source') or {}).get('mode') == 'workflow' else {}),
         **({'table_batch_intent': {'draft_id': draft['draft_id'] + '_table'}}
            if (draft.get('form_source') or {}).get('processing') == 'table' else {}),
         "schema_version": GENERAL_AUTHORING_SCHEMA,

@@ -6,11 +6,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { AuthoringFormInput } from "@/lib/api";
+import type { AbilityAuthoringFormInput } from "@/lib/api";
 import { examples, sections, type FieldKey } from "./form-content";
 
 export function SectionFields({ form, onChange, basis, checks, disabled }: {
-  form: AuthoringFormInput; onChange: (key: FieldKey, value: string) => void;
+  form: AbilityAuthoringFormInput; onChange: (key: FieldKey, value: string) => void;
   basis: React.ReactNode; checks: React.ReactNode; disabled: boolean;
 }) {
   const [example, setExample] = useState<FieldKey | null>(null);

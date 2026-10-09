@@ -3,11 +3,11 @@
 import { FileText, FolderOpen } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import type { AuthoringFormInput, AuthoringFormPrepared } from "@/lib/api";
+import type { AbilityAuthoringFormInput, AuthoringFormPrepared } from "@/lib/api";
 import { assetPath } from "./form-content";
 
 export function DirectoryPreview({ form, prepared, names, busy, disabled, onPreview }: {
-  form: AuthoringFormInput; prepared: AuthoringFormPrepared | null; names: Record<string, string>;
+  form: AbilityAuthoringFormInput; prepared: AuthoringFormPrepared | null; names: Record<string, string>;
   busy: boolean; disabled: boolean; onPreview: (path: string) => void;
 }) {
   const paths = prepared?.preview ? ["SKILL.md", ...prepared.preview.bundle_files.map(file => file.path)] : ["SKILL.md", "README.md"];

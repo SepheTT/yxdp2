@@ -7,6 +7,12 @@ TOKEN=re.compile(r'\{(fact|basis):([^{}]+)\}')
 MARKER=re.compile(r'\[(?:m_[\w-]+|(?:basics|procedures|diagnoses|labs)_[\w-]+)\]')
 
 
+def report_status_label(value):
+    return {'verified': '已核实', 'partial': '部分未核实', 'blocked': '已阻断',
+            'not_found': '未找到', 'source_verified': '来源已核实',
+            'unverified': '未核实', 'pending_pharmacist_review': '待药师审核'}.get(value, '状态待确认')
+
+
 def record_identity(conn, version_id):
     row=fetch_one(conn,'''SELECT confirmed_values_json FROM encounter_identity_confirmations
         WHERE version_id=%s ORDER BY confirmed_at DESC,confirmation_id DESC LIMIT 1''',(version_id,))

@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiRequestError, createAuthoringForm, getAuthoringForm, prepareAuthoringForm, updateAuthoringForm } from "@/lib/api";
-import type { AuthoringFormDraft, AuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest } from "@/lib/api";
+import type { AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest } from "@/lib/api";
 import { emptyForm } from "./form-content";
 
-function same(a: AuthoringFormInput, b: AuthoringFormInput) { return JSON.stringify(a) === JSON.stringify(b); }
+function same(a: AbilityAuthoringFormInput, b: AbilityAuthoringFormInput) { return JSON.stringify(a) === JSON.stringify(b); }
+// This page edits ability forms only; workflow drafts are opened by the workflow editor.
+function isAbility(form: AuthoringFormInput): form is AbilityAuthoringFormInput { return form.mode !== "workflow"; }
 export function formError(error: unknown) {
   if (error instanceof ApiRequestError) {
     if (error.status === 404) return "无法读取填写内容或当前服务尚未提供填写页接口，请确认链接和服务版本。原文仍保留在本页。";
@@ -30,7 +32,7 @@ export function formError(error: unknown) {
 }
 
 export function useAuthoringForm() {
-  const [form, setForm] = useState<AuthoringFormInput>({ ...emptyForm });
+  const [form, setForm] = useState<AbilityAuthoringFormInput>({ ...emptyForm });
   const [draft, setDraft] = useState<AuthoringFormDraft | null>(null);
   const [prepared, setPrepared] = useState<AuthoringFormPrepared | null>(null);
   const [reviewed, setReviewed] = useState(false);
@@ -45,9 +47,9 @@ export function useAuthoringForm() {
   const requestId = useRef<string>();
   const epoch = useRef(0);
   const initialized = useRef(false);
-  const dirty = draft ? !same(form, draft.form) : !same(form, emptyForm);
+  const dirty = draft ? !(isAbility(draft.form) && same(form, draft.form)) : !same(form, emptyForm);
 
-  const change = useCallback((next: AuthoringFormInput) => {
+  const change = useCallback((next: AbilityAuthoringFormInput) => {
     current.current = next; epoch.current += 1;
     setForm(next); setPrepared(null); setReviewed(false); setError(null);
   }, []);
@@ -57,6 +59,7 @@ export function useAuthoringForm() {
     operation.current = true; setLoading(true); setError(null);
     try {
       const next = await getAuthoringForm(id);
+      if (!isAbility(next.form)) { setError("这份草稿是流程，请在流程编辑中打开。"); setLoadFailedId(id); return; }
       current.current = next.form; saved.current = next; epoch.current += 1;
       setForm(next.form); setDraft(next);
       setPrepared(next.generation?.source_revision === next.revision ? next.generation : null);
@@ -82,8 +85,8 @@ export function useAuthoringForm() {
   }, []);
 
   // Never apply a late response to the text edited while the request was running.
-  const saveSnapshot = useCallback(async (snapshot: AuthoringFormInput) => {
-    if (saved.current && same(snapshot, saved.current.form)) return saved.current;
+  const saveSnapshot = useCallback(async (snapshot: AbilityAuthoringFormInput) => {
+    if (saved.current && isAbility(saved.current.form) && same(snapshot, saved.current.form)) return saved.current;
     requestId.current ||= crypto.randomUUID();
     const next = saved.current
       ? await updateAuthoringForm(saved.current.form_draft_id, { expected_revision: saved.current.revision, form: snapshot })

@@ -337,3 +337,270 @@ def validate_workflow_cards(conn, cards, *, user_id, is_admin=False, parent_skil
 def assemble_workflow_cards(conn, cards, **kwargs):
     """Same safe envelope for preparation; only issue-free output is executable."""
     return validate_workflow_cards(conn, cards, **kwargs)
+
+
+def _presentation_graph(definition):
+    """Exact round-trip comparison except canvas coordinates/frozen manifest."""
+    from copy import deepcopy
+    value = deepcopy(definition)
+    value['frozen_dependencies'] = None
+    def clean(graph):
+        for node in graph['nodes']:
+            node.pop('position', None)
+            if node['type'] == 'iteration':
+                clean(node['config']['body'])
+        graph['nodes'].sort(key=lambda n: n['id'])
+        graph['edges'].sort(key=lambda e: e['id'])
+    clean(value)
+    return value
+
+
+def project_workflow_cards(conn, definition, sidecar, *, user_id, is_admin=False, parent_skill=None):
+    """Recognize the generated subset; the graph always owns executable values.
+
+    Sidecar retains identities and prose not encoded in V2 (e.g. unconsumed
+    handoff labels). It is only a hint: a full rebuild must account for every
+    node, edge and config before cards may be written. Complex graphs are kept
+    intact and returned as read-only, never replaced with the old form.
+    """
+    from copy import deepcopy
+    from app.services.skill_brief import digest
+    readonly = dict(reversible=False, reason='cards_projection_read_only',
+        message='这个流程包含卡片无法还原的专业编辑，请继续在画布中编辑。',
+        draft_etag_hash=v2.compute_draft_etag_hash(definition), cards_hash=digest(sidecar or {}),
+        nodes=_readonly_nodes(definition))
+    try:
+        try:
+            value, actual_map, root_ids = _recognizer_seed(definition, sidecar)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            value, actual_map, root_ids = _recognizer_seed(definition, None)
+        nodes = {n['id']: n for n in definition['nodes']}
+        step_nodes = {s['step_id']: nodes[actual_map[s['step_id']]['container']] for s in value['steps']}
+        reverse = {n['id']: sid for sid, n in step_nodes.items()}
+        for step in value['steps']:
+            reverse[actual_map[step['step_id']]['skill']] = step['step_id']
+        def ref(raw, sid=None):
+            result = dict(output_key=raw['output_key'], path=deepcopy(raw.get('path') or []))
+            if raw['scope'] == 'iteration':
+                return dict(scope='iteration', **result)
+            nid = raw['node_id']
+            if nid == root_ids['start']:
+                return dict(scope='start', **result)
+            if sid and nid == actual_map[sid]['merge']:
+                return dict(scope='collect', **result)
+            return dict(scope='step', step_id=reverse[nid], **result)
+        value['start_fields'] = deepcopy(nodes[root_ids['start']]['config']['fields'])
+        for step in value['steps']:
+            sid = step['step_id']
+            container = step_nodes[sid]
+            each = container['type'] == 'iteration'
+            local = {n['id']: n for n in container['config']['body']['nodes']} if each else nodes
+            skill = local[actual_map[sid]['skill']]
+            if skill['type'] != 'skill':
+                return readonly
+            expected_label = step['description'] or NODE_SPECS['iteration' if each else 'skill'].user_label
+            if container.get('label') != expected_label:
+                step['description'] = container.get('label') or ''
+            step['handling'] = 'each' if each else 'all'
+            step['skill_ref'] = {k: skill['config'][k] for k in ('skill_id', 'skill_version_id')}
+            step['items_source'] = ref(container['config']['items_ref'], sid) if each else None
+            if each:
+                step['handoff'][0]['source'] = ref(container['config']['body']['output_ref'], sid)
+            step['collect_sources'] = []
+            merge = nodes.get(actual_map[sid]['merge'])
+            if merge:
+                step['collect_sources'] = [dict(key=i['key'], source=ref(i['value_ref'], sid)) for i in merge['config']['inputs']]
+            step['inputs'] = {}
+            for key, raw in skill['config']['input_mapping'].items():
+                transform = None
+                if raw.get('node_id') in actual_map[sid]['extracts']:
+                    helper = local[raw['node_id']]
+                    if helper['type'] != 'document_extract':
+                        return readonly
+                    raw = helper['config']['file_ref']
+                    transform = 'read_file_text'
+                step['inputs'][key] = dict(source=ref(raw, sid), transform=transform,
+                    encoding=skill['config'].get('input_encoding', {}).get(key, 'native'))
+        fields = nodes[root_ids['output']]['config']['fields']
+        # Keep the original explicit/default selection when still identical.
+        assembled = assemble_workflow_cards(conn, value, user_id=user_id, is_admin=is_admin, parent_skill=parent_skill)
+        if assembled.get('projection', {}).get('nodes'):
+            old_output = next(n for n in assembled['projection']['nodes'] if n['id'] == 'cards_output')['config']['fields']
+        else:
+            old_output = None
+        if old_output != fields:
+            value['output_fields'] = [dict(key=f['key'], label=f['label'], source=ref(f['value_ref']),
+                primary=f['primary'], nullable=f['nullable']) for f in fields]
+            assembled = assemble_workflow_cards(conn, value, user_id=user_id, is_admin=is_admin, parent_skill=parent_skill)
+        assembled = restore_card_node_ids(assembled, actual_map, root_ids)
+        if not assembled.get('projection') or _presentation_graph(assembled['projection']) != _presentation_graph(definition):
+            return readonly
+        value = WorkflowCards.model_validate(value).model_dump()
+        return dict(reversible=True, cards=value, step_node_map=assembled['step_node_map'],
+            execution_definition_hash=assembled['execution_definition_hash'],
+            draft_etag_hash=v2.compute_draft_etag_hash(definition), cards_hash=digest(value))
+    except (AttributeError, KeyError, TypeError, ValueError, StopIteration):
+        return readonly
+
+
+def _readonly_nodes(definition):
+    rows = []
+    def scan(nodes, parent=None):
+        for n in nodes:
+            rows.append(dict(node_id=n.get('id'), type=n.get('type'), label=n.get('label'), parent_node_id=parent))
+            if n.get('type') == 'iteration':
+                scan(n.get('config', {}).get('body', {}).get('nodes', []), n.get('id'))
+    scan(definition.get('nodes', []))
+    return rows
+
+
+def _recognizer_seed(definition, sidecar):
+    """Infer roles structurally; sidecar only supplies surviving identities/prose."""
+    from copy import deepcopy
+    from app.schemas.workflow_cards import WorkflowCard
+    nodes = {n['id']: n for n in definition['nodes']}
+    if len(nodes) != len(definition['nodes']):
+        raise ValueError('duplicate node')
+    starts = [n for n in nodes.values() if n['type'] == 'start_input']
+    outputs = [n for n in nodes.values() if n['type'] == 'output']
+    if len(starts) != 1 or len(outputs) != 1:
+        raise ValueError('root roles unavailable')
+    root = dict(start=starts[0]['id'], output=outputs[0]['id'], definition=definition)
+    indegree = {nid: 0 for nid in nodes}
+    outgoing = {nid: [] for nid in nodes}
+    for e in definition['edges']:
+        indegree[e['target']] += 1
+        outgoing[e['source']].append(e['target'])
+    ready = sorted(nid for nid, degree in indegree.items() if degree == 0)
+    order = []
+    while ready:
+        nid = ready.pop(0);order.append(nid)
+        for target in outgoing[nid]:
+            indegree[target] -= 1
+            if indegree[target] == 0:
+                ready.append(target);ready.sort()
+    if len(order) != len(nodes):
+        raise ValueError('cyclic graph')
+    hints = ((sidecar or {}).get('cards') or {}).get('steps') or []
+    hint_map = (sidecar or {}).get('step_node_map') or {}
+    hint_by_node = {}
+    for hint in hints:
+        hint = WorkflowCard.model_validate(hint).model_dump()
+        mapping = hint_map.get(hint['step_id'], {})
+        for nid in (mapping.get('container'), mapping.get('skill'), _id(hint['step_id'], 'iteration'), _id(hint['step_id'], 'skill')):
+            if nid: hint_by_node[nid] = hint
+    value = dict(schema_version='workflow_cards/v1', form_revision=((sidecar or {}).get('cards') or {}).get('form_revision', 0),
+                 start_fields=[], steps=[], output_fields=[])
+    actual_map = {};reverse = {}
+    for nid in order:
+        container = nodes[nid]
+        if container['type'] not in {'skill', 'iteration'}:
+            continue
+        each = container['type'] == 'iteration'
+        local = {n['id']: n for n in container['config']['body']['nodes']} if each else nodes
+        calls = [n for n in local.values() if n['type'] == 'skill'] if each else [container]
+        if len(calls) != 1:
+            raise ValueError('unsupported body')
+        skill = calls[0]
+        hint = hint_by_node.get(nid)
+        sid = hint['step_id'] if hint else 'step_' + hashlib.sha256(nid.encode()).hexdigest()[:20]
+        step = deepcopy(hint) if hint else WorkflowCard(step_id=sid).model_dump()
+        merge_ids = {r.get('node_id') for r in skill['config']['input_mapping'].values()
+                     if r.get('node_id') in nodes and nodes[r['node_id']]['type'] == 'merge'}
+        if len(merge_ids) > 1:
+            raise ValueError('ambiguous merge')
+        extracts = [r['node_id'] for r in skill['config']['input_mapping'].values()
+                    if r.get('node_id') in local and local[r['node_id']]['type'] == 'document_extract']
+        actual_map[sid] = dict(container=nid, skill=skill['id'], merge=next(iter(merge_ids), None), extracts=extracts,
+            extract_by_key={key: ref['node_id'] for key, ref in skill['config']['input_mapping'].items() if ref.get('node_id') in extracts})
+        reverse[nid] = sid;reverse[skill['id']] = sid
+        value['steps'].append(step)
+    # Non-sidecar handoffs are derived from actual consumers. No unconsumed
+    # public outputs are falsely described as an explicitly selected handoff.
+    refs = []
+    def scan(obj):
+        if isinstance(obj, dict):
+            if obj.get('scope') == 'node' and 'output_key' in obj:
+                refs.append(obj)
+            else:
+                for val in obj.values(): scan(val)
+        elif isinstance(obj, list):
+            for val in obj: scan(val)
+    scan(definition)
+    for step in value['steps']:
+        sid = step['step_id'];mapping = actual_map[sid];container = nodes[mapping['container']]
+        if container['type'] == 'iteration':
+            raw = container['config']['body']['output_ref']
+            source = dict(scope='step', step_id=sid, output_key=raw['output_key'], path=raw.get('path') or [])
+            step['handoff'] = [dict(key='result', label='交付结果', source=source)] if not step['handoff'] else step['handoff']
+        else:
+            used = [r for r in refs if r.get('node_id') == mapping['skill']]
+            if not step['handoff']:
+                step['handoff'] = [dict(key='delivery_0', label='交付结果', source=dict(scope='step', step_id=sid, output_key='text', path=[]))] if not used else []
+            for raw in used:
+                key, path = raw['output_key'], raw.get('path') or []
+                if not any(h['source']['output_key'] == key and path[:len(h['source']['path'])] == h['source']['path'] for h in step['handoff']):
+                    key_index = len(step['handoff'])
+                    while any(h['key'] == 'delivery_' + str(key_index) for h in step['handoff']):
+                        key_index += 1
+                    step['handoff'].append(dict(key='delivery_' + str(key_index), label='交付结果',
+                        source=dict(scope='step', step_id=sid, output_key=key, path=path)))
+    return value, actual_map, root
+
+
+def restore_card_node_ids(assembled, actual_map, root_ids):
+    """Host-only remapping: clients never choose executable IDs or node maps."""
+    from copy import deepcopy
+    if not assembled.get('projection'):
+        return assembled
+    result = deepcopy(assembled)
+    rename = {'cards_start': root_ids['start'], 'cards_output': root_ids['output']}
+    for sid, mapping in result['step_node_map'].items():
+        original = actual_map.get(sid)
+        if not original:
+            continue  # New card has its deterministic ID; existing IDs survive.
+        for role in ('container', 'skill', 'merge'):
+            if role == 'container' and mapping['container'] != mapping['skill'] and original['container'] == original['skill']:
+                continue
+            if mapping[role] and original[role]:
+                rename[mapping[role]] = original[role]
+        # Extract identity follows its input key, not arbitrary list ordering.
+        for node in result['projection']['nodes']:
+            local = node['config']['body']['nodes'] if node['type'] == 'iteration' else [node]
+            for child in local:
+                if child['id'] == mapping['skill']:
+                    # Original extracts are inferred by role and consumed key.
+                    for key, ref in child['config']['input_mapping'].items():
+                        if ref.get('node_id') in mapping['extracts']:
+                            # The caller annotates input-key roles from the actual graph.
+                            target = original.get('extract_by_key', {}).get(key)
+                            if target:
+                                rename[ref['node_id']] = target
+    original_edges = {}
+    def remember(graph):
+        for edge in graph.get('edges', []):
+            original_edges[(edge['source'], edge['target'], edge['source_port'], edge['target_port'])] = edge['id']
+        for node in graph.get('nodes', []):
+            if node['type'] == 'iteration': remember(node['config']['body'])
+    remember(root_ids.get('definition') or dict(nodes=[], edges=root_ids.get('edges', [])))
+    def rewrite(obj):
+        if isinstance(obj, dict):
+            if 'node_id' in obj:
+                obj['node_id'] = rename.get(obj['node_id'], obj['node_id'])
+            if 'nodes' in obj and 'edges' in obj:
+                for n in obj['nodes']:
+                    n['id'] = rename.get(n['id'], n['id'])
+                for e in obj['edges']:
+                    e['source'] = rename.get(e['source'], e['source']);e['target'] = rename.get(e['target'], e['target'])
+                    e['id'] = original_edges.get((e['source'], e['target'], e['source_port'], e['target_port']),
+                        'edge_' + hashlib.sha256(f"{e['source']}:{e['target']}:{e['source_port']}:{e['target_port']}".encode()).hexdigest()[:24])
+            for val in obj.values():rewrite(val)
+        elif isinstance(obj, list):
+            for val in obj:rewrite(val)
+    rewrite(result['projection'])
+    for mapping in result['step_node_map'].values():
+        for role in ('container', 'skill', 'merge'):
+            mapping[role] = rename.get(mapping[role], mapping[role])
+        mapping['extracts'] = [rename.get(nid, nid) for nid in mapping['extracts']]
+    result['execution_definition_hash'] = v2.compute_execution_definition_hash(result['projection'])
+    return result
