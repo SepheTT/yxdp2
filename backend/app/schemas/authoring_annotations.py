@@ -1,4 +1,4 @@
-"""PR1-only value contracts. Host snapshots are not request/form persistence DTOs.
+"""Immutable annotation value contracts. Snapshots are not form persistence DTOs.
 
 All host objects are deeply immutable. Model objects contain no authority,
 coordinates, replacements, or provenance. Quotes locate requirements, not KB
@@ -10,7 +10,7 @@ import hashlib
 import json
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
 
 Section = Literal['purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes']
 Category = Literal['platform_limit', 'contradiction', 'data_dependency',
@@ -91,10 +91,15 @@ class RuleCheck(ValueModel):
 
     @model_validator(mode='before')
     @classmethod
-    def redact_denied_resource(cls, value):
+    def redact_denied_resource(cls, value, info: ValidationInfo):
         # Do not retain unauthorized names even in snapshot/evaluation envelopes.
         if isinstance(value, dict) and value.get('resource_access') == 'denied':
             value = dict(value, params=(RuleParam(name='resource_label', value='资源'),))
+        elif info.mode == 'json' and isinstance(value, dict) and isinstance(value.get('params'), list):
+            # A before-validator routes this nested JSON array through Python
+            # validation. Restore only the tuple representation; retain strict
+            # Python input and all parameter/authority checks.
+            value = dict(value, params=tuple(value['params']))
         return value
 
     @model_validator(mode='after')
@@ -117,6 +122,9 @@ class RouteProvenance(ValueModel):
     model_id: str
     config_version: int
     api_base_fingerprint: str
+    model_name: str | None = None
+    technical_config_fingerprint: str | None = None
+    route_fingerprint: str | None = None
 
 
 class AnalysisSnapshot(ValueModel):
