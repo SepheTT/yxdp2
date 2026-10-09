@@ -1,0 +1,64 @@
+{
+  "node_focused": {
+    "tests": 58,
+    "failures": 0,
+    "skipped": 0
+  },
+  "python_focused": {
+    "tests": 12,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "node_full_serial": {
+    "tests": 285,
+    "failures": 0,
+    "skipped": 0
+  },
+  "platform_final": {
+    "tests": 2144,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "seconds": 528.168
+  },
+  "test_all_backend": {
+    "tests": 14460,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 112,
+    "seconds": 1127.046
+  },
+  "hmac_proxy": {
+    "passed": 3
+  },
+  "test_database_cleanup": {
+    "owned_databases_created": 3,
+    "owned_databases_dropped": 3,
+    "absence_verified_after_each_drop": true
+  },
+  "startup_activity_checks": [
+    38,
+    39,
+    44,
+    50,
+    49,
+    55,
+    54,
+    47,
+    43,
+    51,
+    45,
+    48,
+    37,
+    38
+  ],
+  "wait_rule": ">=50: wait one minute; all test suites started below 50",
+  "source_and_dist_hashes_unchanged_since_final_node_build": true,
+  "content_base": "598dba306c440502699ec18cc7dc6a1a3950a5e3",
+  "git_head": "61f42ae05c517656388282fa1fa90660913b00eb",
+  "git_fast_forward": "blocked by ORIG_HEAD.lock Operation not permitted",
+  "model_calls": 0,
+  "origin_main_at_delivery": "a4a89f238dc25ce645fc4f5cc20270d57cd67d45",
+  "latest_base_revalidation": "not completed: main advanced during frozen tests; Git worktree metadata is read-only"
+}

@@ -1370,4 +1370,138 @@ test("exited controlled route resumes free body without reopening planning; lega
         assert.equal(s.properties.table_route_exit, undefined);
     }
 });
+function captureProjectionRequests() {
+    return JSON.parse(readFileSync("src/test/fixtures/generator-projection-capture.json", "utf8")).map((f) => {
+        const request = structuredClone(f.request);
+        for (const m of request.context.messages) {
+            if (m.role !== "toolResult")
+                continue;
+            const result = JSON.parse(m.content[0].text);
+            result.evidence_presentation_version = "document-evidence-presentation/v3";
+            m.content[0].text = JSON.stringify(result);
+        }
+        const quote = request.context.tools.find((t) => t.name === "document_source_quote");
+        quote.parameters.properties.action.enum = ["query", "find", "read", "explain", "review", "stop"];
+        quote.parameters.properties.explanation_segments = { type: "array", items: { type: "object", properties: {
+                    text: { type: "string" }, evidence_refs: { type: "array", items: { type: "string" } }
+                } } };
+        return request;
+    });
+}
+const lastCaptureResult = (p) => JSON.parse(p.context.messages.findLast((m) => m.role === "toolResult").content[0].text);
+test("v3 capture shapes retain all source bytes, table/reading contexts, refs and controls", () => {
+    for (const original of captureProjectionRequests()) {
+        const before = structuredClone(original), raw = lastCaptureResult(original);
+        const projected = projectControlledContinuation(original), visible = lastCaptureResult(projected);
+        const expected = structuredClone(raw);
+        delete expected.source_availability_projection;
+        delete expected.source_coverage.sources;
+        for (const unit of expected.units) {
+            delete unit.document_version;
+            if (unit.evidence_recognition)
+                delete unit.evidence_recognition.scope;
+        }
+        assert.equal(JSON.stringify(visible), JSON.stringify(expected));
+        assert.deepEqual(visible.read_refs, raw.read_refs);
+        const schema = projected.context.tools[0].parameters.properties;
+        if (raw.allowed_actions.includes("explain")) {
+            const segments = schema.explanation_segments.items;
+            const refs = segments.oneOf ? segments.oneOf[0].properties.evidence_refs.items.enum : segments.properties.evidence_refs.items.enum;
+            assert.deepEqual(refs, raw.units.map((u) => u.unit_ref));
+        }
+        for (let i = 0; i < raw.units.length; i++) {
+            for (const field of ["text", "table_semantics", "reading_unit", "text_location", "unit_ref", "recognition_policy_ref"]) {
+                assert.equal(JSON.stringify(visible.units[i][field]), JSON.stringify(raw.units[i][field]));
+            }
+        }
+        assert.deepEqual(original, before);
+        assert.ok(Buffer.byteLength(JSON.stringify(projected)) < Buffer.byteLength(JSON.stringify(original)));
+        assert.deepEqual(projected.context.tools.map((t) => t.name), ["document_source_quote"]);
+        for (const m of projected.context.messages.slice(0, -1).filter((m) => m.role === "toolResult")) {
+            const receipt = JSON.parse(m.content[0].text);
+            assert.equal(receipt.control, "history_compacted");
+            const source = original.context.messages.find((v) => v.toolCallId === m.toolCallId);
+            const rawReceipt = JSON.parse(source.content[0].text);
+            assert.equal(receipt.public_result_hash, rawReceipt.control === "history_compacted"
+                ? rawReceipt.public_result_hash : `sha256:${canonicalSha256(rawReceipt)}`);
+        }
+    }
+});
+test("old presentations, new user turns and initial compound tasks keep their tools and results", () => {
+    for (const version of [undefined, "document-evidence-presentation/v1", "document-evidence-presentation/v2"]) {
+        const original = captureProjectionRequests()[0];
+        for (const m of original.context.messages.filter((m) => m.role === "toolResult")) {
+            const result = JSON.parse(m.content[0].text);
+            if (version === undefined)
+                delete result.evidence_presentation_version;
+            else
+                result.evidence_presentation_version = version;
+            m.content[0].text = JSON.stringify(result);
+        }
+        const projected = projectControlledContinuation(original);
+        assert.deepEqual(lastCaptureResult(projected), lastCaptureResult(original));
+        assert.deepEqual(projected.context.tools, projectControlledGeneratorRequest(original).context.tools);
+    }
+    const next = captureProjectionRequests()[0];
+    next.context.messages.push({ role: "user", content: "新普通对话", timestamp: 99 });
+    assert.deepEqual(projectControlledContinuation(next), projectControlledGeneratorRequest(next));
+    const initial = structuredClone(next);
+    initial.context.messages = [next.context.messages.at(-1)];
+    assert.deepEqual(projectControlledContinuation(initial), projectControlledGeneratorRequest(initial));
+});
+test("v3 isolated Review whole request hash equals raw request with proofs retained", () => {
+    const original = payload();
+    const frozen = JSON.parse(original.context.messages[2].content[0].text);
+    Object.assign(frozen, lastCaptureResult(captureProjectionRequests()[1]), { status: "candidate_frozen_for_review" });
+    original.context.messages[2].content[0].text = JSON.stringify(frozen);
+    const before = structuredClone(original);
+    assert.equal(canonicalSha256(isolateControlledReviewRequest(projectControlledContinuation(original))), canonicalSha256(isolateControlledReviewRequest(original)));
+    assert.deepEqual(original, before);
+    assert.deepEqual(lastCaptureResult(projectControlledContinuation(original)), frozen);
+});
+test("v3 terminal failures retain errors, budget, has_more and bounded gaps", () => {
+    const original = captureProjectionRequests()[0], m = original.context.messages.at(-1);
+    const result = JSON.parse(m.content[0].text);
+    Object.assign(result, { ok: false, terminal: true, status: "failed", control: "stop", allowed_actions: [],
+        has_more: true, budget: { remaining_bytes: 0, exhausted: true }, failure: { kind: "source_invalid" } });
+    m.isError = true;
+    m.content[0].text = JSON.stringify(result);
+    const projected = projectControlledContinuation(original), visible = lastCaptureResult(projected);
+    for (const key of ["ok", "terminal", "status", "control", "allowed_actions", "has_more", "budget", "failure"])
+        assert.deepEqual(visible[key], result[key]);
+    assert.deepEqual(projected.context.tools, projectControlledGeneratorRequest(original).context.tools);
+    assert.equal(projected.context.messages.at(-1).isError, true);
+});
+test("v3 compound QFO ends at parent boundary; continue restores the original authorized tools", () => {
+    const original = captureProjectionRequests()[0], directory = structuredClone(original.context.tools);
+    const result = lastCaptureResult(original);
+    assert.ok(directory.some((t) => t.name === "run_skill"));
+    result.parent_boundary = { schema_version: "default-agent-composable-parent-boundary/v2", user_request: "先查模拟资料，再执行已选能力", completion_token: "fixture-boundary" };
+    original.context.messages.at(-1).content[0].text = JSON.stringify(result);
+    const parent = projectControlledContinuation(original);
+    assert.equal(canonicalSha256(JSON.parse(parent.context.messages[0].content)), canonicalSha256(result.parent_boundary));
+    for (const names of [["run_skill"], ["document_source_quote"], []]) {
+        original.context.messages.push({ role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify({
+                        contract_version: "default-agent-controlled-excerpt-tool/v24", phase: "completion_review",
+                        allowed_actions: names.includes("document_source_quote") ? ["query", "explain"] : [],
+                        parent_decision: { decision: "continue", allowed_tools: names, continuation: { kind: names.includes("document_source_quote") ? "evidence" : names.length ? "skill" : "ordinary_text", request_quote: "执行已选能力" } }
+                    }) }] });
+        const continued = projectControlledContinuation(original);
+        assert.deepEqual(continued.context.tools, projectControlledGeneratorRequest(original).context.tools.filter((t) => names.includes(t.name)));
+    }
+});
+test("new Python v3 sealed Review request has identical full hash before generator projection", () => {
+    const original = captureProjectionRequests()[1];
+    const result = lastCaptureResult(original);
+    result.status = "candidate_frozen_for_review";
+    result.reviewer_context = JSON.parse(readFileSync("src/test/fixtures/generator-projection-review-v3.json", "utf8"));
+    original.context.messages.at(-1).content[0].text = JSON.stringify(result);
+    const before = structuredClone(original);
+    const expected = isolateControlledReviewRequest(original);
+    const actual = isolateControlledReviewRequest(projectControlledContinuation(original));
+    assert.equal(canonicalSha256(actual), canonicalSha256(expected));
+    assert.equal(JSON.stringify(actual), JSON.stringify(expected));
+    assert.deepEqual(original, before);
+    assert.deepEqual(lastCaptureResult(projectControlledContinuation(original)), result);
+});
 //# sourceMappingURL=isolated-review-context.test.js.map

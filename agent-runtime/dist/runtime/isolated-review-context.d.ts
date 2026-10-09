@@ -1,6 +1,11 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 /** Shared by dispatch and the read-only next-input measurement endpoint. */
 export declare function projectControlledContinuation(payload: JsonValue, currentToolContractVersion?: string): JsonValue;
+/** Final generator-only view. Durable results and their Host hashes stay raw.
+ * v3 is frozen at enrollment; v1/v2 runs keep their original representation.
+ * Review/preflight/parent boundaries bypass this view before any fields change.
+ */
+export declare function projectControlledGeneratorResultView(payload: JsonValue): JsonValue;
 /** Only this dispatched review needs an unprojected parent basis for return. */
 export declare function needsUnprojectedReviewReturnBudget(payload: JsonValue): boolean;
 /**
