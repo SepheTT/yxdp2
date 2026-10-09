@@ -1,0 +1,13 @@
+{
+  "status": "PARTIAL",
+  "temporary_ports_no_listeners": true,
+  "primary_listener_snapshots_identical": true,
+  "diff_check_passed": true,
+  "head_unchanged": true,
+  "test_database_absent": true,
+  "known_secret_matches_count": 0,
+  "live_attempts_per_question": 1,
+  "live_calls_per_question": 0,
+  "live_boundary_verified": false,
+  "retry_after_capture_path_fix": false
+}

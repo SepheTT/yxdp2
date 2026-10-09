@@ -1,0 +1,10 @@
+{
+  "frontend/node_modules": {
+    "target_verified": true,
+    "removed": true
+  },
+  "agent-runtime/node_modules": {
+    "target_verified": true,
+    "removed": true
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "case_sha256": "5f33b4d329b8e4557a935699b0019c2c6d1f2378d7ce1091ff508f930b245603",
+  "head": "cfcdbc4224c56a971fb3d91baa6625cd31ad9235",
+  "ports": [
+    8012,
+    8112,
+    6412
+  ],
+  "source_hashes": {
+    "backend/app/services/agent_composable_parent_boundary_service.py": "0727d30240f6eefc81fb20f0c7fa3217505eff3caad6483c56464335a12b44eb",
+    "agent-runtime/src/runtime/isolated-review-context.ts": "a2991590d629a6eb358d733ac4bc5e0ccc9dac3bc8a0327e1a386e20f1202ba2",
+    "agent-runtime/dist/runtime/isolated-review-context.js": "d9fb0186f8ba250ee0ebf1728f420ce807fe55e4475cc03835fa7388d69e4e6d"
+  },
+  "processes": [
+    {
+      "name": "private-redis",
+      "pid": 71418
+    },
+    {
+      "name": "temporary-worker",
+      "pid": 71419
+    },
+    {
+      "name": "temporary-backend",
+      "pid": 71421
+    },
+    {
+      "name": "temporary-runtime",
+      "pid": 71614
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+test_full_query_result_bytes_equal_frozen_preoptimization_baseline (tests.unit.test_deep_retrieval_query_step.DeepRetrievalQueryStepTests.test_full_query_result_bytes_equal_frozen_preoptimization_baseline) ... ok
+test_reuse_does_not_survive_a_new_query (tests.unit.test_deep_retrieval_query_step.DeepRetrievalQueryStepTests.test_reuse_does_not_survive_a_new_query) ... ok
+test_same_workset_reserve_computed_once_when_read_actions_are_removed (tests.unit.test_deep_retrieval_query_step.DeepRetrievalQueryStepTests.test_same_workset_reserve_computed_once_when_read_actions_are_removed) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 8.386s
+
+OK

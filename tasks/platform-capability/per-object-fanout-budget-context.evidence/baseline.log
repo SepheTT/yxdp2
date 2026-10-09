@@ -1,0 +1,10 @@
+{
+  "parent_budget_present": true,
+  "worker_received_parent_budget": false,
+  "errors": {
+    "worker": "PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: 病历正在被系统整理/占用，请稍后重试；本项未完成（no_run_budget；锁等待尝试1次）",
+    "bound_reader": "PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: 病历正在被系统整理/占用，请稍后重试；本项未完成（no_run_budget；锁等待尝试1次）"
+  },
+  "baseline_q": 1,
+  "baseline_s1_T": 19500
+}

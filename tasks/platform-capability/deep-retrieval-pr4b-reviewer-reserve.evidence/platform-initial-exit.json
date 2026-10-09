@@ -1,0 +1,1 @@
+{"exit_code": 130, "interrupted": true, "completed_ok_lines": 1241, "errors_observed": 45, "failed_modules": ["tests.unit.test_kb_page_coverage", "tests.unit.test_patient_record_facts_revalidate", "tests.unit.test_patient_record_facts_storage", "tests.unit.test_patient_record_m5a", "tests.unit.test_patient_record_p2m2_pg", "tests.unit.test_patient_record_structure_storage"]}

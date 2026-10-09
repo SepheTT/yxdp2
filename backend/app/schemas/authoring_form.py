@@ -19,6 +19,26 @@ class FormAsset(BaseModel):
     role: FormAssetRole
 
 
+class FormAssetOperation(BaseModel):
+    model_config = {'extra': 'forbid'}
+    operation_id: str = Field(min_length=1, max_length=128, strict=True)
+    action: Literal['add', 'replace', 'delete']
+    file_id: FileId | None = None
+    target_ref: str | None = Field(default=None, min_length=1, max_length=128)
+    before_sha256: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
+    confirmed: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def validate_operation(self):
+        if self.action == 'add':
+            valid = self.file_id and self.target_ref is None and self.before_sha256 is None
+        else:
+            valid = self.target_ref and self.before_sha256 and self.confirmed and (self.file_id if self.action == 'replace' else self.file_id is None)
+        if not valid:
+            raise ValueError('asset_operation_confirmation_invalid')
+        return self
+
+
 class CommonFormInput(BaseModel):
     model_config = {'extra': 'forbid'}
     name: str = Field(default='未命名能力', strict=True, max_length=200)
@@ -56,6 +76,7 @@ class AuthoringFormInput(CommonFormInput):
     mode: Literal['ability'] = 'ability'
     processing: Literal['material', 'table', 'encounter'] = 'material'
     record_variant: Literal['general_record_check', 'medication_review'] = 'general_record_check'
+    asset_operations: list[FormAssetOperation] = Field(default_factory=list, max_length=256)
 
 
 class WorkflowFormInput(CommonFormInput):

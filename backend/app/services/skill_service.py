@@ -1280,8 +1280,12 @@ def _create_auto_sandbox_run_for_import(
     return passed
 
 
-def _hydrate_version(row: dict) -> dict:
+def _hydrate_version(row: dict, *, conn=None) -> dict:
     item = dict(row)
+    from app.services.workflow_cards_service import workflow_cards_display_snapshot
+    cards_display = workflow_cards_display_snapshot(row, conn=conn)
+    if cards_display:
+        item['workflow_cards_display_snapshot'] = cards_display
     item["entry_shell_policy"] = _coerce_entry_shell_policy(item.get("entry_shell_policy"))
     item["input_schema"] = loads_json(item.pop("input_schema_json"), {})
     item["output_schema"] = loads_json(item.pop("output_schema_json"), {})
@@ -1728,7 +1732,7 @@ def list_skill_versions(
         """,
         (skill_id,),
     )
-    items = [_hydrate_version(row) for row in rows]
+    items = [_hydrate_version(row, conn=conn) for row in rows]
     if is_admin or not viewer_user_id:
         return items
 

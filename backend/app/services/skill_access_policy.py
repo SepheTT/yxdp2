@@ -39,6 +39,10 @@ def filter_skill_version_fields(
     filtered = dict(version)
     for field in HIDDEN_SKILL_FIELDS:
         filtered.pop(field, None)
+    # The editor sidecar contains raw authoring material. Public workflow display
+    # uses the separately allowlisted snapshot, not the card request DTO.
+    if isinstance(filtered.get('authoring_meta'), dict) and 'workflow_cards' in filtered['authoring_meta']:
+        filtered['authoring_meta'] = {k: v for k, v in filtered['authoring_meta'].items() if k != 'workflow_cards'}
     return filtered
 
 

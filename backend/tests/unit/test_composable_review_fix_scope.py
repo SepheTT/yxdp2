@@ -79,8 +79,16 @@ class ParentEvidenceScopeTests(unittest.TestCase):
             self.fixture(self.request+'再'+self.quote+'。')
 
     def test_closed_goal_substring_cannot_refresh_budget(self):
+        f,rows,_=self.fixture(quote='甲资料回答')
+        decision=rows[-1]['result_json']
+        self.assertTrue(decision['terminal'])
+        self.assertEqual([],decision['allowed_actions'])
+        self.assertEqual('uncertain',decision['parent_decision']['decision'])
+        self.assertEqual('closed_goal_replay',decision['parent_decision']['host_limit_reason'])
+        with self.assertRaisesRegex(ValueError,'already_terminal'):
+            parent.enforce(object(),f.invocation)
         with self.assertRaisesRegex(ValueError,'closed_goal_replay'):
-            self.fixture(quote='甲资料回答')
+            parent._evidence_request_span(rows[0]['result_json']['parent_boundary'],'甲资料回答')
 
     def test_modified_original_request_rejected_at_parent_execute(self):
         f,rows,action=self.fixture()

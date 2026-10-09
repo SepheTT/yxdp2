@@ -6,7 +6,15 @@ business failures are persisted and returned by the adapter as completed items.
 """
 from dataclasses import dataclass, field
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 import time
+
+
+class _ContextExecutor(ThreadPoolExecutor):
+    def submit(self, fn, /, *args, **kwargs):
+        # A Context cannot be entered concurrently: copy for EVERY submission,
+        # including recovery admissions and adapters submitting multiple jobs.
+        return super().submit(copy_context().run, fn, *args, **kwargs)
 
 
 @dataclass
@@ -34,7 +42,7 @@ def dispatch_items(items, *, concurrency, start, observe, cancel, check,
     pending = iter(items)
     active = {}
     exhausted = False
-    pool = ThreadPoolExecutor(max_workers=max(1, len(items)))
+    pool = _ContextExecutor(max_workers=max(1, len(items)))
 
     def drain(stopping=False):
         for key, task in list(active.items()):

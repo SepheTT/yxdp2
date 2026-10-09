@@ -1,0 +1,25 @@
+{
+  "completion_receipts": [],
+  "finalization_receipts": [],
+  "session_id": "13af4cf5-8f0c-474d-be45-423ac1932f11",
+  "run_id": "agent_run_e38f8175536a90dff8df1d908867aaa23982039e86b727ec",
+  "state": "terminal",
+  "error_code": "agent_runtime_gateway_terminal_missing",
+  "turn_seconds": 1.17342,
+  "calls": [],
+  "call_count": 0,
+  "tools": [],
+  "answer": null,
+  "artifact": null,
+  "host": [
+    {
+      "runtime_session_id": "agent_chat_1f059cbb1eb451398279ab6cd8cf0935",
+      "state": "terminal",
+      "current_round": 1
+    }
+  ],
+  "id": "Q10",
+  "question": "根据知识库中的质子泵抑制剂审方规则，奥美拉唑有哪些禁忌？请区分口服与注射剂，并给出原文来源。",
+  "stream_seconds": 1.2263252909760922,
+  "stream_lines": 9
+}

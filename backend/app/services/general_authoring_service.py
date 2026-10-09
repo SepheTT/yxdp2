@@ -880,6 +880,8 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
         if draft.get("bundle_asset_state"):
             from app.services.authoring_bundle_asset_service import _load_baseline, restore_bundle
             _load_baseline(restore_bundle(draft["bundle_asset_state"]))
+            from app.services.authoring_bundle_asset_service import verify_upload_sources
+            verify_upload_sources(conn, draft["bundle_asset_state"], user_id=user_id, is_admin=is_admin)
         return {"skill_id": skill_id, "version_id": version_id, **({"_package_id": package_id} if draft.get("bundle_asset_state") else {})}
     except Exception:
         if package_id:
@@ -1240,7 +1242,7 @@ def _verify_staged_bundle(conn, package_id, composed):
 def _deep_agent_package_uploads(draft):
     """Unique package entry for create/stage; form serialization stays byte exact."""
     from app.services.local_skill_package_service import LocalPackageUpload
-    from app.services.authoring_bundle_asset_service import compose_bundle, restore_bundle
+    from app.services.authoring_bundle_asset_service import compose_bundle, restore_bundle, restore_operations
     import yaml
     spec = dict(draft.get('skill_spec') or {})
     text_files = [dict(f) for f in spec.get('bundle_files') or []]
@@ -1255,7 +1257,7 @@ def _deep_agent_package_uploads(draft):
     if draft.get('bundle_asset_state'):
         frozen = restore_bundle(draft['bundle_asset_state'])
         composed = compose_bundle(frozen, skill_md=skill_md.encode('utf-8'),
-            text_files={f['path']: f['content'] for f in text_files},
+            text_files={f['path']: f['content'] for f in text_files}, operations=restore_operations(draft['bundle_asset_state']),
             declarations=dict(execution_protocol=header['execution_protocol'], agent_policy=_new_deep_agent_policy(spec),
                 input_schema=_input_schema(spec.get('input_schema') or {}), output_schema=_output_schema(spec),
                 tool_runtime_tools=spec.get('tool_runtime_tools') or [], skill_config=_draft_skill_config(draft),
@@ -1365,6 +1367,8 @@ def _revise_deep_agent_skill(
         if draft.get("bundle_asset_state"):
             from app.services.authoring_bundle_asset_service import _load_baseline, restore_bundle
             _load_baseline(restore_bundle(draft["bundle_asset_state"]))
+            from app.services.authoring_bundle_asset_service import verify_upload_sources
+            verify_upload_sources(conn, draft["bundle_asset_state"], user_id=user_id, is_admin=is_admin)
         return {"skill_id": skill_id, "version_id": version_id, **({"_package_id": package_id} if draft.get("bundle_asset_state") else {})}
     except Exception:
         if package_id:
@@ -1484,6 +1488,8 @@ def _apply_session_candidate(
                 ),
             }
         if draft.get('bundle_asset_state'):
+            from app.services.authoring_bundle_asset_service import verify_upload_sources
+            verify_upload_sources(conn, draft['bundle_asset_state'], user_id=user_id, is_admin=is_admin)
             validate()
         if not _runtime_model_ready(conn):
             raise ValueError("runtime_route_unavailable")
@@ -1548,7 +1554,12 @@ def _assert_baseline_unchanged(conn, *, base: dict[str, Any], user_id: str, is_a
     if base.get('runtime_mode') == 'deep_agent':
         if not bundle_asset_state:
             raise ValueError('asset_session_reopen_required')
-        if projected.get('bundle_asset_state') != bundle_asset_state:
+        from app.services.authoring_bundle_asset_service import restore_bundle
+        from dataclasses import replace
+        def source_facts(state):
+            frozen = restore_bundle(state)
+            return replace(frozen, files=tuple(replace(f, source_file_id=None) for f in frozen.files)).state()
+        if source_facts(projected['bundle_asset_state']) != source_facts(bundle_asset_state):
             raise ValueError('asset_baseline_drift')
     if projected["base"]["snapshot_hash"] != str(base.get("snapshot_hash") or ""):
         raise ValueError("base_version_conflict")

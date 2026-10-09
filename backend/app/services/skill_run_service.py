@@ -755,7 +755,7 @@ async def stream_skill_run(
     freeze_packet_run_options(version, run_id, options_payload)
     if '_packet_execution' in options_payload:
         runtime_payload['_packet_execution'] = options_payload['_packet_execution']
-    version_snapshot = build_skill_version_snapshot(version, packet_snapshot=options_payload.get('_packet_execution'))
+    version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=options_payload.get('_packet_execution'))
     from app.services.runtime_limits import freeze_version
     version_snapshot['_runtime_limits_enabled'] = True
     if runtime_mode in ('default','deep_agent'):

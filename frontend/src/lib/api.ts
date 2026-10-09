@@ -1,3 +1,4 @@
+import type { WorkflowCardsDisplaySnapshot } from '@/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection';
 import type { RunProgressState } from "@/lib/run-progress";
 import type { IdentityCandidate, IdentityValue, RecordStatus } from "@/lib/patient-records";
 import { chatReviewFailureMessage } from "./chat-review-failure";
@@ -1345,6 +1346,7 @@ export type SkillRunProgressResponse = {
 };
 
 export type SkillRunDetail = {
+  skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
   run_id: string;
   runner_scope: SkillScope;
   status: RunStatus | string;
@@ -1508,6 +1510,7 @@ export type WorkflowValidationIssue = {
 };
 
 export type SkillVersion = {
+  workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot;
   published_at?: string | null;
   snapshot_digest?: string | null;
   skill_version_id: string;
@@ -4451,6 +4454,22 @@ export async function createSkillPlatformDraft(
 /** Saved partial input only. Generation identities and owner are server-owned. */
 export type AuthoringFormAssetRole = "input_sample" | "output_sample" | "template" | "reference" | "script" | "readme";
 export type AuthoringFormState = "editing" | "generated" | "applied" | "published" | "archived";
+export type AuthoringBundleAsset = {
+  asset_ref: string; path: string; size_bytes: number; sha256: string; editable: boolean;
+  source_kind: string; source_file_id?: string;
+};
+export type AuthoringBundleAssets = {
+  schema_version: string; asset_revision: number; files: AuthoringBundleAsset[];
+  prepared_asset_digest?: string; result_digest?: string; deleted_paths?: string[];
+};
+export type FormAssetOperation = {
+  operation_id: string; action: "add" | "replace" | "delete"; file_id?: string | null;
+  target_ref?: string | null; before_sha256?: string | null; confirmed?: boolean;
+};
+export type BundleAssetOperationRequest = FormAssetOperation & { expected_revision: number; role?: AuthoringFormAssetRole };
+export function operateAuthoringBundleAsset(sessionId: string, payload: BundleAssetOperationRequest): Promise<GeneralAuthoringSession> {
+  return requestJson(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/bundle-assets/operations`, { method: "POST", body: JSON.stringify(payload) });
+}
 export type AuthoringFormCommonInput = {
   name: string;
   purpose: string;
@@ -4467,6 +4486,7 @@ export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   mode?: "ability";
   processing?: "material" | "table" | "encounter";
   record_variant?: "general_record_check" | "medication_review";
+  asset_operations?: FormAssetOperation[];
 };
 export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
   mode: "workflow";
@@ -4484,11 +4504,13 @@ export type AuthoringFormSummary = {
   updated_at: string;
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
-  workflow_return_contexts?: Record<string, WorkflowReturnContext> };
+  workflow_return_contexts?: Record<string, WorkflowReturnContext>;
+  last_applied_generation?: AuthoringFormPrepared; recovery_reason?: string };
 export type AuthoringFormApplyResult = {
   skill_id: string; version_id: string; editor_kind?: string; editor_url: string;
 };
 export type AuthoringFormPrepared = {
+  bundle_assets?: AuthoringBundleAssets;
   source_revision: number;
   source_hash?: string;
   assembler_version?: string;
@@ -4728,6 +4750,7 @@ export function confirmSkillBrief(sessionId: string, payload: { expected_revisio
 }
 
 export type GeneralAuthoringSession = {
+  bundle_assets?: AuthoringBundleAssets;
   session_id: string;
   request_id: string;
   object_type: "skill" | "workflow";
@@ -5198,6 +5221,9 @@ export async function autosaveWorkflowV2Draft(
 }
 
 export type WorkflowV2PublishReadiness = {
+  test_run_id?: string | null;
+  warnings?: string[];
+  workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot;
   schema_version: number;
   skill_id?: string;
   version_id?: string;
@@ -5326,6 +5352,8 @@ export async function getWorkflowV2ResumePlan(
  * host could not prove it and the page must say so rather than guess.
  */
 export type WorkflowV2PublishResult = {
+  warnings?: string[];
+  workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot;
   schema_version: number;
   skill_id: string;
   version_id: string;
@@ -8162,6 +8190,7 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * polling must use this owner-scoped Studio endpoint instead.
  */
 export type SavedVersionPreviewDetail = {
+  skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
   output_object?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue | null;
   run_id: string;
   skill_id: string;

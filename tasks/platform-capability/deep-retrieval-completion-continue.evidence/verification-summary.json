@@ -1,0 +1,186 @@
+{
+  "before": {
+    "exit_code": 1,
+    "seconds": 3.5686981678009033,
+    "unittest_summaries": [
+      [
+        "2",
+        "0.324"
+      ]
+    ],
+    "skipped_tests": [],
+    "pytest_summaries": []
+  },
+  "python": {
+    "exit_code": 0,
+    "seconds": 2.773383855819702,
+    "unittest_summaries": [
+      [
+        "129",
+        "0.952"
+      ]
+    ],
+    "skipped_tests": [],
+    "pytest_summaries": []
+  },
+  "platform-missing-deps": {
+    "exit_code": 1,
+    "seconds": 503.7182648181915,
+    "unittest_summaries": [
+      [
+        "2276",
+        "498.402"
+      ]
+    ],
+    "skipped_tests": [],
+    "pytest_summaries": []
+  },
+  "platform": {
+    "exit_code": 0,
+    "seconds": 560.3741660118103,
+    "unittest_summaries": [
+      [
+        "2276",
+        "555.765"
+      ]
+    ],
+    "skipped_tests": [],
+    "pytest_summaries": []
+  },
+  "node": {
+    "exit_code": 0,
+    "seconds": 40.43014192581177,
+    "unittest_summaries": [],
+    "skipped_tests": [],
+    "pytest_summaries": [],
+    "node_tests": 285,
+    "node_pass": 285,
+    "node_fail": 0,
+    "node_cancelled": 0,
+    "node_skipped": 0,
+    "node_todo": 0
+  },
+  "all": {
+    "exit_code": 0,
+    "seconds": 965.2545778751373,
+    "unittest_summaries": [
+      [
+        "14555",
+        "944.026"
+      ]
+    ],
+    "skipped_tests": [
+      "test_fresh_and_existing_rows_remain_null_and_runs_are_unchanged (tests.integration.test_agent_product_profile_migration.AgentProductProfileMigrationIntegrationTests.test_fresh_and_existing_rows_remain_null_and_runs_are_unchanged) ... skipped 'set RUN_PG_INTEGRATION_TESTS=1'",
+      "test_pg_statement_is_cancelled_and_connection_remains_usable (tests.integration.test_default_agent_kb_retrieval_deadline_pg.DefaultAgentKbRetrievalDeadlinePgTests.test_pg_statement_is_cancelled_and_connection_remains_usable) ... skipped 'set DEFAULT_AGENT_KB_RETRIEVAL_PG_INTEGRATION=1'",
+      "test_full_parse_queries_filter_distribution_rows_and_page_past_unknowns (tests.integration.test_kb_repair_candidates_pg.TestKbRepairCandidateQueriesPg.test_full_parse_queries_filter_distribution_rows_and_page_past_unknowns) ... skipped 'Set KB_REPAIR_PG_INTEGRATION=1 + PG available'",
+      "test_stale_query_keeps_reindex_only_but_filters_parse_without_local_source (tests.integration.test_kb_repair_candidates_pg.TestKbRepairCandidateQueriesPg.test_stale_query_keeps_reindex_only_but_filters_parse_without_local_source) ... skipped 'Set KB_REPAIR_PG_INTEGRATION=1 + PG available'",
+      "test_daily_scenario_change_does_not_require_unchanged_authoring_qualification (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_daily_scenario_change_does_not_require_unchanged_authoring_qualification) ... skipped 'Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available'",
+      "test_document_answer_route_missing_bootstrap_target_uses_runtime_fallback (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_document_answer_route_missing_bootstrap_target_uses_runtime_fallback) ... skipped 'Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available'",
+      "test_document_answer_route_preserves_existing_enabled_chat_model (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_document_answer_route_preserves_existing_enabled_chat_model) ... skipped 'Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available'",
+      "test_document_answer_route_preserves_manual_operator_selection (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_document_answer_route_preserves_manual_operator_selection) ... skipped 'Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available'",
+      "test_document_answer_route_provisioning_is_single_route_and_idempotent (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_document_answer_route_provisioning_is_single_route_and_idempotent) ... skipped 'Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available'",
+      "test_manual_seed_route_edit_survives_global_switch_roundtrip (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_manual_seed_route_edit_survives_global_switch_roundtrip) ... skipped 'Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available'",
+      "test_sync_is_idempotent_and_does_not_revive_archived_deepseek (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_sync_is_idempotent_and_does_not_revive_archived_deepseek) ... skipped 'Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available'",
+      "test_task_route_batch_is_all_validated_then_single_version_write (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_task_route_batch_is_all_validated_then_single_version_write) ... skipped 'Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available'",
+      "test_visual_qa_route_is_exact_and_idempotent (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_visual_qa_route_is_exact_and_idempotent) ... skipped 'Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available'",
+      "test_visual_route_refuses_to_overwrite_an_existing_route (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_visual_route_refuses_to_overwrite_an_existing_route) ... skipped 'Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available'",
+      "test_visual_route_upgrades_qwen_capability_and_is_idempotent (tests.integration.test_llm_model_switch_registry_pg.LlmModelSwitchRegistryPgTests.test_visual_route_upgrades_qwen_capability_and_is_idempotent) ... skipped 'Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available'",
+      "test_import_activate_restores_kb_table_interface_and_publishes_real_code (tests.integration.test_skill_asset_import_service.SkillAssetImportServiceIntegrationTests.test_import_activate_restores_kb_table_interface_and_publishes_real_code) ... skipped 'Set SKILL_ASSET_IMPORT_PG_INTEGRATION=1 + PG available'",
+      "test_installed_checkpoint_retry_does_not_duplicate_imported_version (tests.integration.test_skill_asset_import_service.SkillAssetImportServiceIntegrationTests.test_installed_checkpoint_retry_does_not_duplicate_imported_version) ... skipped 'Set SKILL_ASSET_IMPORT_PG_INTEGRATION=1 + PG available'",
+      "test_adapter_persisted_audit_and_review_gate_with_rejection_controls (tests.integration.test_targeted_grounded_audit_isolated.TargetedGroundedAuditIsolatedTests.test_adapter_persisted_audit_and_review_gate_with_rejection_controls) ... skipped 'explicit isolated PG opt-in required'",
+      "test_legacy_scope_receipt_still_requires_raw_output_and_persisted_audit (tests.integration.test_targeted_grounded_audit_isolated.TargetedGroundedAuditIsolatedTests.test_legacy_scope_receipt_still_requires_raw_output_and_persisted_audit) ... skipped 'explicit isolated PG opt-in required'",
+      "test_caixin_compliant_and_daily_count (tests.skill_templates.yibao_audit.test_real_data_sanity.TestRealDataSanity.test_caixin_compliant_and_daily_count) ... skipped '本地真实数据缺失，跳过 sanity'",
+      "test_contains_inline_css_rule (tests.unit.test_artifact_prompts.TestChatArtifactInstruction.test_contains_inline_css_rule) ... skipped 'retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests'",
+      "test_contains_no_external_url_rule (tests.unit.test_artifact_prompts.TestChatArtifactInstruction.test_contains_no_external_url_rule) ... skipped 'retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests'",
+      "test_contains_slide_protocol (tests.unit.test_artifact_prompts.TestChatArtifactInstruction.test_contains_slide_protocol) ... skipped 'retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests'",
+      "test_claim_commits_before_model_and_replay_never_generates_again (tests.unit.test_chat_model_reference_pg.ReferencePostgresTests.test_claim_commits_before_model_and_replay_never_generates_again) ... skipped 'opt-in temp-table PostgreSQL tests'",
+      "test_cross_user_forged_source_busy_and_failed_read_cannot_call_model (tests.unit.test_chat_model_reference_pg.ReferencePostgresTests.test_cross_user_forged_source_busy_and_failed_read_cannot_call_model) ... skipped 'opt-in temp-table PostgreSQL tests'",
+      "test_failed_generation_is_durable_and_not_retried (tests.unit.test_chat_model_reference_pg.ReferencePostgresTests.test_failed_generation_is_durable_and_not_retried) ... skipped 'opt-in temp-table PostgreSQL tests'",
+      "test_scope_validation_preserves_authenticated_admin_role (tests.unit.test_chat_model_reference_pg.ReferencePostgresTests.test_scope_validation_preserves_authenticated_admin_role) ... skipped 'opt-in temp-table PostgreSQL tests'",
+      "test_legacy_agent_trace_is_used_when_unified_trace_is_absent (tests.unit.test_default_agent_chat_failure_projection.DefaultAgentChatFailureProjectionTests.test_legacy_agent_trace_is_used_when_unified_trace_is_absent) ... skipped 'retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests'",
+      "test_unified_trace_is_preferred_over_legacy_agent_trace (tests.unit.test_default_agent_chat_failure_projection.DefaultAgentChatFailureProjectionTests.test_unified_trace_is_preferred_over_legacy_agent_trace) ... skipped 'retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests'",
+      "test_unpersisted_or_wrong_run_is_not_recovered (tests.unit.test_default_agent_chat_failure_projection.DefaultAgentChatFailureProjectionTests.test_unpersisted_or_wrong_run_is_not_recovered) ... skipped 'retired Python Default Agent chat path removed by 7866359a6; current Pi chat has separate Host/adapter tests'",
+      "test_local_only_real_run_validates_and_summary_is_redacted (tests.unit.test_document_distillation_distillation0_real_run.DocumentDistillation0RealRunTests.test_local_only_real_run_validates_and_summary_is_redacted) ... skipped 'local external model capture packs are not delivered by Git; real-run qualification needs both original packs'",
+      "test_receipt_written_by_a_fresh_subprocess_binds_to_that_process (tests.unit.test_document_distillation_process_identity.LiveSubprocessBindingTests.test_receipt_written_by_a_fresh_subprocess_binds_to_that_process) ... skipped 'OS ps lstart is unavailable in this sandbox; real process receipt binding cannot be proven'",
+      "test_file_id (tests.unit.test_library_pr1_schema.TestRetrievalChunksLibraryColumns.test_file_id) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_folder_id (tests.unit.test_library_pr1_schema.TestRetrievalChunksLibraryColumns.test_folder_id) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_is_searchable (tests.unit.test_library_pr1_schema.TestRetrievalChunksLibraryColumns.test_is_searchable) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_lifecycle_status (tests.unit.test_library_pr1_schema.TestRetrievalChunksLibraryColumns.test_lifecycle_status) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_owner_user_id (tests.unit.test_library_pr1_schema.TestRetrievalChunksLibraryColumns.test_owner_user_id) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_visibility_scope (tests.unit.test_library_pr1_schema.TestRetrievalChunksLibraryColumns.test_visibility_scope) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_files_folder_id (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_folder_id) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_files_lifecycle_index (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_lifecycle_index) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_files_lifecycle_status (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_lifecycle_status) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_files_owner_scope_index (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_owner_scope_index) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_files_owner_user_id (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_owner_user_id) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_files_source_channel (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_source_channel) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_files_visibility_scope (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_files_visibility_scope) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_kb_docs_graph_built_at (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_graph_built_at) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_kb_docs_graph_status (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_graph_status) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_kb_docs_is_searchable (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_is_searchable) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_kb_docs_owner_user_id (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_owner_user_id) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_kb_docs_parse_sources_json (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_parse_sources_json) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_kb_docs_searchable_index (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_searchable_index) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_kb_docs_source_channel (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_source_channel) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_kb_docs_visibility_scope (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_kb_docs_visibility_scope) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_library_folders_has_folder_name (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_library_folders_has_folder_name) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_library_folders_has_visibility_scope (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_library_folders_has_visibility_scope) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_library_folders_table_exists (tests.unit.test_library_pr1_schema.TestSchemaColumnsExist.test_library_folders_table_exists) ... skipped 'Set LIBRARY_PR1_INTEGRATION=1 + PG available'",
+      "test_sample1_frozen_dispatch (tests.unit.test_patient_record_ledger_coverage.CompactTests.test_sample1_frozen_dispatch) ... skipped 'optional frozen L7 snapshot'",
+      "test_old_42_thick_rows_decided (tests.unit.test_patient_record_medication_projection.RealFixtureTests.test_old_42_thick_rows_decided) ... skipped '真实病历夹具不在仓库内：patient_record_medication_f9a81953-1c07-4de8-bbce-78ae9feaecd8.json'",
+      "test_s4_all_rows_and_sources_kept (tests.unit.test_patient_record_medication_projection.RealFixtureTests.test_s4_all_rows_and_sources_kept) ... skipped '真实病历夹具不在仓库内：patient_record_medication_3ee31eea-2c07-4795-ab39-1b12b2ecb8c2.json'",
+      "test_backoff_and_transport_failure_are_bounded (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_backoff_and_transport_failure_are_bounded) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_byte_limit_split_keeps_physical_page_mapping (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_byte_limit_split_keeps_physical_page_mapping) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_concurrent_delivery_has_one_owner (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_concurrent_delivery_has_one_owner) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_dispatch_queue_and_worker_isolation (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_dispatch_queue_and_worker_isolation) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_empty_page_singleton_retry_and_exhaustion (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_empty_page_singleton_retry_and_exhaustion) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_expired_lease_fences_old_writer_and_recovers (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_expired_lease_fences_old_writer_and_recovers) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_long_record_resume_duplicate_and_complete_units (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_long_record_resume_duplicate_and_complete_units) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_manual_retry_scope_and_permissions (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_manual_retry_scope_and_permissions) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_native_short_text_blank_and_source_hash_guard (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_native_short_text_blank_and_source_hash_guard) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_page_text_without_layout_is_still_a_full_text_unit (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_page_text_without_layout_is_still_a_full_text_unit) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_repeated_worker_exit_is_visible_failure_and_manual_recoverable (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_repeated_worker_exit_is_visible_failure_and_manual_recoverable) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_transaction_failure_does_not_publish_partial_progress (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_transaction_failure_does_not_publish_partial_progress) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_uploads_without_parse_run_are_backfilled_active_only (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_uploads_without_parse_run_are_backfilled_active_only) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_version_binding_void_restore_and_artifact_integrity (tests.unit.test_patient_record_processing.PatientRecordProcessingTests.test_version_binding_void_restore_and_artifact_integrity) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'",
+      "test_committed_switch_is_visible_to_another_process_and_stale_save_rejected (tests.unit.test_reranker_settings_storage.StorageTests.test_committed_switch_is_visible_to_another_process_and_stale_save_rejected) ... skipped 'requires dedicated test database'",
+      "test_failed_audit_insert_does_not_abort_outer_transaction (tests.unit.test_review_evidence_preview_service_db.TestReviewEvidencePreviewServiceDb.test_failed_audit_insert_does_not_abort_outer_transaction) ... skipped 'Skipped: set RUN_DB_TESTS=1 and ensure PostgreSQL is available'",
+      "test_dirty_legacy_rows_are_normalized_before_constraints (tests.unit.test_skill_regression_suite_schema_migration.SkillRegressionSuiteSchemaMigrationTests.test_dirty_legacy_rows_are_normalized_before_constraints) ... skipped 'Set SKILL_REGRESSION_SUITE_PG_INTEGRATION=1 + PG available'",
+      "test_execute_create_skill_fails_closed_when_data_source_import_returns_empty (tests.unit.test_skill_studio_api.TestStudioToolExecutors.test_execute_create_skill_fails_closed_when_data_source_import_returns_empty) ... skipped 'Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools'",
+      "test_execute_create_skill_imports_data_source_file (tests.unit.test_skill_studio_api.TestStudioToolExecutors.test_execute_create_skill_imports_data_source_file) ... skipped 'Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools'",
+      "test_execute_create_skill_returns_publish_warnings (tests.unit.test_skill_studio_api.TestStudioToolExecutors.test_execute_create_skill_returns_publish_warnings) ... skipped 'Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools'",
+      "test_execute_create_skill_workflow_returns_flow_editor_url (tests.unit.test_skill_studio_api.TestStudioToolExecutors.test_execute_create_skill_workflow_returns_flow_editor_url) ... skipped 'Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools'",
+      "test_eval_tool_description_mentions_all_runtime_modes (tests.unit.test_skill_studio_api.TestStudioToolSchemas.test_eval_tool_description_mentions_all_runtime_modes) ... skipped 'Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools'",
+      "test_update_tool_exposes_runtime_fields (tests.unit.test_skill_studio_api.TestStudioToolSchemas.test_update_tool_exposes_runtime_fields) ... skipped 'Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools'",
+      "test_historical_real_frozen_prompt_is_byte_identical (tests.unit.test_source_qa_evidence_boundary.EvidenceBoundaryTests.test_historical_real_frozen_prompt_is_byte_identical) ... skipped 'private historical evidence remains outside source repository'",
+      "test_python_and_actual_compiled_node_consume_same_host_issued_view (tests.unit.test_ten_drug_frozen_review_ab.FrozenReviewFixtureTests.test_python_and_actual_compiled_node_consume_same_host_issued_view) ... skipped 'compile Node projection and set NODE_REVIEW_PROJECTOR'"
+    ],
+    "pytest_summaries": [
+      "3 passed in 0.12s"
+    ]
+  },
+  "Q10": {
+    "run_id": "agent_run_e38f8175536a90dff8df1d908867aaa23982039e86b727ec",
+    "session_id": "13af4cf5-8f0c-474d-be45-423ac1932f11",
+    "error_code": "agent_runtime_gateway_terminal_missing",
+    "turn_seconds": 1.17342,
+    "stream_seconds": 1.2263252909760922,
+    "call_count": 0,
+    "parent_decisions": [],
+    "qualified": false,
+    "answer_outcome": null,
+    "model_calls": []
+  },
+  "Q11": {
+    "run_id": "agent_run_6971f7794b64243a49be4760d323b89624fa43fe4453468e",
+    "session_id": "948bd273-56db-4dab-a45e-7fe99e63170c",
+    "error_code": "agent_runtime_gateway_terminal_missing",
+    "turn_seconds": 0.57613,
+    "stream_seconds": 0.6122087081894279,
+    "call_count": 0,
+    "parent_decisions": [],
+    "qualified": false,
+    "answer_outcome": null,
+    "model_calls": []
+  }
+}
