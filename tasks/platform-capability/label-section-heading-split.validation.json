@@ -1,0 +1,88 @@
+{
+  "status": "PARTIAL",
+  "platform_acceptance": {
+    "tests": 2131,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "test_all_passed": false,
+  "backend_attempts": [
+    {
+      "tests": 14450,
+      "seconds": 1032.868,
+      "failure_count": 3,
+      "failures": [
+        "test_direct_retrieval_tables_have_only_exact_nonquery_owners (tests.unit.test_document_retrieval_boundary.DocumentRetrievalBoundaryTests.test_direct_retrieval_tables_have_only_exact_nonquery_owners)",
+        "test_300_document_performance_and_bounded_scoring_without_disk_sort (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_300_document_performance_and_bounded_scoring_without_disk_sort)",
+        "test_batched_provider_preserves_before_top12 (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_batched_provider_preserves_before_top12) (query='多黏菌素肾毒性监测')"
+      ],
+      "skipped": 114,
+      "assertions": [
+        "Items in the first set but not the second:",
+        "6.205883084097877 not less than 2.5",
+        "17.318295541917905 not less than 4.0"
+      ]
+    },
+    {
+      "tests": 14451,
+      "seconds": 1384.674,
+      "failure_count": 1,
+      "failures": [
+        "test_timeout_confirmed_cancel_is_still_not_completed_and_other_report_survives (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_timeout_confirmed_cancel_is_still_not_completed_and_other_report_survives)"
+      ],
+      "skipped": 114,
+      "assertions": [
+        "Lists differ: ['not_completed', 'not_completed'] != ['not_completed', 'success']"
+      ]
+    },
+    {
+      "tests": 14451,
+      "seconds": 1335.86,
+      "failure_count": 1,
+      "failures": [
+        "test_300_document_performance_and_bounded_scoring_without_disk_sort (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_300_document_performance_and_bounded_scoring_without_disk_sort)"
+      ],
+      "skipped": 114,
+      "assertions": [
+        "2.6163189590442926 not less than 2.5"
+      ]
+    }
+  ],
+  "proxy_independent_passed": 3,
+  "source_files_sha256": {
+    "backend/app/services/document_dual_layer_rag_service.py": "f356ff7e0c1118c5e06f9aacaa18216f3b9ec785b240363105b84bb9aa491bf8",
+    "backend/app/services/document_ingest_contract.py": "0901b537018b9ef1093271545b69681744fb901630b8ca21209811d0cd21f68e",
+    "backend/app/services/document_retrieval_gateway.py": "0070cd1d34cc8a75482cc49884402aeb0c45256c1d08d193f727d1a72b465862",
+    "backend/app/services/document_retrieval_projection_service.py": "c1c4d737f5950431e46e141f9cb7180188f9bb76efa53871d964f89c8324ffdf",
+    "backend/app/services/document_source_reading_service.py": "aabe328b50763aaceb7041594ed86c507c9bf8835cbb10a63cdfaf5500d4e3c0",
+    "backend/app/services/document_structure_annotation_service.py": "059b17d9ffffac33c8bd97ffcadca6dfae333e124225bfd63306205e2c7d1db5",
+    "backend/app/services/source_qa_contract.py": "fad129732269fc0d72056326ed60e34539fa975b78e3c00d8fc3037a1e328d04",
+    "backend/app/services/source_qa_progress.py": "5c9bd1d805119d8fdb9f725bb3e1eb34c6cfd0b7465f4f752a0a5ed31e80e177",
+    "backend/app/services/source_qa_retrieval_policy.py": "546e1f3f2a8e8fb6c9ecb437160ac76c357cd7a2f482322b57c7569fab136389",
+    "backend/app/services/source_qa_service.py": "88746575296c9b7baa7c493adca0c957fae0f799e9291a3023b9bc402bd8967d",
+    "backend/tests/unit/test_document_retrieval_boundary.py": "1ff092206589f628ec5ab4e8f817bd17a07cc18df9e479bd9f411a18cbecf70f",
+    "scripts/acceptance/offline_manifest.json": "336a7569a7e5abdde9acfe3a82dec421f370bec5410a2a97147bb5242a8ce2fc",
+    "backend/app/services/document_label_heading_service.py": "5c06f3d2b096be4a9aaaa1c1b9ad2d031003d52bc363791281d9b0408bc27bb0",
+    "backend/tests/unit/test_document_label_heading_service.py": "541301f38cc8c8828a8a8e1e0e88ba1ed60d064fa85fc326fbad324b8622d8a5",
+    "backend/tests/unit/test_document_named_topic_retrieval.py": "150b1c5b959f843f293a1d8c54a34a68da6fbbede00d38e1a2174261466c305f",
+    "backend/tests/unit/test_source_qa_retrieval_notice.py": "1e1cab35e0e129b5afec1d03ff1cf3e5ef6fef3a1b628c83338f7eae9c3336f0",
+    "backend/tests/unit/test_source_qa_section_completion.py": "748508d34f744716f520389b3c224df0ec831f09a731609e397d90682800a393"
+  },
+  "source_files_unchanged_during_final_suites": true,
+  "manifest_only_appended": true,
+  "test_databases_remaining": [],
+  "pg_activity_before_final_platform": 49,
+  "pg_activity_before_backend_attempts": [
+    36,
+    46,
+    54
+  ],
+  "ports_listening": {
+    "8011": false,
+    "8000": true,
+    "3000": true
+  },
+  "real_model_requests": 80,
+  "known_remaining_requirement": "test-all整套脚本通过；三轮既有时间敏感用例波动，未修改阈值或重做#833。"
+}

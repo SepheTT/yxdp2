@@ -299,8 +299,10 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
         if meta.get("retrieval_status") not in {"complete", "degraded"}:
             raise ValueError("source_qa_retrieval_unavailable")
         progress(label="检索完成", detail=f"取得 {len(candidates)} 个候选定位；尚不等于已读来源。", elapsed_ms=(time.monotonic()-read_started)*1000)
-        if meta.get("ranking_degraded"):
-            progress(label="检索排序服务降级", detail="使用已有基础检索排序；结果可能不完整。")
+        from app.services.source_qa_progress import retrieval_notice
+        notice = retrieval_notice(meta)
+        if notice:
+            progress(label=notice["text"])
         if frozen.get("retrieval_policy") == RETRIEVAL_POLICY:
             # Supplement reads cannot spend their last action reopening evidence
             # already delivered. Match complete versioned unit identity, not text.
@@ -374,7 +376,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
                 read = prepare_query_read(conn=conn, candidates=verified, budget=budget,
                     supported_source_types=allowed_types,
                     **({"navigate_table_captions": True} if frozen.get("caption_navigation_policy") == CAPTION_NAVIGATION_POLICY else {}),
-                    **({"include_following_context": True} if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else {}), **common)
+                    **({"include_following_context": True, "complete_intro_context": True} if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else {}), **common)
             check_execution()
             units.extend(read["citeable_units"])
             reads.append({k:v for k,v in read.items() if k not in {"citeable_units", "navigation_contexts"}})
@@ -750,6 +752,15 @@ async def run_source_qa_job(ctx, turn_id):
 
 
 async def execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
+                            checkpoint_fn=None, finish_fn=None, resolve_target=None, enhanced=None):
+    from app.services.document_retrieval_gateway import source_span_read_request
+    with source_span_read_request():
+        return await _execute_source_qa(frozen, turn_id=turn_id, token=token,
+            runtime_run_id=runtime_run_id, checkpoint_fn=checkpoint_fn,
+            finish_fn=finish_fn, resolve_target=resolve_target, enhanced=enhanced)
+
+
+async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                             checkpoint_fn=None, finish_fn=None, resolve_target=None, enhanced=None):
     """The same retrieval/generation/correction loop, with explicit durable adapters."""
     from app.services.document_source_reading_service import ReadingBudget

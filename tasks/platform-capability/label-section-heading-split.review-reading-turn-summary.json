@@ -1,0 +1,22 @@
+{
+  "count": 60,
+  "errors": 0,
+  "named_reserve_queries": 0,
+  "without": {
+    "bytes": 221950,
+    "triggers": 0,
+    "actions_max": 3
+  },
+  "before": {
+    "bytes": 224495,
+    "triggers": 14,
+    "actions_max": 3,
+    "extra_bytes": 2545
+  },
+  "after": {
+    "bytes": 224286,
+    "triggers": 11,
+    "actions_max": 3,
+    "extra_bytes": 2336
+  }
+}

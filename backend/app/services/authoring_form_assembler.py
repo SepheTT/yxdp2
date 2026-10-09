@@ -55,7 +55,7 @@ def form_input_schema(form):
         type='text' if form.processing == 'table' else 'textarea', required=form.processing == 'table')]))
 
 
-def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list) -> dict:
+def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list, inherited_bundle=False) -> dict:
     from app.services.general_authoring_service import _output_schema, _normalized_draft_tools
     from app.services.general_authoring_session_service import validate_skill_candidate
     from app.services.material_blocks.templates import resolve_template
@@ -74,7 +74,7 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
     spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])
     candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,
                      resources=deepcopy(resources), environment_requirements=[], open_questions=[])
-    blocking = validate_skill_candidate(candidate)
+    blocking = validate_skill_candidate(candidate, inherited_bundle=inherited_bundle)
     if blocking:
         raise ValueError('candidate_invalid: ' + '; '.join(blocking))
     return candidate
@@ -94,6 +94,8 @@ def validate_form_source(session: dict, candidate: dict) -> list[str]:
         return []
     if not source.get('confirmed'):
         return ['form_review_required']
+    if source.get('prepared_asset_digest') and source['prepared_asset_digest'] != (session.get('bundle_asset_state') or {}).get('prepared_asset_digest'):
+        return ['form_source_changed']
     if source.get('candidate_hash') != form_candidate_hash(candidate):
         return ['form_source_changed']
     return []

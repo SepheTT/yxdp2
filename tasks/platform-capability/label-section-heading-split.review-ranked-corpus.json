@@ -1,0 +1,779 @@
+[
+  {
+    "question": "艾沙妥昔单抗的适应症是什么",
+    "method": "真实PG规范片段 + 确定性精排成功top12输出，预留均在limit外 + 正式准入、来源重校验和补读；未调用真实重排序或生成模型",
+    "ranked_count": 12,
+    "candidate_count": 36,
+    "reserve_count": 2,
+    "checks": {
+      "first_indication": true,
+      "second_indication": true
+    },
+    "consumed_bytes": 2260,
+    "actions": 1,
+    "target_units": [
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_ab73a0f4a4a0ac8675795f96e70ee27e2eb500e1",
+        "page_no": 1,
+        "text": "本品适用于:",
+        "evidence_text_hash": "sha256:064abdd36f768702e2cca97064b7587bb37765cb9c04bdb4a3e59e7f9589b3ad",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_a3c6ea6456de1186a392c9f704bce269",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_2b20c012dff793d9b0b3151e:window:1",
+          "evidence_text_hash": "sha256:064abdd36f768702e2cca97064b7587bb37765cb9c04bdb4a3e59e7f9589b3ad",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_c94efd9a9ba83f5c71565ce42a7a94438db868b2",
+        "page_no": 1,
+        "text": "【适应症】",
+        "evidence_text_hash": "sha256:96b68e3ab4ae0063e31824b0f801b1cf9e1cffa66d17e5389a301c2c4c69c0ee",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_6242fb9ce61af648e30b83419edf3f43",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_4d918b376163ae05f3692b22:label-span:33:38:window:1",
+          "evidence_text_hash": "sha256:96b68e3ab4ae0063e31824b0f801b1cf9e1cffa66d17e5389a301c2c4c69c0ee",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_685d450503ba69b9fd910b038040cc425622e0f5",
+        "page_no": 14,
+        "text": "妊娠期妇女使用本品可能会对胎儿造成危害。本品相关风险的评估是基于作用机制和靶抗原 CD38 基因敲除动物模型的数据。尚无有关妊娠期妇女使用本品的数据可用于评价包括重大出生缺陷、流产或不良的母体或胎儿结局在内的药物相关风险。尚未开展本品动物生殖毒性研究。适应症人群中重大出生缺陷和流产的估计背景风险未知。所有妊娠均有出生缺陷、流产或其他不良结局的背景风险。",
+        "evidence_text_hash": "sha256:a91939a344ce99e0a61ce9894de595a066cb23230adbd29ea41e2bbd8f81774c",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_297b5198d353723f7c7b5921c4c2702f",
+          "page_no": 14,
+          "paragraph_id": "block:dblock_f885877bd0d861b5a2f35a9a:window:1",
+          "evidence_text_hash": "sha256:a91939a344ce99e0a61ce9894de595a066cb23230adbd29ea41e2bbd8f81774c",
+          "section_path_json": [
+            "风险总结"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_17f448057f109d1d81985461620c4a12c2699318",
+        "page_no": 28,
+        "text": "艾沙妥昔单抗是一种 IgG1 型单克隆抗体，可与造血细胞和肿瘤细胞（包括多发性骨髓瘤细胞）表面表达的 CD38 结合。艾沙妥昔单抗可诱导肿瘤细胞凋亡并激活免疫效应机制，包括抗体依赖性细胞介导的细胞毒性作用（ADCC）、抗体依赖性细胞介导的吞噬作用（ADCP）和补体依赖的细胞毒性作用（CDC）。艾沙妥昔单抗抑制 CD38 的 ADP-核糖基环化酶活性。在无 CD38 阳性靶肿瘤细胞的情况下，艾沙妥昔单抗可激活自然杀伤（NK）细胞，并抑制 CD38 阳性调节性 T 细胞。体外试验中，与本品相比，本品联合泊马度胺可增强 ADCC 活性并可直接杀伤肿瘤细胞；在人多发性骨髓瘤异种移植模型中，与单用本品或泊马度胺相比，两药联用可增强抗肿瘤活性。",
+        "evidence_text_hash": "sha256:7c1d55864156588fb2d623d55e93423711d2bad2e0b65635d917562f3cabf6fc",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_a12973ea06a1e39de375d202fb0f1f19",
+          "page_no": 28,
+          "paragraph_id": "block:dblock_0e31b317f37547d60d3f6610:window:1",
+          "evidence_text_hash": "sha256:7c1d55864156588fb2d623d55e93423711d2bad2e0b65635d917562f3cabf6fc",
+          "section_path_json": [
+            "药理作用"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+        "page_no": 16,
+        "text": "在用于监测疾病单克隆免疫球蛋白（M 蛋白）的血清蛋白电泳（SPE）和免疫固定电泳（IFE）中可能检测到艾沙妥昔单抗，并可能干扰根据国际骨髓瘤工作组（IMWG）标准的准确缓解分类（参见[注意事项]）。在具有持续的非常好的部分缓解的患者中，如果怀疑存在艾沙妥昔单抗干扰，考虑采用经验证的艾沙妥昔单抗特异性 IFE 检测以区分艾沙妥昔单抗和患者血清中任何残留的内源性 M 蛋白，以便确定完全缓解。",
+        "evidence_text_hash": "sha256:f9e4bf1bbefdd9eaf9c4aca9f0e359944844ec224326e76bf03e3ab9083a2395",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_e7f80273dd61a0c590f2d33d7c2ec791",
+          "page_no": 16,
+          "paragraph_id": "block:dblock_af2dcc623e4f5f6a3d57cefa:window:1",
+          "evidence_text_hash": "sha256:f9e4bf1bbefdd9eaf9c4aca9f0e359944844ec224326e76bf03e3ab9083a2395",
+          "section_path_json": [
+            "干扰血清蛋白电泳和免疫固定电泳"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_d71ba12a25b117c5381059506570654834690b59",
+        "page_no": 1,
+        "text": "- 与硼替佐米、来那度胺和地塞米松联合用药治疗不适合自体干细胞移植（ASCT）的新诊断的多发性骨髓瘤成人患者。",
+        "evidence_text_hash": "sha256:2a1994e803089ee2b98d7ae546368718f3a853674be22a9a85daeef7bffcdf01",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_c7f1d970dfde627c7b5c71a6f61ce495",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_5d26772329df9b19d470e013:window:1",
+          "evidence_text_hash": "sha256:2a1994e803089ee2b98d7ae546368718f3a853674be22a9a85daeef7bffcdf01",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_e76e586c0e5874a5c1e4101943f6e599febabab8",
+        "page_no": 1,
+        "text": "- 与泊马度胺和地塞米松联合用药，治疗既往接受过至少一线治疗（包括来那度胺和蛋白酶体抑制剂）的多发性骨髓瘤成人患者。",
+        "evidence_text_hash": "sha256:348a035397566d57d88af3442cdf6cedeae68a534d8b5d78fe036f7ff2f464c8",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_e4f01236a08b02de677c776d5d71e37f",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_6aa0f27dbef431a40baf7611:window:1",
+          "evidence_text_hash": "sha256:348a035397566d57d88af3442cdf6cedeae68a534d8b5d78fe036f7ff2f464c8",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "question": "塔奎妥单抗适应症",
+    "method": "真实PG规范片段 + 确定性精排成功top12输出，预留均在limit外 + 正式准入、来源重校验和补读；未调用真实重排序或生成模型",
+    "ranked_count": 12,
+    "candidate_count": 36,
+    "reserve_count": 2,
+    "checks": {
+      "whole_sentence": true,
+      "cross_page": true
+    },
+    "consumed_bytes": 963,
+    "actions": 1,
+    "target_units": [
+      {
+        "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+        "doc_title": "塔奎妥单抗注射液说明书.pdf",
+        "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+        "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+        "chunk_id": "kbc_6066d2d41468e39b8405f6f3e2bd74ffa6e53791",
+        "page_no": 1,
+        "text": "本品单药适用于既往接受过至少三线治疗（包括一种蛋白酶体抑制剂、一种",
+        "evidence_text_hash": "sha256:a220c33f2d2fb93ca9e14f5e8e4d628fdbf433feaab68f3ce1070bc68f83bb7c",
+        "source_identity": {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "source_unit_id": "dsu_c48019d03035d2877186f0663947a16f",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_b6cb95c662223160ddcde169:window:1",
+          "evidence_text_hash": "sha256:a220c33f2d2fb93ca9e14f5e8e4d628fdbf433feaab68f3ce1070bc68f83bb7c",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+            "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+            "active_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+        "doc_title": "塔奎妥单抗注射液说明书.pdf",
+        "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+        "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+        "chunk_id": "kbc_e1bf3d44c453522135d2d7e63891f739e45d49be",
+        "page_no": 1,
+        "text": "【适应症】",
+        "evidence_text_hash": "sha256:96b68e3ab4ae0063e31824b0f801b1cf9e1cffa66d17e5389a301c2c4c69c0ee",
+        "source_identity": {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "source_unit_id": "dsu_24521484b29daef3ee6d6ee4c7779e28",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_6d3f2c7e50ef75e29e1787f1:window:1",
+          "evidence_text_hash": "sha256:96b68e3ab4ae0063e31824b0f801b1cf9e1cffa66d17e5389a301c2c4c69c0ee",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+            "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+            "active_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+        "doc_title": "塔奎妥单抗注射液说明书.pdf",
+        "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+        "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+        "chunk_id": "kbc_d910bb24f200c1da80cc516fdc64cf220725403e",
+        "page_no": 2,
+        "text": "基于一项单臂临床试验的客观缓解率和缓解持续时间结果附条件批准上述适应症，本适应症的常规批准将取决于后期确证性随机对照临床试验的结果。",
+        "evidence_text_hash": "sha256:15d1eec3b43c1218e8d254173c1c8291428778780f60f089f2bbf5ad03acd301",
+        "source_identity": {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "source_unit_id": "dsu_2434a7e3feb6088ad4e29de07d99ae1d",
+          "page_no": 2,
+          "paragraph_id": "block:dblock_4c2b29caf9bc445b0139bd4d:window:1",
+          "evidence_text_hash": "sha256:15d1eec3b43c1218e8d254173c1c8291428778780f60f089f2bbf5ad03acd301",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+            "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+            "active_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+        "doc_title": "塔奎妥单抗注射液说明书.pdf",
+        "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+        "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+        "chunk_id": "kbc_0064be42b662bfbd88a316de54735fe2e8e94ff5",
+        "page_no": 28,
+        "text": "基于一项单臂临床试验的客观缓解率和缓解持续时间结果附条件批准上述适应症，本适应症的常规批准将取决于后期确证性随机对照临床试验的结果。",
+        "evidence_text_hash": "sha256:15d1eec3b43c1218e8d254173c1c8291428778780f60f089f2bbf5ad03acd301",
+        "source_identity": {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "source_unit_id": "dsu_c7925c74e56f1f8d5f172efd12514c30",
+          "page_no": 28,
+          "paragraph_id": "block:dblock_eb75971fd0b2d1a3f88e33c0:window:1",
+          "evidence_text_hash": "sha256:15d1eec3b43c1218e8d254173c1c8291428778780f60f089f2bbf5ad03acd301",
+          "section_path_json": [
+            "8. 对驾驶及操作机器能力的影响",
+            "临床试验"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+            "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+            "active_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+        "doc_title": "塔奎妥单抗注射液说明书.pdf",
+        "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+        "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+        "chunk_id": "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+        "page_no": 23,
+        "text": "表题：表 12: 在复发或难治性多发性骨髓瘤患者中以推荐的皮下给药剂量接受首次治疗剂量给药后 16 周时塔奎妥单抗的药代动力学参数\n表格行：药代动力学参数: $C_{max}$ (ng/mL)；塔奎妥单抗剂量 > 0.4 mg/kg 每周一次: 2,940 (67%)；塔奎妥单抗剂量 > 0.8 mg/kg 每两周一次: 3,410 (63%)",
+        "evidence_text_hash": "sha256:a2f62324eca28038a435f890f8884502deffa5adb71751d80c383de779e31326",
+        "source_identity": {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "source_unit_id": "dsu_8142ac841ccb19601f976f8dd8966191",
+          "page_no": 23,
+          "paragraph_id": "table:dtable_44e5bf00c72885e19686bdf8:row:drow_3dc0cceebfbd5f68dea2d5c6:window:1",
+          "evidence_text_hash": "sha256:a2f62324eca28038a435f890f8884502deffa5adb71751d80c383de779e31326",
+          "section_path_json": [],
+          "exact_evidence_scope": {
+            "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+            "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+            "active_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+            "retrieval_tier": "canonical"
+          },
+          "structural_ref": {
+            "unit_kind": "table_row",
+            "table_id": "dtable_44e5bf00c72885e19686bdf8",
+            "row_id": "drow_3dc0cceebfbd5f68dea2d5c6",
+            "cell_ids": [
+              "dcell_7d3b1e01ba53a14175e2cef0",
+              "dcell_842220ec86d1a8f256b3d1e7",
+              "dcell_61b9143cbac23f3c2cf0e5d1"
+            ],
+            "row_index": 4,
+            "page_no": 23,
+            "paired_structure_kind": "html",
+            "paired_structure_hash": "sha256:69d49922a7cd28512f329b7aaefdd9d596c7677767792d35c429cd9f3e6cd1b8",
+            "linearization_hash": "sha256:b805930e95c52514956419fdc2938de0e995e2d0821a960e846c168d18086860",
+            "structure_hydration_status": "exact"
+          }
+        }
+      },
+      {
+        "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+        "doc_title": "塔奎妥单抗注射液说明书.pdf",
+        "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+        "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+        "chunk_id": "kbc_31cc128192290aa9b11b7ea31b26777f6fb427e5",
+        "page_no": 2,
+        "text": "免疫调节剂和一种抗 CD38 抗体）的复发或难治性多发性骨髓瘤成人患者。",
+        "evidence_text_hash": "sha256:29f65fe2ded7fb9a86e6d40137db393a533b3c3af7d1989d4960d1dc3d9a7cd4",
+        "source_identity": {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "source_unit_id": "dsu_8f60e7770a57954dc5947330859ca475",
+          "page_no": 2,
+          "paragraph_id": "block:dblock_d9e25fbf9bf3b2d907cb22c8:window:1",
+          "evidence_text_hash": "sha256:29f65fe2ded7fb9a86e6d40137db393a533b3c3af7d1989d4960d1dc3d9a7cd4",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+            "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+            "active_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+            "retrieval_tier": "canonical"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "question": "塔奎妥单抗的适应症和禁忌分别是什么",
+    "method": "真实PG规范片段 + 确定性精排成功top12输出，预留均在limit外 + 正式准入、来源重校验和补读；未调用真实重排序或生成模型",
+    "ranked_count": 12,
+    "candidate_count": 36,
+    "reserve_count": 2,
+    "checks": {
+      "both_chapters_delivered": true
+    },
+    "consumed_bytes": 1246,
+    "actions": 1,
+    "target_units": [
+      {
+        "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+        "doc_title": "塔奎妥单抗注射液说明书.pdf",
+        "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+        "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+        "chunk_id": "kbc_3891b342c6f25da9252dc95d6800fe41edbbd02c",
+        "page_no": 18,
+        "text": "无。",
+        "evidence_text_hash": "sha256:969e7bb7bf0a7e1dc1ab3ca8c58eeb6a8c115b81fa8586b3190e04635e20ef9d",
+        "source_identity": {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "source_unit_id": "dsu_4d319579e251d95c81300df3fa604908",
+          "page_no": 18,
+          "paragraph_id": "block:dblock_afba5df035957c2bcf95b63a:window:1",
+          "evidence_text_hash": "sha256:969e7bb7bf0a7e1dc1ab3ca8c58eeb6a8c115b81fa8586b3190e04635e20ef9d",
+          "section_path_json": [
+            "禁忌"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+            "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+            "active_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+        "doc_title": "塔奎妥单抗注射液说明书.pdf",
+        "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+        "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+        "chunk_id": "kbc_6066d2d41468e39b8405f6f3e2bd74ffa6e53791",
+        "page_no": 1,
+        "text": "本品单药适用于既往接受过至少三线治疗（包括一种蛋白酶体抑制剂、一种",
+        "evidence_text_hash": "sha256:a220c33f2d2fb93ca9e14f5e8e4d628fdbf433feaab68f3ce1070bc68f83bb7c",
+        "source_identity": {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "source_unit_id": "dsu_c48019d03035d2877186f0663947a16f",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_b6cb95c662223160ddcde169:window:1",
+          "evidence_text_hash": "sha256:a220c33f2d2fb93ca9e14f5e8e4d628fdbf433feaab68f3ce1070bc68f83bb7c",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+            "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+            "active_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+        "doc_title": "塔奎妥单抗注射液说明书.pdf",
+        "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+        "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+        "chunk_id": "kbc_d910bb24f200c1da80cc516fdc64cf220725403e",
+        "page_no": 2,
+        "text": "基于一项单臂临床试验的客观缓解率和缓解持续时间结果附条件批准上述适应症，本适应症的常规批准将取决于后期确证性随机对照临床试验的结果。",
+        "evidence_text_hash": "sha256:15d1eec3b43c1218e8d254173c1c8291428778780f60f089f2bbf5ad03acd301",
+        "source_identity": {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "source_unit_id": "dsu_2434a7e3feb6088ad4e29de07d99ae1d",
+          "page_no": 2,
+          "paragraph_id": "block:dblock_4c2b29caf9bc445b0139bd4d:window:1",
+          "evidence_text_hash": "sha256:15d1eec3b43c1218e8d254173c1c8291428778780f60f089f2bbf5ad03acd301",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+            "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+            "active_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+        "doc_title": "塔奎妥单抗注射液说明书.pdf",
+        "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+        "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+        "chunk_id": "kbc_0064be42b662bfbd88a316de54735fe2e8e94ff5",
+        "page_no": 28,
+        "text": "基于一项单臂临床试验的客观缓解率和缓解持续时间结果附条件批准上述适应症，本适应症的常规批准将取决于后期确证性随机对照临床试验的结果。",
+        "evidence_text_hash": "sha256:15d1eec3b43c1218e8d254173c1c8291428778780f60f089f2bbf5ad03acd301",
+        "source_identity": {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "source_unit_id": "dsu_c7925c74e56f1f8d5f172efd12514c30",
+          "page_no": 28,
+          "paragraph_id": "block:dblock_eb75971fd0b2d1a3f88e33c0:window:1",
+          "evidence_text_hash": "sha256:15d1eec3b43c1218e8d254173c1c8291428778780f60f089f2bbf5ad03acd301",
+          "section_path_json": [
+            "8. 对驾驶及操作机器能力的影响",
+            "临床试验"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+            "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+            "active_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+        "doc_title": "塔奎妥单抗注射液说明书.pdf",
+        "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+        "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+        "chunk_id": "kbc_9b1ddf76cac73a3df7323098d186efc1d6af4c58",
+        "page_no": 24,
+        "text": "塔奎妥单抗的清除率呈现出非时间依赖性和时间依赖性两种线性清除特征。基于群体药代动力学模型，IgG亚型骨髓瘤且ISS I期受试者的总清除率典型值为2.08 L/天（初始治疗）和1.06 L/天（稳态）。初始治疗时，时间依赖性清除率占总清除率的48.8%，此后呈指数级下降，在第16周左右降至<5%。0.4 mg/kg（每周一次）和0.8 mg/kg（每两周一次）给药方案下，第16周的药时曲线均将达到稳态浓度的90%。基于所有SC人群（N=392）的事后分析参数，初始治疗时和稳态时的中位终末半衰期分别为7.56天和12.2天。",
+        "evidence_text_hash": "sha256:78d0f9c67a9fbf5f088c7ca04cd36ebbb2fba9f328e970b1fede2a7779c2e55e",
+        "source_identity": {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "source_unit_id": "dsu_ec07409ea740b2ecce1c6f240f15a22f",
+          "page_no": 24,
+          "paragraph_id": "block:dblock_03021bf7835d5b40eab9baf4:window:1",
+          "evidence_text_hash": "sha256:78d0f9c67a9fbf5f088c7ca04cd36ebbb2fba9f328e970b1fede2a7779c2e55e",
+          "section_path_json": [
+            "8. 对驾驶及操作机器能力的影响",
+            "消除"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+            "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+            "active_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+        "doc_title": "塔奎妥单抗注射液说明书.pdf",
+        "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+        "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+        "chunk_id": "kbc_31cc128192290aa9b11b7ea31b26777f6fb427e5",
+        "page_no": 2,
+        "text": "免疫调节剂和一种抗 CD38 抗体）的复发或难治性多发性骨髓瘤成人患者。",
+        "evidence_text_hash": "sha256:29f65fe2ded7fb9a86e6d40137db393a533b3c3af7d1989d4960d1dc3d9a7cd4",
+        "source_identity": {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "source_unit_id": "dsu_8f60e7770a57954dc5947330859ca475",
+          "page_no": 2,
+          "paragraph_id": "block:dblock_d9e25fbf9bf3b2d907cb22c8:window:1",
+          "evidence_text_hash": "sha256:29f65fe2ded7fb9a86e6d40137db393a533b3c3af7d1989d4960d1dc3d9a7cd4",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+            "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+            "active_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+            "retrieval_tier": "canonical"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "question": "艾沙妥昔单抗的适应症和用法用量有哪些",
+    "method": "真实PG规范片段 + 确定性精排成功top12输出，预留均在limit外 + 正式准入、来源重校验和补读；未调用真实重排序或生成模型",
+    "ranked_count": 12,
+    "candidate_count": 36,
+    "reserve_count": 2,
+    "checks": {
+      "both_chapters_delivered": true
+    },
+    "consumed_bytes": 2575,
+    "actions": 1,
+    "target_units": [
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_658ae745f613d4d1cf78f22cc1cbd7342d133625",
+        "page_no": 1,
+        "text": "【用法用量】",
+        "evidence_text_hash": "sha256:0fe2e33c048c8aa9dbbce8eb8a7d2a0964ff0e5e34f934d9ac3a7704cdb4c78d",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_6fe07acb95e451fdcf2949f2ff8ad523",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_2244ea1cd7718599d77cbb57:window:1",
+          "evidence_text_hash": "sha256:0fe2e33c048c8aa9dbbce8eb8a7d2a0964ff0e5e34f934d9ac3a7704cdb4c78d",
+          "section_path_json": [
+            "用法用量"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_ab73a0f4a4a0ac8675795f96e70ee27e2eb500e1",
+        "page_no": 1,
+        "text": "本品适用于:",
+        "evidence_text_hash": "sha256:064abdd36f768702e2cca97064b7587bb37765cb9c04bdb4a3e59e7f9589b3ad",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_a3c6ea6456de1186a392c9f704bce269",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_2b20c012dff793d9b0b3151e:window:1",
+          "evidence_text_hash": "sha256:064abdd36f768702e2cca97064b7587bb37765cb9c04bdb4a3e59e7f9589b3ad",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+        "page_no": 18,
+        "text": "本品尚未在肝功能损害患者中开展正式的研究。在进行群体药代动力学分析的 476 例患者中，65 例患者表现为轻度肝功能损害 [总胆红素>1~1.5 倍正常值上限（ULN）或天冬氨酸氨基转移酶（AST）>ULN]，1 例患者存在中度肝功能损害（总胆红素>1.5~3 倍 ULN 和任何 AST）。轻度肝功能损害对本品的药代动力学并无临床意义的影响。尚不清楚中度（总胆红素>1.5~3 倍 ULN 和任何 AST）和重度（总胆红素>3 倍 ULN 和任何 AST）肝功能损害对本品药代动力学的影响。然而，由于艾沙妥昔单抗是一种单克隆抗体，预期不会通过肝酶介导的代谢进行清除，因此，预期肝功能变化不会影响艾沙妥昔单抗的消除（参见[用法用量]）。",
+        "evidence_text_hash": "sha256:28dd6fd99cbde834dd6b836126e5d33ffe9beaea2402722f2f24a57babbf28cb",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_166bc3a541cb8908ba5bef2923375f64",
+          "page_no": 18,
+          "paragraph_id": "block:dblock_feb99b0b71ea8cb71ce72c5c:window:1",
+          "evidence_text_hash": "sha256:28dd6fd99cbde834dd6b836126e5d33ffe9beaea2402722f2f24a57babbf28cb",
+          "section_path_json": [
+            "肝功能损害"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_57a8f9ecf017c5a980b8b3b8a7ca31b06a6adb5e",
+        "page_no": 11,
+        "text": "在整个本品输注过程中，频繁监测生命体征。对于发生≥2级反应的患者，中断本品输注并提供适当的医疗管理。对于发生2级或3级反应的患者，如果症状改善至≤1级，则以初始输注速率的一半重新开始本品输注，在需要时给予支持治疗，并密切监测患者。如果症状在30分钟后未复发，则输注速率可能会增加到初始速率，然后逐渐增加，如表 3 所示（参见[用法用量]）。如果在中断本品输注后症状未改善至≤1 级，尽管使用了适当的药品，症状仍持续存在或恶化，或需要住院治疗，则永久停用本品并采取适当管理措施。如果发生过敏反应或危及生命（4 级）的输液相关反应，则永久停用本品，并采取适当管理措施。",
+        "evidence_text_hash": "sha256:3a32a9125f488b61e688980fff46c31d8e22abc49e96bdba5d3a26a4bbbbcfce",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_9c3520e50a10d0429c6efb9e0c76bf19",
+          "page_no": 11,
+          "paragraph_id": "block:dblock_2e95ca8204a02a2331f81e49:window:1",
+          "evidence_text_hash": "sha256:3a32a9125f488b61e688980fff46c31d8e22abc49e96bdba5d3a26a4bbbbcfce",
+          "section_path_json": [
+            "输液相关反应"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_685d450503ba69b9fd910b038040cc425622e0f5",
+        "page_no": 14,
+        "text": "妊娠期妇女使用本品可能会对胎儿造成危害。本品相关风险的评估是基于作用机制和靶抗原 CD38 基因敲除动物模型的数据。尚无有关妊娠期妇女使用本品的数据可用于评价包括重大出生缺陷、流产或不良的母体或胎儿结局在内的药物相关风险。尚未开展本品动物生殖毒性研究。适应症人群中重大出生缺陷和流产的估计背景风险未知。所有妊娠均有出生缺陷、流产或其他不良结局的背景风险。",
+        "evidence_text_hash": "sha256:a91939a344ce99e0a61ce9894de595a066cb23230adbd29ea41e2bbd8f81774c",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_297b5198d353723f7c7b5921c4c2702f",
+          "page_no": 14,
+          "paragraph_id": "block:dblock_f885877bd0d861b5a2f35a9a:window:1",
+          "evidence_text_hash": "sha256:a91939a344ce99e0a61ce9894de595a066cb23230adbd29ea41e2bbd8f81774c",
+          "section_path_json": [
+            "风险总结"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_8330a5329946dc4ce9d335d3252e3e9667329658",
+        "page_no": 1,
+        "text": "本品应由医疗保健专业人员在有急救设施的环境中进行给药。",
+        "evidence_text_hash": "sha256:71f2b3713a041b83294486da2225b46cf0d55ead38d6a5f6984c32bbb635c2a4",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_2abdeab655d78e65c5a01f39899b0114",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_4fc2de3bc7e5a54a635c98ee:window:1",
+          "evidence_text_hash": "sha256:71f2b3713a041b83294486da2225b46cf0d55ead38d6a5f6984c32bbb635c2a4",
+          "section_path_json": [
+            "用法用量"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_d71ba12a25b117c5381059506570654834690b59",
+        "page_no": 1,
+        "text": "- 与硼替佐米、来那度胺和地塞米松联合用药治疗不适合自体干细胞移植（ASCT）的新诊断的多发性骨髓瘤成人患者。",
+        "evidence_text_hash": "sha256:2a1994e803089ee2b98d7ae546368718f3a853674be22a9a85daeef7bffcdf01",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_c7f1d970dfde627c7b5c71a6f61ce495",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_5d26772329df9b19d470e013:window:1",
+          "evidence_text_hash": "sha256:2a1994e803089ee2b98d7ae546368718f3a853674be22a9a85daeef7bffcdf01",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      },
+      {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "chunk_id": "kbc_e76e586c0e5874a5c1e4101943f6e599febabab8",
+        "page_no": 1,
+        "text": "- 与泊马度胺和地塞米松联合用药，治疗既往接受过至少一线治疗（包括来那度胺和蛋白酶体抑制剂）的多发性骨髓瘤成人患者。",
+        "evidence_text_hash": "sha256:348a035397566d57d88af3442cdf6cedeae68a534d8b5d78fe036f7ff2f464c8",
+        "source_identity": {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "source_unit_id": "dsu_e4f01236a08b02de677c776d5d71e37f",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_6aa0f27dbef431a40baf7611:window:1",
+          "evidence_text_hash": "sha256:348a035397566d57d88af3442cdf6cedeae68a534d8b5d78fe036f7ff2f464c8",
+          "section_path_json": [
+            "适应症"
+          ],
+          "exact_evidence_scope": {
+            "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+            "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+            "active_projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+            "retrieval_tier": "canonical"
+          }
+        }
+      }
+    ]
+  }
+]

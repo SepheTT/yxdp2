@@ -335,6 +335,16 @@
   "AI批注PR5能力模式原文高亮安全与离线前端": [
     "tests.unit.test_authoring_annotations_frontend"
   ],
+  "说明书标题结构、章节召回与顺序补读": [
+    "tests.unit.test_document_label_heading_service",
+    "tests.unit.test_source_qa_section_completion",
+    "tests.unit.test_document_named_topic_retrieval",
+    "tests.unit.test_source_qa_retrieval_notice",
+    "tests.unit.test_document_retrieval_boundary"
+  ],
+  "说明书章节审查修复": [
+    "tests.unit.test_label_section_review_fixes"
+  ],
   "AI批注真实模型输出安全分类与失败文案": [
     "tests.unit.test_annotation_output_diagnostics"
   ],
@@ -347,6 +357,15 @@
   "内部轮询日志降噪与生产日志保留": [
     "tests.unit.test_polling_log_noise"
   ],
+  "性能计时预热三次最小值与原阈值失败保护": [
+    "tests.unit.test_timing_assertions"
+  ],
+  "深度检索生成器投影PR2冻结表示与独立复核保真": [
+    "tests.unit.test_document_evidence_presentation"
+  ],
+  "深度检索Query复核预留执行复用与字节等价": [
+    "tests.unit.test_deep_retrieval_query_step"
+  ],
   "深度检索A4泛指范围与具体来源边界": [
     "tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests",
     "tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_generic_scope_query_reaches_retrieval_but_q12_still_clarifies"
@@ -355,5 +374,9 @@
     "tests.unit.test_workflow_cards_display",
     "tests.unit.test_workflow_cards_runs_pg",
     "tests.unit.test_workflow_cards_runs_frontend"
+  ],
+  "BIN-PR3表单原bytes落目录、显式文件操作及离线DOM": [
+    "tests.unit.test_authoring_binary_operations_pg",
+    "tests.unit.test_authoring_binary_operations_frontend"
   ]
 }

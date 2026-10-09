@@ -184,6 +184,7 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/general_run_knowledge_source_service.py", "_require_live_locator", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "_expand_parent_contexts", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "_explicit_clause_anchor_hits", "kb_chunks"),
+    ("app/services/document_retrieval_gateway.py", "_named_document_topic_hits", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "browse_canonical_children", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "fetch_evidence", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "traverse_structure", "kb_chunks"),
@@ -231,6 +232,13 @@ _CASE_ONLY_QUERY_OWNERS = {
 # that exact enclosing function.  This makes adding an allowlist exception an
 # explicit semantic choice instead of a comment beside a broad path rule.
 _EXACT_BROWSE_REQUIREMENTS = {
+    # The chapter locator only browses the already-authorized canonical triples;
+    # text still goes through fetch_evidence and the ordinary source reader.
+    ("app/services/document_retrieval_gateway.py", "_named_document_topic_hits", "kb_chunks"): frozenset({
+        "scope.canonical_scopes", "scope.authoritative_doc_title", "s.active_parse_run_id",
+        "s.active_projection_id", "(doc_id,parse_run_id,projection_id)",
+        "section_path_json", "topic_order <= 2", "limit 4", "exclude_figure_text_sql",
+    }),
     ("app/services/tool_runtime/read_skill_kb_section_tool.py", "ordered_children", "kb_chunks"): frozenset({"exact.doc_id", "exact.active_parse_run_id", "exact.active_projection_id", "document_blocks", "document_tables", "order_index"}),
     ("app/services/tool_runtime/read_skill_kb_section_tool.py", "execute", "retrieval_chunks"): frozenset({"_resolve_bound_doc_ids", "resolve_retrieval_scope", "source_file_id=r.file_id", "r.chunk_id=%s", "open_canonical_children"}),
     ("app/services/document_identity_extractor.py", "generate_candidate", "kb_chunks"): frozenset({"load_document", "doc_id=%s", "parse_run_id=%s", "projection_id=%s", "active_parse_run_id", "active_retrieval_projection_id", "order by chunk_order"}),

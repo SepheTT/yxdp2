@@ -7,7 +7,8 @@ import copy
 from typing import Any
 
 VERSION = "document-evidence-presentation/v1"
-CURRENT_VERSION = "document-evidence-presentation/v2"
+VERIFIED_TEXT_VERSION = "document-evidence-presentation/v2"
+CURRENT_VERSION = "document-evidence-presentation/v3"
 CONTEXT_KEY = "evidence_presentation_version"
 SECTION_POLICY = (
     "section_context is the canonical unit's organizational path, not an additional "
@@ -28,9 +29,9 @@ REFERENCE_POLICY = (
 
 def enabled(context: dict[str, Any]) -> bool:
     version = context.get(CONTEXT_KEY)
-    if version is not None and version not in {VERSION, CURRENT_VERSION}:
+    if version is not None and version not in {VERSION, VERIFIED_TEXT_VERSION, CURRENT_VERSION}:
         raise ValueError("document_evidence_presentation_version_invalid")
-    return version in {VERSION, CURRENT_VERSION}
+    return version in {VERSION, VERIFIED_TEXT_VERSION, CURRENT_VERSION}
 
 
 def section_context(unit: dict[str, Any]) -> dict[str, Any]:
@@ -73,10 +74,10 @@ def generator_view(payload: dict[str, Any], version: str = VERSION) -> dict[str,
     result[CONTEXT_KEY] = version
     result["section_context_policy"] = SECTION_POLICY
     result["evidence_reference_policy"] = REFERENCE_POLICY
-    if version == CURRENT_VERSION:
+    if version in {VERIFIED_TEXT_VERSION, CURRENT_VERSION}:
         result["section_context_policy"] = VERIFIED_TEXT_POLICY
     units = result.get("units") or []
-    if version == CURRENT_VERSION:
+    if version in {VERIFIED_TEXT_VERSION, CURRENT_VERSION}:
         for unit in units:
             unit.pop("section_context", None)
     policies = [unit["recognition_policy"] for unit in units if "recognition_policy" in unit]

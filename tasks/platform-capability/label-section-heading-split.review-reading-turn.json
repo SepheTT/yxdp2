@@ -1,0 +1,4881 @@
+[
+  {
+    "question": "社区获得性肺炎的治疗疗程",
+    "retrieval_status": "failed",
+    "admitted_count": 0,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 0,
+      "actions": 0,
+      "triggered": false,
+      "read_ids": [],
+      "reads": []
+    },
+    "before": {
+      "bytes": 0,
+      "actions": 0,
+      "triggered": false,
+      "read_ids": [],
+      "reads": [],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 0,
+      "actions": 0,
+      "triggered": false,
+      "read_ids": [],
+      "reads": [],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "PPI停药后反酸的机制",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4865,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a36d08479825154898db4b52c52792504a433216",
+        "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+        "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+        "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+        "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57"
+      ],
+      "reads": [
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4865,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a36d08479825154898db4b52c52792504a433216",
+        "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+        "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+        "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+        "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57"
+      ],
+      "reads": [
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4865,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a36d08479825154898db4b52c52792504a433216",
+        "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+        "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+        "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+        "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57"
+      ],
+      "reads": [
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "喉咽反流的生活方式干预",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 2763,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a36d08479825154898db4b52c52792504a433216",
+        "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+        "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+        "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+        "kbc_4915e6aa0b79855190ae6d764b067d77918c772b"
+      ],
+      "reads": [
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3297,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_a36d08479825154898db4b52c52792504a433216",
+        "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+        "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+        "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+        "kbc_4915e6aa0b79855190ae6d764b067d77918c772b",
+        "kbc_cc1bc20257ee91bc43cb484b9ba1975a58fb0681",
+        "kbc_884d5d43cde8058bd9923ff161a9930a6c27295a"
+      ],
+      "reads": [
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            },
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_4915e6aa0b79855190ae6d764b067d77918c772b",
+              "delivered_chunk_ids": [
+                "kbc_cc1bc20257ee91bc43cb484b9ba1975a58fb0681",
+                "kbc_884d5d43cde8058bd9923ff161a9930a6c27295a"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 534
+    },
+    "after": {
+      "bytes": 3297,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_a36d08479825154898db4b52c52792504a433216",
+        "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+        "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+        "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+        "kbc_4915e6aa0b79855190ae6d764b067d77918c772b",
+        "kbc_cc1bc20257ee91bc43cb484b9ba1975a58fb0681",
+        "kbc_884d5d43cde8058bd9923ff161a9930a6c27295a"
+      ],
+      "reads": [
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            },
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_4915e6aa0b79855190ae6d764b067d77918c772b",
+              "delivered_chunk_ids": [
+                "kbc_cc1bc20257ee91bc43cb484b9ba1975a58fb0681",
+                "kbc_884d5d43cde8058bd9923ff161a9930a6c27295a"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 534
+    }
+  },
+  {
+    "question": "肾功能不全时如何调整剂量",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3250,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+        "kbc_8acf982688b5ac331eb7628b8370e45d9cddcac6",
+        "kbc_99c227c52a2de7020c8c36f367f812fe17c76cb4",
+        "kbc_c107057f65c746501d7d35cc8abf2c1366e56c7c",
+        "kbc_65a8df2ce481ee1a2f39268f2563b5dd62363267"
+      ],
+      "reads": [
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        },
+        {
+          "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3250,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+        "kbc_8acf982688b5ac331eb7628b8370e45d9cddcac6",
+        "kbc_99c227c52a2de7020c8c36f367f812fe17c76cb4",
+        "kbc_c107057f65c746501d7d35cc8abf2c1366e56c7c",
+        "kbc_65a8df2ce481ee1a2f39268f2563b5dd62363267"
+      ],
+      "reads": [
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        },
+        {
+          "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3250,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+        "kbc_8acf982688b5ac331eb7628b8370e45d9cddcac6",
+        "kbc_99c227c52a2de7020c8c36f367f812fe17c76cb4",
+        "kbc_c107057f65c746501d7d35cc8abf2c1366e56c7c",
+        "kbc_65a8df2ce481ee1a2f39268f2563b5dd62363267"
+      ],
+      "reads": [
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        },
+        {
+          "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "糖尿病合并高血压如何处理",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3442,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_7053bc4eff98f64f8812d766ca31d0eff8412279",
+        "kbc_8d5dd8a1271038513cf855c453f3a950ff122e0b",
+        "kbc_d3acb63c1ff62523c7ed077283187653bd66cc20",
+        "kbc_230433e404bf472e800c2337971e7565b14355ed",
+        "kbc_2a6821a89c4f8dd81000b312092b358df7aceee2"
+      ],
+      "reads": [
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3442,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_7053bc4eff98f64f8812d766ca31d0eff8412279",
+        "kbc_8d5dd8a1271038513cf855c453f3a950ff122e0b",
+        "kbc_d3acb63c1ff62523c7ed077283187653bd66cc20",
+        "kbc_230433e404bf472e800c2337971e7565b14355ed",
+        "kbc_2a6821a89c4f8dd81000b312092b358df7aceee2"
+      ],
+      "reads": [
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3442,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_7053bc4eff98f64f8812d766ca31d0eff8412279",
+        "kbc_8d5dd8a1271038513cf855c453f3a950ff122e0b",
+        "kbc_d3acb63c1ff62523c7ed077283187653bd66cc20",
+        "kbc_230433e404bf472e800c2337971e7565b14355ed",
+        "kbc_2a6821a89c4f8dd81000b312092b358df7aceee2"
+      ],
+      "reads": [
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "常见药物相互作用有哪些",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3952,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+        "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42",
+        "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b"
+      ],
+      "reads": [
+        {
+          "doc_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3952,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+        "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42",
+        "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b"
+      ],
+      "reads": [
+        {
+          "doc_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3952,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+        "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42",
+        "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b"
+      ],
+      "reads": [
+        {
+          "doc_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "抗菌药物什么时候停用",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 5161,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+        "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 5161,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+        "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 5161,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+        "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "低钠血症的原因",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4838,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+        "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4838,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+        "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4838,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+        "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "抗凝治疗的监测指标",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3843,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3843,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3843,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "儿童发热的处理",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 5042,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_d31eb198b25bd6b0cadcc4b3814dd361572a21a8",
+        "kbc_e630e8f74b9a261022333aab36cb206fa4f7addb",
+        "kbc_4984a54c9ca2622d81e3f60e7c40ebba96a99494",
+        "kbc_11a639ae31b7c67ba0889c05d9bfc892b6852ae3",
+        "kbc_7433062ffb3d78e85244254f57565404f96d56d9"
+      ],
+      "reads": [
+        {
+          "doc_id": "2d90336e-b5b5-43a7-b923-6b95c51b3812",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 5042,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_d31eb198b25bd6b0cadcc4b3814dd361572a21a8",
+        "kbc_e630e8f74b9a261022333aab36cb206fa4f7addb",
+        "kbc_4984a54c9ca2622d81e3f60e7c40ebba96a99494",
+        "kbc_11a639ae31b7c67ba0889c05d9bfc892b6852ae3",
+        "kbc_7433062ffb3d78e85244254f57565404f96d56d9"
+      ],
+      "reads": [
+        {
+          "doc_id": "2d90336e-b5b5-43a7-b923-6b95c51b3812",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 5042,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_d31eb198b25bd6b0cadcc4b3814dd361572a21a8",
+        "kbc_e630e8f74b9a261022333aab36cb206fa4f7addb",
+        "kbc_4984a54c9ca2622d81e3f60e7c40ebba96a99494",
+        "kbc_11a639ae31b7c67ba0889c05d9bfc892b6852ae3",
+        "kbc_7433062ffb3d78e85244254f57565404f96d56d9"
+      ],
+      "reads": [
+        {
+          "doc_id": "2d90336e-b5b5-43a7-b923-6b95c51b3812",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "老年患者用药风险",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4251,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_39debd766cc688214e091cc171a94d57cfdfb230"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4251,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_39debd766cc688214e091cc171a94d57cfdfb230"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_39debd766cc688214e091cc171a94d57cfdfb230",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4251,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_39debd766cc688214e091cc171a94d57cfdfb230"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "妊娠期间用药如何评估",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4725,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_c6934ef76c3436bb0810d7f03011abf7f0273361",
+        "kbc_6054a68aff2d2f8b97d7cbdbcf9010e0d7788b27"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4725,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_c6934ef76c3436bb0810d7f03011abf7f0273361",
+        "kbc_6054a68aff2d2f8b97d7cbdbcf9010e0d7788b27"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4725,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_c6934ef76c3436bb0810d7f03011abf7f0273361",
+        "kbc_6054a68aff2d2f8b97d7cbdbcf9010e0d7788b27"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "肝功能异常的用药原则",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 5140,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_dd94b965f3b60db6e38eae675d18fe50facf0c3d",
+        "kbc_da050712ca4191481671734cd64651075d550772",
+        "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+        "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 5140,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_dd94b965f3b60db6e38eae675d18fe50facf0c3d",
+        "kbc_da050712ca4191481671734cd64651075d550772",
+        "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+        "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 5140,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_dd94b965f3b60db6e38eae675d18fe50facf0c3d",
+        "kbc_da050712ca4191481671734cd64651075d550772",
+        "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+        "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "过敏反应如何处置",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 2364,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a0bca16335698ca8cc16bd847504ccb4ed69b223",
+        "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+        "kbc_a962b24abe9c00000a4fd775c4b4f947474f7bbf"
+      ],
+      "reads": [
+        {
+          "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        },
+        {
+          "doc_id": "a4be786c-9ec0-44e0-9742-2ad62e9b92f6",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 2364,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a0bca16335698ca8cc16bd847504ccb4ed69b223",
+        "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+        "kbc_a962b24abe9c00000a4fd775c4b4f947474f7bbf"
+      ],
+      "reads": [
+        {
+          "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        },
+        {
+          "doc_id": "a4be786c-9ec0-44e0-9742-2ad62e9b92f6",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 2364,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a0bca16335698ca8cc16bd847504ccb4ed69b223",
+        "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+        "kbc_a962b24abe9c00000a4fd775c4b4f947474f7bbf"
+      ],
+      "reads": [
+        {
+          "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        },
+        {
+          "doc_id": "a4be786c-9ec0-44e0-9742-2ad62e9b92f6",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "多发性骨髓瘤的治疗背景",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4937,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+        "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41",
+        "kbc_c89108ae81fd48f2b053dbdba365eb61688df275"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": []
+        },
+        {
+          "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4937,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+        "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41",
+        "kbc_c89108ae81fd48f2b053dbdba365eb61688df275"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": []
+        },
+        {
+          "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4937,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+        "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41",
+        "kbc_c89108ae81fd48f2b053dbdba365eb61688df275"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": []
+        },
+        {
+          "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "免疫治疗概述一下有哪些方案",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3770,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c159af45158eea79ec67f26769d13c1859349e21",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+        "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3770,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c159af45158eea79ec67f26769d13c1859349e21",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+        "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3770,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c159af45158eea79ec67f26769d13c1859349e21",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+        "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "静脉输液的注意点",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4318,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_6cb0564833bba753574207ab5b90a38626ca777e",
+        "kbc_d8e688ae9c2b12845cddcc10658636610bc30836",
+        "kbc_28a4611c353d399913b33205d552f5b423cff284",
+        "kbc_7f770af86ebc9491abc592978ad9917a6d786fab",
+        "kbc_040e5673e96e49764c9e6dd5de972f7e9f8775e8"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4318,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_6cb0564833bba753574207ab5b90a38626ca777e",
+        "kbc_d8e688ae9c2b12845cddcc10658636610bc30836",
+        "kbc_28a4611c353d399913b33205d552f5b423cff284",
+        "kbc_7f770af86ebc9491abc592978ad9917a6d786fab",
+        "kbc_040e5673e96e49764c9e6dd5de972f7e9f8775e8"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4318,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_6cb0564833bba753574207ab5b90a38626ca777e",
+        "kbc_d8e688ae9c2b12845cddcc10658636610bc30836",
+        "kbc_28a4611c353d399913b33205d552f5b423cff284",
+        "kbc_7f770af86ebc9491abc592978ad9917a6d786fab",
+        "kbc_040e5673e96e49764c9e6dd5de972f7e9f8775e8"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "感染诊断依据是什么",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4008,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_7aa1bbe4af9d82107f95c53f7b236c4b863eb6fe",
+        "kbc_dd8bab96cbb85a5dc9615a890cf930ee3ab73c52",
+        "kbc_177b830f5875271fa045bbb771e1e3b0c4f8468f",
+        "kbc_566a80628d234db07a919a3aa79966d9bd88ccb4",
+        "kbc_188d19c6b70a7a05ad3d9b63cb134dd7401f6ff9"
+      ],
+      "reads": [
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4008,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_7aa1bbe4af9d82107f95c53f7b236c4b863eb6fe",
+        "kbc_dd8bab96cbb85a5dc9615a890cf930ee3ab73c52",
+        "kbc_177b830f5875271fa045bbb771e1e3b0c4f8468f",
+        "kbc_566a80628d234db07a919a3aa79966d9bd88ccb4",
+        "kbc_188d19c6b70a7a05ad3d9b63cb134dd7401f6ff9"
+      ],
+      "reads": [
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4008,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_7aa1bbe4af9d82107f95c53f7b236c4b863eb6fe",
+        "kbc_dd8bab96cbb85a5dc9615a890cf930ee3ab73c52",
+        "kbc_177b830f5875271fa045bbb771e1e3b0c4f8468f",
+        "kbc_566a80628d234db07a919a3aa79966d9bd88ccb4",
+        "kbc_188d19c6b70a7a05ad3d9b63cb134dd7401f6ff9"
+      ],
+      "reads": [
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "疼痛控制的方法",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4844,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_2d7a0e0b4f6e71a0613a200514b224ec8cb8a7fa",
+        "kbc_423167bef65a431b862b70e5a7628aa21e2bf917",
+        "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446"
+      ],
+      "reads": [
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4844,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_2d7a0e0b4f6e71a0613a200514b224ec8cb8a7fa",
+        "kbc_423167bef65a431b862b70e5a7628aa21e2bf917",
+        "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446"
+      ],
+      "reads": [
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4844,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_2d7a0e0b4f6e71a0613a200514b224ec8cb8a7fa",
+        "kbc_423167bef65a431b862b70e5a7628aa21e2bf917",
+        "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446"
+      ],
+      "reads": [
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "营养支持的原则",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4878,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+        "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+        "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+        "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+        "kbc_a6103dfe85080d68f311c667562d3dc1c4f6bcad"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4878,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+        "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+        "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+        "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+        "kbc_a6103dfe85080d68f311c667562d3dc1c4f6bcad"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4878,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+        "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+        "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+        "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+        "kbc_a6103dfe85080d68f311c667562d3dc1c4f6bcad"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "艾沙妥昔单抗说明书背景下如何选择骨髓瘤治疗",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 2862,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_17f448057f109d1d81985461620c4a12c2699318",
+        "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+        "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+        "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+        "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5"
+      ],
+      "reads": [
+        {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 2925,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_17f448057f109d1d81985461620c4a12c2699318",
+        "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+        "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+        "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+        "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+        "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4"
+      ],
+      "reads": [
+        {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+              "delivered_chunk_ids": [
+                "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 63
+    },
+    "after": {
+      "bytes": 2925,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_17f448057f109d1d81985461620c4a12c2699318",
+        "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+        "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+        "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+        "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+        "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4"
+      ],
+      "reads": [
+        {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+              "delivered_chunk_ids": [
+                "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 63
+    }
+  },
+  {
+    "question": "塔奎妥单抗说明书概述一下治疗策略",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 2750,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+        "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+        "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+        "kbc_d15f5a3eb79f39d6d4347e0a983b7857249248e7"
+      ],
+      "reads": [
+        {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 2863,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+        "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+        "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+        "kbc_d15f5a3eb79f39d6d4347e0a983b7857249248e7",
+        "kbc_06032d36f60add59d85d63669cbd33e665e98a74"
+      ],
+      "reads": [
+        {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+              "delivered_chunk_ids": [
+                "kbc_06032d36f60add59d85d63669cbd33e665e98a74"
+              ],
+              "stop_reason": "sentence_complete",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 113
+    },
+    "after": {
+      "bytes": 2863,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+        "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+        "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+        "kbc_d15f5a3eb79f39d6d4347e0a983b7857249248e7",
+        "kbc_06032d36f60add59d85d63669cbd33e665e98a74"
+      ],
+      "reads": [
+        {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+              "delivered_chunk_ids": [
+                "kbc_06032d36f60add59d85d63669cbd33e665e98a74"
+              ],
+              "stop_reason": "sentence_complete",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 113
+    }
+  },
+  {
+    "question": "头孢噻肟钠说明书能否解释耐药机制",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 1503,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_f1ce5b1e560f024156d89577018b876512d5d5d4",
+        "kbc_607dce35d53d8ff500865601b6ca3b439b00543c",
+        "kbc_0f7f8760800e60ab34eb03979b588b0cc77175b5",
+        "kbc_487b7ceb2645aa71220ad27d65d0a6fdf967fbd2",
+        "kbc_9debf7054227a364096ab0ef5084a0fa31d0f4ba"
+      ],
+      "reads": [
+        {
+          "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 1503,
+      "actions": 2,
+      "triggered": true,
+      "read_ids": [
+        "kbc_f1ce5b1e560f024156d89577018b876512d5d5d4",
+        "kbc_607dce35d53d8ff500865601b6ca3b439b00543c",
+        "kbc_0f7f8760800e60ab34eb03979b588b0cc77175b5",
+        "kbc_487b7ceb2645aa71220ad27d65d0a6fdf967fbd2",
+        "kbc_9debf7054227a364096ab0ef5084a0fa31d0f4ba"
+      ],
+      "reads": [
+        {
+          "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_f1ce5b1e560f024156d89577018b876512d5d5d4",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            },
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_607dce35d53d8ff500865601b6ca3b439b00543c",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 1503,
+      "actions": 2,
+      "triggered": true,
+      "read_ids": [
+        "kbc_f1ce5b1e560f024156d89577018b876512d5d5d4",
+        "kbc_607dce35d53d8ff500865601b6ca3b439b00543c",
+        "kbc_0f7f8760800e60ab34eb03979b588b0cc77175b5",
+        "kbc_487b7ceb2645aa71220ad27d65d0a6fdf967fbd2",
+        "kbc_9debf7054227a364096ab0ef5084a0fa31d0f4ba"
+      ],
+      "reads": [
+        {
+          "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_f1ce5b1e560f024156d89577018b876512d5d5d4",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "地塞米松磷酸钠说明书有哪些循证依据",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 766,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_da2a7987d74870ccf32c4ebe3a8bf28842043808",
+        "kbc_aa5f3c9b4412b832e4072e2f3c14a5984b55684c",
+        "kbc_1dbdddabb9782d233f3a8b9e982f6f3d78705f70",
+        "kbc_4b768caadc3ae43d7a96675dfe416da1182ed887",
+        "kbc_0dc76691c2d54592b023e07f8d73d94dff228fdd"
+      ],
+      "reads": [
+        {
+          "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+          "following": []
+        },
+        {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 975,
+      "actions": 2,
+      "triggered": true,
+      "read_ids": [
+        "kbc_da2a7987d74870ccf32c4ebe3a8bf28842043808",
+        "kbc_aa5f3c9b4412b832e4072e2f3c14a5984b55684c",
+        "kbc_1dbdddabb9782d233f3a8b9e982f6f3d78705f70",
+        "kbc_4b768caadc3ae43d7a96675dfe416da1182ed887",
+        "kbc_463deaeee25a4e1204cc1fe0e409998aeebb4747",
+        "kbc_f58764237c6a3e6387be6f23553cc54bc672ebda",
+        "kbc_0ef3e1bb3340f1ef02a799abf33641a6fcec581c",
+        "kbc_0dc76691c2d54592b023e07f8d73d94dff228fdd"
+      ],
+      "reads": [
+        {
+          "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_da2a7987d74870ccf32c4ebe3a8bf28842043808",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            },
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_aa5f3c9b4412b832e4072e2f3c14a5984b55684c",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            },
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_1dbdddabb9782d233f3a8b9e982f6f3d78705f70",
+              "delivered_chunk_ids": [
+                "kbc_463deaeee25a4e1204cc1fe0e409998aeebb4747",
+                "kbc_f58764237c6a3e6387be6f23553cc54bc672ebda"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            },
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_4b768caadc3ae43d7a96675dfe416da1182ed887",
+              "delivered_chunk_ids": [
+                "kbc_0ef3e1bb3340f1ef02a799abf33641a6fcec581c"
+              ],
+              "stop_reason": "sentence_complete",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        },
+        {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "following": []
+        }
+      ],
+      "extra_bytes": 209
+    },
+    "after": {
+      "bytes": 766,
+      "actions": 2,
+      "triggered": true,
+      "read_ids": [
+        "kbc_da2a7987d74870ccf32c4ebe3a8bf28842043808",
+        "kbc_aa5f3c9b4412b832e4072e2f3c14a5984b55684c",
+        "kbc_1dbdddabb9782d233f3a8b9e982f6f3d78705f70",
+        "kbc_4b768caadc3ae43d7a96675dfe416da1182ed887",
+        "kbc_0dc76691c2d54592b023e07f8d73d94dff228fdd"
+      ],
+      "reads": [
+        {
+          "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_da2a7987d74870ccf32c4ebe3a8bf28842043808",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        },
+        {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "左乙拉西坦注射剂说明书涉及哪些研究背景",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3009,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+        "kbc_245698eca01e3cb18138dae15ef2799688d97359",
+        "kbc_1fe9a3107372bee6f0bd6c5719ba2cf02dc1c69b",
+        "kbc_152e864f28c104fe1ca323e9d25d3e711707203b",
+        "kbc_d5863aa25589657a6ad5e9b1e8a1c359223bb294"
+      ],
+      "reads": [
+        {
+          "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3009,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+        "kbc_245698eca01e3cb18138dae15ef2799688d97359",
+        "kbc_1fe9a3107372bee6f0bd6c5719ba2cf02dc1c69b",
+        "kbc_152e864f28c104fe1ca323e9d25d3e711707203b",
+        "kbc_d5863aa25589657a6ad5e9b1e8a1c359223bb294"
+      ],
+      "reads": [
+        {
+          "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3009,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+        "kbc_245698eca01e3cb18138dae15ef2799688d97359",
+        "kbc_1fe9a3107372bee6f0bd6c5719ba2cf02dc1c69b",
+        "kbc_152e864f28c104fe1ca323e9d25d3e711707203b",
+        "kbc_d5863aa25589657a6ad5e9b1e8a1c359223bb294"
+      ],
+      "reads": [
+        {
+          "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "维泊妥珠单抗说明书背景下如何理解联合治疗",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3550,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_12f36bff1a8de791b0cb0deb678c495fe5abedb8",
+        "kbc_44e56c878742b610658ebd650df3f70aef4450d9",
+        "kbc_ecd5209fd75a72bab1a79ec3080827501318ffaf",
+        "kbc_95e77713e15c1b9cedc7a7ed633827070776da20",
+        "kbc_d87e2eae6f7a5e60f98c80b777f3549d19c2cb4d"
+      ],
+      "reads": [
+        {
+          "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3550,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_12f36bff1a8de791b0cb0deb678c495fe5abedb8",
+        "kbc_44e56c878742b610658ebd650df3f70aef4450d9",
+        "kbc_ecd5209fd75a72bab1a79ec3080827501318ffaf",
+        "kbc_95e77713e15c1b9cedc7a7ed633827070776da20",
+        "kbc_d87e2eae6f7a5e60f98c80b777f3549d19c2cb4d"
+      ],
+      "reads": [
+        {
+          "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3550,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_12f36bff1a8de791b0cb0deb678c495fe5abedb8",
+        "kbc_44e56c878742b610658ebd650df3f70aef4450d9",
+        "kbc_ecd5209fd75a72bab1a79ec3080827501318ffaf",
+        "kbc_95e77713e15c1b9cedc7a7ed633827070776da20",
+        "kbc_d87e2eae6f7a5e60f98c80b777f3549d19c2cb4d"
+      ],
+      "reads": [
+        {
+          "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "特立妥单抗说明书概述一下免疫治疗的发展",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 2877,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_332eaf23e4639cd03483e1449cb70fadb357db28",
+        "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+        "kbc_8d5bbaece5798962d113a50acefab1b5503d2b03",
+        "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+        "kbc_2b514ef3a550ee2d99e2e084f7e6bab0bb381e00"
+      ],
+      "reads": [
+        {
+          "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 2877,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_332eaf23e4639cd03483e1449cb70fadb357db28",
+        "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+        "kbc_8d5bbaece5798962d113a50acefab1b5503d2b03",
+        "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+        "kbc_2b514ef3a550ee2d99e2e084f7e6bab0bb381e00"
+      ],
+      "reads": [
+        {
+          "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 2877,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_332eaf23e4639cd03483e1449cb70fadb357db28",
+        "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+        "kbc_8d5bbaece5798962d113a50acefab1b5503d2b03",
+        "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+        "kbc_2b514ef3a550ee2d99e2e084f7e6bab0bb381e00"
+      ],
+      "reads": [
+        {
+          "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "阿替利珠单抗皮下注射剂说明书能否说明肿瘤治疗趋势",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 1797,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_559fee1b38f4d5d5383d0e4a4a1b8f684878876f",
+        "kbc_61a392b410924a71869cefc140eee095b54f78b1",
+        "kbc_aa3ef3bc150b3f3e80518448dbfebc491dcdfb78",
+        "kbc_533740053d4d0e5b4db5bd7477b4486676842680",
+        "kbc_4b771735b9b996b10583c6c0810f657c8f82015a"
+      ],
+      "reads": [
+        {
+          "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 1797,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_559fee1b38f4d5d5383d0e4a4a1b8f684878876f",
+        "kbc_61a392b410924a71869cefc140eee095b54f78b1",
+        "kbc_aa3ef3bc150b3f3e80518448dbfebc491dcdfb78",
+        "kbc_533740053d4d0e5b4db5bd7477b4486676842680",
+        "kbc_4b771735b9b996b10583c6c0810f657c8f82015a"
+      ],
+      "reads": [
+        {
+          "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 1797,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_559fee1b38f4d5d5383d0e4a4a1b8f684878876f",
+        "kbc_61a392b410924a71869cefc140eee095b54f78b1",
+        "kbc_aa3ef3bc150b3f3e80518448dbfebc491dcdfb78",
+        "kbc_533740053d4d0e5b4db5bd7477b4486676842680",
+        "kbc_4b771735b9b996b10583c6c0810f657c8f82015a"
+      ],
+      "reads": [
+        {
+          "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "甲泼尼龙琥珀酸钠说明书背景下怎样判断炎症",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 2406,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_ccc6b09484fe2d21d8c3b025928f5697e92f99e2",
+        "kbc_419344ee7ee14d9664ccbeb1e6de13e1250d4e8a",
+        "kbc_8b51d7753ce3d397961f757dc434a34c23f73098",
+        "kbc_86253f793ddd85ce0c24b349e00395581819bd6d",
+        "kbc_2f490fea86745d3d1fe4928ad55cea84bb65665c"
+      ],
+      "reads": [
+        {
+          "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 2406,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_ccc6b09484fe2d21d8c3b025928f5697e92f99e2",
+        "kbc_419344ee7ee14d9664ccbeb1e6de13e1250d4e8a",
+        "kbc_8b51d7753ce3d397961f757dc434a34c23f73098",
+        "kbc_86253f793ddd85ce0c24b349e00395581819bd6d",
+        "kbc_2f490fea86745d3d1fe4928ad55cea84bb65665c"
+      ],
+      "reads": [
+        {
+          "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 2406,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_ccc6b09484fe2d21d8c3b025928f5697e92f99e2",
+        "kbc_419344ee7ee14d9664ccbeb1e6de13e1250d4e8a",
+        "kbc_8b51d7753ce3d397961f757dc434a34c23f73098",
+        "kbc_86253f793ddd85ce0c24b349e00395581819bd6d",
+        "kbc_2f490fea86745d3d1fe4928ad55cea84bb65665c"
+      ],
+      "reads": [
+        {
+          "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "左乙拉西坦片及口服溶液说明书能否比较癫痫治疗方案",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3009,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+        "kbc_245698eca01e3cb18138dae15ef2799688d97359",
+        "kbc_1fe9a3107372bee6f0bd6c5719ba2cf02dc1c69b",
+        "kbc_d5863aa25589657a6ad5e9b1e8a1c359223bb294",
+        "kbc_152e864f28c104fe1ca323e9d25d3e711707203b"
+      ],
+      "reads": [
+        {
+          "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3009,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+        "kbc_245698eca01e3cb18138dae15ef2799688d97359",
+        "kbc_1fe9a3107372bee6f0bd6c5719ba2cf02dc1c69b",
+        "kbc_d5863aa25589657a6ad5e9b1e8a1c359223bb294",
+        "kbc_152e864f28c104fe1ca323e9d25d3e711707203b"
+      ],
+      "reads": [
+        {
+          "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3009,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+        "kbc_245698eca01e3cb18138dae15ef2799688d97359",
+        "kbc_1fe9a3107372bee6f0bd6c5719ba2cf02dc1c69b",
+        "kbc_d5863aa25589657a6ad5e9b1e8a1c359223bb294",
+        "kbc_152e864f28c104fe1ca323e9d25d3e711707203b"
+      ],
+      "reads": [
+        {
+          "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "专家共识背景下如何处理感染",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3880,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+        "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+        "kbc_90c19017ee34a7050b5398911776777aaa5d45ea",
+        "kbc_b3647d0f92b5d7080f4e3398962bf7086a7ee6cc",
+        "kbc_3028e5412081e8b85832285db2fc49011e3f6635"
+      ],
+      "reads": [
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3880,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+        "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+        "kbc_90c19017ee34a7050b5398911776777aaa5d45ea",
+        "kbc_b3647d0f92b5d7080f4e3398962bf7086a7ee6cc",
+        "kbc_3028e5412081e8b85832285db2fc49011e3f6635"
+      ],
+      "reads": [
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3880,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+        "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+        "kbc_90c19017ee34a7050b5398911776777aaa5d45ea",
+        "kbc_b3647d0f92b5d7080f4e3398962bf7086a7ee6cc",
+        "kbc_3028e5412081e8b85832285db2fc49011e3f6635"
+      ],
+      "reads": [
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "用药专家共识概述一下风险",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3685,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+        "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4239,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+        "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+        "kbc_6b3e6560123b76a0d0d73214d8c0d3152f1440e1"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            },
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+              "delivered_chunk_ids": [
+                "kbc_6b3e6560123b76a0d0d73214d8c0d3152f1440e1"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 554
+    },
+    "after": {
+      "bytes": 4239,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+        "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+        "kbc_6b3e6560123b76a0d0d73214d8c0d3152f1440e1"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+              "delivered_chunk_ids": [
+                "kbc_6b3e6560123b76a0d0d73214d8c0d3152f1440e1"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 554
+    }
+  },
+  {
+    "question": "临床实践指南背景下如何评估患者",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4723,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_f5f41b7804f4a2ce7da790a1150b5fe9bb9cd2c7"
+      ],
+      "reads": [
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4723,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_f5f41b7804f4a2ce7da790a1150b5fe9bb9cd2c7"
+      ],
+      "reads": [
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4723,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_f5f41b7804f4a2ce7da790a1150b5fe9bb9cd2c7"
+      ],
+      "reads": [
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "诊疗指南概述一下治疗进展",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4833,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_8da8bb8762554751d49191e8225df80bfd397ab7",
+        "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+        "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+        "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e"
+      ],
+      "reads": [
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        },
+        {
+          "doc_id": "b9a39b8d-e8f4-48a1-acb0-8f18e45b05b2",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4833,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_8da8bb8762554751d49191e8225df80bfd397ab7",
+        "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+        "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+        "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e"
+      ],
+      "reads": [
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        },
+        {
+          "doc_id": "b9a39b8d-e8f4-48a1-acb0-8f18e45b05b2",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4833,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_8da8bb8762554751d49191e8225df80bfd397ab7",
+        "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+        "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+        "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e"
+      ],
+      "reads": [
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        },
+        {
+          "doc_id": "b9a39b8d-e8f4-48a1-acb0-8f18e45b05b2",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "临床重症与药学概述一下团队分工",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4481,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4481,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+              "delivered_chunk_ids": [],
+              "stop_reason": "window_end",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            },
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4481,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "超说明书用药背景下如何讨论证据",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3685,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4239,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+        "kbc_6b3e6560123b76a0d0d73214d8c0d3152f1440e1"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            },
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+              "delivered_chunk_ids": [
+                "kbc_6b3e6560123b76a0d0d73214d8c0d3152f1440e1"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 554
+    },
+    "after": {
+      "bytes": 4239,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+        "kbc_6b3e6560123b76a0d0d73214d8c0d3152f1440e1"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+              "delivered_chunk_ids": [
+                "kbc_6b3e6560123b76a0d0d73214d8c0d3152f1440e1"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 554
+    }
+  },
+  {
+    "question": "药物治疗背景下如何评估获益",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4700,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+        "kbc_32d41e31a8a1faf2a2b1867ae04389678554e0f8",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+        "kbc_26465575beda0586561007bbaba937f1bb49da2c"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4700,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+        "kbc_32d41e31a8a1faf2a2b1867ae04389678554e0f8",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+        "kbc_26465575beda0586561007bbaba937f1bb49da2c"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4700,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+        "kbc_32d41e31a8a1faf2a2b1867ae04389678554e0f8",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+        "kbc_26465575beda0586561007bbaba937f1bb49da2c"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "安全维护管理概述一下常见问题",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3286,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+        "kbc_07a9d23d12bdfb3459149a154e218790409c99c6",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_5717cc8826483b427ca8a9564e4456b60b8b32ef"
+      ],
+      "reads": [
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3286,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+        "kbc_07a9d23d12bdfb3459149a154e218790409c99c6",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_5717cc8826483b427ca8a9564e4456b60b8b32ef"
+      ],
+      "reads": [
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3286,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+        "kbc_07a9d23d12bdfb3459149a154e218790409c99c6",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_5717cc8826483b427ca8a9564e4456b60b8b32ef"
+      ],
+      "reads": [
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "设备维护管理手册概述一下采购需求",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3465,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+        "kbc_0239c65c5b61cb09aff5187367b82c30be5b85f8",
+        "kbc_d3acb63c1ff62523c7ed077283187653bd66cc20"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        },
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3465,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+        "kbc_0239c65c5b61cb09aff5187367b82c30be5b85f8",
+        "kbc_d3acb63c1ff62523c7ed077283187653bd66cc20"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        },
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3465,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+        "kbc_0239c65c5b61cb09aff5187367b82c30be5b85f8",
+        "kbc_d3acb63c1ff62523c7ed077283187653bd66cc20"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        },
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "仓储设备概述一下成本",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3303,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c54a4373f61195ec65b27b91f24c2380d6b2eaf5",
+        "kbc_216fa467fde26e30e7e93f666885c94ff90b5bec",
+        "kbc_ed885068a17a8162dc28c317dacbbd1e58326544",
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+      ],
+      "reads": [
+        {
+          "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3303,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c54a4373f61195ec65b27b91f24c2380d6b2eaf5",
+        "kbc_216fa467fde26e30e7e93f666885c94ff90b5bec",
+        "kbc_ed885068a17a8162dc28c317dacbbd1e58326544",
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+      ],
+      "reads": [
+        {
+          "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3303,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c54a4373f61195ec65b27b91f24c2380d6b2eaf5",
+        "kbc_216fa467fde26e30e7e93f666885c94ff90b5bec",
+        "kbc_ed885068a17a8162dc28c317dacbbd1e58326544",
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+      ],
+      "reads": [
+        {
+          "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "发电设备概述一下风险",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 2901,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+        "kbc_eb845e6b515e0c04ed4e60c18f36231c57e20392",
+        "kbc_74b1e97ef1cd2832b7c37782cb2cc147bc82b114",
+        "kbc_fc71e25de3d45a5104c745ed5b5895030b012513"
+      ],
+      "reads": [
+        {
+          "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+          "following": []
+        },
+        {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 2901,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+        "kbc_eb845e6b515e0c04ed4e60c18f36231c57e20392",
+        "kbc_74b1e97ef1cd2832b7c37782cb2cc147bc82b114",
+        "kbc_fc71e25de3d45a5104c745ed5b5895030b012513"
+      ],
+      "reads": [
+        {
+          "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+          "following": []
+        },
+        {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 2901,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+        "kbc_eb845e6b515e0c04ed4e60c18f36231c57e20392",
+        "kbc_74b1e97ef1cd2832b7c37782cb2cc147bc82b114",
+        "kbc_fc71e25de3d45a5104c745ed5b5895030b012513"
+      ],
+      "reads": [
+        {
+          "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+          "following": []
+        },
+        {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "抗菌药物临床应用背景是什么",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 5519,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_03de772fa0f464dc3284924cba179d50c21e6409"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 5519,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_03de772fa0f464dc3284924cba179d50c21e6409"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 5519,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_03de772fa0f464dc3284924cba179d50c21e6409"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "合理用药指南概述一下工作流程",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 2440,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+        "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c"
+      ],
+      "reads": [
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "a11e5c23-eb2f-416a-8d33-93de39a709e3",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 2440,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+        "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c"
+      ],
+      "reads": [
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "a11e5c23-eb2f-416a-8d33-93de39a709e3",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 2440,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+        "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c"
+      ],
+      "reads": [
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "a11e5c23-eb2f-416a-8d33-93de39a709e3",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "肺炎诊疗背景下如何开展教育",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4176,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_8a2d0e221a6d533013faed61d67a318b2ace5c6c",
+        "kbc_dfa690d27058f2c1a2dc2f7a92c0e4310c1f2799",
+        "kbc_ab2622cd73d668881bd472a7d9a1f25be0587d46",
+        "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+        "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e"
+      ],
+      "reads": [
+        {
+          "doc_id": "415429c4-efa9-47ea-94bc-6c2d9ec038eb",
+          "following": []
+        },
+        {
+          "doc_id": "b9a39b8d-e8f4-48a1-acb0-8f18e45b05b2",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4176,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_8a2d0e221a6d533013faed61d67a318b2ace5c6c",
+        "kbc_dfa690d27058f2c1a2dc2f7a92c0e4310c1f2799",
+        "kbc_ab2622cd73d668881bd472a7d9a1f25be0587d46",
+        "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+        "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e"
+      ],
+      "reads": [
+        {
+          "doc_id": "415429c4-efa9-47ea-94bc-6c2d9ec038eb",
+          "following": []
+        },
+        {
+          "doc_id": "b9a39b8d-e8f4-48a1-acb0-8f18e45b05b2",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4176,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_8a2d0e221a6d533013faed61d67a318b2ace5c6c",
+        "kbc_dfa690d27058f2c1a2dc2f7a92c0e4310c1f2799",
+        "kbc_ab2622cd73d668881bd472a7d9a1f25be0587d46",
+        "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+        "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e"
+      ],
+      "reads": [
+        {
+          "doc_id": "415429c4-efa9-47ea-94bc-6c2d9ec038eb",
+          "following": []
+        },
+        {
+          "doc_id": "b9a39b8d-e8f4-48a1-acb0-8f18e45b05b2",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "反流性疾病概述一下流行病学",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3389,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a36d08479825154898db4b52c52792504a433216",
+        "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+        "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+        "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+        "kbc_15fcecae5337edf0310bbae2b1032a8b5b169bd9"
+      ],
+      "reads": [
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3389,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_a36d08479825154898db4b52c52792504a433216",
+        "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+        "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+        "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+        "kbc_15fcecae5337edf0310bbae2b1032a8b5b169bd9"
+      ],
+      "reads": [
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3389,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_a36d08479825154898db4b52c52792504a433216",
+        "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+        "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+        "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+        "kbc_15fcecae5337edf0310bbae2b1032a8b5b169bd9"
+      ],
+      "reads": [
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "药学服务背景下如何安排人员",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 5165,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_0448f11f9abdd136c507359a002793888ff2664a",
+        "kbc_ff196f000de05149f259fbc8ecd6e373d562990d",
+        "kbc_cc2f8ae8ea2e3ba7afe721feb5e590f5ce740334"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 5507,
+      "actions": 3,
+      "triggered": true,
+      "read_ids": [
+        "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_0448f11f9abdd136c507359a002793888ff2664a",
+        "kbc_ff196f000de05149f259fbc8ecd6e373d562990d",
+        "kbc_da3ddd01fe318110ee70d04a7e3e7d9203e265fe",
+        "kbc_cc2f8ae8ea2e3ba7afe721feb5e590f5ce740334"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+              "delivered_chunk_ids": [],
+              "stop_reason": "window_end",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        },
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_0448f11f9abdd136c507359a002793888ff2664a",
+              "delivered_chunk_ids": [
+                "kbc_da3ddd01fe318110ee70d04a7e3e7d9203e265fe"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            },
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_ff196f000de05149f259fbc8ecd6e373d562990d",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        }
+      ],
+      "extra_bytes": 342
+    },
+    "after": {
+      "bytes": 5507,
+      "actions": 3,
+      "triggered": true,
+      "read_ids": [
+        "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_0448f11f9abdd136c507359a002793888ff2664a",
+        "kbc_ff196f000de05149f259fbc8ecd6e373d562990d",
+        "kbc_da3ddd01fe318110ee70d04a7e3e7d9203e265fe",
+        "kbc_cc2f8ae8ea2e3ba7afe721feb5e590f5ce740334"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_0448f11f9abdd136c507359a002793888ff2664a",
+              "delivered_chunk_ids": [
+                "kbc_da3ddd01fe318110ee70d04a7e3e7d9203e265fe"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            },
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_ff196f000de05149f259fbc8ecd6e373d562990d",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        }
+      ],
+      "extra_bytes": 342
+    }
+  },
+  {
+    "question": "患者管理概述一下随访流程",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4055,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a649862398868dd5687c508add9eda8118665384",
+        "kbc_9a5615afc41bc32cc58e4cf860ec82f16faabeb3",
+        "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_a36d08479825154898db4b52c52792504a433216"
+      ],
+      "reads": [
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4055,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a649862398868dd5687c508add9eda8118665384",
+        "kbc_9a5615afc41bc32cc58e4cf860ec82f16faabeb3",
+        "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_a36d08479825154898db4b52c52792504a433216"
+      ],
+      "reads": [
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4055,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a649862398868dd5687c508add9eda8118665384",
+        "kbc_9a5615afc41bc32cc58e4cf860ec82f16faabeb3",
+        "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_a36d08479825154898db4b52c52792504a433216"
+      ],
+      "reads": [
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        },
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "肿瘤治疗指南背景下如何评价研究",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4303,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_cc32269c29c78dbdfed0f2469b377005ac1ea789",
+        "kbc_794f09c4036f6ec75ee819855155a756a3fffc05",
+        "kbc_6811f4d607546c6a986f111e2718a70b9215cffd"
+      ],
+      "reads": [
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4303,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_cc32269c29c78dbdfed0f2469b377005ac1ea789",
+        "kbc_794f09c4036f6ec75ee819855155a756a3fffc05",
+        "kbc_6811f4d607546c6a986f111e2718a70b9215cffd"
+      ],
+      "reads": [
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4303,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_cc32269c29c78dbdfed0f2469b377005ac1ea789",
+        "kbc_794f09c4036f6ec75ee819855155a756a3fffc05",
+        "kbc_6811f4d607546c6a986f111e2718a70b9215cffd"
+      ],
+      "reads": [
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "高血压防治指南背景下如何设计科普",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4783,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+        "kbc_d3acb63c1ff62523c7ed077283187653bd66cc20",
+        "kbc_fc71e25de3d45a5104c745ed5b5895030b012513",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03"
+      ],
+      "reads": [
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4783,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+        "kbc_d3acb63c1ff62523c7ed077283187653bd66cc20",
+        "kbc_fc71e25de3d45a5104c745ed5b5895030b012513",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03"
+      ],
+      "reads": [
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4783,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+        "kbc_d3acb63c1ff62523c7ed077283187653bd66cc20",
+        "kbc_fc71e25de3d45a5104c745ed5b5895030b012513",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03"
+      ],
+      "reads": [
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "糖尿病防治指南概述一下健康教育",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4510,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_1d0d22f3fed34dbc18d67e07672087f266735579",
+        "kbc_177b830f5875271fa045bbb771e1e3b0c4f8468f",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_58b2f34003192ba9f2eebdab0b12922b689abdac"
+      ],
+      "reads": [
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4510,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_1d0d22f3fed34dbc18d67e07672087f266735579",
+        "kbc_177b830f5875271fa045bbb771e1e3b0c4f8468f",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_58b2f34003192ba9f2eebdab0b12922b689abdac"
+      ],
+      "reads": [
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4510,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_1d0d22f3fed34dbc18d67e07672087f266735579",
+        "kbc_177b830f5875271fa045bbb771e1e3b0c4f8468f",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_58b2f34003192ba9f2eebdab0b12922b689abdac"
+      ],
+      "reads": [
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        },
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "根据艾沙妥昔单抗说明书概述一下患者教育",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 2862,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_17f448057f109d1d81985461620c4a12c2699318",
+        "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+        "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+        "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+        "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5"
+      ],
+      "reads": [
+        {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 2925,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_17f448057f109d1d81985461620c4a12c2699318",
+        "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+        "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+        "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+        "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+        "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4"
+      ],
+      "reads": [
+        {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+              "delivered_chunk_ids": [
+                "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 63
+    },
+    "after": {
+      "bytes": 2925,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_17f448057f109d1d81985461620c4a12c2699318",
+        "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+        "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+        "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+        "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+        "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4"
+      ],
+      "reads": [
+        {
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+              "delivered_chunk_ids": [
+                "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4"
+              ],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 63
+    }
+  },
+  {
+    "question": "根据塔奎妥单抗说明书背景下如何解释治疗选择",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 2476,
+      "actions": 1,
+      "triggered": false,
+      "read_ids": [
+        "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+        "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+        "kbc_389bf84fb3765595a3667daf561698770ade74c2"
+      ],
+      "reads": [
+        {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 2589,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+        "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+        "kbc_389bf84fb3765595a3667daf561698770ade74c2",
+        "kbc_06032d36f60add59d85d63669cbd33e665e98a74"
+      ],
+      "reads": [
+        {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+              "delivered_chunk_ids": [
+                "kbc_06032d36f60add59d85d63669cbd33e665e98a74"
+              ],
+              "stop_reason": "sentence_complete",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 113
+    },
+    "after": {
+      "bytes": 2589,
+      "actions": 1,
+      "triggered": true,
+      "read_ids": [
+        "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+        "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+        "kbc_389bf84fb3765595a3667daf561698770ade74c2",
+        "kbc_06032d36f60add59d85d63669cbd33e665e98a74"
+      ],
+      "reads": [
+        {
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+              "delivered_chunk_ids": [
+                "kbc_06032d36f60add59d85d63669cbd33e665e98a74"
+              ],
+              "stop_reason": "sentence_complete",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        }
+      ],
+      "extra_bytes": 113
+    }
+  },
+  {
+    "question": "概述一下药物的不良反应监测流程",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 5077,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+        "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 5077,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+        "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 5077,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+        "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae"
+      ],
+      "reads": [
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        },
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "背景资料中有哪些证据缺口",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 1276,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_11abd0eabab7c5be43043fe944b4179605161afc",
+        "kbc_449c54e4570dd9497f66e6bc1b89f0aa245533cb",
+        "kbc_bcb033c6dd6b82e0d96ce607a64549c507898310"
+      ],
+      "reads": [
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 1276,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_11abd0eabab7c5be43043fe944b4179605161afc",
+        "kbc_449c54e4570dd9497f66e6bc1b89f0aa245533cb",
+        "kbc_bcb033c6dd6b82e0d96ce607a64549c507898310"
+      ],
+      "reads": [
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 1276,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_11abd0eabab7c5be43043fe944b4179605161afc",
+        "kbc_449c54e4570dd9497f66e6bc1b89f0aa245533cb",
+        "kbc_bcb033c6dd6b82e0d96ce607a64549c507898310"
+      ],
+      "reads": [
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "指南中的概述是否说明研究方法",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4528,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446"
+      ],
+      "reads": [
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4528,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446"
+      ],
+      "reads": [
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4528,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446"
+      ],
+      "reads": [
+        {
+          "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "专家共识背景下如何开展临床研究",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4390,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_72213c5963cfd01b5f866540b71e871f02c909e7",
+        "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+        "kbc_3ca72cdbef0aa1d6494604a19f628d5450417e49",
+        "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a"
+      ],
+      "reads": [
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        },
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4390,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_72213c5963cfd01b5f866540b71e871f02c909e7",
+        "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+        "kbc_3ca72cdbef0aa1d6494604a19f628d5450417e49",
+        "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a"
+      ],
+      "reads": [
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        },
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4390,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_72213c5963cfd01b5f866540b71e871f02c909e7",
+        "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+        "kbc_3ca72cdbef0aa1d6494604a19f628d5450417e49",
+        "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a"
+      ],
+      "reads": [
+        {
+          "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+          "following": []
+        },
+        {
+          "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+          "following": []
+        },
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "说明书内容是否可以用于健康教育",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3175,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+        "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+        "kbc_9277759d132ed6e0039c14a4869b253575b8f795"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+          "following": []
+        },
+        {
+          "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3175,
+      "actions": 3,
+      "triggered": true,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+        "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+        "kbc_9277759d132ed6e0039c14a4869b253575b8f795"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": [
+            {
+              "kind": "following_units",
+              "anchor_chunk_id": "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+              "delivered_chunk_ids": [],
+              "stop_reason": "section_boundary",
+              "complete_section": false,
+              "absence_inference_allowed": false
+            }
+          ]
+        },
+        {
+          "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+          "following": []
+        },
+        {
+          "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3175,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+        "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+        "kbc_9277759d132ed6e0039c14a4869b253575b8f795"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+          "following": []
+        },
+        {
+          "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "药物相互作用概述一下基础机制",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3998,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+        "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42",
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83"
+      ],
+      "reads": [
+        {
+          "doc_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3998,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+        "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42",
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83"
+      ],
+      "reads": [
+        {
+          "doc_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3998,
+      "actions": 3,
+      "triggered": false,
+      "read_ids": [
+        "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+        "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42",
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83"
+      ],
+      "reads": [
+        {
+          "doc_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        },
+        {
+          "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "老年用药背景下如何设计随访",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 4697,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+        "kbc_03de772fa0f464dc3284924cba179d50c21e6409"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 4697,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+        "kbc_03de772fa0f464dc3284924cba179d50c21e6409"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 4697,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+        "kbc_03de772fa0f464dc3284924cba179d50c21e6409"
+      ],
+      "reads": [
+        {
+          "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+          "following": []
+        },
+        {
+          "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  },
+  {
+    "question": "用法用量研究背景有哪些限制",
+    "retrieval_status": "degraded",
+    "admitted_count": 5,
+    "named_reserve_count": 0,
+    "without": {
+      "bytes": 3269,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_423167bef65a431b862b70e5a7628aa21e2bf917",
+        "kbc_67ef563d403906676d65f4e98aaa20f11c106705",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_db9d1f2aab5e24ad8a358c65887135c46c645372",
+        "kbc_73fbab0a08708c853ab068caa040eb2c0238be83"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        }
+      ]
+    },
+    "before": {
+      "bytes": 3269,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_423167bef65a431b862b70e5a7628aa21e2bf917",
+        "kbc_67ef563d403906676d65f4e98aaa20f11c106705",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_db9d1f2aab5e24ad8a358c65887135c46c645372",
+        "kbc_73fbab0a08708c853ab068caa040eb2c0238be83"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    },
+    "after": {
+      "bytes": 3269,
+      "actions": 2,
+      "triggered": false,
+      "read_ids": [
+        "kbc_423167bef65a431b862b70e5a7628aa21e2bf917",
+        "kbc_67ef563d403906676d65f4e98aaa20f11c106705",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_db9d1f2aab5e24ad8a358c65887135c46c645372",
+        "kbc_73fbab0a08708c853ab068caa040eb2c0238be83"
+      ],
+      "reads": [
+        {
+          "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+          "following": []
+        },
+        {
+          "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+          "following": []
+        }
+      ],
+      "extra_bytes": 0
+    }
+  }
+]

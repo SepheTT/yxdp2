@@ -453,6 +453,35 @@ class GeneralAuthoringDraftStore:
             return current
         return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
 
+    def set_bundle_assets(self, *, user_id, session_id, expected_revision, state, candidate,
+                          operation_id=None, payload=None):
+        """Host-only asset CAS; replay does not advance a revision."""
+        from copy import deepcopy
+        def mutate(current):
+            receipts = current.get('asset_operation_receipts') or {}
+            if operation_id in receipts:
+                if receipts[operation_id]['payload'] != payload:
+                    raise DraftConflict('asset_operation_replay_conflict')
+                return current
+            if current.get('state') != 'ready' or (current.get('active_turn') or {}).get('state') == 'running':
+                raise DraftConflict('asset_operation_session_busy')
+            if current['revision'] != expected_revision:
+                raise DraftConflict('revision_conflict')
+            current['bundle_asset_state'] = deepcopy(state)
+            current['current_valid_snapshot'] = deepcopy(candidate)
+            current['previous_valid_snapshot'] = None
+            current['revision'] += 1
+            current['last_diff'] = None
+            current['coverage'] = None
+            current['validation'] = {'blocking': ['asset_review_required']}
+            current['asset_review_required'] = bool(operation_id)
+            if operation_id:
+                from app.services.general_authoring_session_service import _public_session
+                receipts[operation_id] = {'payload': payload, 'result': deepcopy(_public_session(current))}
+                current['asset_operation_receipts'] = receipts
+            return current
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
     def get_session(self, *, user_id: str, session_id: str) -> dict[str, Any]:
         payload = self._read(self.session_key(session_id))
         if payload is None:
@@ -570,6 +599,7 @@ class GeneralAuthoringDraftStore:
             current["revision"] = int(expected_revision) + 1
             current["last_diff"] = diff
             current["validation"] = validation
+            current["asset_review_required"] = False
             current["state"] = "ready"
             current["active_turn"] = {**active, "state": "succeeded", "reason_code": None}
             if conversation_entries:
@@ -718,6 +748,8 @@ class GeneralAuthoringDraftStore:
                 raise DraftConflict("apply_in_progress")
             if int(current.get("revision") or 0) != int(expected_revision):
                 raise DraftConflict("revision_conflict")
+            if current.get("asset_review_required"):
+                raise DraftConflict("asset_review_required")
             if current.get("current_valid_snapshot") is None:
                 raise DraftConflict("candidate_invalid")
             if (current.get("operation") == "revise" and (current.get("base") or {}).get("runtime_mode") == "deep_agent"

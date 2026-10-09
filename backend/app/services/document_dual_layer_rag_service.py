@@ -606,6 +606,9 @@ def _normalize_hit(hit: dict[str, Any], *, tier: EvidenceTier) -> dict[str, Any]
         },
         "retrieval_mode": hit.get("_retrieval_mode"),
         "exact_clause_anchor": bool(hit.get("exact_clause_anchor")),
+        **({"named_document_topic_anchor": True,
+            "matched_document_fragment": hit.get("matched_document_fragment")}
+           if hit.get("named_document_topic_anchor") else {}),
         "matched_clause_reference": hit.get("matched_clause_reference"),
     }
 

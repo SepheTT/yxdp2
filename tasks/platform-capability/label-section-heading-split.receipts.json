@@ -1,0 +1,370 @@
+[
+  {
+    "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+    "request_id": "dir_e2ff0f7b7fa49987a4e98bb8a0bbe43d",
+    "request_status": "success",
+    "operation_kind": "projection_repair",
+    "parse_reused": true,
+    "ir_reused": true,
+    "old_projection_status": "superseded",
+    "old_artifact_replay_verified": true,
+    "old_chunks_retained": 103,
+    "stages": {
+      "request_created": {
+        "outcome": "created"
+      },
+      "parser_completed": {
+        "outcome": "reused"
+      },
+      "ir_persisted": {
+        "outcome": "reused"
+      },
+      "structure_annotated": {
+        "outcome": "built"
+      },
+      "retrieval_projection_built": {
+        "outcome": "built"
+      },
+      "local_projected": {
+        "outcome": "built"
+      },
+      "pg_staged": {
+        "outcome": "built"
+      },
+      "qdrant_staged": {
+        "outcome": "built"
+      },
+      "graph_staged": {
+        "outcome": "built"
+      },
+      "verified": {
+        "outcome": null
+      },
+      "activated": {
+        "outcome": null
+      }
+    }
+  },
+  {
+    "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+    "request_id": "dir_428f8f64f3fbcf4b51371d575bf520a2",
+    "request_status": "success",
+    "operation_kind": "projection_repair",
+    "parse_reused": true,
+    "ir_reused": true,
+    "old_projection_status": "superseded",
+    "old_artifact_replay_verified": true,
+    "old_chunks_retained": 192,
+    "stages": {
+      "request_created": {
+        "outcome": "created"
+      },
+      "parser_completed": {
+        "outcome": "reused"
+      },
+      "ir_persisted": {
+        "outcome": "reused"
+      },
+      "structure_annotated": {
+        "outcome": "built"
+      },
+      "retrieval_projection_built": {
+        "outcome": "built"
+      },
+      "local_projected": {
+        "outcome": "built"
+      },
+      "pg_staged": {
+        "outcome": "built"
+      },
+      "qdrant_staged": {
+        "outcome": "built"
+      },
+      "graph_staged": {
+        "outcome": "built"
+      },
+      "verified": {
+        "outcome": null
+      },
+      "activated": {
+        "outcome": null
+      }
+    }
+  },
+  {
+    "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+    "request_id": "dir_6e40ba9afe3b4e995403afa35f86370b",
+    "request_status": "success",
+    "operation_kind": "projection_repair",
+    "parse_reused": true,
+    "ir_reused": true,
+    "old_projection_status": "superseded",
+    "old_artifact_replay_verified": true,
+    "old_chunks_retained": 194,
+    "stages": {
+      "request_created": {
+        "outcome": "created"
+      },
+      "parser_completed": {
+        "outcome": "reused"
+      },
+      "ir_persisted": {
+        "outcome": "reused"
+      },
+      "structure_annotated": {
+        "outcome": "built"
+      },
+      "retrieval_projection_built": {
+        "outcome": "built"
+      },
+      "local_projected": {
+        "outcome": "built"
+      },
+      "pg_staged": {
+        "outcome": "built"
+      },
+      "qdrant_staged": {
+        "outcome": "built"
+      },
+      "graph_staged": {
+        "outcome": "built"
+      },
+      "verified": {
+        "outcome": null
+      },
+      "activated": {
+        "outcome": null
+      }
+    }
+  },
+  {
+    "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+    "request_id": "dir_7329b6c02c15d0653c0e2930506015b2",
+    "request_status": "success",
+    "operation_kind": "projection_repair",
+    "parse_reused": true,
+    "ir_reused": true,
+    "old_projection_status": "superseded",
+    "old_artifact_replay_verified": true,
+    "old_chunks_retained": 95,
+    "stages": {
+      "request_created": {
+        "outcome": "created"
+      },
+      "parser_completed": {
+        "outcome": "reused"
+      },
+      "ir_persisted": {
+        "outcome": "reused"
+      },
+      "structure_annotated": {
+        "outcome": "built"
+      },
+      "retrieval_projection_built": {
+        "outcome": "built"
+      },
+      "local_projected": {
+        "outcome": "built"
+      },
+      "pg_staged": {
+        "outcome": "built"
+      },
+      "qdrant_staged": {
+        "outcome": "built"
+      },
+      "graph_staged": {
+        "outcome": "built"
+      },
+      "verified": {
+        "outcome": null
+      },
+      "activated": {
+        "outcome": null
+      }
+    }
+  },
+  {
+    "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+    "request_id": "dir_1517ffe2dc302469f05eb745306cf106",
+    "request_status": "success",
+    "operation_kind": "projection_repair",
+    "parse_reused": true,
+    "ir_reused": true,
+    "old_projection_status": "superseded",
+    "old_artifact_replay_verified": true,
+    "old_chunks_retained": 420,
+    "stages": {
+      "request_created": {
+        "outcome": "created"
+      },
+      "parser_completed": {
+        "outcome": "reused"
+      },
+      "ir_persisted": {
+        "outcome": "reused"
+      },
+      "structure_annotated": {
+        "outcome": "built"
+      },
+      "retrieval_projection_built": {
+        "outcome": "built"
+      },
+      "local_projected": {
+        "outcome": "built"
+      },
+      "pg_staged": {
+        "outcome": "built"
+      },
+      "qdrant_staged": {
+        "outcome": "built"
+      },
+      "graph_staged": {
+        "outcome": "built"
+      },
+      "verified": {
+        "outcome": null
+      },
+      "activated": {
+        "outcome": null
+      }
+    }
+  },
+  {
+    "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+    "request_id": "dir_cb5bc109bd9113494ebecfd4f708d7a9",
+    "request_status": "success",
+    "operation_kind": "projection_repair",
+    "parse_reused": true,
+    "ir_reused": true,
+    "old_projection_status": "superseded",
+    "old_artifact_replay_verified": true,
+    "old_chunks_retained": 471,
+    "stages": {
+      "request_created": {
+        "outcome": "created"
+      },
+      "parser_completed": {
+        "outcome": "reused"
+      },
+      "ir_persisted": {
+        "outcome": "reused"
+      },
+      "structure_annotated": {
+        "outcome": "built"
+      },
+      "retrieval_projection_built": {
+        "outcome": "built"
+      },
+      "local_projected": {
+        "outcome": "built"
+      },
+      "pg_staged": {
+        "outcome": "built"
+      },
+      "qdrant_staged": {
+        "outcome": "built"
+      },
+      "graph_staged": {
+        "outcome": "built"
+      },
+      "verified": {
+        "outcome": null
+      },
+      "activated": {
+        "outcome": null
+      }
+    }
+  },
+  {
+    "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+    "request_id": "dir_37dea7f6af354372b9c8281235d62957",
+    "request_status": "success",
+    "operation_kind": "projection_repair",
+    "parse_reused": true,
+    "ir_reused": true,
+    "old_projection_status": "superseded",
+    "old_artifact_replay_verified": true,
+    "old_chunks_retained": 427,
+    "stages": {
+      "request_created": {
+        "outcome": "created"
+      },
+      "parser_completed": {
+        "outcome": "reused"
+      },
+      "ir_persisted": {
+        "outcome": "reused"
+      },
+      "structure_annotated": {
+        "outcome": "built"
+      },
+      "retrieval_projection_built": {
+        "outcome": "built"
+      },
+      "local_projected": {
+        "outcome": "built"
+      },
+      "pg_staged": {
+        "outcome": "built"
+      },
+      "qdrant_staged": {
+        "outcome": "built"
+      },
+      "graph_staged": {
+        "outcome": "built"
+      },
+      "verified": {
+        "outcome": null
+      },
+      "activated": {
+        "outcome": null
+      }
+    }
+  },
+  {
+    "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+    "request_id": "dir_97b11f26062f684c3be303a4df7105fd",
+    "request_status": "success",
+    "operation_kind": "projection_repair",
+    "parse_reused": true,
+    "ir_reused": true,
+    "old_projection_status": "superseded",
+    "old_artifact_replay_verified": true,
+    "old_chunks_retained": 768,
+    "stages": {
+      "request_created": {
+        "outcome": "created"
+      },
+      "parser_completed": {
+        "outcome": "reused"
+      },
+      "ir_persisted": {
+        "outcome": "reused"
+      },
+      "structure_annotated": {
+        "outcome": "built"
+      },
+      "retrieval_projection_built": {
+        "outcome": "built"
+      },
+      "local_projected": {
+        "outcome": "built"
+      },
+      "pg_staged": {
+        "outcome": "built"
+      },
+      "qdrant_staged": {
+        "outcome": "built"
+      },
+      "graph_staged": {
+        "outcome": "built"
+      },
+      "verified": {
+        "outcome": null
+      },
+      "activated": {
+        "outcome": null
+      }
+    }
+  }
+]

@@ -15,6 +15,29 @@ COMBINED_POLICIES = {LEGACY_COMBINED_POLICY, COMBINED_POLICY}
 
 
 def select_ranking(candidates, ranked, *, limit, reason=None, query=None, common_reserves=False, audit=None, qualified_reserves=False, policy_version=LEGACY_VERSION):
+    selected, skipped, basis = _select_ranking(candidates, ranked, limit=limit, reason=reason,
+        query=query, common_reserves=common_reserves, audit=audit,
+        qualified_reserves=qualified_reserves, policy_version=policy_version)
+    from app.services.document_retrieval_gateway import named_topic_reserves
+    anchors = named_topic_reserves(candidates)
+    if anchors:
+        # A document+chapter locator gets two bounded opportunities, never
+        # fabricated scores or evidence. The normal reader still verifies it.
+        by_id = {c['candidate_id']: c for c in ranked or []}
+        if skipped is None:
+            anchors = [by_id.get(c['candidate_id'],
+                {k:v for k,v in c.items() if k != '_rerank_score'}) for c in anchors]
+        else:
+            anchors = [{k:v for k,v in c.items() if k != '_rerank_score'} for c in anchors]
+        ids = {c['candidate_id'] for c in anchors}
+        selected = [*anchors, *(c for c in selected if c['candidate_id'] not in ids)][:limit]
+        if audit is not None:
+            audit['final_ids'] = [c['candidate_id'] for c in selected]
+            audit.setdefault('reserves', []).extend({'candidate_id':c['candidate_id'], 'reason':'named_document_topic'} for c in anchors)
+    return selected, skipped, basis
+
+
+def _select_ranking(candidates, ranked, *, limit, reason=None, query=None, common_reserves=False, audit=None, qualified_reserves=False, policy_version=LEGACY_VERSION):
     """Ranking is optional; identities/content always come from the verified pool.
 
     Incomplete cross-encoder output is discarded as one unit. Its score scale
@@ -140,6 +163,17 @@ def object_key(unit):
 
 
 def admit_objects(candidates, documents, limit=5, *, rank_documents=False,
+                  ranking_basis=None, selection_audit=None):
+    from app.services.document_retrieval_gateway import named_topic_reserves
+    anchors = named_topic_reserves([c for c in candidates
+        if c.get('doc_id') in {d['source_document_id'] for d in documents}], min(2, limit))
+    ids = {c['candidate_id'] for c in anchors}
+    return [*anchors, *_admit_objects([c for c in candidates if c['candidate_id'] not in ids],
+        documents, limit-len(anchors), rank_documents=rank_documents,
+        ranking_basis=ranking_basis, selection_audit=selection_audit)]
+
+
+def _admit_objects(candidates, documents, limit=5, *, rank_documents=False,
                   ranking_basis=None, selection_audit=None):
     """Admit distinct objects according to the frozen ranking basis."""
     if ranking_basis == "gateway_base_relevance_v3":
