@@ -1,0 +1,46 @@
+{
+  "head": "2d9a867343cc13ac47047ecb5e4639188083897d",
+  "branch": "fix/material-object-original-basis",
+  "files": [
+    {
+      "path": "backend/app/services/deep_agent_tool_runtime_service.py",
+      "sha256": "9edae221bf5eb26cf9812425439a28785e0e168ac51978be24243712861ea02d"
+    },
+    {
+      "path": "backend/app/services/evidence_floor_service.py",
+      "sha256": "1f756ba7bba47cd77c061ccf9eca548388fafa427140cec7111590e7962de7b8"
+    },
+    {
+      "path": "backend/app/services/general_task_service.py",
+      "sha256": "b0e916a8d59d0fd204a7d404f39d3e3758cd8763624ce571daf0134b934f7962"
+    },
+    {
+      "path": "backend/app/services/table_finding_evidence.py",
+      "sha256": "7a14fe76af86f6c51c2a546e7bdebb0cc2e3365e096d741abbff4b13aaf9fc48"
+    },
+    {
+      "path": "backend/app/services/tool_runtime/kb_citation_audit.py",
+      "sha256": "7f556a23e1837de65304332461a49d4f91c502109ed296419f09924a4a88328b"
+    },
+    {
+      "path": "backend/tests/unit/test_material_object_original_basis.py",
+      "sha256": "806830745e5c5e22b07b06ef7d0b9b8ccc676b7bd8690af5960b4e62b877e37c"
+    },
+    {
+      "path": "frontend/src/lib/run-warning-presentation.ts",
+      "sha256": "77759142280b5c85bccf447dac6218a988a1b56f296797901b13ba598609b20b"
+    },
+    {
+      "path": "frontend/src/components/skill-run/RunWarningContent.material.dom.test.tsx",
+      "sha256": "62638bc3e78c3f02520b69c9c38fcb2972ddfa8725d9bcd36934bcd22bdfa5d4"
+    },
+    {
+      "path": "scripts/acceptance/offline_manifest.json",
+      "sha256": "d620f915852230f6f195bbed17464b914d75f000a67b0cbfd8bb61cfb9a88164"
+    }
+  ],
+  "delivery_report": {
+    "path": "tasks/platform-capability/material-object-original-basis.fix.md",
+    "sha256": "17e0b7dbaee4aff53318f3956b43aad79cfe12034db79ed3269c2f9c59faddc3"
+  }
+}

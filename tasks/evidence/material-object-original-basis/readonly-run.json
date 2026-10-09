@@ -1,0 +1,150 @@
+{
+  "default_transaction_read_only": "on",
+  "run": {
+    "run_id": "9bf04820-8a55-40bd-bd34-b2b464d6d832",
+    "input_text": "input: 【禁忌】对本品任何成分过敏者禁用。严重肝功能不全者禁用。【注意事项】肾功能不全者慎用；老年患者应减量。",
+    "inputs_json": {
+      "input_text": "input: 【禁忌】对本品任何成分过敏者禁用。严重肝功能不全者禁用。【注意事项】肾功能不全者慎用；老年患者应减量。",
+      "input_files": [],
+      "options": {
+        "_source": "skill_studio_preview",
+        "kb_scope": {
+          "doc_ids": [],
+          "collection_ids": []
+        }
+      }
+    },
+    "output": "### 禁忌\n- 对本品任何成分过敏者禁用。  \n  - 原文：【禁忌】对本品任何成分过敏者禁用。\n\n- 严重肝功能不全者禁用。  \n  - 原文：【禁忌】严重肝功能不全者禁用。\n\n### 慎用\n- 肾功能不全者慎用。  \n  - 原文：【注意事项】肾功能不全者慎用；老年患者应减量。",
+    "output_object_json": {
+      "schema_version": "evidence_floor/v1",
+      "findings": [
+        {
+          "conclusion": "- 对本品任何成分过敏者禁用。  ",
+          "reason": "- 对本品任何成分过敏者禁用。  \n  - 原文：【禁忌】对本品任何成分过敏者禁用。",
+          "verdict": "已核对依据",
+          "require": "record",
+          "basis": [
+            {
+              "kind": "record",
+              "row": 1,
+              "column_name": "input",
+              "value": "【禁忌】对本品任何成分过敏者禁用。严重肝功能不全者禁用。【注意事项】肾功能不全者慎用；老年患者应减量。",
+              "quote": "【禁忌】对本品任何成分过敏者禁用。"
+            }
+          ],
+          "gap_reasons": [],
+          "review_reasons": [],
+          "rejected_citations": []
+        },
+        {
+          "conclusion": "- 严重肝功能不全者禁用。  ",
+          "reason": "- 严重肝功能不全者禁用。  \n  - 原文：【禁忌】严重肝功能不全者禁用。\n\n### 慎用\n- 肾功能不全者慎用。  \n  - 原文：【注意事项】肾功能不全者慎用；老年患者应减量。",
+          "verdict": "已核对依据",
+          "require": "record",
+          "basis": [
+            {
+              "kind": "record",
+              "row": 1,
+              "column_name": "input",
+              "value": "【禁忌】对本品任何成分过敏者禁用。严重肝功能不全者禁用。【注意事项】肾功能不全者慎用；老年患者应减量。",
+              "quote": "【注意事项】肾功能不全者慎用；老年患者应减量。"
+            }
+          ],
+          "gap_reasons": [],
+          "review_reasons": [],
+          "rejected_citations": []
+        }
+      ],
+      "needs_manual": false,
+      "original_output": "### 禁忌\n- 对本品任何成分过敏者禁用。  \n  - 原文：【禁忌】对本品任何成分过敏者禁用。\n\n- 严重肝功能不全者禁用。  \n  - 原文：【禁忌】严重肝功能不全者禁用。\n\n### 慎用\n- 肾功能不全者慎用。  \n  - 原文：【注意事项】肾功能不全者慎用；老年患者应减量。"
+    },
+    "agent_trace_json": {
+      "steps": [],
+      "total_duration_ms": 1916,
+      "protocol": "tool_runtime_v1",
+      "tool_steps": 0,
+      "sandbox_started": false,
+      "completion_contract": {
+        "status": "missing",
+        "kind": null,
+        "formats": [],
+        "min_count": null,
+        "enforced": false,
+        "qualifying_count": 0,
+        "persisted_count": 0,
+        "rejected_count": 0,
+        "persist_failure_count": 0,
+        "rescued_count": 0,
+        "error_code": null,
+        "failure_class": null,
+        "retryable": false
+      },
+      "evidence_floor": {
+        "schema_version": "evidence_floor/v1",
+        "findings": [
+          {
+            "conclusion": "- 对本品任何成分过敏者禁用。  ",
+            "reason": "- 对本品任何成分过敏者禁用。  \n  - 原文：【禁忌】对本品任何成分过敏者禁用。",
+            "verdict": "已核对依据",
+            "require": "record",
+            "basis": [
+              {
+                "kind": "record",
+                "row": 1,
+                "column_name": "input",
+                "value": "【禁忌】对本品任何成分过敏者禁用。严重肝功能不全者禁用。【注意事项】肾功能不全者慎用；老年患者应减量。",
+                "quote": "【禁忌】对本品任何成分过敏者禁用。"
+              }
+            ],
+            "gap_reasons": [],
+            "review_reasons": [],
+            "rejected_citations": []
+          },
+          {
+            "conclusion": "- 严重肝功能不全者禁用。  ",
+            "reason": "- 严重肝功能不全者禁用。  \n  - 原文：【禁忌】严重肝功能不全者禁用。\n\n### 慎用\n- 肾功能不全者慎用。  \n  - 原文：【注意事项】肾功能不全者慎用；老年患者应减量。",
+            "verdict": "已核对依据",
+            "require": "record",
+            "basis": [
+              {
+                "kind": "record",
+                "row": 1,
+                "column_name": "input",
+                "value": "【禁忌】对本品任何成分过敏者禁用。严重肝功能不全者禁用。【注意事项】肾功能不全者慎用；老年患者应减量。",
+                "quote": "【注意事项】肾功能不全者慎用；老年患者应减量。"
+              }
+            ],
+            "gap_reasons": [],
+            "review_reasons": [],
+            "rejected_citations": []
+          }
+        ],
+        "needs_manual": false,
+        "original_output": "### 禁忌\n- 对本品任何成分过敏者禁用。  \n  - 原文：【禁忌】对本品任何成分过敏者禁用。\n\n- 严重肝功能不全者禁用。  \n  - 原文：【禁忌】严重肝功能不全者禁用。\n\n### 慎用\n- 肾功能不全者慎用。  \n  - 原文：【注意事项】肾功能不全者慎用；老年患者应减量。"
+      },
+      "knowledge_grounding_audit": {
+        "served_sources": []
+      },
+      "result_submission": {
+        "run_id": "9bf04820-8a55-40bd-bd34-b2b464d6d832",
+        "skill_version_id": "7b88fcea-946b-4d59-be91-beb49e7bfc36",
+        "input_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "result_hash": "eab53ff8c23c8f10fc360a4331ecde56e0f42fb7a272f089c35f12f5612bd0af",
+        "floor_hash": "f74f578a4dc0c58bb10a5b292de233f733a1d8c4037b9f38628ebbbde8569402",
+        "schema_version": "common_result_exit/v1",
+        "seal": "0ebbedb14242ccc1df14d447045ace27d89edc0bb45d5944b7add3d9be815289"
+      }
+    },
+    "warnings_json": [
+      "tool_runtime_search_skill_kb_no_readable_docs"
+    ],
+    "run_purpose": "studio_eval",
+    "runtime_mode": "deep_agent",
+    "skill_version_id": "7b88fcea-946b-4d59-be91-beb49e7bfc36"
+  },
+  "version": {
+    "skill_config_json": "{\"external_operations\": [], \"launch_contract\": {}, \"clinical_domains\": [], \"required_case_views\": [], \"required_assets\": [], \"run_contract\": {\"needs_case\": false, \"supports_case_upload\": false, \"needs_data_source\": false, \"needs_kb_selector\": false, \"needs_rule_selector\": false}, \"derived_views\": {\"enabled\": false, \"optional_views\": [], \"required_local_views\": [], \"persistence\": \"run_local\"}, \"evidence_policy\": {\"priority\": []}, \"ui_manifest\": {\"display_name\": \"\", \"short_description\": \"\", \"badges\": [], \"empty_state_hint\": \"\"}}",
+    "logic_notes": "# 走查：说明书禁忌要点摘录\n\n## 用途 · 什么时候用\n药师需要快速了解一份药品说明书里的禁忌和慎用要点时使用。\n\n## 输入说明\n一段药品说明书原文（粘贴文字）。\n\n## 输出要求\n列出禁忌、慎用两部分，每条一句话，并标出对应的原文句子。",
+    "tool_runtime_tools_json": "{\"schema_version\": \"tool_runtime_tools_v1\", \"enabled_tools\": [\"search_skill_kb\"]}"
+  }
+}

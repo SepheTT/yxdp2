@@ -1,0 +1,12 @@
+{
+  "dropped": [
+    "material_objbasis_20261009_test",
+    "material_objbasis_acceptance_20261009_test",
+    "material_objbasis_acceptance_final_20261009_test",
+    "material_objbasis_all_20261009_test",
+    "material_objbasis_acceptance_done_20261009_test",
+    "material_objbasis_all_done_20261009_test"
+  ],
+  "active_before": [],
+  "remaining": []
+}

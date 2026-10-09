@@ -15,7 +15,7 @@ const WARNING_LABELS: Record<string, string> = {
   tool_runtime_task_tools_disabled: "本次运行未开放任务工具。",
   tool_runtime_orchestration_tools_disabled: "本次运行未开放能力调度工具。",
   tool_runtime_search_skill_kb_document_context_unmapped: "知识库文档未能关联到可读取的原文。",
-  tool_runtime_search_skill_kb_no_readable_docs: "当前知识库没有可读取的文档。",
+  tool_runtime_search_skill_kb_no_readable_docs: "本次运行没有可读取的依据资料。可核对你提供的材料原文；需要外部依据时，请补充资料。",
   tool_runtime_web_search_no_host_conn: "联网搜索连接不可用。",
   tool_runtime_web_search_config_error: "联网搜索配置异常。",
   tool_call_protocol_recovered: "工具调用格式异常已恢复。",

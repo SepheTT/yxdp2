@@ -35,17 +35,20 @@ class AuditOutcome:
 
 
 def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | None,
-                       *, registry: Any = None) -> AuditOutcome:
+                       *, registry: Any = None, records: dict | None = None) -> AuditOutcome:
     """Adapt S1's delivered-passage matcher to the legacy visible audit/notice.
 
     A title mention claims neither a page nor a quote. Only child_basis (also
     used by the common result exit) decides whether a locator/quote is supported.
     Never re-read the full chunk to validate text the model was not served.
     """
-    from app.services.table_finding_evidence import child_basis, _unavailable
+    from app.services.table_finding_evidence import (
+        child_basis, _unavailable, object_original_quotes, ORIGINAL_QUOTE_LINE, ITEM_HEADING_LINE,
+    )
     from app.services.evidence_floor_service import delivered_sources
 
     text = str(output_text or "")
+    object_ranges = object_original_quotes(text, records or {})
     events = [event for event in (audit_events or []) if isinstance(event, dict)]
     returned = _returned_sources(events)
     sources = [
@@ -64,6 +67,9 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
         segment = text[match.start():end]
         # A later paragraph's quote/marker is not part of this title mention.
         segment = re.split(r"\n[ \t]*\n", segment, maxsplit=1)[0]
+        next_item = ITEM_HEADING_LINE.search(segment)
+        if next_item:
+            segment = segment[:next_item.start()]
         claim_ranges.append((match.start(), match.start() + len(segment)))
         item = {"doc_title": _normalize_title(match.group(1)),
                 "page_no": _normalize_page_no(match.group(2))}
@@ -80,15 +86,17 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
             # unrelated answer prose and valid citations on the same line.
             for quote in re.finditer(r'[“「"]([^”」"\n]+)[”」"]', segment):
                 patches.append((match.start() + quote.start(), match.start() + quote.end()))
-            for quote in re.finditer(r'^[ \t]*(?:依据原文|原文|引用原文)[ \t]*[:：][^\n]*', segment, re.M):
+            for quote in ORIGINAL_QUOTE_LINE.finditer(segment):
                 patches.append((match.start() + quote.start(), match.start() + quote.end()))
         elif basis:
             verified.append(item)
         else:
             mentions.append(item)
     # Explicit quotes outside locator paragraphs still need delivery support.
-    for quote in re.finditer(r'^[ \t]*(?:依据原文|原文|引用原文)[ \t]*[:：][^\n]*', text, re.M):
+    for quote in ORIGINAL_QUOTE_LINE.finditer(text):
         if any(start <= quote.start() < end for start, end in claim_ranges):
+            continue
+        if any(start == quote.start() and end == quote.end() for start, end, _ in object_ranges):
             continue
         _, rejected = child_basis(quote.group(), sources, getattr(registry, "run_id", ""))
         if rejected:

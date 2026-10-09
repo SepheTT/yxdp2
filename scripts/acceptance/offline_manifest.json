@@ -301,5 +301,8 @@
   "创建能力PR4试跑指针精确版本恢复与既有发布门和离线DOM": [
     "tests.unit.test_authoring_form_trial_pg",
     "tests.unit.test_authoring_form_trial_frontend"
+  ],
+  "一份材料对象原文逐字依据与资料引用边界": [
+    "tests.unit.test_material_object_original_basis"
   ]
 }

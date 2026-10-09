@@ -10,7 +10,9 @@ import re
 from copy import deepcopy
 from typing import Any
 
-from app.services.table_finding_evidence import child_basis, record_basis
+from app.services.table_finding_evidence import (
+    child_basis, record_basis, object_original_quotes, without_object_quotes, ORIGINAL_QUOTE_LINE,
+)
 
 DEFAULT_CONCLUSION_TERMS = ('不合理', '有问题', '不符合', '禁用', '不推荐', '不适用', '范围外', '超出审核范围')
 REASONS = {
@@ -165,6 +167,16 @@ def original_records(value: Any) -> dict:
     return {'rows': rows, 'passages': passages}
 
 
+def append_original_input(records, content):
+    """Capture a successful current-upload read without joining distinct inputs."""
+    original = original_records(content)
+    scope = len(records.get('passages', []))
+    for row in original['rows']:
+        row['_object_scope'] = ('upload', scope, row.get('_object_scope'))
+    records['rows'].extend(original['rows'])
+    records.setdefault('passages', []).extend(original['passages'])
+
+
 def delivered_sources(registry, refs=None) -> list[dict]:
     if registry is None:
         return []
@@ -260,8 +272,6 @@ def _sections(text, config):
     for line in lines:
         clean = re.sub(r'\*\*|__|`', '', line)
         is_heading = bool(re.match(r'^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]|[-*]\s)\s*', clean))
-        if re.match(r'^\s*[-*]\s', clean) and not judgement(clean):
-            is_heading = False
         # Bullet fields belong to the same item; its reason and citation must
         # stay together. A numbered check still starts a separate evidence unit.
         if re.match(r'^\s*[-*]\s*(?:理由(?:/依据)?|依据(?:原文)?|引用原文|原文|审核对象原文|检查项|说明)\s*[:：]', clean):
@@ -288,7 +298,10 @@ def _sections(text, config):
         numbered = bool(re.match(r'^\s*(?:#{1,6}\s*)?\d+[.、)）]\s*', section))
         if numbered:
             check_start = start
-        if judgement(section.splitlines()[0]):
+        # Extraction entries also carry independently claimed original text.
+        # Verify each quoted bullet even when its heading has no verdict term.
+        if judgement(section.splitlines()[0]) or (re.match(r'^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]|[-*]\s)', section)
+                                                  and ORIGINAL_QUOTE_LINE.search(section)):
             if check_start is not None:
                 start = check_start
                 section = text[start:end].strip()
@@ -316,8 +329,11 @@ def qualify_basis(section, *, config, record, source_basis, rejected=()):
 
 
 def _check(section, *, config, records, sources, run_id, rejected_claims=()):
-    source_basis, rejected = child_basis(section, sources, run_id)
-    record = record_basis(records, section, rejected=rejected)
+    original_quotes = object_original_quotes(section, records)
+    remaining = without_object_quotes(section, original_quotes)
+    source_basis, rejected = child_basis(remaining, sources, run_id)
+    record = [b for _, _, bases in original_quotes for b in bases]
+    record.extend(record_basis(records, remaining, rejected=rejected))
     rejected.extend(rejected_claims)
     requirement, gaps = qualify_basis(section, config=config, record=record, source_basis=source_basis, rejected=rejected)
     display = re.sub(r'\[\[source:[^\]]+\]\]', '', section)
@@ -384,6 +400,16 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
         findings.append(finding)
         if finding['gap_reasons']:
             patches.append((start, end, '【需人工】' + section + '\n原因：' + ' '.join(finding['review_reasons']) + '\n'))
+    # A material extraction may have no numbering or judgement keywords. Its
+    # explicit original-text claims still need the same two-origin check. An
+    # existing source-only QA requirement retains its stricter answer floor.
+    if (not findings and not summaries and ORIGINAL_QUOTE_LINE.search(scoped)
+            and not any(e['require'] == 'source_text' for e in config.get('evidence_requirements', []))):
+        finding = _check(scoped, config=config, records=records or {'rows': []}, sources=list(sources),
+                         run_id=run_id, rejected_claims=rejected_claims)
+        findings.append(finding)
+        if finding['gap_reasons']:
+            patches.append((0, len(raw), '【需人工】' + raw + '\n原因：' + ' '.join(finding['review_reasons']) + '\n'))
     supported = any(not f['gap_reasons'] for f in findings)
     manual = any(f['verdict'] == '需人工' for f in findings)
     negative = any(business_verdict(f['conclusion']) == '不合理' and not f['gap_reasons'] for f in findings)

@@ -1,0 +1,7 @@
+test_child_timeout_isolated_and_other_object_trace_survives (tests.unit.test_user_table_call_skill.CallSkillPG.test_child_timeout_isolated_and_other_object_trace_survives) ... table object 0 failed: 该步骤超过了允许的执行时间
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1.993s
+
+OK
