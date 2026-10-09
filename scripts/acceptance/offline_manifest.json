@@ -322,5 +322,8 @@
   ],
   "AI批注PR5能力模式原文高亮安全与离线前端": [
     "tests.unit.test_authoring_annotations_frontend"
+  ],
+  "AI批注真实模型输出安全分类与失败文案": [
+    "tests.unit.test_annotation_output_diagnostics"
   ]
 }
