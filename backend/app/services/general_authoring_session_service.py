@@ -500,7 +500,7 @@ def _assert_skill_operations_from_catalog(
     return blocking
 
 
-def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
+def validate_skill_candidate(candidate: dict[str, Any], *, issue_details: list[dict[str, str]] | None = None) -> list[str]:
     """Full host validator for a Skill candidate.  Returns blocking messages."""
     from app.services.patient_record_result_contract import normalize_result_contract
 
@@ -524,6 +524,9 @@ def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
         for error in getattr(exc, "errors", lambda: [])():
             location = ".".join(str(part) for part in error.get("loc", ()))
             blocking.append(f"{location}: {error.get('msg')}")
+            if issue_details is not None:
+                issue_details.append(dict(code="authoring_candidate_shape_invalid", location=location,
+                    rule_label="字段结构约束", message=blocking[-1]))
         return blocking
     # Keep authoring defaults visible in the reviewable candidate. Validation
     # alone would discard the schema-normalized plan in conversational creation.

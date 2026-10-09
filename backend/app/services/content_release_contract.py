@@ -451,6 +451,45 @@ def _validate_general_skill_archive_payloads(package: zipfile.ZipFile, manifest:
         if {path for path in paths if path.startswith(prefix)} != {asset_path, provenance_path} | {bundle_prefix + key for key in bundle}:
             raise ContentReleaseError("general_skill_payload_inventory_mismatch")
         validate_general_skill_payload(payload, asset=asset, manifest_assets=manifest["assets"], bundle_bytes=bundle)
+    # Only the new bounded automatic-batch payload uses this projection. Existing
+    # pilot workflow archives keep their original transport contract.
+    from app.services.general_skill_release_codec import project_general_batch_content, general_skill_judge_content_hash
+    for asset in manifest["assets"]:
+        if asset.get("family") != "general_workflow_v2":
+            continue
+        path = str(asset.get("payload_prefix") or "") + "/workflow.json"
+        if path not in package.namelist():
+            continue
+        try:
+            payload = json.loads(package.read(path))
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise ContentReleaseError("general_skill_batch_payload_invalid") from exc
+        if not isinstance(payload, dict):
+            raise ContentReleaseError("general_skill_batch_payload_invalid")
+        if payload.get("projection_version") != "general_batch_content/v1":
+            continue
+        projection = project_general_batch_content(payload)
+        digest = sha256_uri(canonical_json_bytes(projection))
+        if digest != payload.get("content_hash") or digest != asset["content_hash"]:
+            raise ContentReleaseError("general_skill_batch_content_hash_mismatch")
+        dependency = payload["judge_dependency"]
+        if asset.get("dependencies") != [dependency["asset_key"]]:
+            raise ContentReleaseError("general_skill_batch_judge_mismatch")
+        matches = [item for item in manifest["assets"] if item["asset_key"] == dependency["asset_key"] and item["family"] == "general_skill"]
+        if len(matches) != 1:
+            raise ContentReleaseError("general_skill_batch_judge_mismatch")
+        judge = json.loads(package.read(matches[0]["payload_prefix"] + "/asset.json"))
+        if general_skill_judge_content_hash(judge) != dependency["content_hash"]:
+            raise ContentReleaseError("general_skill_batch_judge_mismatch")
+        identity = matches[0].get("source_identity") or {}
+        def visit(graph):
+            for node in graph.get("nodes") or []:
+                if node.get("type") == "skill" and any(node["config"].get(key) != identity.get(key) for key in ("skill_id", "skill_version_id")):
+                    raise ContentReleaseError("general_skill_batch_judge_mismatch")
+                if node.get("config", {}).get("body") is not None:
+                    visit(node["config"]["body"])
+        visit(payload["editable_definition"])
+        validate_source_provenance(payload)
 
 
 def extract_validated_content_archive(archive_path: Path, destination: Path) -> ValidatedArchive:

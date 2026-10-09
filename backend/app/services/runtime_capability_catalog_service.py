@@ -228,13 +228,23 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
     return response.model_dump(exclude_none=True)
 
 
-def validate_catalog_selection(candidate: dict[str, Any], catalog: dict[str, Any]) -> list[str]:
+def validate_catalog_selection(candidate: dict[str, Any], catalog: dict[str, Any], *, issue_details: list[dict[str, str]] | None = None) -> list[str]:
     """Only discovery eligibility. Shape, authority and live resolvers still run."""
     spec = candidate.get('skill_spec') or candidate
-    if not isinstance(spec, dict):
-        return ['catalog_declaration_invalid:skill_spec']
-    entries = catalog.get('entries', [])
     errors = []
+    spec_path = 'skill_spec.' if candidate.get('skill_spec') else ''
+
+    def add_error(message, code, location):
+        errors.append(message)
+        if issue_details is not None:
+            detail = dict(code=code, location=location, rule_label='目录选择约束', message=message)
+            if detail not in issue_details:
+                issue_details.append(detail)
+
+    if not isinstance(spec, dict):
+        add_error('catalog_declaration_invalid:skill_spec', 'catalog_declaration_invalid', 'skill_spec')
+        return errors
+    entries = catalog.get('entries', [])
 
     def available(identity, slot, *, version=None, variant=None, **binding_fields):
         return any(e['id'] == identity and e.get('selectable') and
@@ -250,75 +260,81 @@ def validate_catalog_selection(candidate: dict[str, Any], catalog: dict[str, Any
     if adapter and adapter not in ('clinical_case', 'clinical_table_batch'):
         policy, _ = _load_catalog_metadata()
         if any(d.source_key.source_id == 'runtime_declarations' and d.source_key.item_id == 'adapter:' + str(adapter) and d.verdict == 'excluded' for d in policy.decisions):
-            errors.append('runtime_adapter_unavailable:' + str(adapter))
+            add_error('runtime_adapter_unavailable:' + str(adapter), 'runtime_adapter_unavailable', spec_path + 'runtime_adapter')
     tools = spec.get('tool_runtime_tools') or []
+    tools_path = spec_path + 'tool_runtime_tools'
     if isinstance(tools, dict):
+        tools_path += '.enabled_tools' if 'enabled_tools' in tools else '.tools'
         tools = tools.get('enabled_tools', tools.get('tools', []))
     if isinstance(tools, list):
-        for tool in tools:
+        for tool_index, tool in enumerate(tools):
             if isinstance(tool, str) and not available('tool.' + tool.strip(), 'tool_runtime_tools',
                     runtime_mode=spec.get('runtime_mode', 'default'), protocol=spec.get('execution_protocol', 'code_block_v1')):
-                errors.append('runtime_tool_unavailable:' + tool)
+                add_error('runtime_tool_unavailable:' + tool, 'runtime_tool_unavailable', f'{tools_path}.{tool_index}')
     encounter = any(f.get('type') == 'encounter' for f in (spec.get('input_schema') or {}).get('fields', []) if isinstance(f, dict))
     if encounter and not available('input.encounter', 'input_schema.fields'):
-        errors.append('encounter_input_unavailable')
+        add_error('encounter_input_unavailable', 'encounter_input_unavailable', spec_path + 'input_schema.fields')
     config = spec.get('skill_config') or spec
+    config_path = spec_path + ('skill_config.' if spec.get('skill_config') else '')
     reference = config.get('template')
     if reference is not None:
         from app.services.material_blocks.templates import resolve_template
         try:
             resolved = resolve_template(reference).reference()
             if not available('template.' + resolved['id'], 'template', version=resolved['version'], variant=resolved['variant']):
-                errors.append('material_template_unavailable')
+                add_error('material_template_unavailable', 'material_template_unavailable', config_path + 'template')
         except ValueError as exc:
-            errors.append(str(exc))
+            add_error(str(exc), 'catalog_template_resolution_error', config_path + 'template')
     # This kind has a template. Other kinds keep their current creation path.
     elif encounter and 'encounter' in catalog.get('selection_policy', {}).get('template_required_for', []):
-        errors.append('material_template_required:check_one_record')
+        add_error('material_template_required:check_one_record', 'material_template_required', config_path + 'template')
     plan = config.get('material_plan') or {}
     if not isinstance(plan, dict):
-        return errors + ['catalog_declaration_invalid:material_plan']
-    for declaration in plan.get('blocks', []):
+        add_error('catalog_declaration_invalid:material_plan', 'catalog_declaration_invalid', config_path + 'material_plan')
+        return errors
+    for block_index, declaration in enumerate(plan.get('blocks', [])):
         if isinstance(declaration, dict) and not available('material.' + str(declaration.get('block', '')), 'material_plan.blocks', version=declaration.get('version')):
-            errors.append('material_block_unavailable:' + str(declaration.get('block', '')))
+            add_error('material_block_unavailable:' + str(declaration.get('block', '')), 'material_block_unavailable', f'{config_path}material_plan.blocks.{block_index}')
 
     workflow = (candidate.get('workflow_spec') or {}).get('workflow_definition') or spec.get('workflow_definition')
+    workflow_path = 'workflow_spec.workflow_definition' if (candidate.get('workflow_spec') or {}).get('workflow_definition') else spec_path + 'workflow_definition'
     if isinstance(workflow, dict):
         if workflow.get('format') != 'general_workflow_v2':
-            errors.append('workflow_format_unavailable:' + str(workflow.get('format')))
-        def nodes(graph):
-            for node in graph.get('nodes', []):
+            add_error('workflow_format_unavailable:' + str(workflow.get('format')), 'workflow_format_unavailable', workflow_path + '.format')
+        def nodes(graph, path):
+            for node_index, node in enumerate(graph.get('nodes', [])):
                 if isinstance(node, dict):
-                    yield node
+                    node_path = f'{path}.nodes.{node_index}'
+                    yield node, node_path
                     body = (node.get('config') or {}).get('body')
                     if isinstance(body, dict):
-                        yield from nodes(body)
-        for node in nodes(workflow):
+                        yield from nodes(body, node_path + '.config.body')
+        for node, node_path in nodes(workflow, workflow_path):
             kind = str(node.get('type') or '')
             if not available('workflow.' + kind, 'workflow_v2.nodes', version=node.get('node_version', 1)):
-                errors.append('workflow_node_unavailable:' + kind)
+                add_error('workflow_node_unavailable:' + kind, 'workflow_node_unavailable', node_path + '.type')
             config_node = node.get('config') or {}
             if kind == 'start_input':
-                for field in config_node.get('fields') or []:
+                for field_index, field in enumerate(config_node.get('fields') or []):
                     value = field.get('type') if isinstance(field, dict) else None
                     if value in ('encounter', 'list<encounter>') and not available(
                             'input.' + value, 'workflow_v2.start_input.fields',
                             runtime_mode='general_workflow_v2', protocol='general_workflow_v2'):
-                        errors.append('workflow_input_unavailable:' + value)
+                        add_error('workflow_input_unavailable:' + value, 'workflow_input_unavailable', f'{node_path}.config.fields.{field_index}.type')
             elif kind == 'external_action':
                 pair = (config_node.get('connection_id'), config_node.get('operation_id'))
                 if not available(operation_identity(*pair), 'external_operations'):
-                    errors.append('external_operation_unavailable:' + str(pair[1]))
+                    add_error('external_operation_unavailable:' + str(pair[1]), 'external_operation_unavailable', node_path + '.config.operation_id')
             elif kind == 'skill':
                 if not available('resource.skill.' + str(config_node.get('skill_id') or ''), 'workflow_v2.skill'):
-                    errors.append('workflow_skill_unavailable:' + str(config_node.get('skill_id')))
+                    add_error('workflow_skill_unavailable:' + str(config_node.get('skill_id')), 'workflow_skill_unavailable', node_path + '.config.skill_id')
             elif kind == 'knowledge_retrieval':
-                for ref in config_node.get('scope_refs') or []:
+                for ref_index, ref in enumerate(config_node.get('scope_refs') or []):
                     if isinstance(ref, dict) and not available('resource.' + str(ref.get('kind')) + '.' + str(ref.get('id')), 'workflow_v2.knowledge'):
-                        errors.append('workflow_resource_unavailable:' + str(ref.get('id')))
-    for operation in config.get('external_operations') or []:
+                        add_error('workflow_resource_unavailable:' + str(ref.get('id')), 'workflow_resource_unavailable', f'{node_path}.config.scope_refs.{ref_index}')
+    for operation_index, operation in enumerate(config.get('external_operations') or []):
         if isinstance(operation, dict) and not available(operation_identity(operation.get('connection_id'), operation.get('operation_id')), 'external_operations'):
-            errors.append('external_operation_unavailable:' + str(operation.get('operation_id')))
+            add_error('external_operation_unavailable:' + str(operation.get('operation_id')), 'external_operation_unavailable', f'{config_path}external_operations.{operation_index}')
     return list(dict.fromkeys(errors))
 
 

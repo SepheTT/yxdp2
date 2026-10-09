@@ -1,0 +1,63 @@
+"""Persisted, incomplete form inputs; host generation fields are never writable."""
+from __future__ import annotations
+
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field, model_validator
+
+FormAssetRole = Literal['input_sample', 'output_sample', 'template', 'reference', 'script', 'readme']
+FormState = Literal['editing', 'generated', 'applied', 'published', 'archived']
+RawText = Annotated[str, Field(strict=True, max_length=262144)]
+FileId = Annotated[str, Field(strict=True, min_length=1, max_length=200, pattern=r'^[^\s\x00]+$')]
+
+
+class FormAsset(BaseModel):
+    model_config = {'extra': 'forbid'}
+    file_id: FileId
+    role: FormAssetRole
+
+
+class AuthoringFormInput(BaseModel):
+    model_config = {'extra': 'forbid'}
+    name: str = Field(default='未命名能力', strict=True, max_length=200)
+    purpose: RawText = ''
+    input: RawText = ''
+    checks: RawText = ''
+    steps: RawText = ''
+    output: RawText = ''
+    basis: RawText = ''
+    notes: RawText = ''
+    assets: list[FormAsset] = Field(default_factory=list, max_length=32)
+    basis_file_ids: list[FileId] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode='after')
+    def validate_saved_input(self):
+        # Save allows missing required generation fields and binary references.
+        raw = [getattr(self, k) for k in ('name', 'purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes')]
+        # PostgreSQL JSONB cannot represent U+0000; reject rather than lose text
+        # or let an otherwise valid request fail inside the database.
+        if any('\x00' in value for value in raw):
+            raise ValueError('form_text_invalid_character')
+        try:
+            size = sum(len(v.encode('utf-8')) for v in raw)
+        except UnicodeEncodeError as exc:
+            raise ValueError('form_text_invalid_utf8') from exc
+        if size > 1048576:
+            raise ValueError('form_text_too_large')
+        ids = [a.file_id for a in self.assets]
+        if len(ids) != len(set(ids)) or len(self.basis_file_ids) != len(set(self.basis_file_ids)):
+            raise ValueError('form_duplicate_file_reference')
+        return self
+
+
+class CreateAuthoringFormRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    create_request_id: UUID
+    form: AuthoringFormInput = Field(default_factory=AuthoringFormInput)
+
+
+class UpdateAuthoringFormRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    form: AuthoringFormInput
