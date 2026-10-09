@@ -735,6 +735,25 @@
       "backendPolicyRef": "authenticated_member"
     },
     {
+      "id": "agent_admin.structured_create",
+      "label": "填写工作方法",
+      "description": "按七栏填写、保存与继续核对能力草稿",
+      "route": "/skill-studio/create",
+      "sourceFile": "src/app/(admin)/skill-studio/create/page.tsx",
+      "ownerDomain": "agent_admin",
+      "audience": ["member", "admin"],
+      "accessProfiles": ["standard"],
+      "featureFlag": "skill_studio",
+      "featureFlagFailurePolicy": "last_known_good",
+      "searchableKeywords": ["填写工作方法"],
+      "parentId": "agent_admin.studio",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": false,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "authenticated_member"
+    },
+    {
       "id": "agent_admin.import",
       "label": "导入能力",
       "description": "从本地文件、GitHub 或 ClawHub 检测并创建个人草稿",

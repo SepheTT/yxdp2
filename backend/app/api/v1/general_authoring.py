@@ -64,7 +64,10 @@ from app.services.general_workflow_v2_service import (
     workflow_v2_enabled,
 )
 from app.services.managed_external_connection_service import build_operation_catalog
-from app.schemas.authoring_form import CreateAuthoringFormRequest, UpdateAuthoringFormRequest
+from app.schemas.authoring_form import (CreateAuthoringFormRequest, UpdateAuthoringFormRequest,
+    PrepareAuthoringFormRequest, GenerateAuthoringFormRequest,
+    BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest)
+from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_service as forms
 
 router = APIRouter(prefix="/general-authoring", tags=["general-authoring"])
@@ -77,7 +80,9 @@ def _form_call(fn, conn, current_user, **kwargs):
     try:
         return ok(fn(conn, user_id=current_user.user_id, **kwargs))
     except forms.AuthoringFormError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.code) from exc
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except Exception as exc:
+        _raise_session_error(exc)
 
 
 @router.post("/forms")
@@ -97,7 +102,7 @@ def list_forms_endpoint(page: int = Query(1, ge=1), page_size: int = Query(20, g
 @router.get("/forms/{form_draft_id}")
 def get_form_endpoint(form_draft_id: UUID, conn=Depends(get_db),
                       current_user: CurrentUser = Depends(require_role("member"))):
-    return _form_call(forms.get_form, conn, current_user, form_draft_id=str(form_draft_id))
+    return _form_call(forms.get_form, conn, current_user, form_draft_id=str(form_draft_id), is_admin=current_user.role == 'admin')
 
 
 @router.put("/forms/{form_draft_id}")
@@ -113,6 +118,59 @@ def archive_form_endpoint(form_draft_id: UUID, expected_revision: int = Query(..
                           current_user: CurrentUser = Depends(require_role("member"))):
     return _form_call(forms.archive_form, conn, current_user, form_draft_id=str(form_draft_id),
                       expected_revision=expected_revision)
+
+
+@router.post('/forms/{form_draft_id}/prepare')
+def prepare_form_endpoint(form_draft_id: UUID, payload: PrepareAuthoringFormRequest, conn=Depends(get_db),
+                          current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(form_compile.prepare_form, conn, current_user, form_draft_id=str(form_draft_id),
+                      is_admin=current_user.role == 'admin', **payload.model_dump())
+
+
+@router.post('/forms/{form_draft_id}/generate')
+def generate_form_endpoint(form_draft_id: UUID, payload: GenerateAuthoringFormRequest, conn=Depends(get_db),
+                           current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(form_compile.generate_form, conn, current_user, form_draft_id=str(form_draft_id),
+                      is_admin=current_user.role == 'admin', **payload.model_dump())
+
+
+
+def _analysis_call(method, conn, current_user, **kwargs):
+    from app.services.authoring_form_analysis_service import AuthoringFormAnalysisService
+    try:
+        return ok(getattr(AuthoringFormAnalysisService(), method)(conn,
+            user_id=current_user.user_id, is_admin=current_user.role == 'admin', **kwargs))
+    except forms.AuthoringFormError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except DraftNotFound as exc:
+        raise HTTPException(status_code=404, detail='analysis_expired') from exc
+    except Exception as exc:
+        _raise_session_error(exc)
+
+
+@router.post('/forms/{form_draft_id}/analyses')
+def begin_form_analysis_endpoint(form_draft_id: UUID, payload: BeginAuthoringFormAnalysisRequest,
+                                 conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    return _analysis_call('begin', conn, current_user, form_draft_id=str(form_draft_id), **payload.model_dump())
+
+
+@router.post('/forms/{form_draft_id}/analyses/{analysis_id}/targets')
+def analyze_form_target_endpoint(form_draft_id: UUID, analysis_id: str, payload: AnalyzeAuthoringFormTargetRequest,
+                                 conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    return _analysis_call('analyze_target', conn, current_user, form_draft_id=str(form_draft_id),
+                          analysis_id=analysis_id, **payload.model_dump())
+
+
+@router.get('/forms/{form_draft_id}/analyses/{analysis_id}')
+def get_form_analysis_endpoint(form_draft_id: UUID, analysis_id: str,
+                               conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    return _analysis_call('get', conn, current_user, form_draft_id=str(form_draft_id), analysis_id=analysis_id)
+
+
+@router.post('/forms/{form_draft_id}/analyses/{analysis_id}/cancel')
+def cancel_form_analysis_endpoint(form_draft_id: UUID, analysis_id: str,
+                                  conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    return _analysis_call('cancel', conn, current_user, form_draft_id=str(form_draft_id), analysis_id=analysis_id)
 
 
 _PRIVATE_AUTHORING_FIELDS = frozenset({

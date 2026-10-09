@@ -6,7 +6,7 @@ import json
 import re
 import time
 from functools import lru_cache
-from typing import Any, Dict, List, Optional, Type
+from typing import Any, Callable, Dict, List, Optional, Type
 
 import httpx
 from app.llm.provider_quota import (ProviderQuotaExhausted, guarded_post, audit_error_kind, audit_error_text)
@@ -41,6 +41,10 @@ from app.services.system_settings_service import get_effective_qwen36_thinking_m
 DETERMINISTIC_TEMPERATURE = 0.0
 DETERMINISTIC_TOP_P = 1.0
 DETERMINISTIC_SEED = 0
+
+
+class LLMCallCancelled(RuntimeError):
+    """Logical cancellation; an already sent provider request remains billable."""
 
 
 def _chat_completions_url(base: str) -> str:
@@ -522,6 +526,7 @@ class LLMClient:
         source_context: dict[str, Any] | None = None,
         deterministic: bool = True,
         budget_seconds: float | None = None,
+        should_continue: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
         """Run one authoring tool-loop round against one pre-resolved route.
 
@@ -581,6 +586,8 @@ class LLMClient:
         body: Dict[str, Any] = {}
         last_error: Optional[Exception] = None
         for attempt in range(attempts):
+            if should_continue is not None and not should_continue():
+                raise LLMCallCancelled("authoring call cancelled")
             remaining = deadline - time.monotonic() if deadline is not None else None
             if remaining is not None and remaining <= 0:
                 raise httpx.TimeoutException("authoring call budget exhausted")
@@ -601,6 +608,8 @@ class LLMClient:
                 status_code = resp.status_code
                 resp.raise_for_status()
                 body = resp.json()
+                if not isinstance(body, dict):
+                    raise ValueError("invalid authoring provider response")
                 usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
                 last_error = None
             except (
@@ -640,6 +649,17 @@ class LLMClient:
                     )
                     raise
                 last_error = exc
+            except ValueError as exc:
+                # A billed HTTP success with malformed JSON is not a transport
+                # retry. Preserve its audit before propagating format failure.
+                self._record_attempt_audit(
+                    source=source, resolved=resolved, task_name=task_name,
+                    logical_call_id=logical_call_id, retry_index=attempt, request_hash=request_hash,
+                    status_code=status_code, elapsed_ms=int((time.monotonic()-started)*1000),
+                    usage=usage, error=exc, api_base=api_base, model_name=payload["model"],
+                    generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta}, force_audit=True,
+                )
+                raise
             self._record_attempt_audit(
                 source=source,
                 resolved=resolved,
@@ -656,6 +676,9 @@ class LLMClient:
                 generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta},
                 force_audit=True,
             )
+            # Account for the completed HTTP attempt before rejecting its result.
+            if should_continue is not None and not should_continue():
+                raise LLMCallCancelled("authoring call cancelled")
             if last_error is None:
                 break
             if attempt >= attempts - 1:
@@ -665,6 +688,8 @@ class LLMClient:
             if remaining <= 0:
                 raise httpx.TimeoutException("authoring call budget exhausted")
             time.sleep(min(backoff, 4.0, remaining))
+            if should_continue is not None and not should_continue():
+                raise LLMCallCancelled("authoring call cancelled")
         if last_error is not None:
             raise last_error
         message = body.get("choices", [{}])[0].get("message", {})
@@ -683,6 +708,10 @@ class LLMClient:
             "content": message.get("content"),
             "tool_calls": calls,
             "raw_tool_calls": raw_calls,
+            "finish_reason": body.get("choices", [{}])[0].get("finish_reason"),
+            "usage": usage,
+            "logical_call_id": logical_call_id,
+            "request_hash": request_hash,
         }
 
     def call_structured_exact(

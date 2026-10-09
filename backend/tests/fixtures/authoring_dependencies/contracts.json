@@ -1,0 +1,23 @@
+{
+  "material": {
+    "processing_kind": "material", "status": "verified",
+    "owner_ref": "skill_brief.build_question_candidate.input_schema",
+    "fields": [{"key": "question", "label": "本次输入文字", "type": "text", "required": true}],
+    "required_columns": []
+  },
+  "table": {
+    "processing_kind": "table", "status": "verified",
+    "owner_ref": "user_table_review.definition.start_input.fields+table_prescription_material.prepare_table_prescriptions.generic.group_key_field",
+    "fields": [
+      {"key": "file", "label": "表格文件", "type": "file", "required": true},
+      {"key": "mapping", "label": "已确认列对应", "type": "text", "required": true}
+    ],
+    "required_columns": [{"key": "订单", "label": "订单"}]
+  },
+  "encounter": {
+    "processing_kind": "encounter", "status": "verified",
+    "owner_ref": "skill_brief.OBJECTS.single+patient_record_publish_service.has_encounter_input",
+    "fields": [{"key": "encounter", "label": "一次住院", "type": "encounter", "required": true}],
+    "required_columns": []
+  }
+}

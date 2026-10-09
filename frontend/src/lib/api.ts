@@ -1508,6 +1508,7 @@ export type WorkflowValidationIssue = {
 };
 
 export type SkillVersion = {
+  snapshot_digest?: string | null;
   skill_version_id: string;
   skill_id: string;
   package_id?: string | null;
@@ -2912,6 +2913,7 @@ export type PatientRecordVersion = {
     classification?: { status: string };
   };
   source_kind?: "pdf" | "mda_medcase"; read_at?: string; processing_mode?: "readable_only";
+  source_record_number?: string | null;
   page_count?: number | null; identifier_summary?: { identifier_type: string; raw_value: string }[];
   identity_candidates?: PatientRecordIdentityState;
 };
@@ -4439,6 +4441,8 @@ export async function createSkillPlatformDraft(
 export type AuthoringFormAssetRole = "input_sample" | "output_sample" | "template" | "reference" | "script" | "readme";
 export type AuthoringFormState = "editing" | "generated" | "applied" | "published" | "archived";
 export type AuthoringFormInput = {
+  processing?: "material" | "table" | "encounter";
+  record_variant?: "general_record_check" | "medication_review";
   name: string;
   purpose: string;
   input: string;
@@ -4458,7 +4462,39 @@ export type AuthoringFormSummary = {
   created_at: string;
   updated_at: string;
 };
-export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput };
+export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared };
+export type AuthoringFormApplyResult = {
+  skill_id: string; version_id: string; editor_kind?: string; editor_url: string;
+};
+export type AuthoringFormPrepared = {
+  source_revision: number;
+  source_hash?: string;
+  assembler_version?: string;
+  catalog_revision?: string;
+  prepared_hash?: string;
+  checks: Array<{ check_id: string; label: string; instruction: string; source_quote: string; no_concern_basis_roles?: string[] }>;
+  checks_status?: "empty" | "organized" | "failed";
+  checks_error?: string | null;
+  checks_review_hash?: string;
+  issues: Array<{ code: string; field_keys: string[]; asset_id: string | null; message_template: string; owner_ref: string }>;
+  notices?: string[];
+  preview?: { body: string; skill_md: string; bundle_files: Array<{ path: string; content: string }> };
+  external_assets?: Array<{ file_id: string; role: AuthoringFormAssetRole; name: string; status: "library_only"; message: string }>;
+  candidate?: Record<string, unknown> | null;
+  apply_result?: AuthoringFormApplyResult | null;
+};
+export type PrepareAuthoringFormRequest = {
+  expected_revision: number; retry_checks?: boolean; no_concern_reference_check_ids?: string[];
+};
+export type GenerateAuthoringFormRequest = {
+  expected_revision: number; prepared_hash: string; checks_review_hash: string; review_mode?: "organized" | "raw_only";
+};
+export function prepareAuthoringForm(formDraftId: string, payload: PrepareAuthoringFormRequest): Promise<AuthoringFormPrepared> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/prepare`, { method: "POST", body: JSON.stringify(payload) });
+}
+export function generateAuthoringForm(formDraftId: string, payload: GenerateAuthoringFormRequest): Promise<AuthoringFormApplyResult> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/generate`, { method: "POST", body: JSON.stringify(payload) });
+}
 export type AuthoringFormList = { items: AuthoringFormSummary[]; total: number; page: number; page_size: number };
 export type CreateAuthoringFormRequest = { create_request_id: string; form?: Partial<AuthoringFormInput> };
 export type UpdateAuthoringFormRequest = { expected_revision: number; form: AuthoringFormInput };
@@ -5766,6 +5802,13 @@ export async function downloadContentAsset(path: string, filename: string, metho
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
+}
+
+export async function downloadSkillVersionBundle(skillId: string, versionId: string): Promise<void> {
+  await downloadContentAsset(
+    `/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/bundle-download`,
+    `${skillId}_${versionId}.skill.zip`,
+  );
 }
 
 export type ExternalExposureReadiness = {
@@ -13682,4 +13725,97 @@ export function getPatientRecordSnapshotDetail(id: string, detailId: string) {
 }
 export function getPatientRecordUnitContent(id: string, unitId: string) {
   return requestJson<SnapshotReading>(patientRecordPath(`versions/${recordId(id)}/units/${recordId(unitId)}/content`));
+}
+
+// Saved ability form analysis. Workflow cards are explicitly unavailable here.
+export type AuthoringAnalysisSection = "purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes";
+export type AuthoringAnalysisLocation = { section: AuthoringAnalysisSection; step_id: string | null; field_key: string };
+export type AuthoringAnalysisRelatedLocation = AuthoringAnalysisLocation & { quote: string };
+export type AuthoringAnalysisCategory = "platform_limit" | "contradiction" | "data_dependency" | "fixed_quantity" | "human_followup" | "output_format" | "basis_scope" | "other";
+export type AuthoringAnalysisRuleCheck = {
+  code: string; owner_ref: string; location: AuthoringAnalysisLocation;
+  status: "verified" | "unavailable" | "unverified"; triggered: boolean;
+  proof: "validator" | "confirmed_requirement"; requirement_ref: string | null;
+  span: { start: number; end: number; quote: string } | null;
+  params: Array<{ name: string; value: string }>;
+  resource_access: "allowed" | "denied" | "not_applicable";
+};
+export type AuthoringAnnotation = AuthoringAnalysisLocation & {
+  id: string; quote: string; kind: "must_fix" | "suggestion"; category: AuthoringAnalysisCategory;
+  problem: string; advice: string; cannot_do_id: string | null;
+  source: "platform" | "model" | "dependency_compare";
+  anchor: {
+    status: "unique" | "ambiguous" | "missing" | "field_only";
+    start_utf16: number | null; end_utf16: number | null;
+    matches: Array<{ start_utf16: number; end_utf16: number }>;
+  };
+  related_locations: AuthoringAnalysisRelatedLocation[];
+  rule_evidence: { code: string; owner_ref: string; fact_hash: string } | null;
+};
+export type AuthoringRequiredInformation = AuthoringAnalysisRelatedLocation & { label: string; reason: string | null };
+export type AuthoringAnalysisUsage = {
+  logical_call_id: string; request_hash: string; finish_reason: string; final_usage_json: string;
+  audit_source_id: string; prompt_hash: string; input_hash: string;
+};
+export type AuthoringSampleSelection = { file_id: string; role: "input_sample" | "reference" | "other"; sheet: string | null; header_rows: number[] };
+export type AuthoringSampleStructure = {
+  status: "confirmed" | "not_selected" | "not_input_sample" | "unconfirmed" | "unsupported" | "denied" | "read_failed" | "invalid_selection" | "empty";
+  selection: AuthoringSampleSelection | null; file_hash: string | null; sheet: string | null; header_rows: number[];
+  columns: Array<{ column: string; levels: Array<{ coordinate: string; anchor: string; text: string; formula: boolean }> }>;
+  owner_ref: string;
+};
+export type AuthoringAnalysisInputContract = {
+  processing_kind: "material" | "table" | "encounter"; status: "verified" | "unknown"; owner_ref: string;
+  fields: Array<{ key: string; label: string; type: string; required: boolean }>;
+  required_columns: Array<{ key: string; label: string }>; validator_checks: AuthoringAnalysisRuleCheck[];
+};
+export type AuthoringAnalysisDependencyProjection = {
+  sample: AuthoringSampleStructure; contract: AuthoringAnalysisInputContract;
+  mapping: { file_id: string; file_hash: string; sheet: string; header_rows: number[]; owner_ref: string;
+    bindings: Array<{ key: string; label: string | null; column: string }> } | null;
+  comparisons: Array<{
+    label: string; layer: "contract_required" | "model_information";
+    status: "present" | "missing" | "ambiguous" | "unknown" | "not_applicable";
+    required: { key: string; label: string } | null; model_information: AuthoringRequiredInformation | null;
+    columns: string[]; source: "confirmed_mapping" | "exact_name" | "none";
+    alias_candidates: string[]; message: string; kind: "suggestion";
+  }>;
+  dependency_hash: string; values_status: "not_checked"; validator_checks: AuthoringAnalysisRuleCheck[];
+};
+export type AuthoringAnalysisProjection = {
+  form_draft_id: string; revision: number; form_hash: string; snapshot_hash: string; dependency_hash: string;
+  target_id: AuthoringAnalysisSection;
+  platform_snapshot: { status: "verified" | "unavailable" | "unverified"; catalog_revision: string | null; checks: AuthoringAnalysisRuleCheck[] };
+  route_provenance: { provider_id: string; model_id: string; config_version: number; api_base_fingerprint: string;
+    model_name: string | null; technical_config_fingerprint: string | null; route_fingerprint: string | null } | null;
+  annotations: AuthoringAnnotation[]; required_information: AuthoringRequiredInformation[];
+  unprojected_checks: AuthoringAnalysisRuleCheck[]; unavailable_checks: AuthoringAnalysisRuleCheck[];
+};
+export type AuthoringFormAnalysis = {
+  analysis_id: string; form_draft_id: string; revision: number; form_hash: string; snapshot_hash: string; dependency_hash: string;
+  mode: "ability"; available_modes: ["ability"]; workflow_analysis_available: false;
+  status: "ready" | "running" | "completed" | "partial" | "cancelled" | "stale" | "failed";
+  scope: AuthoringAnalysisSection[]; full_scope: boolean; started_at: number; deadline: number; message: string | null;
+  platform_issues: AuthoringFormPrepared["issues"];
+  targets: Array<{
+    target_id: AuthoringAnalysisSection; status: "pending" | "running" | "completed" | "failed" | "cancelled" | "stale";
+    reason_code: string | null; attempt_id: string | null; attempt_count: number; attempts_json: string; model_analyzed: boolean;
+    envelope: { projection: AuthoringAnalysisProjection; dependencies: AuthoringAnalysisDependencyProjection; usage: AuthoringAnalysisUsage | null };
+  }>;
+};
+export type BeginAuthoringFormAnalysisRequest = {
+  expected_revision: number; request_id: string; targets?: AuthoringAnalysisSection[]; mode?: "ability" | "workflow";
+};
+export type AnalyzeAuthoringFormTargetRequest = { target_id: AuthoringAnalysisSection; attempt_id: string };
+export function beginAuthoringFormAnalysis(formDraftId: string, payload: BeginAuthoringFormAnalysisRequest): Promise<AuthoringFormAnalysis> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/analyses`, { method: "POST", body: JSON.stringify(payload) });
+}
+export function analyzeAuthoringFormTarget(formDraftId: string, analysisId: string, payload: AnalyzeAuthoringFormTargetRequest): Promise<AuthoringFormAnalysis> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/analyses/${encodeURIComponent(analysisId)}/targets`, { method: "POST", body: JSON.stringify(payload) });
+}
+export function getAuthoringFormAnalysis(formDraftId: string, analysisId: string): Promise<AuthoringFormAnalysis> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/analyses/${encodeURIComponent(analysisId)}`, { cache: "no-store" });
+}
+export function cancelAuthoringFormAnalysis(formDraftId: string, analysisId: string): Promise<AuthoringFormAnalysis> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/analyses/${encodeURIComponent(analysisId)}/cancel`, { method: "POST" });
 }

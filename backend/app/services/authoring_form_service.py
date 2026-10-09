@@ -14,10 +14,11 @@ FORM_SCHEMA_VERSION = 'authoring_form_v1'
 
 
 class AuthoringFormError(ValueError):
-    def __init__(self, code: str, status_code: int = 422):
+    def __init__(self, code: str, status_code: int = 422, *, detail=None):
         super().__init__(code)
         self.code = code
         self.status_code = status_code
+        self.detail = detail or code
 
 
 def _project(row: dict, *, detail: bool = True) -> dict:
@@ -28,6 +29,10 @@ def _project(row: dict, *, detail: bool = True) -> dict:
         result[key] = row[key].isoformat()
     if detail:
         result['form'] = row['form_json']
+        from app.services.authoring_form_compile_service import _generation, project_generation
+        generation = project_generation(_generation(row, row['revision']))
+        if generation is not None:
+            result['generation'] = generation
     return result
 
 
@@ -76,8 +81,17 @@ def create_form(conn, *, create_request_id: str, form: AuthoringFormInput, user_
     return _project(row)
 
 
-def get_form(conn, *, form_draft_id: str, user_id: str) -> dict:
-    return _project(_owned(conn, form_draft_id, user_id))
+def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) -> dict:
+    row = _owned(conn, form_draft_id, user_id)
+    result = _project(row)
+    from app.services.authoring_form_compile_service import _generation, _result
+    generation = _generation(row, row['revision'])
+    if generation and generation.get('started'):
+        applied = _result(conn, generation, user_id=user_id, is_admin=is_admin)
+        if applied and result.get('generation') is not None:
+            result['generation']['apply_result'] = applied
+            result['state'] = 'applied' if row['state'] != 'archived' else row['state']
+    return result
 
 
 def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20) -> dict:
@@ -106,6 +120,8 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
         RETURNING *''', (Jsonb(form.model_dump()), form_draft_id, user_id, expected_revision))
     if row is None:
         raise AuthoringFormError('form_revision_conflict', 409)
+    conn.commit()  # PG revision is authoritative before invalidating temporary results.
+    invalidate_analyses(user_id=user_id, form_draft_id=form_draft_id, revision=row['revision'])
     # Preserve the old host generation anchor for recovery of in-flight apply;
     # its source_revision cannot qualify the newly saved input (PR2 owner).
     return _project(row)
@@ -119,5 +135,26 @@ def archive_form(conn, *, form_draft_id: str, expected_revision: int, user_id: s
         (form_draft_id, user_id, expected_revision))
     if row is None:
         raise AuthoringFormError('form_revision_conflict', 409)
+    conn.commit()
+    invalidate_analyses(user_id=user_id, form_draft_id=form_draft_id, revision=row['revision'])
     # Archive only: never delete library objects or generation recovery data.
     return _project(row)
+
+
+def invalidate_analyses(*, user_id, form_draft_id, revision):
+    from app.services.general_authoring_draft_store import GeneralAuthoringDraftStore, DraftStoreUnavailable
+    try:
+        GeneralAuthoringDraftStore().invalidate_form_analysis(user_id=user_id, form_id=form_draft_id, revision=revision)
+    except DraftStoreUnavailable:
+        # A Redis outage cannot undo saved PG text. Every analysis API and model
+        # continuation independently checks the PG revision before serving/commit.
+        pass
+
+
+def cancel_current_analysis(*, user_id, form_draft_id):
+    from app.services.general_authoring_draft_store import GeneralAuthoringDraftStore, DraftStoreUnavailable, DraftConflict
+    try:
+        GeneralAuthoringDraftStore().cancel_form_analysis(user_id=user_id, form_id=form_draft_id)
+    except (DraftStoreUnavailable, DraftConflict):
+        # Optional AI work must not introduce a new generation availability gate.
+        pass

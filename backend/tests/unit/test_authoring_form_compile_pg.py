@@ -1,0 +1,510 @@
+"""Real isolated PG/Redis + formal create/submit/apply; checks model is a stub."""
+from tests.support import test_env  # noqa: F401
+
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from dataclasses import replace
+import json
+import os
+from pathlib import Path
+from threading import Barrier
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+from uuid import uuid4
+
+import redis
+
+from app.core.config import get_settings
+from app.schemas.authoring_form import AuthoringFormInput
+from app.services import authoring_form_service as forms
+from app.services import authoring_form_compile_service as compile
+from app.services import general_authoring_session_service as sessions
+from app.services import general_authoring_service as apply_owner
+from app.services import authoring_model_governance as governance
+from app.services.general_authoring_draft_store import GeneralAuthoringDraftStore, DraftConflict
+from tests.unit import test_patient_record_api as pg
+
+
+REAL_RUN_TURN = sessions.run_turn
+
+
+class FormCompilePGTests(unittest.TestCase):
+    setUpClass = classmethod(pg.PatientRecordApiTests.setUpClass.__func__)
+    tearDownClass = classmethod(pg.PatientRecordApiTests.tearDownClass.__func__)
+    connection = pg.PatientRecordApiTests.connection
+
+    def setUp(self):
+        self.user = 'form-compile-' + uuid4().hex
+        self.store = GeneralAuthoringDraftStore(redis.Redis.from_url(os.environ['REDIS_URL'], decode_responses=True))
+        self.settings = replace(get_settings(), feature_general_engine=True, feature_general_workflow_v2=True,
+                                deep_agent_tool_runtime_enabled=True)
+        for owner in ('app.core.config', 'app.services.runtime_capability_catalog_service'):
+            self.enterContext(patch(owner + '.get_settings', return_value=self.settings))
+        self.route = SimpleNamespace(provider_id='offline-provider', model_id='offline-model', model_name='offline-model',
+                                    api_base='https://example.invalid/v1', api_base_fingerprint='offline', config_version=1)
+        self.enterContext(patch.object(sessions, '_resolve_route', return_value=self.route))
+        self.enterContext(patch.object(sessions, '_assert_route_stable', return_value=self.route))
+        self.enterContext(patch.object(sessions, 'route_is_qualified', return_value=True))
+        self.enterContext(patch.object(governance, 'qualification_model_configuration_fingerprint', return_value='offline-config'))
+        for owner in (sessions, apply_owner):
+            self.enterContext(patch.object(owner, '_runtime_model_ready', return_value=True))
+        self.enterContext(patch.object(sessions, 'run_turn', side_effect=AssertionError('form never runs a generation turn')))
+        self.model = MagicMock()
+        self.model.call_structured_exact.return_value = ({'turn_type': 'checks', 'checks': [dict(label='年龄', instruction='核对年龄', source_quote='核对年龄')]}, {})
+        with self.connection() as conn:
+            conn.execute("INSERT INTO users(user_id,username,password_hash,role,created_at,updated_at) VALUES(%s,%s,'test','admin','test','test')", (self.user, self.user))
+
+    def create(self, processing='material', **fields):
+        form = AuthoringFormInput(name='用户能力', purpose='  用途\r\n', input='输入\r\n ', output=' 输出；\r\n ',
+                                 processing=processing, checks='核对年龄' if processing == 'table' else '', **fields)
+        with self.connection() as conn:
+            return forms.create_form(conn, create_request_id=str(uuid4()), form=form, user_id=self.user, is_admin=True)
+
+    def prepare(self, draft, **kwargs):
+        with self.connection() as conn:
+            return compile.prepare_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'],
+                                        user_id=self.user, is_admin=True, llm_client=self.model, **kwargs)
+
+    def generate(self, draft, prepared, **kwargs):
+        with self.connection() as conn:
+            return compile.generate_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'],
+                user_id=self.user, is_admin=True, store=self.store, prepared_hash=prepared['prepared_hash'],
+                checks_review_hash=prepared['checks_review_hash'], **kwargs)
+
+    def row(self, result):
+        with self.connection() as conn:
+            return conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (result['version_id'],)).fetchone()
+
+    def test_material_generate_apply_and_repeat(self):
+        draft = self.create()
+        prepared = self.prepare(draft)
+        self.assertFalse(prepared['issues'], prepared)
+        result = self.generate(draft, prepared)
+        self.assertEqual(self.generate(draft, prepared), result)
+        row = self.row(result)
+        self.assertFalse(row['is_published'])
+        self.assertEqual(row['logic_notes'], prepared['preview']['body'])
+        self.assertEqual((Path(row['bundle_root_path']) / 'SKILL.md').read_bytes(), prepared['preview']['skill_md'].encode())
+        self.assertEqual(json.loads(row['output_schema_json'])['result_contract']['kind'], 'text')
+        self.assertFalse(json.loads(row['input_schema_json'])['fields'][0]['required'])
+        self.model.call_structured_exact.assert_not_called()
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s', (result['skill_id'],)).fetchone()['n'], 1)
+
+    def test_table_contract_and_publish_materializes_existing_batch_owner(self):
+        draft = self.create('table')
+        prepared = self.prepare(draft, no_concern_reference_check_ids=['check_1'])
+        self.assertFalse(prepared['issues'], prepared)
+        result = self.generate(draft, prepared)
+        row = self.row(result)
+        contract = json.loads(row['output_schema_json'])['result_contract']
+        self.assertEqual(contract['schema_version'], 'check_items/v1')
+        self.assertEqual(contract['checks'][0]['no_concern_basis_roles'], ['object_original', 'reference_original'])
+        self.assertEqual(json.loads(row['skill_config_json'])['table_review_contract'], 'frozen_table_items_v1')
+        self.assertIn('table_batch_intent', json.loads(row['authoring_meta_json']))
+        # Publish only inside the isolated test schema through the unchanged gate.
+        from app.services.authoring_table_batch_service import materialize_table_batch_after_publish
+        with self.connection() as conn:
+            from app.services.skill_service import publish_version
+            publish_version(conn, result['skill_id'], result['version_id'], None, user_id=self.user, is_admin=True)
+            entry = materialize_table_batch_after_publish(conn, skill_id=result['skill_id'], version_id=result['version_id'])
+            self.assertEqual(materialize_table_batch_after_publish(conn, skill_id=result['skill_id'], version_id=result['version_id']), entry)
+            batch = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (entry['skill_version_id'],)).fetchone()
+            self.assertEqual(batch['runtime_mode'], 'workflow')
+            self.assertFalse(batch['is_published'])
+
+    def test_encounter_uses_existing_template_and_report(self):
+        draft = self.create('encounter')
+        prepared = self.prepare(draft)
+        self.assertFalse(prepared['issues'], prepared)
+        result = self.generate(draft, prepared)
+        row = self.row(result)
+        self.assertEqual(json.loads(row['input_schema_json'])['fields'][0]['type'], 'encounter')
+        self.assertEqual(json.loads(row['output_schema_json'])['result_contract']['kind'], 'patient_record_report')
+        self.assertEqual(json.loads(row['skill_config_json'])['template']['variant'], 'general_record_check')
+
+    def test_selection_switch_invalidates_prepared_checks_and_original_guard(self):
+        draft = self.create('table')
+        old = self.prepare(draft)
+        form = AuthoringFormInput(**draft['form'])
+        form.processing = 'material'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_revision_conflict'):
+            self.generate(draft, old)
+        self.assertNotIn('generation', updated)
+        prepared = self.prepare(updated)
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_review_required'):
+            self.generate(updated, old)
+        result = self.generate(updated, prepared)
+        self.assertEqual(json.loads(self.row(result)['output_schema_json'])['result_contract']['kind'], 'text')
+
+    def test_pg_commit_then_response_failure_and_redis_expiry_return_same_version(self):
+        draft = self.create()
+        prepared = self.prepare(draft)
+        with patch.object(self.store, 'finish_session_apply', side_effect=RuntimeError('response lost')):
+            with self.assertRaisesRegex(RuntimeError, 'response lost'):
+                self.generate(draft, prepared)
+        with self.connection() as conn:
+            row = forms._owned(conn, draft['form_draft_id'], self.user)
+            anchor = compile._generation(row, 0)
+            before = compile._existing(conn, anchor, user_id=self.user, is_admin=True)
+        self.assertIsNotNone(before)
+        self.store._redis().delete(self.store.session_key(anchor['session_id']))
+        recovered = self.generate(draft, prepared)
+        self.assertEqual({k: recovered[k] for k in ('skill_id', 'version_id')}, before)
+        self.assertEqual(self.generate(draft, prepared), recovered)
+
+    def test_redis_expiry_before_apply_restores_stable_identity(self):
+        draft = self.create()
+        prepared = self.prepare(draft)
+        with patch.object(sessions, 'apply_session', side_effect=RuntimeError('before apply')):
+            with self.assertRaisesRegex(RuntimeError, 'before apply'):
+                self.generate(draft, prepared)
+        with self.connection() as conn:
+            anchor = compile._generation(forms._owned(conn, draft['form_draft_id'], self.user), 0)
+        self.store._redis().delete(self.store.session_key(anchor['session_id']))
+        result = self.generate(draft, prepared)
+        self.assertEqual(json.loads(self.row(result)['authoring_meta_json'])['general_authoring_session_id'], anchor['session_id'])
+
+    def test_same_revision_competition_has_one_generation_skill_and_version(self):
+        draft = self.create()
+        prepared = self.prepare(draft)
+        barrier = Barrier(2)
+        def generate(_):
+            barrier.wait()
+            try:
+                return self.generate(draft, prepared)
+            except DraftConflict as exc:
+                self.assertIn(str(exc), {'turn_in_progress', 'apply_in_progress', 'revision_conflict'})
+                return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(generate, range(2)))
+        result = self.generate(draft, prepared)
+        for other in filter(None, results):
+            self.assertEqual(other, result)
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM skills WHERE owner_user_id=%s', (self.user,)).fetchone()['n'], 1)
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s', (result['skill_id'],)).fetchone()['n'], 1)
+
+    def test_revise_uses_exact_unpublished_base_and_keeps_old_bundle(self):
+        draft = self.create()
+        old = self.prepare(draft)
+        first = self.generate(draft, old)
+        original = self.row(first)
+        bytes_before = (Path(original['bundle_root_path']) / 'SKILL.md').read_bytes()
+        form = AuthoringFormInput(**draft['form'])
+        form.notes = '改稿\r\n '
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
+        prepared = self.prepare(updated)
+        revised = self.generate(updated, prepared)
+        self.assertEqual(revised['skill_id'], first['skill_id'])
+        self.assertNotEqual(revised['version_id'], first['version_id'])
+        self.assertEqual((Path(original['bundle_root_path']) / 'SKILL.md').read_bytes(), bytes_before)
+        self.assertEqual(self.row(first)['logic_notes'], old['preview']['body'])
+        self.assertEqual(self.row(revised)['logic_notes'], prepared['preview']['body'])
+        self.assertEqual(self.generate(updated, prepared), revised)
+
+    def asset(self, name, data):
+        from hashlib import sha256
+        file_id = str(uuid4())
+        path = get_settings().uploads_dir / ('form-' + file_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO files(file_id,original_name,stored_path,created_at,owner_user_id,
+                visibility_scope,source_channel,lifecycle_status,storage_backend,storage_key,file_sha256,file_size_bytes)
+                VALUES(%s,%s,%s,'test',%s,'user','library_upload','active','local',%s,%s,%s)''',
+                (file_id, name, str(path), self.user, str(path.relative_to(Path(get_settings().storage_root))), sha256(data).hexdigest(), len(data)))
+        return file_id
+
+    def test_text_files_are_exact_binary_stays_library_only_and_dependencies_block(self):
+        from app.schemas.authoring_form import FormAsset
+        text = b'  \xe4\xb8\xad\xe6\x96\x87\r\n\r\n  '
+        fid = self.asset('source.md', text)
+        binary = self.asset('template.xlsx', b'PK\x03\x04binary')
+        draft = self.create(assets=[FormAsset(file_id=fid, role='reference'), FormAsset(file_id=binary, role='template')])
+        prepared = self.prepare(draft)
+        self.assertEqual(prepared['preview']['bundle_files'][0]['content'].encode(), text)
+        self.assertEqual(prepared['external_assets'][0]['file_id'], binary)
+        result = self.generate(draft, prepared)
+        root = Path(self.row(result)['bundle_root_path'])
+        self.assertEqual((root / 'references/source.md').read_bytes(), text)
+        self.assertFalse((root / 'assets/templates/template.xlsx').exists())
+        self.assertEqual(json.loads(self.row(result)['authoring_meta_json'])['form_source']['external_assets'][0]['file_id'], binary)
+        blocked = self.create(assets=[FormAsset(file_id=binary, role='template')], notes='读取 assets/templates/template.xlsx')
+        projection = self.prepare(blocked)
+        self.assertEqual(projection['issues'][0]['code'], 'form_binary_directory_dependency')
+        self.assertIsNone(projection['candidate'])
+
+    def test_checks_failure_is_not_fake_success_raw_only_and_retry(self):
+        self.model.call_structured_exact.side_effect = ValueError('offline failed')
+        draft = self.create('table')
+        prepared = self.prepare(draft)
+        self.assertEqual(prepared['checks_status'], 'failed')
+        self.assertEqual(prepared['checks'], [])
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_platform_issues') as caught:
+            self.generate(draft, prepared, review_mode='raw_only')
+        self.assertEqual(caught.exception.status_code, 422)
+        self.assertEqual(caught.exception.detail['issues'][0]['code'], 'form_table_checks_required')
+        self.model.call_structured_exact.side_effect = None
+        recovered = self.prepare(draft, retry_checks=True)
+        self.assertEqual(recovered['checks_status'], 'organized')
+        self.generate(draft, recovered)
+        with self.connection() as conn:
+            raw = forms.create_form(conn, create_request_id=str(uuid4()), form=AuthoringFormInput(name='原文核对',
+                purpose='用途', input='输入', output='输出', checks='核对年龄'), user_id=self.user, is_admin=True)
+        self.model.call_structured_exact.side_effect = ValueError('offline failed')
+        prepared = self.prepare(raw)
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_review_required'):
+            self.generate(raw, prepared)
+        result = self.generate(raw, prepared, review_mode='raw_only')
+        self.assertEqual(json.loads(self.row(result)['authoring_meta_json'])['form_source']['checks_source'], 'raw_only')
+        self.assertIn('核对年龄', self.row(result)['logic_notes'])
+
+    def test_prepared_catalog_drift_and_live_resource_acl_are_rechecked(self):
+        draft = self.create()
+        prepared = self.prepare(draft)
+        real_catalog = sessions._brief_catalog
+        def changed(*args, **kwargs):
+            catalog = real_catalog(*args, **kwargs)
+            catalog['catalog_revision'] = 'changed'
+            return catalog
+        with patch.object(sessions, '_brief_catalog', side_effect=changed):
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'form_catalog_changed'):
+                self.generate(draft, prepared)
+        with patch.object(forms, 'validate_file_references', side_effect=forms.AuthoringFormError('form_file_not_accessible')):
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'form_file_not_accessible'):
+                self.generate(draft, prepared)
+        # Unknown catalog never becomes a claim that a capability does not exist.
+        with patch.object(sessions, '_brief_catalog', side_effect=RuntimeError('offline unavailable')):
+            projection = self.prepare(draft)
+            self.assertEqual(projection['issues'][0]['code'], 'form_catalog_unavailable')
+
+    def test_live_file_bytes_change_requires_new_prepare(self):
+        from app.schemas.authoring_form import FormAsset
+        fid = self.asset('sample.txt', b'old\r\n ')
+        draft = self.create(assets=[FormAsset(file_id=fid, role='input_sample')])
+        prepared = self.prepare(draft)
+        with self.connection() as conn:
+            row = conn.execute('SELECT stored_path FROM files WHERE file_id=%s', (fid,)).fetchone()
+        Path(row['stored_path']).write_bytes(b'changed')
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_source_changed'):
+            self.generate(draft, prepared)
+
+    def test_same_revision_prepare_reserves_one_identity(self):
+        draft = self.create()
+        barrier = Barrier(2)
+        def prepare(_):
+            barrier.wait()
+            return self.prepare(draft)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            values = list(pool.map(prepare, range(2)))
+        self.assertEqual(values[0]['prepared_hash'], values[1]['prepared_hash'])
+        with self.connection() as conn:
+            data = forms._owned(conn, draft['form_draft_id'], self.user)['generation_json']['generations']
+        self.assertEqual(len(data), 1)
+        result = self.generate(draft, values[0])
+        self.assertEqual(json.loads(self.row(result)['authoring_meta_json'])['general_authoring_session_id'], data[0]['session_id'])
+
+    def test_saving_while_apply_is_inflight_keeps_old_anchor_and_new_revision_invalid(self):
+        draft = self.create()
+        prepared = self.prepare(draft)
+        original_apply = sessions.apply_session
+        updated = None
+        def save_before_apply(conn, **kwargs):
+            nonlocal updated
+            form = AuthoringFormInput(**draft['form'])
+            form.notes = 'new revision'
+            with self.connection() as other:
+                updated = forms.update_form(other, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
+            return original_apply(conn, **kwargs)
+        with patch.object(sessions, 'apply_session', side_effect=save_before_apply):
+            result = self.generate(draft, prepared)
+        with self.connection() as conn:
+            saved = forms._owned(conn, draft['form_draft_id'], self.user)
+            self.assertEqual(saved['revision'], 1)
+            self.assertEqual(saved['state'], 'editing')
+            self.assertEqual(compile._generation(saved, 0)['apply_result'], result)
+            self.assertIsNone(compile._generation(saved, 1))
+        next_prepared = self.prepare(updated)
+        second = self.generate(updated, next_prepared)
+        self.assertEqual(second['skill_id'], result['skill_id'])
+
+    def test_three_golden_prepare_apply_package_and_model_input_match(self):
+        from app.services.general_task_service import _build_system_prompt
+        root = Path(__file__).parents[1] / 'fixtures/authoring_form'
+        for fixture_path in sorted(root.glob('golden-*.json')):
+            fixture = json.loads(fixture_path.read_text())
+            with self.subTest(fixture=fixture_path.name):
+                with self.connection() as conn:
+                    draft = forms.create_form(conn, create_request_id=str(uuid4()), form=AuthoringFormInput(**fixture['form']),
+                                              user_id=self.user, is_admin=True)
+                # Nonempty fixture checks still go through the quote-validating helper.
+                self.model.call_structured_exact.return_value = ({'turn_type': 'checks', 'checks': [dict(label='检查',
+                    instruction=fixture['form']['checks'], source_quote=fixture['form']['checks'])]}, {})
+                prepared = self.prepare(draft)
+                self.assertEqual(prepared['preview']['body'], fixture['body'])
+                result = self.generate(draft, prepared)
+                row = self.row(result)
+                self.assertEqual(row['logic_notes'], fixture['body'])
+                self.assertTrue(_build_system_prompt(row).startswith(fixture['body'] + '\n\n'))
+                self.assertEqual((Path(row['bundle_root_path']) / 'SKILL.md').read_bytes(), prepared['preview']['skill_md'].encode())
+
+    def test_binary_baseline_and_changed_skill_bindings_are_not_inherited(self):
+        from app.schemas.authoring_form import FormAsset
+        fid = self.asset('binary.xlsx', b'PK\x03\x04')
+        draft = self.create(assets=[FormAsset(file_id=fid, role='output_sample')])
+        first = self.generate(draft, self.prepare(draft))
+        form = AuthoringFormInput(**draft['form'])
+        form.notes = '改稿'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_binary_inheritance_unavailable'):
+            self.prepare(updated)
+        self.assertFalse(self.row(first)['is_published'])
+
+    def test_failed_apply_can_be_reprepared_or_corrected_in_new_revision(self):
+        draft = self.create()
+        prepared = self.prepare(draft)
+        with patch.object(sessions, 'apply_session', side_effect=RuntimeError('preflight failure')):
+            with self.assertRaises(RuntimeError):
+                self.generate(draft, prepared)
+        again = self.prepare(draft)
+        self.assertEqual(again['prepared_hash'], prepared['prepared_hash'])
+        result = self.generate(draft, again)
+        self.assertFalse(self.row(result)['is_published'])
+        draft = self.create()
+        prepared = self.prepare(draft)
+        with patch.object(sessions, 'create_session', side_effect=sessions.AuthoringError('route_unavailable')):
+            with self.assertRaises(sessions.AuthoringError):
+                self.generate(draft, prepared)
+        form = AuthoringFormInput(**draft['form'])
+        form.notes = '纠正后再生成'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
+        self.generate(updated, self.prepare(updated))
+
+    def test_form_only_confirmation_and_source_guard_at_formal_owner(self):
+        draft = self.create()
+        prepared = self.prepare(draft)
+        with patch.object(sessions, 'apply_session', side_effect=RuntimeError('pause before apply')):
+            with self.assertRaises(RuntimeError):
+                self.generate(draft, prepared)
+        with self.connection() as conn:
+            anchor = compile._generation(forms._owned(conn, draft['form_draft_id'], self.user), 0)
+            state = self.store.get_session(user_id=self.user, session_id=anchor['session_id'])
+            forged = deepcopy(state['current_valid_snapshot'])
+            forged['skill_spec']['system_prompt'] += 'AI追加'
+            with self.assertRaises(sessions.AuthoringError) as caught:
+                sessions.submit_candidate(conn, session_id=anchor['session_id'], expected_revision=state['revision'],
+                    candidate=forged, user_id=self.user, is_admin=True, store=self.store)
+            self.assertIn('form_source_changed', caught.exception.detail)
+            with self.assertRaisesRegex(sessions.AuthoringError, 'form_manual_only'):
+                REAL_RUN_TURN(conn, session_id=anchor['session_id'], expected_revision=state['revision'],
+                    turn_id=uuid4().hex, message='改写正文', user_id=self.user, is_admin=True, store=self.store)
+            self.store._session_update(user_id=self.user, session_id=anchor['session_id'], mutate=lambda current: {
+                **current, 'form_source': {**current['form_source'], 'confirmed': False}})
+            with self.assertRaisesRegex(DraftConflict, 'form_review_required'):
+                self.store.acquire_session_apply(user_id=self.user, session_id=anchor['session_id'],
+                    expected_revision=state['revision'], apply_request_id=anchor['apply_request_id'])
+
+    def test_generate_api_owner_and_server_fields_are_not_writable(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.api.deps import get_current_user, get_db
+        from app.api.v1.general_authoring import router
+        from app.schemas.auth import CurrentUser
+        app = FastAPI()
+        app.include_router(router, prefix='/api/v1')
+        def connection():
+            with self.connection() as conn:
+                yield conn
+        app.dependency_overrides[get_db] = connection
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(self.user, 'admin', 'test', 'test', 'standard')
+        client = TestClient(app)
+        draft = self.create()
+        path = '/api/v1/general-authoring/forms/' + draft['form_draft_id']
+        prepared_response = client.post(path + '/prepare', json={'expected_revision': 0})
+        self.assertEqual(prepared_response.status_code, 200, prepared_response.text)
+        prepared = prepared_response.json()['data']
+        payload = dict(expected_revision=0, prepared_hash=prepared['prepared_hash'], checks_review_hash=prepared['checks_review_hash'])
+        self.assertEqual(client.post(path + '/generate', json={**payload, 'session_id': 'forged'}).status_code, 422)
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser('other', 'admin', 'test', 'test', 'standard')
+        self.assertEqual(client.post(path + '/prepare', json={'expected_revision': 0}).status_code, 404)
+        self.assertEqual(client.post(path + '/generate', json=payload).status_code, 404)
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(self.user, 'admin', 'test', 'test', 'standard')
+        applied = client.post(path + '/generate', json=payload)
+        self.assertEqual(applied.status_code, 200, applied.text)
+        self.assertIn('version_id', applied.json()['data'])
+        recovered = client.get(path).json()['data']
+        self.assertEqual(recovered['generation']['apply_result'], applied.json()['data'])
+        self.assertNotIn('session_id', recovered['generation'])
+
+    def test_actual_library_acl_and_basis_ready_rechecked_after_prepare(self):
+        from app.schemas.authoring_form import FormAsset
+        fid = self.asset('input.txt', b'input')
+        draft = self.create(assets=[FormAsset(file_id=fid, role='input_sample')])
+        prepared = self.prepare(draft)
+        with self.connection() as conn:
+            conn.execute("UPDATE files SET lifecycle_status='archived' WHERE file_id=%s", (fid,))
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_file_not_accessible'):
+            self.generate(draft, prepared)
+        fid = self.asset('formal.md', '依据'.encode())
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,
+                owner_user_id,index_status,is_searchable,created_at,upload_status,parse_status)
+                VALUES(%s,%s,'formal','guideline','library_upload',%s,'pending',false,'test','success','pending')''', (str(uuid4()), fid, self.user))
+        draft = self.create(basis_file_ids=[fid])
+        with self.assertRaises(ValueError):
+            self.prepare(draft)
+        with self.connection() as conn:
+            conn.execute("UPDATE kb_documents SET index_status='success',is_searchable=true WHERE source_file_id=%s", (fid,))
+        prepared = self.prepare(draft)
+        with self.connection() as conn:
+            conn.execute("UPDATE kb_documents SET index_status='pending',is_searchable=false WHERE source_file_id=%s", (fid,))
+        with self.assertRaises(ValueError):
+            self.generate(draft, prepared)
+
+    def test_reference_switch_after_applied_requires_professional_binding_owner(self):
+        draft = self.create()
+        self.generate(draft, self.prepare(draft))
+        fid = self.asset('guide.md', b'guideline')
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,
+                owner_user_id,index_status,is_searchable,created_at,upload_status,parse_status)
+                VALUES(%s,%s,'formal','guideline','library_upload',%s,'success',true,'test','success','success')''', (str(uuid4()), fid, self.user))
+            form = AuthoringFormInput(**draft['form'])
+            form.basis_file_ids = [fid]
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'resource_change_requires_new_object'):
+            self.prepare(updated)
+
+    def test_professional_binary_in_exact_baseline_is_refused_at_prepare_and_generate(self):
+        draft = self.create()
+        first = self.generate(draft, self.prepare(draft))
+        root = Path(self.row(first)['bundle_root_path'])
+        form = AuthoringFormInput(**draft['form'])
+        form.notes = '纯文本改稿'
+        with self.connection() as conn:
+            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
+        binary_path = root / 'professional.xlsx'
+        binary_path.write_bytes(b'PK\x03\x04')
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_binary_inheritance_unavailable'):
+            self.prepare(updated)
+        binary_path.unlink()  # This test owns only this fixture file.
+        prepared = self.prepare(updated)
+        binary_path.write_bytes(b'PK\x03\x04')
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_binary_inheritance_unavailable'):
+            self.generate(updated, prepared)
+        self.assertEqual(binary_path.read_bytes(), b'PK\x03\x04')
+
+    def test_binary_path_negation_and_explanatory_mention_are_not_dependencies(self):
+        from app.schemas.authoring_form import FormAsset
+        fid = self.asset('template.xlsx', b'PK\x03\x04')
+        for notes in ('不要读取 assets/templates/template.xlsx', '说明：assets/templates/template.xlsx 尚未进目录'):
+            draft = self.create(assets=[FormAsset(file_id=fid, role='template')], notes=notes)
+            prepared = self.prepare(draft)
+            self.assertEqual(prepared['issues'], [])

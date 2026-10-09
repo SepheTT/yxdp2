@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ApiRequestError, archiveAuthoringForm, createAuthoringForm, getAuthoringForm,
-  listAuthoringForms, updateAuthoringForm,
+  listAuthoringForms, updateAuthoringForm, prepareAuthoringForm, generateAuthoringForm,
   type AuthoringFormAssetRole, type AuthoringFormDraft, type AuthoringFormInput,
 } from "./api";
 
@@ -78,5 +78,18 @@ test("archive transports CAS and never targets library deletion", async () => {
     assert.ok(calls[0].url.endsWith("/forms/a%2Fb?expected_revision=0"));
     assert.equal(calls[0].init.method, "DELETE");
     assert.equal(calls.length, 1);
+  });
+});
+
+
+test("prepare and generate bind the saved revision, checks review and explicit mode", async () => {
+  const payload = { expected_revision: 2, prepared_hash: "prepared", checks_review_hash: "review", review_mode: "raw_only" as const };
+  await withFetch({ success: true, data: { skill_id: "s", version_id: "v", editor_url: "/s" } }, 200, async (calls) => {
+    await prepareAuthoringForm("a/b", { expected_revision: 2, retry_checks: true, no_concern_reference_check_ids: ["check_1"] });
+    const result = await generateAuthoringForm("a/b", payload);
+    assert.equal(result.version_id, "v");
+    assert.ok(calls[0].url.endsWith("/forms/a%2Fb/prepare"));
+    assert.ok(calls[1].url.endsWith("/forms/a%2Fb/generate"));
+    assert.deepEqual(JSON.parse(String(calls[1].init.body)), payload);
   });
 });

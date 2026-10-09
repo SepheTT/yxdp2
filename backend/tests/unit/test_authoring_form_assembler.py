@@ -1,0 +1,112 @@
+from tests.support import test_env  # noqa: F401
+
+from copy import deepcopy
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+import yaml
+
+from app.schemas.authoring_form import AuthoringFormInput
+from app.services import authoring_form_assembler as assembler
+from app.services import authoring_form_compile_service as compile
+from app.services import general_authoring_session_service as sessions
+from app.services.general_task_service import _build_system_prompt
+
+FIXTURES = Path(__file__).parents[1] / 'fixtures' / 'authoring_form'
+
+
+class FormAssemblerTests(unittest.TestCase):
+    def test_three_golden_bodies_and_safe_yaml_are_exact(self):
+        for path in sorted(FIXTURES.glob('golden-*.json')):
+            with self.subTest(path=path.name):
+                fixture = json.loads(path.read_text())
+                form = AuthoringFormInput(**fixture['form'])
+                self.assertEqual(assembler.assemble_body(form), fixture['body'])
+                candidate = assembler.assemble_form_candidate(form, checks=[], bundle_files=[dict(path='README.md', content='说明')], resources=[])
+                self.assertEqual(candidate['skill_spec']['system_prompt'], fixture['body'])
+                self.assertEqual(candidate, assembler.assemble_form_candidate(form, checks=[], bundle_files=[dict(path='README.md', content='说明')], resources=[]))
+                wrapped = assembler.serialize_form_skill_md(form.name, fixture['body'])
+                _, header, body = wrapped.split('---\n', 2)
+                self.assertEqual(yaml.safe_load(header)['name'], form.name)
+                self.assertEqual(body[1:], fixture['body'])
+                version = dict(logic_notes=fixture['body'], authoring_meta_json=json.dumps({'form_source': {'assembler_version': assembler.ASSEMBLER_VERSION}}))
+                self.assertTrue(_build_system_prompt(version).startswith(fixture['body'] + '\n\n'))
+
+    def test_paths_do_not_rename_or_accept_reserved_hidden_names(self):
+        for name in ('../a', '/a', 'a/b', '.env', 'SKILL.md', 'config.yaml', 'secrets.txt', 'a\\b', ' a.md'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                assembler.safe_asset_path(name, 'reference')
+        self.assertEqual(assembler.safe_asset_path('中文.md', 'reference'), 'references/中文.md')
+
+    def test_quote_owner_only_sees_checks_and_rejects_ungrounded_output(self):
+        model = MagicMock()
+        model.call_structured_exact.return_value = ({'turn_type': 'checks', 'checks': [dict(label='检查', instruction='核对', source_quote='捏造')]}, {})
+        session = dict(session_id='gas_quote', authoring_model_provenance={})
+        with patch.object(sessions, '_assert_route_stable', return_value=SimpleNamespace()):
+            with self.assertRaises(sessions.AuthoringError):
+                sessions.organize_checks(None, session, raw='  核对年龄\r\n', user_id='u', llm_client=model)
+        self.assertEqual(model.call_structured_exact.call_args.kwargs['context']['user_requirement'], '  核对年龄\r\n')
+        model.chat_tools_exact.assert_not_called()
+
+    def test_original_and_config_guard_cannot_be_replaced(self):
+        form = AuthoringFormInput(name='能力', purpose='用途', input='输入', output='输出')
+        candidate = assembler.assemble_form_candidate(form, checks=[], bundle_files=[dict(path='README.md', content='说明')], resources=[])
+        session = {'form_source': dict(confirmed=True, candidate_hash=assembler.form_candidate_hash(candidate))}
+        self.assertEqual(assembler.validate_form_source(session, candidate), [])
+        for field, value in (('system_prompt', '改写'), ('execution_protocol', 'code_block_v1')):
+            changed = deepcopy(candidate)
+            changed['skill_spec'][field] = value
+            self.assertEqual(assembler.validate_form_source(session, changed), ['form_source_changed'])
+        session['form_source']['confirmed'] = False
+        self.assertEqual(assembler.validate_form_source(session, candidate), ['form_review_required'])
+
+    def test_fixed_rules_negation_quotes_and_unknown_inventory(self):
+        catalog = {'operations': {'connections': []}}
+        for text in ('不要自动发送邮件', '例如“自动发送邮件”', '文档说明：自动发送邮件', '自动发送邮件功能说明'):
+            errors, _ = compile.operation_requirements(AuthoringFormInput(notes=text), catalog)
+            self.assertEqual(errors, [])
+        errors, _ = compile.operation_requirements(AuthoringFormInput(steps='自动发送报告到邮件'), catalog)
+        self.assertEqual(errors[0]['code'], 'form_email_unavailable')
+        self.assertIn('人工发送', errors[0]['message_template'])
+        errors, notices = compile.operation_requirements(AuthoringFormInput(steps='自动发送邮件'), {})
+        self.assertFalse(errors)
+        self.assertTrue(notices)
+        errors, _ = compile.operation_requirements(AuthoringFormInput(steps='自动从HIS获取病历'), catalog)
+        self.assertEqual(errors[0]['code'], 'form_his_unavailable')
+
+    def test_utf8_bytes_file_count_and_total_quotas_are_not_character_counts(self):
+        from app.services.general_authoring_service import _validate_bundle_files
+        with self.assertRaisesRegex(ValueError, 'bundle_file_too_large'):
+            _validate_bundle_files([dict(path='references/large.md', content='中' * 90000)])
+        with self.assertRaisesRegex(ValueError, 'bundle_too_large'):
+            _validate_bundle_files([dict(path=f'references/{i}.md', content='x') for i in range(33)])
+        with self.assertRaisesRegex(ValueError, 'bundle_too_large'):
+            _validate_bundle_files([dict(path=f'references/{i}.md', content='x' * 262144) for i in range(5)])
+        _validate_bundle_files([dict(path='references/boundary.md', content='x' * 262144)])
+
+    def test_full_bytes_strict_decode_readme_collision_and_auto_readme(self):
+        from app.schemas.authoring_form import FormAsset
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            text = root / 'text'
+            text.write_bytes(b'  full\r\n\r\n end ')
+            binary = root / 'binary'
+            binary.write_bytes(b'\xff\xfe')
+            form = AuthoringFormInput(input='输入\r\n ', output='输出 ', assets=[FormAsset(file_id='text', role='readme')])
+            rows = {'text': dict(original_name='说明.md'), 'binary': dict(original_name='template.bin')}
+            with patch.object(compile, 'get_file_or_raise', side_effect=lambda *a, **kw: rows[kw['file_id']]), \
+                 patch.object(compile, 'resolve_file_reference_path', side_effect=lambda row: text if row is rows['text'] else binary):
+                bundle, external, errors = compile.read_assets(None, form, user_id='u', is_admin=False)
+                self.assertEqual(bundle, [dict(path='README.md', content='  full\r\n\r\n end ')])
+                self.assertEqual(external, [])
+                form.assets = [FormAsset(file_id='binary', role='reference')]
+                bundle, external, errors = compile.read_assets(None, form, user_id='u', is_admin=False)
+                self.assertEqual(len(bundle), 1)
+                self.assertEqual(bundle[0]['path'], 'README.md')
+                self.assertEqual(external[0]['status'], 'library_only')
+                form.assets = [FormAsset(file_id='text', role='readme'), FormAsset(file_id='binary', role='readme')]
+                with self.assertRaisesRegex(ValueError, 'form_duplicate_asset_path'):
+                    compile.read_assets(None, form, user_id='u', is_admin=False)

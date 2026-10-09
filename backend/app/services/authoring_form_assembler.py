@@ -1,0 +1,96 @@
+"""One deterministic owner for form prose and form-only package serialization."""
+from __future__ import annotations
+
+from copy import deepcopy
+from pathlib import PurePosixPath
+import yaml
+
+from app.schemas.authoring_form import AuthoringFormInput
+from app.services.skill_brief import digest, table_check_declaration
+
+ASSEMBLER_VERSION = 'authoring_form_assembler_v1'
+SECTIONS = (
+    ('purpose', '用途 · 什么时候用'), ('input', '输入说明'),
+    ('checks', '检查项和判断规则'), ('steps', '处理步骤'),
+    ('output', '输出要求'), ('basis', '依据资料说明'), ('notes', '注意事项和举例'),
+)
+ROLE_PATHS = {'input_sample': 'assets/samples/input', 'output_sample': 'assets/samples/output',
+              'template': 'assets/templates', 'reference': 'references', 'script': 'scripts'}
+
+
+def assemble_body(form: AuthoringFormInput) -> str:
+    return '# ' + form.name + ''.join('\n\n## ' + title + '\n' + getattr(form, key) for key, title in SECTIONS)
+
+
+def form_choices(form: AuthoringFormInput) -> dict:
+    obj, source, result = {'material': ('question', 'runtime', 'text'),
+        'table': ('table', 'runtime', 'json'), 'encounter': ('single', 'records', 'report')}[form.processing]
+    return dict(object=obj, source=source, result=result, multiple_steps=False,
+                template_variant=form.record_variant if obj == 'single' else None, operation=None)
+
+
+def serialize_form_skill_md(name: str, body: str) -> str:
+    # Safe YAML only wraps the body; user text can never supply runtime metadata.
+    header = yaml.safe_dump(dict(name=name, execution_profile='general_flexible', runtime_mode='deep_agent',
+                                execution_protocol='tool_runtime_v1'), allow_unicode=True, sort_keys=False)
+    return '---\n' + header + '---\n\n' + body
+
+
+def safe_asset_path(name: str, role: str) -> str:
+    path = PurePosixPath(name)
+    if (not name or path.is_absolute() or '\\' in name or len(path.parts) != 1
+            or name != path.name or name.strip() != name or name in {'.', '..'}
+            or name.startswith('.') or path.stem.lower() in {'skill', 'config', 'secrets', 'credentials'}):
+        raise ValueError('form_asset_name_invalid')
+    return 'README.md' if role == 'readme' else ROLE_PATHS[role] + '/' + name
+
+
+def form_input_schema(form):
+    """The selected form's actual runtime contract, also consumed by analysis."""
+    if form.processing == 'encounter':
+        from app.services.material_blocks.templates import resolve_template
+        return resolve_template(dict(id='check_one_record', version=1, variant=form.record_variant)).catalog(privileged=True)['input_schema']
+    from app.services.general_authoring_service import _input_schema
+    return _input_schema(dict(fields=[dict(key='input', label='本次输入文字',
+        type='text' if form.processing == 'table' else 'textarea', required=form.processing == 'table')]))
+
+
+def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list) -> dict:
+    from app.services.general_authoring_service import _output_schema, _normalized_draft_tools
+    from app.services.general_authoring_session_service import validate_skill_candidate
+    from app.services.material_blocks.templates import resolve_template
+    spec = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=assemble_body(form),
+                evidence_required=True, bundle_files=deepcopy(bundle_files), tool_runtime_tools=['search_skill_kb'])
+    spec['input_schema'] = form_input_schema(form)
+    if form.processing == 'encounter':
+        template = resolve_template(dict(id='check_one_record', version=1, variant=form.record_variant))
+        spec.update(template=template.reference(), material_plan=template.default_plan(),
+                    output_schema=template.catalog(privileged=True)['output_schema'])
+    else:
+        contract = table_check_declaration(checks) if form.processing == 'table' else dict(kind='text', description=form.output)
+        spec['output_schema'] = _output_schema(dict(input_schema=spec['input_schema'], output_schema=dict(result_contract=contract)))
+    if form.processing == 'table':
+        spec['tool_runtime_tools'].append('read_skill_kb_section')
+    spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])
+    candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,
+                     resources=deepcopy(resources), environment_requirements=[], open_questions=[])
+    blocking = validate_skill_candidate(candidate)
+    if blocking:
+        raise ValueError('candidate_invalid: ' + '; '.join(blocking))
+    return candidate
+
+
+def form_candidate_hash(candidate: dict) -> str:
+    # Exclude only live resource projections; every prose/config/file byte is bound.
+    return digest({k: candidate.get(k) for k in ('display_name', 'description', 'skill_spec', 'environment_requirements')})
+
+
+def validate_form_source(session: dict, candidate: dict) -> list[str]:
+    source = session.get('form_source')
+    if not source:
+        return []
+    if not source.get('confirmed'):
+        return ['form_review_required']
+    if source.get('candidate_hash') != form_candidate_hash(candidate):
+        return ['form_source_changed']
+    return []

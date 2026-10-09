@@ -326,8 +326,20 @@ def upload_library_files(
         raise HTTPException(status_code=400, detail="files is required")
 
     effective_origin = upload_origin or "library"
-    if effective_origin not in {"library", "kb", "chat", "case", "sandbox"}:
+    if effective_origin not in {"library", "kb", "chat", "case", "sandbox", "authoring_form"}:
         raise HTTPException(status_code=422, detail="invalid upload_origin")
+
+    is_authoring_upload = effective_origin == "authoring_form"
+    if is_authoring_upload:
+        # The form needs original script assets before any skill/version exists.
+        # Keep ordinary document uploads unchanged; never route through the
+        # published-skill script writer or execute/ingest uploaded code.
+        from app.services.upload_service import ALLOWED_EXTENSIONS
+        if visibility_scope not in (None, "user") or _is_system_kb_category(library_category):
+            raise HTTPException(status_code=400, detail="AUTHORING_UPLOAD_USER_SCOPE_REQUIRED")
+        for file in files:
+            if Path(file.filename or "").suffix.lower() not in ALLOWED_EXTENSIONS | _ALLOWED_SCRIPT_EXTENSIONS:
+                raise HTTPException(status_code=400, detail="UNSUPPORTED_EXTENSION")
 
     if effective_origin in {"case", "sandbox"}:
         file_ids: list[str] = []
@@ -384,7 +396,7 @@ def upload_library_files(
     effective_doc_type = doc_type or ("guideline" if is_kb_upload else "other")
     # Parse skip_dedup: form fields are strings, handle bool-like values
     effective_skip_dedup = False if is_kb_upload else _parse_bool_form(skip_dedup, default=True)
-    effective_check_extension = False if is_kb_upload else True
+    effective_check_extension = not (is_kb_upload or is_authoring_upload)
 
     # Validate scope
     if effective_scope not in ("system", "user"):
@@ -603,8 +615,11 @@ def upload_library_files(
     from app.services.kb_service import IngestEnqueueError
     enqueue_failed: list[dict] = []
     enqueue_failed_file_ids: set[str] = set()
+    document_uploads = [rec for rec in result.uploaded if not (
+        is_authoring_upload and Path(rec.get("original_name") or "").suffix.lower() in _ALLOWED_SCRIPT_EXTENSIONS
+    )]
     if not is_chat_upload:
-        for rec in result.uploaded:
+        for rec in document_uploads:
             doc_meta = create_pending_kb_document(
                 conn, file_record=rec, doc_type=effective_doc_type,
                 version_label=version_label,
@@ -663,7 +678,7 @@ def upload_library_files(
     # Chat uploads never enqueue anything (see above), so this warning would
     # be misleading for them.
     worker_warning = None
-    if result.uploaded and not enqueue_failed and not is_chat_upload:
+    if document_uploads and not enqueue_failed and not is_chat_upload:
         from app.services.ingest_service import _is_worker_alive
         if not _is_worker_alive():
             worker_warning = "KB 解析服务未运行，文件已上传但可能无法自动解析。请确认 KB Worker 已启动。"
