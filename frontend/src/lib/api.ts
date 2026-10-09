@@ -3625,7 +3625,7 @@ export async function getChatFileParseStatus(fileId: string): Promise<{
   return requestJson(`/chat/files/${fileId}/parse-status`);
 }
 
-export async function listSkillRuns(query: ReviewQuery): Promise<ReviewListResponse> {
+export async function listSkillRuns(query: ReviewQuery & { skill_id?: string; skill_version_id?: string }): Promise<ReviewListResponse> {
   return requestJson<ReviewListResponse>(
     withQuery("/skill-runs", {
       status: query.status,
@@ -3633,6 +3633,8 @@ export async function listSkillRuns(query: ReviewQuery): Promise<ReviewListRespo
       date_from: query.date_from,
       date_to: query.date_to,
       keyword: query.keyword,
+      skill_id: query.skill_id,
+      skill_version_id: query.skill_version_id,
       page: query.page ?? 1,
       page_size: query.page_size ?? 20,
     }),
@@ -5496,8 +5498,8 @@ export async function getAgentCatalogDetail(skillId: string): Promise<AgentCatal
   return requestJson<AgentCatalogItem>(`/agents/${encodeURIComponent(skillId)}`);
 }
 
-export async function getSkillResources(skillId: string): Promise<SkillResourcesResponse> {
-  return requestJson<SkillResourcesResponse>(`/skills/${encodeURIComponent(skillId)}/resources`);
+export async function getSkillResources(skillId: string, versionId?: string): Promise<SkillResourcesResponse> {
+  return requestJson<SkillResourcesResponse>(withQuery(`/skills/${encodeURIComponent(skillId)}/resources`, { version_id: versionId }));
 }
 
 export async function listSkillPackages(params?: {
