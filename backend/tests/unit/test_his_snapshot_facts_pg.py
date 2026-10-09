@@ -23,6 +23,7 @@ class HisFactsPGTests(reading.SnapshotReadingPGTests):
                     (source+':'+row['id'],source,row['data_source'],row['data_type'],row['visit_date'],row['data_content'],json.dumps(row['data_json'])))
         result=self.read(source);self.freeze(result);self.confirm(result['version_id'])
         with self.connection() as c:
+            c.execute("UPDATE encounter_versions SET source_metadata_json=jsonb_set(source_metadata_json,'{processing_mode}','\"readable_only\"') WHERE version_id=%s",(result['version_id'],))
             version=c.execute('SELECT * FROM encounter_versions WHERE version_id=%s',(result['version_id'],)).fetchone()
             gid=store.schedule(c,version)
         return source,version,gid

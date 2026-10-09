@@ -843,8 +843,10 @@ def fact_summary(version_id: str, parse_run_id: str | None = None,
     from app.services import patient_record_facts_storage as facts
     version, run = _parse_binding(conn, version_id, user, parse_run_id)
     try:
+        result=facts.summary(conn,version,run)
+        if version.get('source_kind')=='mda_medcase' and user.role == 'viewer': result['can_organize_narrative']=False
         return ok({'version_id':version_id,'parse_run_id':run['parse_run_id'],
-                   'voided':version['status']=='voided',**facts.summary(conn,version,run)})
+                   'voided':version['status']=='voided',**result})
     except ValueError as exc:
         if version.get('source_kind')=='mda_medcase': raise HTTPException(409,'SNAPSHOT_ARTIFACT_MISSING_OR_CORRUPT') from exc
         raise
@@ -870,6 +872,19 @@ def read_facts(version_id: str, dimension: str | None = None, page: int = Query(
     if version.get('source_kind')!='mda_medcase': annotate_fact_sources(conn,run['parse_run_id'],result['items'])
     return ok({'version_id':version_id,'parse_run_id':run['parse_run_id'],'voided':version['status']=='voided',
                **result})
+
+
+@router.post('/versions/{version_id}/facts/organize-narrative')
+def organize_patient_narrative(version_id: str, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
+    from app.services.patient_record_facts_storage import organize_narrative
+    version = _version(conn, version_id, user, lock=True)
+    try:
+        result = organize_narrative(conn, version)
+        conn.commit()
+        return ok(result)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        conn.rollback()
+        raise HTTPException(409, 'PATIENT_RECORD_NARRATIVE_NOT_READY') from exc
 
 
 @router.post('/versions/{version_id}/facts/resume')

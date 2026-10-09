@@ -65,12 +65,21 @@ test("each classified fact with an OCR source shows its own scan hint", async ()
   cleanup();
 });
 let currentSummary = baseSummary;
+let organizeCalls = 0;
+let organizeFails = false;
 let structureStatus: "complete" | "failed" = "complete";
 let data: Partial<Record<PatientRecordDimension, PatientRecordFact[]>> = {};
 const apiPath = require.resolve("@/lib/api");
 require.cache[apiPath] = {
   id: apiPath, filename: apiPath, loaded: true,
   exports: {
+    organizePatientRecordNarrative: async () => {
+      organizeCalls++;
+      if (organizeFails) throw new Error("提交失败");
+      currentSummary = { ...currentSummary, processing_mode: "full", narrative_status: "running", can_organize_narrative: false,
+        facts: { ...currentSummary.facts, status: "pending" } };
+      return { generation_id: "new", status: "queued" };
+    },
     getPatientRecordFactsSummary: async () => currentSummary,
     getPatientRecordProgress: async () => ({ document_structure: { status: structureStatus } }),
     listPatientRecordFacts: async (_version: string, dimension: PatientRecordDimension) => ({
@@ -239,11 +248,32 @@ test("HIS eight dimensions show exact detail sources, gaps and closed runtime en
   render(<RecordFacts versionId="v" onLocate={s => locations.push(s.locator)} onPage={() => assert.fail("HIS must not open page")} />);
   await waitFor(() => assert.ok(screen.getByText(/完整用药来源与缺口/)));
   assert.equal(screen.getByRole("navigation", { name: "分类维度" }).querySelectorAll("button").length, 8);
-  assert.ok(screen.getByText(/叙述事实尚未抽取/));
+  assert.ok(screen.getByText(/叙述内容：尚未整理/));
   assert.ok(screen.getByText(/未提供出院带药资料/));
   assert.ok(screen.getByText(/每日展开关联：多条基础医嘱可匹配/));
   fireEvent.click(screen.getAllByText(/长期医嘱单 · 明细/)[0]);
   assert.deepEqual(locations[0], locator);
   assert.equal(screen.queryByText(/第 28 页/), null);
+  cleanup();
+});
+
+
+test("legacy narrative upgrade retries submission and keeps published facts while organizing", async () => {
+  const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
+  const { RecordFacts } = await import("./RecordFacts");
+  currentSummary = { ...baseSummary, source_kind: "mda_medcase", processing_mode: "readable_only",
+    narrative_status: "not_started", can_organize_narrative: true };
+  data = { basic_info: [fact("basic_info", { name: "已整理字段", value: "1" })] };
+  organizeCalls = 0; organizeFails = true;
+  render(<RecordFacts versionId="v" onLocate={() => {}} onPage={() => {}} />);
+  await waitFor(() => assert.ok(screen.getByRole("button", { name: "整理叙述内容" })));
+  fireEvent.click(screen.getByRole("button", { name: "整理叙述内容" }));
+  await waitFor(() => assert.ok(screen.getByRole("alert")));
+  organizeFails = false;
+  fireEvent.click(screen.getByRole("button", { name: "整理叙述内容" }));
+  await waitFor(() => assert.ok(screen.getByText(/叙述内容：整理中/)));
+  assert.equal(organizeCalls, 2);
+  assert.equal(screen.queryByRole("button", { name: "整理叙述内容" }), null);
+  await waitFor(() => assert.ok(screen.getByText("已整理字段")));
   cleanup();
 });

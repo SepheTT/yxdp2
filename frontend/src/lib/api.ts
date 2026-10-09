@@ -2977,6 +2977,8 @@ export type PatientRecordFactsSummary = {
   facts: PatientRecordFactsProgress; has_published: boolean;
   failures: { page_no: number | null; message: string; reason_code: string }[];
   source_kind?: "pdf" | "mda_medcase"; processing_mode?: "readable_only" | "full";
+  narrative_status?: "not_started" | "running" | "complete" | "partial";
+  can_organize_narrative?: boolean;
   medications?: {
     generation_id: string;
     items: PatientRecordHisMedication[]; unresolved_items: PatientRecordHisMedication[]; excluded_items: PatientRecordHisMedication[];
@@ -3104,6 +3106,9 @@ export function refreshPatientRecordBeforeRun(id: string) {
 }
 export function getPatientRecordProgress(id: string) {
   return requestJson<PatientRecordProgress>(patientRecordPath(`versions/${recordId(id)}/progress`));
+}
+export function organizePatientRecordNarrative(id: string) {
+  return requestJson<{ generation_id: string; status: string }>(patientRecordPath(`versions/${recordId(id)}/facts/organize-narrative`), { method: "POST" });
 }
 export function resumePatientRecordFacts(id: string) {
   return requestJson<{ resumed: boolean }>(patientRecordPath(`versions/${recordId(id)}/facts/resume`), { method: "POST" });
