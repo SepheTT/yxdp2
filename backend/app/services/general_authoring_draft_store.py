@@ -425,6 +425,34 @@ class GeneralAuthoringDraftStore:
             raise DraftStoreUnavailable("draft_store_unavailable") from exc
         return payload
 
+    def restore_form_session(self, *, user_id: str, session: dict[str, Any]) -> dict[str, Any]:
+        """Only a PG-owned form identity can restore a fresh, lease-free session.
+
+        NX elects one restored session; contenders reuse its ordinary CAS/lease.
+        This does not extend or recover professional-mode sessions.
+        """
+        if not session.get('form_source') or not session.get('session_id'):
+            raise DraftConflict('form_source_required')
+        payload = {**session, 'owner_user_id': user_id, 'created_at': _now_ms(), 'updated_at': _now_ms()}
+        try:
+            self._redis().set(self.session_key(session['session_id']), _dumps(payload),
+                              ex=AUTHORING_SESSION_TTL_SECONDS, nx=True)
+        except Exception as exc:
+            raise DraftStoreUnavailable('draft_store_unavailable') from exc
+        return self.get_session(user_id=user_id, session_id=session['session_id'])
+
+    def confirm_form_source(self, *, user_id, session_id, source):
+        """Host-only re-confirmation after a failed apply/re-prepare, same PG identity."""
+        def mutate(current):
+            old = current.get('form_source') or {}
+            if any(old.get(k) != source.get(k) for k in ('form_draft_id', 'source_revision', 'source_hash')):
+                raise DraftConflict('form_source_changed')
+            if current['state'] in {'applying', 'modifying', 'applied_unpublished', 'discarded'}:
+                raise DraftConflict('apply_in_progress')
+            current['form_source'] = source
+            return current
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
     def get_session(self, *, user_id: str, session_id: str) -> dict[str, Any]:
         payload = self._read(self.session_key(session_id))
         if payload is None:
@@ -692,6 +720,10 @@ class GeneralAuthoringDraftStore:
                 raise DraftConflict("revision_conflict")
             if current.get("current_valid_snapshot") is None:
                 raise DraftConflict("candidate_invalid")
+            from app.services.authoring_form_assembler import validate_form_source
+            errors = validate_form_source(current, current['current_valid_snapshot'])
+            if errors:
+                raise DraftConflict(errors[0])
             from app.services.skill_brief import assert_coverage
             current["coverage"] = _brief_guard(assert_coverage, current, current["current_valid_snapshot"])
             if current.get("brief"):

@@ -1268,6 +1268,8 @@ def create_session(
     user_id: str,
     is_admin: bool,
     store: GeneralAuthoringDraftStore | None = None,
+    form_source: dict | None = None,
+    form_session_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a session.  Never calls the model and never writes a business row."""
     session_store = store or GeneralAuthoringDraftStore()
@@ -1388,7 +1390,12 @@ def create_session(
             "checked": "baseline",
         }
 
-    stored = session_store.create_session(user_id=user_id, request_id=session["request_id"], session=session)
+    if form_source is not None:
+        session['form_source'] = deepcopy(form_source)
+        session['session_id'] = form_session_id
+        stored = session_store.restore_form_session(user_id=user_id, session=session)
+    else:
+        stored = session_store.create_session(user_id=user_id, request_id=session["request_id"], session=session)
     return _public_session(stored)
 
 
@@ -1618,6 +1625,19 @@ def validate_candidate_for_session(
     from app.services.runtime_capability_catalog_service import catalog_for_authoring_session
     catalog = catalog_for_authoring_session(catalog, session)
     selection_errors = validate_catalog_selection(candidate, catalog)
+    from app.services.authoring_form_assembler import validate_form_source
+    selection_errors.extend(validate_form_source(session, candidate))
+    if session.get('form_source'):
+        from app.services.skill_brief import make_brief, route_errors, choice_errors
+        source = session['form_source']
+        live = _brief_catalog(conn, user_id=user_id, is_admin=is_admin)
+        refreshed = make_brief(source['source_text'], source['choices'], live,
+                               resources=session.get('resources'), table_checks=source['table_checks'])
+        selection_errors.extend(route_errors({'route': source['route']}, refreshed))
+        if refreshed['platform_gaps']:
+            selection_errors.append('form_contract_unavailable')
+        if source['processing'] != 'material':
+            selection_errors.extend(choice_errors(refreshed, candidate))
     if session.get("brief"):
         from app.services.skill_brief import assert_coverage, make_brief, choice_errors, route_errors
         try:
@@ -2352,6 +2372,8 @@ def run_turn(
     if len(message) > AUTHORING_MAX_MESSAGE_CHARS:
         raise AuthoringError("candidate_invalid", AUTHORING_MESSAGE_TOO_LONG)
     session = session_store.get_session(user_id=user_id, session_id=session_id)
+    if session.get('form_source'):
+        raise AuthoringError('form_manual_only', '请在填写页修改并重新核对原文。')
     if session.get("brief"):
         from app.services.skill_brief import assert_confirmed
         assert_confirmed(session)
@@ -2826,6 +2848,10 @@ def apply_session(
 
 
 def _organize_table_checks(conn, session, *, user_id, llm_client=None):
+    return organize_checks(conn, session, raw=session['brief']['raw_text'], user_id=user_id, llm_client=llm_client)
+
+
+def organize_checks(conn, session, *, raw, user_id, llm_client=None):
     """Creation model organizes explicit requirements before the user confirms C.
 
     Reuses the authoring route/schema; it cannot publish a skill or call runtime
@@ -2834,7 +2860,6 @@ def _organize_table_checks(conn, session, *, user_id, llm_client=None):
     from app.schemas.general_authoring import TableChecksOrganizeOutput
     from app.services.skill_brief import table_check_declaration
     client = llm_client or LLMClient()
-    raw = session['brief']['raw_text']
     resolved = _assert_route_stable(conn, session)
     from pydantic import ValidationError
     try:
