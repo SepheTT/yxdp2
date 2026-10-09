@@ -84,10 +84,6 @@ def init_db() -> None:
 
     from app.core.database_pg import init_pg_tables
     init_pg_tables()
-    # Schema migrations belong to initialization, never request/worker retrieval.
-    from app.retrieval.pg_fts import ensure_pg_schema
-    if not ensure_pg_schema():
-        raise RuntimeError("retrieval_chunks schema initialization failed")
 
 
 @contextmanager

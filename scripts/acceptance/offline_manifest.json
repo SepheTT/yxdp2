@@ -227,5 +227,9 @@
   "院内 full 叙述用药字段来源与消费闭环": [
     "tests.unit.test_his_narrative_medication_sources",
     "tests.unit.test_his_narrative_medication_sources_pg"
+  ],
+  "启动DDL与鉴权事务锁链": [
+    "tests.unit.test_startup_ddl_lock_pileup",
+    "tests.integration.test_startup_ddl_lock"
   ]
 }
