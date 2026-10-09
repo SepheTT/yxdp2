@@ -23,12 +23,64 @@ class SnapshotImportTests(SnapshotPGBase):
         response=self.client().post('/api/v1/patient-records/his-records/query',json={'mc_code':'00012345','visit_date':'2026-01-01'})
         self.assertEqual(response.status_code,200,response.text)
         row=next(r for r in response.json()['data']['items'] if r['source_record_id']==source)
-        self.assertEqual(set(row),{'source_record_id','mc_code','visit_type','visit_date','detail_count','last_read_at'})
+        self.assertEqual(set(row),{'source_record_id','mc_code','visit_type','visit_date','detail_count','last_read_at','last_version_id','last_encounter_id'})
+        self.assertIsNone(row['last_version_id'])
+        self.assertIsNone(row['last_encounter_id'])
         self.assertEqual(row['detail_count'],1)
         for client in (self.client(role='viewer'),self.client(profile='chat_first')):
             self.assertEqual(client.post('/api/v1/patient-records/his-records/query',json={}).status_code,403)
             self.assertEqual(self.read(source,client=client).status_code,403)
         self.assertEqual(self.client().post('/api/v1/patient-records/his-records/query',json={'mc_code':'absent'}).json()['data']['total'],0)
+
+    def listed(self, source, client=None):
+        response=(client or self.client()).post('/api/v1/patient-records/his-records/query',json={})
+        self.assertEqual(response.status_code,200,response.text)
+        return next(row for row in response.json()['data']['items'] if row['source_record_id']==source)
+
+    def test_list_latest_active_read_only_for_current_owner_including_admin(self):
+        source=self.seed()
+        first=self.read(source).json()['data']['version_id']
+        self.assertEqual(self.listed(source)['last_version_id'],first)
+        self.assertIsNone(self.listed(source)['last_encounter_id'])
+        self.assertIsNone(self.listed(source,self.client(self.other))['last_version_id'])
+        with self.connection() as conn:
+            conn.execute("UPDATE mda_medcase_data SET data_content='new snapshot' WHERE mcid=%s",(source,))
+        latest=self.read(source).json()['data']['version_id']
+        other=self.read(source,client=self.client(self.other)).json()['data']['version_id']
+        self.assertNotEqual(first,latest)
+        self.assertEqual(self.listed(source)['last_version_id'],latest)
+        self.assertEqual(self.listed(source,self.client(self.other))['last_version_id'],other)
+        self.assertIsNone(self.listed(source,self.client('admin',role='admin'))['last_version_id'])
+        # Confirm the version using the existing identity flow, without a model.
+        base='/api/v1/patient-records/versions/'+latest
+        candidate=next(c for c in self.client().get(base+'/identity-candidates').json()['data']['candidates'] if c['field']=='medical_record_no')
+        confirmed=self.client().post(base+'/identity-confirmation',json={'revision':1,'action':'new','values':[{'field':candidate['field'],'value':candidate['value'],'candidate_id':candidate['candidate_id']}]})
+        self.assertEqual(confirmed.status_code,200,confirmed.text)
+        self.assertEqual(self.listed(source)['last_encounter_id'],confirmed.json()['data']['encounter_id'])
+        # Same source ID under a different institution must not retain a link.
+        with self.connection() as conn:
+            conn.execute("UPDATE mda_medcase_info SET instid='different' WHERE id=%s",(source,))
+        self.assertIsNone(self.listed(source)['last_version_id'])
+        self.assertIsNone(self.listed(source)['last_encounter_id'])
+
+    def test_list_voided_read_falls_back_to_active_then_removes_pointer(self):
+        source=self.seed()
+        first=self.read(source).json()['data']['version_id']
+        with self.connection() as conn:
+            conn.execute("UPDATE mda_medcase_data SET data_content='changed' WHERE mcid=%s",(source,))
+        latest=self.read(source).json()['data']['version_id']
+        before=self.listed(source)
+        self.assertEqual(before['last_version_id'],latest)
+        for version, expected in ((latest,first),(first,None)):
+            response=self.client().post('/api/v1/patient-records/versions/'+version+'/void',json={'revision':1})
+            self.assertEqual(response.status_code,200,response.text)
+            row=self.listed(source)
+            self.assertEqual(row['last_version_id'],expected)
+            self.assertIsNone(row['last_encounter_id'])
+            self.assertEqual(row['last_read_at'],before['last_read_at'])
+        # Existing read semantics may reuse a voided version; the query must still exclude it.
+        self.assertEqual(self.read(source).json()['data']['version_id'],latest)
+        self.assertIsNone(self.listed(source)['last_version_id'])
 
     def test_reuse_changed_rows_owner_isolation_and_original_freeze(self):
         source=self.seed();key=uuid.uuid4().hex
