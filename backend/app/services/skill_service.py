@@ -1879,9 +1879,9 @@ def create_skill(conn, payload: dict) -> str:
           skill_id, skill_name, skill_code, skill_category, applicable_review_type,
           skill_scope, capability_type, status, execution_profile,
           skill_kind, domain_engine, capability_family, domain_profile_json, default_launch_contract_json,
-          updated_by, owner_user_id, visibility_scope, department_id, created_at, updated_at
+          updated_by, owner_user_id, visibility_scope, department_id, created_at, updated_at, agent_product_profile_json
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             skill_id,
@@ -1904,6 +1904,7 @@ def create_skill(conn, payload: dict) -> str:
             payload.get("department_id"),
             now,
             now,
+            dumps_json(normalize_optional_json_object(payload.get("agent_product_profile"), field_name="agent_product_profile")) if payload.get("agent_product_profile") is not None else None,
         ),
     )
     return skill_id
@@ -1926,7 +1927,13 @@ def create_skill_version(
     caller_is_admin: bool = False,
     caller_user_id: str | None = None,
     catalog_privileged: bool | None = None,
+    content_release_metadata: dict | None = None,
 ) -> str:
+    if content_release_metadata is not None:
+        from app.services.general_skill_release_codec import validate_source_provenance
+        validate_source_provenance(content_release_metadata)
+        if not caller_is_admin or set(content_release_metadata) != {"source_ref"} or not str(content_release_metadata["source_ref"]).startswith("content_release:"):
+            raise ValueError("invalid_content_release_metadata")
     from app.services.patient_record_skill_input import validate_declaration
     from app.services.patient_record_result_contract import normalize_result_contract, REPORT_FORMAT_NOTICE
 
@@ -2341,8 +2348,9 @@ def create_skill_version(
           runtime_mode, execution_protocol, agent_policy_json, bundle_root_path,
           package_id, runtime_adapter, runtime_bundle_json, authoring_bundle_json,
           launch_contract_json, entry_shell_policy, output_object_types_json,
-          method_version, method_compile_hash, evidence_convergence_json, tool_runtime_tools_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          method_version, method_compile_hash, evidence_convergence_json, tool_runtime_tools_json, created_at,
+          source_type,source_ref,bundle_status,authoring_source,pack_format,asset_source_mode,default_agent_auto_select_enabled
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -2382,6 +2390,13 @@ def create_skill_version(
             evidence_convergence_json,
             tool_runtime_tools_json,
             utc_now_iso(),
+            "content_release" if content_release_metadata else None,
+            content_release_metadata["source_ref"] if content_release_metadata else None,
+            "staging" if content_release_metadata else None,
+            payload.get("authoring_source", "manual") if content_release_metadata else "manual",
+            payload.get("pack_format", "native_json") if content_release_metadata else "native_json",
+            payload.get("asset_source_mode") if content_release_metadata else None,
+            payload.get("default_agent_auto_select_enabled", False) if content_release_metadata else False,
         ),
     )
     return version_id

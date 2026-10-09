@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -62,6 +63,17 @@ def _prev_structured(**extra) -> dict:
     return row
 
 
+def _insert_columns(mock_exec):
+    sql, params = mock_exec.call_args.args[1:3]
+    match = re.search(r"INSERT INTO skill_versions\((.*?)\)\s*VALUES", sql, re.S)
+    if match is None:
+        raise AssertionError("skill version INSERT missing")
+    columns = [name.strip() for name in match.group(1).split(",")]
+    if len(columns) != len(params) or len(set(columns)) != len(columns):
+        raise AssertionError("skill version INSERT column/parameter mismatch")
+    return dict(zip(columns, params))
+
+
 class TestToolRuntimeToolsPlumbing(unittest.TestCase):
     def setUp(self):
         # Plan 3.2/4: saving a declaration now checks live feature readiness.
@@ -95,9 +107,9 @@ class TestToolRuntimeToolsPlumbing(unittest.TestCase):
             },
         )
 
-        params = mock_exec.call_args.args[2]
+        stored = _insert_columns(mock_exec)
         self.assertEqual(
-            json.loads(params[-2]),
+            json.loads(stored["tool_runtime_tools_json"]),
             {"schema_version": "tool_runtime_tools_v1", "enabled_tools": ["search_skill_kb"]},
         )
 
@@ -126,8 +138,8 @@ class TestToolRuntimeToolsPlumbing(unittest.TestCase):
             },
         )
 
-        params = mock_exec.call_args.args[2]
-        self.assertEqual(params[-2], canonical)
+        stored = _insert_columns(mock_exec)
+        self.assertEqual(stored["tool_runtime_tools_json"], canonical)
 
     @patch(f"{_SKILL_SVC}.fetch_one")
     @patch(f"{_SKILL_SVC}.execute")

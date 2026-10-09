@@ -251,6 +251,10 @@
   "创建能力批注合同、UTF-16定位与宿主固定规则": [
     "tests.unit.test_authoring_annotations"
   ],
+  "内容发布普通能力PR3草稿安装知识复用与安全升级": [
+    "tests.unit.test_content_general_install",
+    "tests.unit.test_tool_runtime_tools_plumbing"
+  ],
   "用户原文确定性编译 PR2 与三类处理合同幂等恢复": [
     "tests.unit.test_authoring_form_assembler",
     "tests.unit.test_authoring_form_compile_pg"
