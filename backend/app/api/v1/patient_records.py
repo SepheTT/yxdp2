@@ -76,7 +76,8 @@ def _version_view(row: dict, *, page_count: int | None = None, conn=None, defaul
     if result['source_kind']=='mda_medcase':
         meta=row['source_metadata_json']
         result.update(page_count=None, is_readable=False, read_at=meta['source']['source_read_completed_at'],
-                      processing_mode=meta['processing_mode'])
+                      processing_mode=meta['processing_mode'],
+                      source_record_number=meta['source'].get('mc_code'))
     if 'layer2_readable' in row:
         result['is_readable'] = bool(row['layer2_readable'])
     if conn is not None:

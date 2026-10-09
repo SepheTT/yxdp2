@@ -775,3 +775,195 @@ class GeneralAuthoringDraftStore:
             return current
 
         return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
+    @staticmethod
+    def analysis_keys(user_id: str, form_id: str, analysis_id: str) -> tuple[str, str]:
+        # Hash identity components so ':' in an owner/form id cannot alias keys.
+        import hashlib
+        owner_form = hashlib.sha256(_dumps({'owner': user_id, 'form': form_id}).encode()).hexdigest()
+        return (f'yxdp2:general-authoring:analysis:{owner_form}:{analysis_id}',
+                f'yxdp2:general-authoring:analysis-head:{owner_form}')
+
+    def _analysis_update(self, *, user_id, form_id, analysis_id, mutate):
+        """Atomic group+form head CAS. Never touches candidate/session keys."""
+        from redis.exceptions import WatchError
+        key, head_key = self.analysis_keys(user_id, form_id, analysis_id)
+        for _ in range(4):
+            try:
+                with self._redis().pipeline() as pipe:
+                    pipe.watch(key, head_key)
+                    current, head = _loads(pipe.get(key)), _loads(pipe.get(head_key))
+                    if current is not None and current['owner_user_id'] != user_id:
+                        raise DraftAccessDenied('analysis_access_denied')
+                    updated, head = mutate(current, head)
+                    pipe.multi()
+                    pipe.set(key, _dumps(updated), ex=AUTHORING_DRAFT_TTL_SECONDS)
+                    pipe.set(head_key, _dumps(head), ex=AUTHORING_DRAFT_TTL_SECONDS)
+                    pipe.execute()
+                    return updated
+            except (DraftNotFound, DraftAccessDenied, DraftConflict):
+                raise
+            except WatchError:
+                continue
+            except Exception as exc:
+                raise DraftStoreUnavailable('draft_store_unavailable') from exc
+        raise DraftConflict('concurrent_update')
+
+    @staticmethod
+    def _analysis_refresh(current, head, now):
+        if current is None or head is None:
+            raise DraftNotFound('analysis_expired')
+        if (head.get('analysis_id') != current['analysis_id'] or
+                head.get('snapshot_hash') != current['snapshot_hash']):
+            current['status'] = 'stale'
+            for t in current['targets']:
+                t['status'] = 'stale'
+                t['reason_code'] = 'snapshot_changed'
+        elif current['status'] not in ('cancelled', 'stale') and now >= current['deadline']:
+            for t in current['targets']:
+                if t['status'] in ('pending', 'running'):
+                    t.update(status='failed', reason_code='analysis_timeout')
+                    if t['attempt_id'] in t['attempts']:
+                        t['attempts'][t['attempt_id']].update(status='failed', reason_code='analysis_timeout', finished_at=now)
+        if current['status'] not in ('cancelled', 'stale'):
+            statuses = [t['status'] for t in current['targets']]
+            current['status'] = ('running' if 'running' in statuses else
+                'completed' if all(s == 'completed' for s in statuses) else
+                'partial' if 'completed' in statuses else
+                'ready' if 'pending' in statuses else 'failed')
+        return current
+
+    def create_analysis(self, *, user_id, payload):
+        def mutate(current, head):
+            if current is not None:
+                if current['request_hash'] != payload['request_hash']:
+                    raise DraftConflict('analysis_request_conflict')
+                return self._analysis_refresh(current, head, payload['started_at']), head
+            if head and (head['revision'] > payload['revision'] or
+                    (head['revision'] == payload['revision'] and head.get('form_hash') is not None and head['form_hash'] != payload['form_hash'])):
+                raise DraftConflict('analysis_revision_conflict')
+            head = {**(head or {}), 'analysis_id': payload['analysis_id'],
+                    'revision': payload['revision'], 'form_hash': payload['form_hash'],
+                    'snapshot_hash': payload['snapshot_hash']}
+            return {**payload, 'owner_user_id': user_id}, head
+        return self._analysis_update(user_id=user_id, form_id=payload['form_draft_id'],
+                                     analysis_id=payload['analysis_id'], mutate=mutate)
+
+    def get_analysis(self, *, user_id, form_id, analysis_id, now=None):
+        now = time.time() if now is None else now
+        return self._analysis_update(user_id=user_id, form_id=form_id, analysis_id=analysis_id,
+            mutate=lambda c, h: (self._analysis_refresh(c, h, now), h))
+
+    def claim_analysis_target(self, *, user_id, form_id, analysis_id, target_id,
+                              attempt_id, snapshot_hash, now):
+        claimed = False
+        def mutate(current, head):
+            nonlocal claimed
+            claimed = False
+            current = self._analysis_refresh(current, head, now)
+            if current['snapshot_hash'] != snapshot_hash:
+                raise DraftConflict('analysis_snapshot_conflict')
+            target = next((t for t in current['targets'] if t['target_id'] == target_id), None)
+            if target is None:
+                raise DraftConflict('analysis_target_unknown')
+            # Historical attempt ids are idempotent even after a manual retry.
+            if attempt_id in target['attempts'] or target['status'] == 'completed':
+                return current, head
+            if current['status'] in ('cancelled', 'stale') or now >= current['deadline']:
+                raise DraftConflict('analysis_not_active')
+            active = head.get('active')
+            if active and active['expires_at'] > now:
+                raise DraftConflict('analysis_target_running')
+            target.update(status='running', reason_code=None, attempt_id=attempt_id,
+                          attempt_count=target['attempt_count'] + 1)
+            target['attempts'][attempt_id] = {'status': 'running', 'started_at': now,
+                'audit_source_id': f'general_authoring_analysis:{analysis_id}:{target_id}:{attempt_id}'}
+            claimed = True
+            head['active'] = {'analysis_id': analysis_id, 'target_id': target_id,
+                              'attempt_id': attempt_id, 'expires_at': current['deadline']}
+            current['status'] = 'running'
+            return current, head
+        result = self._analysis_update(user_id=user_id, form_id=form_id, analysis_id=analysis_id, mutate=mutate)
+        return result, claimed
+
+    def finish_analysis_target(self, *, user_id, form_id, analysis_id, target_id,
+                               attempt_id, status, reason_code, envelope=None,
+                               model_analyzed=False, usage=None, now):
+        def mutate(current, head):
+            current = self._analysis_refresh(current, head, now)
+            target = next(t for t in current['targets'] if t['target_id'] == target_id)
+            if target['attempt_id'] != attempt_id:
+                return current, head
+            if target['status'] == 'running':
+                target.update(status=status, reason_code=reason_code, model_analyzed=model_analyzed)
+                if envelope is not None:
+                    target['envelope'] = envelope
+            # Retain invocation metadata even for cancelled/stale/late returns;
+            # original HTTP cost is recorded by LLMClient before this CAS.
+            record = target['attempts'].get(attempt_id, {})
+            record.update(status=target['status'], finished_at=now, reason_code=target['reason_code'])
+            if usage:
+                record['usage'] = usage
+            target['attempts'][attempt_id] = record
+            active = head.get('active')
+            if active and (active['analysis_id'], active['target_id'], active['attempt_id']) == (analysis_id, target_id, attempt_id):
+                head['active'] = None
+            return self._analysis_refresh(current, head, now), head
+        return self._analysis_update(user_id=user_id, form_id=form_id, analysis_id=analysis_id, mutate=mutate)
+
+    def cancel_analysis(self, *, user_id, form_id, analysis_id, now):
+        def mutate(current, head):
+            current = self._analysis_refresh(current, head, now)
+            if current['status'] not in ('completed', 'failed', 'stale'):
+                current['status'] = 'cancelled'
+                for t in current['targets']:
+                    if t['status'] in ('pending', 'running'):
+                        t.update(status='cancelled', reason_code='analysis_cancelled')
+            return current, head
+        return self._analysis_update(user_id=user_id, form_id=form_id, analysis_id=analysis_id, mutate=mutate)
+
+    def stale_analysis(self, *, user_id, form_id, analysis_id, now):
+        """Form owner calls on saved edits/selection/dependency changes in PR4."""
+        def mutate(current, head):
+            current = self._analysis_refresh(current, head, now)
+            current['status'] = 'stale'
+            for t in current['targets']:
+                t.update(status='stale', reason_code='snapshot_changed')
+            return current, head
+        return self._analysis_update(user_id=user_id, form_id=form_id, analysis_id=analysis_id, mutate=mutate)
+
+
+    def invalidate_form_analysis(self, *, user_id, form_id, revision):
+        """Revision barrier includes races where initialization has not run yet."""
+        from redis.exceptions import WatchError
+        _, head_key = self.analysis_keys(user_id, form_id, '')
+        for _ in range(4):
+            try:
+                with self._redis().pipeline() as pipe:
+                    pipe.watch(head_key)
+                    head = _loads(pipe.get(head_key)) or {}
+                    if head.get('revision', -1) >= revision:
+                        return
+                    head.update(revision=revision, form_hash=None, snapshot_hash=None)
+                    pipe.multi()
+                    pipe.set(head_key, _dumps(head), ex=AUTHORING_DRAFT_TTL_SECONDS)
+                    pipe.execute()
+                    return
+            except WatchError:
+                continue
+            except Exception as exc:
+                raise DraftStoreUnavailable('draft_store_unavailable') from exc
+        raise DraftStoreUnavailable('draft_store_unavailable')
+
+    def cancel_form_analysis(self, *, user_id, form_id):
+        _, head_key = self.analysis_keys(user_id, form_id, '')
+        try:
+            head = _loads(self._redis().get(head_key))
+        except Exception as exc:
+            raise DraftStoreUnavailable('draft_store_unavailable') from exc
+        if head and head.get('analysis_id'):
+            try:
+                self.cancel_analysis(user_id=user_id, form_id=form_id,
+                                     analysis_id=head['analysis_id'], now=time.time())
+            except DraftNotFound:
+                pass  # Temporary results have expired; PG generation remains valid.

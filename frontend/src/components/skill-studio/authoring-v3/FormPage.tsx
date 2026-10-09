@@ -1,0 +1,202 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { FileText, Upload, X } from "lucide-react";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
+import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type LibraryFile } from "@/lib/api";
+import { availabilityBadge } from "@/lib/document-availability";
+import { AssetRoleDialog, AssetRoleSelect, type UploadedAsset } from "./AssetRoleDialog";
+import { ChecksReview } from "./ChecksReview";
+import { DirectoryPreview } from "./DirectoryPreview";
+import { ResumeFormsDialog } from "./ResumeFormsDialog";
+import { SectionFields } from "./SectionFields";
+import { assetPath, processingOptions, sections } from "./form-content";
+import { formError, useAuthoringForm } from "./use-authoring-form";
+
+export function FormPage() {
+  const state = useAuthoringForm();
+  const { form, prepared, busy, loading, dirty, conflict } = state;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [resumeOpen, setResumeOpen] = useState(false);
+  const [files, setFiles] = useState<Record<string, LibraryFile>>({});
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState<UploadedAsset[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [previewPath, setPreviewPath] = useState<string | null>(null);
+  const uploadRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef(form); formRef.current = form;
+  const disabled = loading || conflict || !!state.loadFailedId;
+  const referenceIds = form.basis_file_ids.join("|");
+  const assetIds = form.assets.map(item => item.file_id).join("|");
+
+  useEffect(() => {
+    let cancelled = false;
+    const ids = [...new Set([...formRef.current.basis_file_ids, ...formRef.current.assets.map(item => item.file_id)])];
+    void Promise.allSettled(ids.map(id => getLibraryFile(id))).then(results => {
+      if (cancelled) return;
+      const next: Record<string, LibraryFile> = {};
+      const nextNames: Record<string, string> = {};
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") { next[ids[index]] = result.value; nextNames[ids[index]] = result.value.original_name; }
+      });
+      setFiles(value => ({ ...value, ...next })); setNames(value => ({ ...value, ...nextNames }));
+    });
+    return () => { cancelled = true; };
+  }, [referenceIds, assetIds]);
+
+  useEffect(() => { setPreviewPath(null); }, [form]);
+
+  function update(next: Partial<AbilityAuthoringFormInput>) { state.change({ ...formRef.current, ...next }); }
+  async function upload(list: FileList | null) {
+    if (!list?.length) return;
+    setUploading(true); setUploadError(null);
+    try {
+      const result = await uploadLibraryFiles({ files: Array.from(list), library_category: "my_files", visibility_scope: "user", upload_origin: "authoring_form" });
+      const additions = [...result.files, ...result.skipped.filter(item => item.existing_file_id)
+        .map(item => ({ file_id: item.existing_file_id!, original_name: item.original_name }))];
+      const unique = [...new Map(additions.map(item => [item.file_id, item])).values()];
+      setPending(unique); setNames(value => ({ ...value, ...Object.fromEntries(unique.map(item => [item.file_id, item.original_name])) }));
+      if (result.failed.length || result.skipped.some(item => !item.existing_file_id))
+        setUploadError(result.failed.some(item => item.reason === "queue_unavailable")
+          ? "部分文件已保存，但解析队列暂不可用。已成功的文件可继续归类；请联系管理员确认队列后重新选择其余文件。"
+          : "部分文件上传未完成或类型不支持。已成功的文件可继续归类，请重新选择其余文件。");
+    } catch (err) { setUploadError(formError(err)); }
+    finally { setUploading(false); }
+  }
+  function openPreview(path: string) {
+    setPreviewPath(path);
+    if (!prepared?.preview) void state.prepare();
+  }
+  const preview = previewPath === "SKILL.md" ? prepared?.preview?.body
+    : prepared?.preview?.bundle_files.find(item => item.path === previewPath)?.content;
+  const missing = sections.filter(item => item.required && !form[item.key].trim());
+
+  return <>
+    <Header breadcrumbs={[{ label: "能力", href: "/skills" }, { label: "创建能力" }]} />
+    <Main className="min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h1 className="text-xl font-semibold">创建能力</h1><p className="mt-1 text-sm text-muted-foreground">把你的工作方法写下来，随时保存、回来继续。</p></div>
+        <Button variant="outline" disabled={busy || loading || uploading || pending.length > 0} onClick={() => setResumeOpen(true)}>继续填写</Button>
+      </div>
+      {loading && <p role="status">正在加载保存的填写内容…</p>}
+      {state.error && <div role="alert" className="space-y-3 rounded-md border p-4 text-sm">
+        {state.loadFailedId && <Button variant="outline" disabled={loading} onClick={() => void state.load(state.loadFailedId!)}>重新加载填写内容</Button>}
+        <p>{state.error}</p>{conflict && <div className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={busy || loading} onClick={() => {
+            if (state.draft && window.confirm("重新加载会替换本页未保存的内容。请先复制需要保留的原文。确定重新加载？")) void state.load(state.draft.form_draft_id);
+          }}>重新加载服务器内容</Button><p className="text-xs text-muted-foreground">不重新加载时，可以继续查看、复制本页原文。</p>
+        </div>}
+      </div>}
+      <Card><CardHeader><CardTitle className="text-base">处理什么</CardTitle><p className="text-sm text-muted-foreground">先选这次工作面对的材料，原文由你填写。</p></CardHeader>
+        <CardContent className="space-y-4">
+          <div role="radiogroup" aria-label="处理什么" className="grid min-w-0 gap-3 md:grid-cols-3">
+            {processingOptions.map((option, index) => <Button key={option.key} role="radio" aria-checked={(form.processing || "material") === option.key}
+              disabled={disabled} variant="outline" className={`h-auto min-w-0 items-start whitespace-normal p-4 text-left ${form.processing === option.key ? "border-primary bg-secondary" : ""}`}
+              tabIndex={(form.processing || "material") === option.key ? 0 : -1}
+              onKeyDown={event => {
+                if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+                event.preventDefault();
+                const next = event.key === "Home" ? 0 : event.key === "End" ? 2
+                  : (index + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? 2 : 1)) % 3;
+                update({ processing: processingOptions[next].key });
+                event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+              }}
+              onClick={() => { if (form.processing !== option.key) update({ processing: option.key }); }}>
+              <span><span className="block font-medium">{option.title}</span><span className="mt-2 block text-xs font-normal leading-5 text-muted-foreground">{option.hint}</span></span>
+            </Button>)}
+          </div>
+          {form.processing === "encounter" && <div className="space-y-2"><label htmlFor="record-report" className="text-sm">病历检查侧重</label>
+            <Select value={form.record_variant} disabled={disabled} onValueChange={value => update({ record_variant: value as AbilityAuthoringFormInput["record_variant"] })}>
+              <SelectTrigger id="record-report" className="w-full sm:w-64"><SelectValue /></SelectTrigger><SelectContent>
+                <SelectItem value="general_record_check">病历逐项检查</SelectItem><SelectItem value="medication_review">用药点评报告</SelectItem>
+              </SelectContent></Select>
+          </div>}
+        </CardContent>
+      </Card>
+      <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0 space-y-4">
+          <Card><CardContent className="pt-6"><label htmlFor="ability-name" className="mb-2 block text-sm font-medium">能力名称</label>
+            <Input id="ability-name" readOnly={disabled} value={form.name} onChange={event => { if (!disabled) update({ name: event.target.value }); }} placeholder="起一个容易辨认的名字" />
+            <p className="mt-2 text-xs text-muted-foreground">可以先用“未命名能力”保存。</p></CardContent></Card>
+          <SectionFields form={form} disabled={disabled} onChange={(key, value) => update({ [key]: value })}
+            checks={<ChecksReview prepared={prepared} raw={form.checks} table={form.processing === "table"} busy={busy} disabled={disabled}
+              reviewed={state.reviewed} onReview={state.setReviewed} onPrepare={options => void state.prepare(options)} />}
+            basis={<div className="space-y-3 border-t pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm">知识库中的指南 / 共识 / 说明书</p>
+                <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPickerOpen(true)}>选择依据资料</Button></div>
+              <p className="text-xs leading-5 text-muted-foreground">只绑定，用于检索原文、引用页码；与随附的参考文件不同。</p>
+              {form.basis_file_ids.map(id => <div key={id} className="flex min-w-0 items-start gap-2 rounded-md bg-secondary p-3 text-xs">
+                <FileText className="size-4 shrink-0" /><div className="min-w-0 flex-1"><p className="break-all">{names[id] || "文件信息暂不可用"}</p>
+                  <p className="mt-1 text-muted-foreground">{files[id] ? availabilityBadge(files[id]).label : "未能读取资料状态，准备时会重新检查"}</p></div>
+                <Button size="icon" variant="ghost" className="size-6 shrink-0" disabled={disabled} aria-label={`移除依据 ${names[id] || id}`}
+                  onClick={() => update({ basis_file_ids: form.basis_file_ids.filter(value => value !== id) })}><X className="size-3" /></Button>
+              </div>)}
+            </div>} />
+          <Card className="min-w-0"><CardHeader><CardTitle className="text-base">随附文件</CardTitle>
+            <p className="text-sm text-muted-foreground">上传后选择用途，文本可进入对应目录，其余文件保留在文件库。</p></CardHeader>
+            <CardContent className="min-w-0 space-y-3">
+              <input ref={uploadRef} aria-label="上传随附文件" hidden multiple type="file" onChange={event => { void upload(event.target.files); event.target.value = ""; }} />
+              <Button variant="outline" disabled={disabled || uploading} onClick={() => uploadRef.current?.click()}><Upload className="size-4" />{uploading ? "正在上传…" : "添加文件"}</Button>
+              {uploadError && <p role="alert" className="text-sm text-danger-fg">{uploadError}</p>}
+              {form.assets.map(asset => {
+                const external = prepared?.external_assets?.some(item => item.file_id === asset.file_id);
+                const path = assetPath(asset.role, names[asset.file_id] || "待确认");
+                const verified = prepared?.preview?.bundle_files.some(item => item.path === path);
+                return <div key={asset.file_id} className="grid min-w-0 gap-2 rounded-md border p-3 sm:grid-cols-[minmax(0,1fr)_144px_auto]">
+                  <div className="min-w-0"><p className="break-all text-sm font-medium">{names[asset.file_id] || "文件信息暂不可用"}</p>
+                    <p className="mt-1 break-all text-xs text-muted-foreground">{external ? "保存在文件库，尚未进入目录" : verified ? `放入：${path}` : `预定落点：${path} · 待服务器核对`}</p></div>
+                  <AssetRoleSelect disabled={disabled} role={asset.role} name={names[asset.file_id] || asset.file_id}
+                    onChange={role => update({ assets: form.assets.map(item => item.file_id === asset.file_id ? { ...item, role } : item) })} />
+                  <Button variant="ghost" size="sm" disabled={disabled} aria-label={`移除文件 ${names[asset.file_id] || asset.file_id}`}
+                    onClick={() => update({ assets: form.assets.filter(item => item.file_id !== asset.file_id) })}><X className="size-4" /></Button>
+                </div>;
+              })}
+              {form.assets.length === 0 && <p className="text-sm text-muted-foreground">还没有随附文件，可以先保存文字。</p>}
+            </CardContent>
+          </Card>
+        </div>
+        <aside className="min-w-0 space-y-4 lg:sticky lg:top-20">
+          <DirectoryPreview form={form} prepared={prepared} names={names} busy={busy} disabled={disabled} onPreview={openPreview} />
+          {!!prepared?.issues.length && <Card><CardHeader><CardTitle className="text-base">需要核对</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
+            {prepared.issues.map((issue, index) => <p key={index} className="break-words">{issue.code === "form_contract_unavailable" ? "当前选择的处理方式暂不可用，请调整选择后重新核对。" : "message_template" in issue ? issue.message_template : "流程卡片需要调整，请检查后重新核对。"}</p>)}</CardContent></Card>}
+        </aside>
+      </div>
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4 shadow-sm">
+        <div role="status" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
+          <p>{busy ? "正在处理…" : dirty ? "有未保存的修改" : state.draft ? "已保存" : "填写后会自动保存，也可以手动保存"}</p>
+          {missing.length > 0 && <p>以后生成前需要填写：{missing.map(item => item.title).join("、")}。现在可以先保存。</p>}
+        </div>
+        <Button disabled={busy || disabled || uploading || pending.length > 0 || (!dirty && !!state.draft)} onClick={() => void state.save()}>保存草稿</Button>
+      </div>
+    </Main>
+    <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly maxFiles={100} excludeFileIds={new Set(form.basis_file_ids)} onClose={() => setPickerOpen(false)}
+      onConfirm={selection => {
+        update({ basis_file_ids: [...new Set([...formRef.current.basis_file_ids, ...selection.map(item => item.file.file_id)])] });
+        setFiles(value => ({ ...value, ...Object.fromEntries(selection.map(item => [item.file.file_id, item.file])) }));
+        setNames(value => ({ ...value, ...Object.fromEntries(selection.map(item => [item.file.file_id, item.file.original_name])) })); setPickerOpen(false);
+      }} />
+    <AssetRoleDialog key={pending.map(item => item.file_id).join("|")} files={pending} onClose={() => setPending([])} onConfirm={assets => {
+      update({ assets: [...formRef.current.assets.filter(item => !assets.some(asset => asset.file_id === item.file_id)), ...assets] }); setPending([]);
+    }} />
+    <ResumeFormsDialog open={resumeOpen} onClose={() => setResumeOpen(false)} onSelect={id => {
+      if (dirty && !window.confirm("载入另一份表单会替换未保存的内容。确定继续？")) return;
+      setResumeOpen(false); void state.load(id);
+    }} />
+    <Dialog open={previewPath !== null} onOpenChange={open => { if (!open) setPreviewPath(null); }}>
+      <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-3xl">
+        <DialogHeader><DialogTitle className="break-all">{previewPath}</DialogTitle><DialogDescription>{previewPath === "SKILL.md" ? "正文预览：服务器按固定顺序拼装七栏原文。" : "服务器确认的文件内容，只读预览。"}</DialogDescription></DialogHeader>
+        {busy ? <p role="status">正在准备预览…</p> : preview !== undefined ? <pre className="min-w-0 whitespace-pre-wrap break-all rounded-md bg-secondary p-4 text-sm leading-6">{preview}</pre>
+          : <p role="status" className="text-sm">{state.error || "暂时没有可显示的服务器预览，请核对填写内容后重试。"}</p>}
+        <DialogFooter><Button variant="outline" disabled={busy || disabled} onClick={() => void state.prepare()}>重新准备预览</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </>;
+}
