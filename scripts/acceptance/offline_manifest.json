@@ -232,11 +232,18 @@
     "tests.unit.test_his_narrative_medication_sources",
     "tests.unit.test_his_narrative_medication_sources_pg"
   ],
+  "持久创作表单 PR1 owner CAS 文件引用与幂等迁移": [
+    "tests.unit.test_authoring_form_service",
+    "tests.unit.test_authoring_form_pg"
+  ],
   "启动DDL与鉴权事务锁链": [
     "tests.unit.test_startup_ddl_lock_pileup",
     "tests.integration.test_startup_ddl_lock"
   ],
   "内容发布普通能力PR2精确版本导出与闭包": [
     "tests.unit.test_content_release_general_export"
+  ],
+  "创建能力批注合同、UTF-16定位与宿主固定规则": [
+    "tests.unit.test_authoring_annotations"
   ]
 }

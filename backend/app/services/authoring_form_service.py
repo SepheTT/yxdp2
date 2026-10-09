@@ -1,0 +1,123 @@
+"""PG owns saved form input; this service creates no skills or authoring sessions."""
+from __future__ import annotations
+
+from uuid import uuid4
+
+from psycopg.types.json import Jsonb
+
+from app.core.database import fetch_all, fetch_one
+from app.core.knowledge_reference_policy import is_reference_document
+from app.schemas.authoring_form import AuthoringFormInput
+from app.services.library_file_service import get_file_or_raise
+
+FORM_SCHEMA_VERSION = 'authoring_form_v1'
+
+
+class AuthoringFormError(ValueError):
+    def __init__(self, code: str, status_code: int = 422):
+        super().__init__(code)
+        self.code = code
+        self.status_code = status_code
+
+
+def _project(row: dict, *, detail: bool = True) -> dict:
+    # Lists expose neither raw text nor file names/paths. Generation is host-owned.
+    result = {k: row[k] for k in ('schema_version', 'revision', 'state')}
+    result['form_draft_id'] = str(row['form_draft_id'])
+    for key in ('created_at', 'updated_at'):
+        result[key] = row[key].isoformat()
+    if detail:
+        result['form'] = row['form_json']
+    return result
+
+
+def _owned(conn, form_draft_id: str, user_id: str) -> dict:
+    row = fetch_one(conn, '''SELECT * FROM authoring_form_drafts
+        WHERE form_draft_id=%s AND owner_user_id=%s''', (form_draft_id, user_id))
+    if row is None:
+        raise AuthoringFormError('form_not_found', 404)
+    return row
+
+
+def validate_file_references(conn, form: AuthoringFormInput, *, user_id: str, is_admin: bool) -> None:
+    # Same department-aware ACL/private-source exclusion as the library. Save
+    # needs a completed library row, not an indexed or physically mounted file.
+    basis_ids = set(form.basis_file_ids)
+    ids = dict.fromkeys([a.file_id for a in form.assets] + form.basis_file_ids)
+    for file_id in ids:
+        try:
+            row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        except ValueError as exc:
+            raise AuthoringFormError('form_file_not_accessible') from exc
+        if row.get('lifecycle_status') != 'active':
+            raise AuthoringFormError('form_file_not_accessible')
+        if file_id in basis_ids and not is_reference_document(row):
+            raise AuthoringFormError('form_basis_not_reference')
+        # index_status/availability are intentionally not save gates. The live
+        # ACL and readiness will be checked again by PR2 before generation.
+
+
+def create_form(conn, *, create_request_id: str, form: AuthoringFormInput, user_id: str, is_admin: bool = False) -> dict:
+    existing = fetch_one(conn, '''SELECT * FROM authoring_form_drafts
+        WHERE owner_user_id=%s AND create_request_id=%s''', (user_id, create_request_id))
+    if existing:
+        # First write wins; retries return the current saved input even after
+        # edits, or loss of access to an old file. Never overwrite on POST retry.
+        return _project(existing)
+    validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
+    row = fetch_one(conn, '''INSERT INTO authoring_form_drafts
+        (form_draft_id,owner_user_id,create_request_id,schema_version,form_json)
+        VALUES (%s,%s,%s,%s,%s) ON CONFLICT (owner_user_id,create_request_id)
+        DO NOTHING RETURNING *''',
+        (str(uuid4()), user_id, create_request_id, FORM_SCHEMA_VERSION, Jsonb(form.model_dump())))
+    if row is None:
+        row = fetch_one(conn, '''SELECT * FROM authoring_form_drafts
+            WHERE owner_user_id=%s AND create_request_id=%s''', (user_id, create_request_id))
+    return _project(row)
+
+
+def get_form(conn, *, form_draft_id: str, user_id: str) -> dict:
+    return _project(_owned(conn, form_draft_id, user_id))
+
+
+def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20) -> dict:
+    if page < 1 or not 1 <= page_size <= 100:
+        raise AuthoringFormError('form_pagination_invalid')
+    where = "owner_user_id=%s AND state NOT IN ('published','archived')"
+    total = fetch_one(conn, f'SELECT count(*) AS total FROM authoring_form_drafts WHERE {where}', (user_id,))['total']
+    rows = fetch_all(conn, f'''SELECT form_draft_id,schema_version,revision,state,created_at,updated_at
+        FROM authoring_form_drafts WHERE {where}
+        ORDER BY updated_at DESC, form_draft_id DESC LIMIT %s OFFSET %s''',
+        (user_id, page_size, (page - 1) * page_size))
+    return {'items': [_project(r, detail=False) for r in rows], 'total': total, 'page': page, 'page_size': page_size}
+
+
+def update_form(conn, *, form_draft_id: str, expected_revision: int, form: AuthoringFormInput,
+                user_id: str, is_admin: bool = False) -> dict:
+    current = _owned(conn, form_draft_id, user_id)
+    if current['revision'] != expected_revision:
+        raise AuthoringFormError('form_revision_conflict', 409)
+    if current['state'] == 'archived':
+        raise AuthoringFormError('form_archived', 409)
+    validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
+    row = fetch_one(conn, '''UPDATE authoring_form_drafts
+        SET form_json=%s, revision=revision+1, state='editing', updated_at=now()
+        WHERE form_draft_id=%s AND owner_user_id=%s AND revision=%s AND state<>'archived'
+        RETURNING *''', (Jsonb(form.model_dump()), form_draft_id, user_id, expected_revision))
+    if row is None:
+        raise AuthoringFormError('form_revision_conflict', 409)
+    # Preserve the old host generation anchor for recovery of in-flight apply;
+    # its source_revision cannot qualify the newly saved input (PR2 owner).
+    return _project(row)
+
+
+def archive_form(conn, *, form_draft_id: str, expected_revision: int, user_id: str) -> dict:
+    _owned(conn, form_draft_id, user_id)
+    row = fetch_one(conn, '''UPDATE authoring_form_drafts
+        SET state='archived', revision=revision+1, updated_at=now()
+        WHERE form_draft_id=%s AND owner_user_id=%s AND revision=%s RETURNING *''',
+        (form_draft_id, user_id, expected_revision))
+    if row is None:
+        raise AuthoringFormError('form_revision_conflict', 409)
+    # Archive only: never delete library objects or generation recovery data.
+    return _project(row)
