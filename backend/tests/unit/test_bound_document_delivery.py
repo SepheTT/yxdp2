@@ -166,7 +166,7 @@ class BoundInputTests(unittest.TestCase):
         self.calls = []
         self.context['directory'] = dict(items=[])
 
-    def make(self, count):
+    def make(self, count, *, frozen=None, limits=None):
         rows = [dict(entry_id=f'm{i}',name=f'合成药{i}',source_role='order',classification='drug',
             sources=[]) for i in range(count)]
         def dispatch(name,args):
@@ -185,10 +185,35 @@ class BoundInputTests(unittest.TestCase):
             parameters=dict(type='object',properties={}))) for n in names],
             executors={n:(lambda a,n=n:dispatch(n,a)) for n in names})
         budget=ToolLoopBudget(SimpleNamespace())
+        version=dict(input_schema=INPUT,skill_config_json={'record_reading_contract':'bound_document_v1'})
+        if limits:
+            version['skill_config_json']['material_plan']=plan(limits=limits)
+        if frozen:
+            from app.services.runtime_limits import apply_budget
+            version['_runtime_limits']=frozen
+            apply_budget(budget,frozen)
         input_adapter=BoundDocumentInput(conn=None,run_id='run',context=self.context,
-            version=dict(input_schema=INPUT,skill_config_json={'record_reading_contract':'bound_document_v1'}),
+            version=version,
             registry=self.registry,tool_set=tool_set,loop_budget=budget,prompt='核对',user_input='合成')
         return input_adapter
+
+    def test_new_budget_delivers_all_61_plus_medications(self):
+        from app.services.runtime_limits import derive_budget
+        frozen=derive_budget(dict(S=100000,O=16384,capacity_source='fixture'),route='record',checks=[])
+        for count in (61,84):
+            with self.subTest(count=count):
+                reader=self.make(count,frozen=frozen)
+                self.assertEqual(len(reader.delivery.expected),count)
+                reader.loop_budget.input_sent(reader.messages())
+                self.assertEqual(reader.delivery.navigation_sent,set(reader.delivery.expected))
+                self.assertEqual(reader.loop_budget.frozen_limits['object_count'],count)
+                self.assertLessEqual(reader.loop_budget.max_seconds,432000)
+
+    def test_large_schema_declaration_keeps_legacy_caps(self):
+        reader=self.make(8,limits=dict(max_prompt_tokens=2000000,
+            max_total_prompt_tokens=12000000,max_run_seconds=432600))
+        self.assertEqual((reader.loop_budget.max_input,reader.loop_budget.max_total_input,
+            reader.loop_budget.max_seconds),(48000,360000,900))
 
     def test_s1_s4_navigation_is_sent_100_percent_page_by_page_with_one_observer(self):
         for count in (21,8):

@@ -305,6 +305,11 @@
     "tests.unit.test_authoring_form_trial_pg",
     "tests.unit.test_authoring_form_trial_frontend"
   ],
+  "创建能力PR5精确版本详情运行权限与默认入口": [
+    "tests.unit.test_ability_details",
+    "tests.unit.test_ability_details_pg",
+    "tests.unit.test_product_capability_policy_mapping"
+  ],
   "一份材料对象原文逐字依据与资料引用边界": [
     "tests.unit.test_material_object_original_basis"
   ],
@@ -320,6 +325,13 @@
   "深度检索动作越界恢复、受控反馈与证据审查": [
     "tests.unit.test_enhanced_action_not_offered"
   ],
+  "模型容量、规模预算、三类收尾和完成度": [
+    "tests.unit.test_runtime_limits_derived"
+  ],
+  "额度审查修复：病历全量分页与旧材料容量钳制": [
+    "tests.unit.test_bound_document_delivery",
+    "tests.unit.test_batch_child_budget"
+  ],
   "AI批注PR5能力模式原文高亮安全与离线前端": [
     "tests.unit.test_authoring_annotations_frontend"
   ],
@@ -332,5 +344,27 @@
   ],
   "说明书章节审查修复": [
     "tests.unit.test_label_section_review_fixes"
+  ],
+  "AI批注真实模型输出安全分类与失败文案": [
+    "tests.unit.test_annotation_output_diagnostics"
+  ],
+  "AI批注越栏逐条丢弃与引文校验边界": [
+    "tests.unit.test_annotation_out_of_target"
+  ],
+  "深度检索解释后隔离复核出站契约回归": [
+    "tests.unit.test_deep_retrieval_post_explain_failure"
+  ],
+  "内部轮询日志降噪与生产日志保留": [
+    "tests.unit.test_polling_log_noise"
+  ],
+  "深度检索生成器投影PR2冻结表示与独立复核保真": [
+    "tests.unit.test_document_evidence_presentation"
+  ],
+  "深度检索Query复核预留执行复用与字节等价": [
+    "tests.unit.test_deep_retrieval_query_step"
+  ],
+  "深度检索A4泛指范围与具体来源边界": [
+    "tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests",
+    "tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_generic_scope_query_reaches_retrieval_but_q12_still_clarifies"
   ]
 }

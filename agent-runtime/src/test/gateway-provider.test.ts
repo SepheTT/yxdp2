@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { isolateControlledReviewRequest } from "../runtime/isolated-review-context.js";
 
 import type { JsonValue, Model } from "@earendil-works/pi-ai";
 
@@ -554,3 +555,81 @@ for (const terminal of ["error", "aborted"] as const) {
     assert.equal(calls, 1);
   });
 }
+
+
+// A frozen tool receipt is a local carrier, not the dispatched review input.
+// The Host projection must run before applying the transport text limit.
+test("oversized local tool carrier reaches Host projection before transport validation", async () => {
+  let prepared = 0;
+  let posted = 0;
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://local.invalid", serviceToken, modelId, authorization: () => authorization,
+    beforeRequest: async (request: JsonValue) => {
+      prepared++;
+      const raw = request as Record<string, JsonValue>;
+      return { ...raw, context: { messages: [{ role: "user", content: "complete isolated review", timestamp: 0 }] } };
+    },
+    fetch: async (_url, init) => {
+      posted++;
+      const request = JSON.parse(String(init?.body));
+      assert.equal(request.context.messages[0].content, "complete isolated review");
+      return streamResponse([{ schema_version: "agent-runtime.v1", logical_call_id: request.logical_call_id,
+        event: "model.terminal", receipt: receipt(request.logical_call_id), stop_reason: "stop", error_code: null }]);
+    },
+  });
+  const context = { messages: [{ role: "toolResult" as const, toolCallId: "explain", toolName: "document_source_quote",
+    content: [{ type: "text" as const, text: "x".repeat(262_145) }], isError: false, timestamp: 0 }] };
+  const message = await gateway.models.completeSimple(gateway.model, context);
+  assert.equal(prepared, 1);
+  assert.equal(posted, 1);
+  assert.equal(message.stopReason, "stop");
+});
+
+for (const project of [false, true]) {
+  test(`transport text limit remains enforced after Host projection=${project}`, async () => {
+    let posted = 0;
+    const gateway = createYxdpPythonGateway({
+      baseUrl: "http://local.invalid", serviceToken, modelId, authorization: () => authorization,
+      ...(project ? { beforeRequest: async (request: JsonValue) => request } : {}),
+      fetch: async () => { posted++; throw new Error("must never dispatch"); },
+    });
+    const message = await gateway.models.completeSimple(gateway.model, {
+      messages: [{ role: "user", content: "x".repeat(262_145), timestamp: 0 }],
+    });
+    assert.equal(posted, 0);
+    assert.equal(message.stopReason, "error");
+    assert.match(message.errorMessage ?? "", /agent_runtime_model_request_invalid/);
+  });
+}
+
+test("oversized frozen carrier dispatches the unchanged isolated review and preserves rejection", async () => {
+  const fixture = JSON.parse(readFileSync("src/test/fixtures/host-review-v23.json", "utf8"));
+  const frozen = { status: "candidate_frozen_for_review", reviewer_context: fixture.reviewer_context,
+    local_receipt_metadata: "x".repeat(262_145) };
+  let posted = 0;
+  const args = { action: "review", answer_support: "direct", applicability_boundary: "within_source_scope",
+    segment_verdicts: fixture.reviewer_context.candidate.segments.map(() => "unsupported") };
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://local.invalid", serviceToken, modelId: "default_agent_turn_v1", authorization: () => authorization,
+    beforeRequest: async (request: JsonValue) => isolateControlledReviewRequest(request),
+    fetch: async (_url, init) => {
+      posted++;
+      const request = JSON.parse(String(init?.body));
+      assert.deepEqual(request.context, fixture.agent_context, "complete existing Review projection is unchanged");
+      const prefix = { schema_version: "agent-runtime.v1", logical_call_id: request.logical_call_id };
+      return streamResponse([
+        { ...prefix, event: "model.tool_call_start", id: "review", name: "document_source_quote" },
+        { ...prefix, event: "model.tool_call_done", id: "review", name: "document_source_quote", args },
+        { ...prefix, event: "model.terminal", receipt: receipt(request.logical_call_id, "default_agent_turn_v1"),
+          stop_reason: "toolUse", error_code: null },
+      ]);
+    },
+  });
+  const message = await gateway.models.completeSimple(gateway.model, {
+    messages: [{ role: "toolResult", toolCallId: "explain", toolName: "document_source_quote", isError: false,
+      content: [{ type: "text", text: JSON.stringify(frozen) }], timestamp: 0 }],
+  });
+  assert.equal(posted, 1);
+  assert.equal(message.stopReason, "toolUse", message.errorMessage);
+  assert.deepEqual(message.content[0]?.type === "toolCall" ? message.content[0].arguments : null, args);
+});

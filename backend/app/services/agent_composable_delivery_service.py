@@ -160,7 +160,19 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         named_choices = [list(dict.fromkeys(by_title.get(title, []) + aliases.get(title, [])))
                          if selected_document_ids is not None else by_title.get(title, [])
                          for title in titles]
-        normalized = _title(re.sub(r"《[^》]+》", "", value))
+        # Strip definite scope operands before probing unquoted source names.
+        # Keep the introducing verb before a connected source name so an
+        # unknown consensus shorthand still requests clarification. Quoted
+        # titles, selected sets and history references use the original text.
+        name_probe = re.sub(
+            r"((?:根据|依据|参照|比较|对比)\s*)"
+            r"(?:全部|所有)?(?:知识库(?:中|内|里)?的?|已授权的?|所选的?|已选的?|已选择的|选中的)?"
+            r"(?:全部|所有)?资料"
+            r"(?=$|[\s，。！？：:；;]|回答|中|里|的|及|和|与)",
+            lambda match: "" if re.match(
+                r"$|[，。！？：:；;]|回答", match.string[match.end():].lstrip()) else match.group(1),
+            re.sub(r"《[^》]+》", "", value))
+        normalized = _title(name_probe)
         occurrences = [(m.start(), m.end(), title) for title in by_title if title
                        for m in re.finditer(re.escape(title), normalized)]
         maximal = [(start, end, title) for start, end, title in occurrences
@@ -172,7 +184,7 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         titles += unquoted
         if (not titles and not re.search(r"(?:该|这份|这个|上述|前述)(?:共识|指南|文档|资料|文章)", value)
                 and not selected_reference(value)
-                and re.search(r"(?:根据|依据|参照|比较|对比)\s*[^，。！？\n]*(?:共识|指南|文档|资料|文章)", value)):
+                and re.search(r"(?:根据|依据|参照|比较|对比)\s*[^，。！？\n]*(?:共识|指南|文档|资料|文章)", name_probe)):
             return [], True
         # Unquoted mentions keep A's longest independent-occurrence rule.
         # Exact and alias identities compete only for each complete quoted title.

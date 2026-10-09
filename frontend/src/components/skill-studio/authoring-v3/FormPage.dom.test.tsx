@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 import type { AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormPrepared, LibraryFile } from "@/lib/api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/skill-studio/create", pretendToBeVisual: true });
-for (const key of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "Element", "Node", "NodeFilter", "DocumentFragment", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "FocusEvent", "localStorage"] as const) {
+for (const key of ["self", "window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "Element", "Node", "NodeFilter", "DocumentFragment", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "FocusEvent", "localStorage"] as const) {
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 }
 Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true, getComputedStyle: dom.window.getComputedStyle.bind(dom.window) });
@@ -519,6 +519,14 @@ test("publication freezes editing and restored published versions do not offer a
   assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
 });
 
+test("return_to is sanitized and survives saved draft recovery alongside continue filling", async () => {
+  window.history.replaceState(null, "", "/skill-studio/create?draft_id=draft-one&return_to=%2Fmy-skills%3Frelation%3Dcreated");
+  render(<FormPage />); await settle();
+  assert.equal(screen.getByRole("link", { name: "返回" }).getAttribute("href"), "/my-skills?relation=created");
+  assert.ok(button("继续填写")); assert.ok(window.location.search.includes("return_to="));
+  cleanup(); window.history.replaceState(null, "", "/skill-studio/create?returnTo=https://evil.invalid");
+  render(<FormPage />); await settle(); assert.equal(screen.getByRole("link", { name: "返回" }).getAttribute("href"), "/skill-studio");
+});
 
 async function analysisMount(fields: Record<string, string> = {}) {
   stored = draft({ ...emptyForm, purpose: "用途原文", input: "输入原文", checks: "检查原文", steps: "步骤原文", output: "输出原文", basis: "依据原文", notes: "注意原文", ...fields });
@@ -606,14 +614,14 @@ test("verified platform issue cannot be ignored and disables prepared generation
 });
 test("partial transport failure continues remaining fields and retries only failed field", async () => {
   await analysisMount(); targetFailure = "input"; await click("开始分析");
-  assert.equal(calls.filter(c => c.name === "analysis-target").length, 7); assert.ok(screen.getByText("本栏分析未完成。"));
+  assert.equal(calls.filter(c => c.name === "analysis-target").length, 7); assert.ok(screen.getByText("本栏分析未完成。分析未能完成，可重试。"));
   assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 6);
   targetFailure = null; await click("重试本栏"); assert.equal(calls.filter(c => c.name === "analysis-target").length, 8);
   assert.equal(calls.filter(c => c.name === "analysis-target").at(-1)!.args[2].target_id, "input");
 });
 test("server target failure retains previous annotations and gets fresh retry attempt", async () => {
-  await analysisMount(); analysisDelay = async () => { const next = analyzed("purpose"); next.targets[0].status = "failed"; next.status = "partial"; analysisResult = next; analysisDelay = null; return next; };
-  await click("开始分析"); assert.ok(button("重试本栏")); await click("重试本栏");
+  await analysisMount(); analysisDelay = async () => { const next = analyzed("purpose"); next.targets[0].status = "failed"; next.targets[0].reason_code = "analysis_schema_error"; next.status = "partial"; analysisResult = next; analysisDelay = null; return next; };
+  await click("开始分析"); assert.ok(screen.getByText("本栏分析未完成。模型返回格式不对，可重试。")); assert.ok(button("重试本栏")); await click("重试本栏");
   const attempts = calls.filter(c => c.name === "analysis-target" && c.args[2].target_id === "purpose"); assert.equal(attempts.length, 2);
   assert.notEqual(attempts[0].args[2].attempt_id, attempts[1].args[2].attempt_id);
 });

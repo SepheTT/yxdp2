@@ -1,0 +1,299 @@
+{
+  "samples": 32,
+  "before_median_bytes": 124638,
+  "after_median_bytes": 84098,
+  "median_reduction": 0.36206579124493576,
+  "before_estimated_tokens": 1010746,
+  "after_estimated_tokens": 672975,
+  "estimate_method": "serialized Node request UTF-8 bytes / 4, ceiling; not provider usage or tokenizer count",
+  "rows": [
+    {
+      "capture_sha256": "3e59faa23f8d22cd3dee460ff7827d9172387c47be4536e1ca9334a1d848a1c0",
+      "phase": "find",
+      "before_bytes": 134455,
+      "after_bytes": 72824,
+      "before_estimated_tokens": 33614,
+      "after_estimated_tokens": 18206,
+      "reduction": 0.45837640846379835
+    },
+    {
+      "capture_sha256": "274f89e792f8957138930a4505946cbcffb06952c5d881a99041e13310fb8d86",
+      "phase": "query",
+      "before_bytes": 114649,
+      "after_bytes": 53665,
+      "before_estimated_tokens": 28663,
+      "after_estimated_tokens": 13417,
+      "reduction": 0.5319191619639072
+    },
+    {
+      "capture_sha256": "1cf59ecf9efe5bd05b3aff08fe3093d3383077cb2b8543a982593f32d7093f90",
+      "phase": "read",
+      "before_bytes": 160211,
+      "after_bytes": 93550,
+      "before_estimated_tokens": 40053,
+      "after_estimated_tokens": 23388,
+      "reduction": 0.4160825411488599
+    },
+    {
+      "capture_sha256": "2249ee2fc52286a7609ccf07c703751a0e1c15c000bd4f9dac2ef5e8f2895e95",
+      "phase": "query",
+      "before_bytes": 117297,
+      "after_bytes": 55666,
+      "before_estimated_tokens": 29325,
+      "after_estimated_tokens": 13917,
+      "reduction": 0.5254269077640519
+    },
+    {
+      "capture_sha256": "229a5b5e07ad1d2b275f58796d7bc5322128fd0e2a61a7566ee893674b07bd09",
+      "phase": "query",
+      "before_bytes": 117456,
+      "after_bytes": 55801,
+      "before_estimated_tokens": 29364,
+      "after_estimated_tokens": 13951,
+      "reduction": 0.524919970031331
+    },
+    {
+      "capture_sha256": "d61b0abd98e183554c630d9d6b9c2f8efe74a5000065fd20edd3916d8bfa02fe",
+      "phase": "query",
+      "before_bytes": 114371,
+      "after_bytes": 53387,
+      "before_estimated_tokens": 28593,
+      "after_estimated_tokens": 13347,
+      "reduction": 0.5332120904774812
+    },
+    {
+      "capture_sha256": "6b00d64795b9641d334cbed54032ac6c4c290d12b36efdb557b3bcfb76990156",
+      "phase": "find",
+      "before_bytes": 81252,
+      "after_bytes": 65628,
+      "before_estimated_tokens": 20313,
+      "after_estimated_tokens": 16407,
+      "reduction": 0.1922906513070447
+    },
+    {
+      "capture_sha256": "21ee9137617a8e4cc723a99a9fb989757bb839839a627ca5a8f5c7ae9bdc531d",
+      "phase": "find",
+      "before_bytes": 97794,
+      "after_bytes": 81041,
+      "before_estimated_tokens": 24449,
+      "after_estimated_tokens": 20261,
+      "reduction": 0.17130907826656028
+    },
+    {
+      "capture_sha256": "95e799f874f066dc9895a835a797c7605bca575ef74e9a4b96d7d8ff3d5b649b",
+      "phase": "query",
+      "before_bytes": 116534,
+      "after_bytes": 54973,
+      "before_estimated_tokens": 29134,
+      "after_estimated_tokens": 13744,
+      "reduction": 0.5282664286817581
+    },
+    {
+      "capture_sha256": "c36d2f8318512d61138cd834461cdb3da437cfe3fc4aa9d2b0a4619f72b020dd",
+      "phase": "query",
+      "before_bytes": 61788,
+      "after_bytes": 46164,
+      "before_estimated_tokens": 15447,
+      "after_estimated_tokens": 11541,
+      "reduction": 0.252864633909497
+    },
+    {
+      "capture_sha256": "c8fea7ced557fffdaacfdc2d352be498d9c49935760ea0a7843b1ca207b9ef40",
+      "phase": "find",
+      "before_bytes": 109069,
+      "after_bytes": 92316,
+      "before_estimated_tokens": 27268,
+      "after_estimated_tokens": 23079,
+      "reduction": 0.15360001466961282
+    },
+    {
+      "capture_sha256": "a92525c3a4b23306e402e058ce4622fe73fd9e443c49c60e8be15c5dde2fcea3",
+      "phase": "read",
+      "before_bytes": 84868,
+      "after_bytes": 68256,
+      "before_estimated_tokens": 21217,
+      "after_estimated_tokens": 17064,
+      "reduction": 0.19573926568317856
+    },
+    {
+      "capture_sha256": "d25756e43e0b4f1284c24c12100e5de86de7eeae97c9175dba6e16ab74f43dd0",
+      "phase": "read",
+      "before_bytes": 85419,
+      "after_bytes": 68666,
+      "before_estimated_tokens": 21355,
+      "after_estimated_tokens": 17167,
+      "reduction": 0.19612732530233323
+    },
+    {
+      "capture_sha256": "d819a92cfc835d5d1e333d94462cb3debbd886915745f2e5b444ba51f1a716c3",
+      "phase": "find",
+      "before_bytes": 112377,
+      "after_bytes": 95624,
+      "before_estimated_tokens": 28095,
+      "after_estimated_tokens": 23906,
+      "reduction": 0.1490785481014798
+    },
+    {
+      "capture_sha256": "11b334b4ed914549d58904bfe382855c40357ce7c4f7b56303be0b67f9dbfc32",
+      "phase": "query",
+      "before_bytes": 127452,
+      "after_bytes": 65905,
+      "before_estimated_tokens": 31863,
+      "after_estimated_tokens": 16477,
+      "reduction": 0.48290336754229046
+    },
+    {
+      "capture_sha256": "bfd5d851e9db6881ccbb6ec580e604877bfc79c606d3c251e879506b42dcdbbb",
+      "phase": "find",
+      "before_bytes": 161756,
+      "after_bytes": 100772,
+      "before_estimated_tokens": 40439,
+      "after_estimated_tokens": 25193,
+      "reduction": 0.37701229011597714
+    },
+    {
+      "capture_sha256": "60977123f7b6b6fed22ad3915e2de69f7a05b7aeb85425ec60410670888ae113",
+      "phase": "find",
+      "before_bytes": 134902,
+      "after_bytes": 73918,
+      "before_estimated_tokens": 33726,
+      "after_estimated_tokens": 18480,
+      "reduction": 0.45206149649375105
+    },
+    {
+      "capture_sha256": "561cb5c1ac42999ac2799cebbb459dfee7ef332db35947ce071494cae535dd8d",
+      "phase": "find",
+      "before_bytes": 110191,
+      "after_bytes": 93438,
+      "before_estimated_tokens": 27548,
+      "after_estimated_tokens": 23360,
+      "reduction": 0.15203601020047008
+    },
+    {
+      "capture_sha256": "855577a6bcb9d598cf2a0c7d1904a3aa6b1077af1b9154369cd1214ac38bb57e",
+      "phase": "find",
+      "before_bytes": 144209,
+      "after_bytes": 127456,
+      "before_estimated_tokens": 36053,
+      "after_estimated_tokens": 31864,
+      "reduction": 0.11617166751034957
+    },
+    {
+      "capture_sha256": "084fba7c85957a95b1452656edad8e15574c2a1d751702acd71b21c000c2391b",
+      "phase": "find",
+      "before_bytes": 121824,
+      "after_bytes": 105071,
+      "before_estimated_tokens": 30456,
+      "after_estimated_tokens": 26268,
+      "reduction": 0.13751805883898083
+    },
+    {
+      "capture_sha256": "63b9155dfce55cdb943034188c6aee960c3c856855ff7fae49daabfcb143ce5d",
+      "phase": "find",
+      "before_bytes": 175686,
+      "after_bytes": 114702,
+      "before_estimated_tokens": 43922,
+      "after_estimated_tokens": 28676,
+      "reduction": 0.3471192923738944
+    },
+    {
+      "capture_sha256": "6cb4cf53eac8cd533d3dec9622102881a2963bdc03e00de1bad71386b34c80e0",
+      "phase": "find",
+      "before_bytes": 116302,
+      "after_bytes": 55318,
+      "before_estimated_tokens": 29076,
+      "after_estimated_tokens": 13830,
+      "reduction": 0.5243589964059088
+    },
+    {
+      "capture_sha256": "0c48ced1c448f547324816d65847f97a7d33b4ecdecbe067a81167bf41157295",
+      "phase": "find",
+      "before_bytes": 148139,
+      "after_bytes": 87155,
+      "before_estimated_tokens": 37035,
+      "after_estimated_tokens": 21789,
+      "reduction": 0.4116674204632136
+    },
+    {
+      "capture_sha256": "10606c86403fb8e29184406ff9b98d5e60e8fa784fc5b3d33b4211c995f34b1f",
+      "phase": "query",
+      "before_bytes": 142333,
+      "after_bytes": 124473,
+      "before_estimated_tokens": 35584,
+      "after_estimated_tokens": 31119,
+      "reduction": 0.12548038754189117
+    },
+    {
+      "capture_sha256": "8fe6b8dea82cc80cd2f389238aebec0e2dd19165c0c28d03598ea9c23b69c3f7",
+      "phase": "read",
+      "before_bytes": 155249,
+      "after_bytes": 89165,
+      "before_estimated_tokens": 38813,
+      "after_estimated_tokens": 22292,
+      "reduction": 0.42566457754961384
+    },
+    {
+      "capture_sha256": "c3acb9a2a4d1ef65658ad8f831b1db2a451e153a83074cdc1c969f539a680759",
+      "phase": "find",
+      "before_bytes": 139583,
+      "after_bytes": 122830,
+      "before_estimated_tokens": 34896,
+      "after_estimated_tokens": 30708,
+      "reduction": 0.12002177915648748
+    },
+    {
+      "capture_sha256": "2ff793ce651cd0c6f53d689c83e6b27655ee805d4579dada33e78ad7de21e0ab",
+      "phase": "find",
+      "before_bytes": 159571,
+      "after_bytes": 93487,
+      "before_estimated_tokens": 39893,
+      "after_estimated_tokens": 23372,
+      "reduction": 0.41413540054270515
+    },
+    {
+      "capture_sha256": "36a97aa177b190910e36dbeaaab7c1084929f2d8a0e870d4fe5ccdf432778760",
+      "phase": "find",
+      "before_bytes": 133593,
+      "after_bytes": 116840,
+      "before_estimated_tokens": 33399,
+      "after_estimated_tokens": 29210,
+      "reduction": 0.12540327711781307
+    },
+    {
+      "capture_sha256": "2514121a54b852c4665170f51465768bda1e70b7f9d9e1bebaba3026a21e232b",
+      "phase": "find",
+      "before_bytes": 188258,
+      "after_bytes": 127274,
+      "before_estimated_tokens": 47065,
+      "after_estimated_tokens": 31819,
+      "reduction": 0.32393842492749314
+    },
+    {
+      "capture_sha256": "bf3773f78130449c0ebd07b1266cafee476b69e89492661b177af71189388fa6",
+      "phase": "find",
+      "before_bytes": 110846,
+      "after_bytes": 94093,
+      "before_estimated_tokens": 27712,
+      "after_estimated_tokens": 23524,
+      "reduction": 0.1511376143478339
+    },
+    {
+      "capture_sha256": "b42d8351779642cec3e1f88de2e63bf5f3061bf8a48c293f604984cfbe0709e7",
+      "phase": "query",
+      "before_bytes": 128676,
+      "after_bytes": 67129,
+      "before_estimated_tokens": 32169,
+      "after_estimated_tokens": 16783,
+      "reduction": 0.47830986353321525
+    },
+    {
+      "capture_sha256": "de0b21a49090998bbb704acd727f9808d046b763b1313077603f5aa1f1071912",
+      "phase": "find",
+      "before_bytes": 136825,
+      "after_bytes": 75264,
+      "before_estimated_tokens": 34207,
+      "after_estimated_tokens": 18816,
+      "reduction": 0.4499250867896949
+    }
+  ]
+}

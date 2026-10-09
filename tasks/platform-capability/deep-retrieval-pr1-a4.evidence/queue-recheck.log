@@ -1,0 +1,10 @@
+test_foreign_worker_cannot_consume_and_global_keys_do_not_collide (tests.integration.test_document_distillation_runtime_queue_e2e.DocumentDistillationRuntimeQueueE2ETests.test_foreign_worker_cannot_consume_and_global_keys_do_not_collide) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-dra4/backend/tests/integration/test_document_distillation_runtime_queue_e2e.py:239: DeprecationWarning: Call to deprecated close. (Use aclose() instead) -- Deprecated since version 5.0.1.
+  await redis.close()
+ok
+test_two_worktrees_resolve_disjoint_worker_settings_and_live_receipts (tests.integration.test_document_distillation_runtime_queue_e2e.DocumentDistillationRuntimeQueueE2ETests.test_two_worktrees_resolve_disjoint_worker_settings_and_live_receipts)
+Import-time resolution, proven per process, with a live receipt. ... skipped 'OS ps lstart is unavailable; live cross-process receipt binding requires host process metadata'
+
+----------------------------------------------------------------------
+Ran 2 tests in 4.118s
+
+OK (skipped=1)

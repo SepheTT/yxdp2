@@ -103,6 +103,12 @@ class RecordSkillInput:
         self.plan['blocks'] = [b for b in self.plan['blocks'] if b['block'] != 'compute.medication_math']
         self.delivery.ledger_mode = self.plan['ledger_mode']
         self.budget = RunBudget(self.plan['limits'], started=loop_budget.started, clock=loop_budget.clock)
+        if loop_budget.frozen_limits is not None:
+            self.budget.limits.update(max_prompt_tokens=loop_budget.max_input, max_total_prompt_tokens=loop_budget.max_total_input, max_run_seconds=loop_budget.max_seconds,
+                stop_supplement_seconds=max(0,loop_budget.max_seconds-loop_budget.reserve_seconds))
+        else:
+            for key in ('max_prompt_tokens', 'max_total_prompt_tokens', 'max_run_seconds', 'stop_supplement_seconds'):
+                self.plan['limits'][key] = self.budget.limits[key]
         loop_budget.max_input = min(loop_budget.max_input, self.budget.limits['max_prompt_tokens'])
         self.budget.limits['max_prompt_tokens'] = loop_budget.max_input
         loop_budget.max_seconds = min(loop_budget.max_seconds, self.budget.limits['max_run_seconds'])

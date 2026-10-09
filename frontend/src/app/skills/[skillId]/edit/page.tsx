@@ -7,14 +7,8 @@ import { getSkillDetail } from "@/lib/api";
 import {
   getLegacySkillStudioEntryHref,
   withStudioReturnTo,
+  normalizeStudioReturnHref,
 } from "@/lib/skill-studio-navigation";
-
-function normalizeReturnTo(rawHref: string | null | undefined): string {
-  if (!rawHref || !rawHref.startsWith("/")) {
-    return "/skills";
-  }
-  return rawHref;
-}
 
 export default function LegacySkillEditEntryPage() {
   const { skillId } = useParams<{ skillId: string }>();
@@ -23,10 +17,11 @@ export default function LegacySkillEditEntryPage() {
   const [error, setError] = useState<string | null>(null);
 
   const returnTo = useMemo(
-    () => normalizeReturnTo(searchParams.get("returnTo")),
+    () => normalizeStudioReturnHref(searchParams.get("return_to") || searchParams.get("returnTo") || "/skills"),
     [searchParams],
   );
   const requestedTab = searchParams.get("tab");
+  const requestedVersionId = searchParams.get("version_id");
 
   useEffect(() => {
     let cancelled = false;
@@ -37,7 +32,9 @@ export default function LegacySkillEditEntryPage() {
         if (cancelled) {
           return;
         }
-        const editorHref = getLegacySkillStudioEntryHref(detail, requestedTab);
+        const target = new URL(getLegacySkillStudioEntryHref(detail, requestedTab), "https://codex.local");
+        if (requestedVersionId) target.searchParams.set("version_id", requestedVersionId);
+        const editorHref = `${target.pathname}${target.search}`;
         router.replace(withStudioReturnTo(editorHref, returnTo));
       } catch (err) {
         if (!cancelled) {
@@ -51,7 +48,7 @@ export default function LegacySkillEditEntryPage() {
     return () => {
       cancelled = true;
     };
-  }, [requestedTab, router, returnTo, skillId]);
+  }, [requestedTab, requestedVersionId, router, returnTo, skillId]);
 
   if (error) {
     return (

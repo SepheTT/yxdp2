@@ -1,0 +1,19 @@
+{
+  "phase": "hmac",
+  "command": [
+    "/tmp/dra4-guarded-python",
+    "-m",
+    "pytest",
+    "infra/hmac-proxy/test_proxy.py",
+    "-v"
+  ],
+  "checks": [
+    {
+      "utc": "2026-10-09T17:19:14.901787+00:00",
+      "pg_stat_activity": 45
+    }
+  ],
+  "exitcode": 0,
+  "test_database": "dra4_a4_hmac_45704_test",
+  "test_database_deleted": true
+}

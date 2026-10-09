@@ -113,8 +113,8 @@ test("member product_id deep links are framed as chat context, not structured cr
 });
 
 test("studio home exposes exactly the three approved peer entries", () => {
-  assert(studioHomeSource.includes('title: "新建 Skill"'), "expected Skill entry");
-  assert(studioHomeSource.includes('title: "新建 Workflow"'), "expected Workflow entry");
+  assert(studioHomeSource.includes('title: "创建能力"'), "expected Skill entry");
+  assert(studioHomeSource.includes('title: "创建流程"'), "expected Workflow entry");
   assert(studioHomeSource.includes('title: "导入能力"'), "expected import entry");
   assert(studioHomeSource.includes("START_ENTRIES.map"), "expected one peer-card collection");
   assert(!studioHomeSource.includes("临床结构化"), "clinical special must not return to the primary creation flow");

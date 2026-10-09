@@ -1,0 +1,194 @@
+preflight activity: 62
+preflight activity: 52
+test_old_schema_seed_idempotence_and_no_reader_lock_pileup (tests.unit.test_runtime_limits_derived.CapacityMigrationTests.test_old_schema_seed_idempotence_and_no_reader_lock_pileup) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_capacity_validation (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_capacity_validation) ... ok
+test_check_object_scale_bounds_and_concurrency (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_check_object_scale_bounds_and_concurrency) ... ok
+test_complete_request_input_below_equal_above (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_complete_request_input_below_equal_above) ... ok
+test_cumulative_boundary_is_independent_of_single_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_cumulative_boundary_is_independent_of_single_capacity) ... ok
+test_explicit_cumulative_loop_still_uses_derived_limit (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_explicit_cumulative_loop_still_uses_derived_limit) ... ok
+test_missing_unknown_and_known_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_missing_unknown_and_known_capacity) ... ok
+test_numbered_prose_never_declares_completion (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_numbered_prose_never_declares_completion) ... FAIL
+test_old_freeze_remains_and_record_input_follows_model (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_old_freeze_remains_and_record_input_follows_model) ... ok
+test_output_below_equal_above_model_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_output_below_equal_above_model_capacity) ... ok
+test_parent_deadline_is_shared_with_child_loop (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_parent_deadline_is_shared_with_child_loop) ... ok
+test_pi_new_capacity_and_old_contract_are_independent (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_pi_new_capacity_and_old_contract_are_independent) ... ok
+test_pi_whole_workflow_uses_the_same_graph_budget_and_existing_grant (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_pi_whole_workflow_uses_the_same_graph_budget_and_existing_grant) ... ok
+test_ppi_saved_not_applicable_is_done_but_unstarted_skip_is_missing (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_ppi_saved_not_applicable_is_done_but_unstarted_skip_is_missing) ... ok
+test_real_successful_long_loop_usage_has_no_new_cumulative_stop (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_real_successful_long_loop_usage_has_no_new_cumulative_stop) ... FAIL
+test_schema_ceiling_does_not_enlarge_legacy_material_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_schema_ceiling_does_not_enlarge_legacy_material_budget) ... FAIL
+test_table_ledger_success_does_not_hide_missing_checks (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_table_ledger_success_does_not_hide_missing_checks) ... ok
+test_text_completion_preserves_the_evidence_floor_and_omissions (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_text_completion_preserves_the_evidence_floor_and_omissions) ... ok
+test_text_omission_does_not_claim_clinical_completion (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_text_omission_does_not_claim_clinical_completion) ... ok
+test_three_stops_preserve_qualified_item_and_export_denominator (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_three_stops_preserve_qualified_item_and_export_denominator) ... ok
+test_unbounded_object_count_and_concurrency_are_clamped_by_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unbounded_object_count_and_concurrency_are_clamped_by_budget) ... 
+  test_unbounded_object_count_and_concurrency_are_clamped_by_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unbounded_object_count_and_concurrency_are_clamped_by_budget) (objects=0, concurrency=1) ... FAIL
+  test_unbounded_object_count_and_concurrency_are_clamped_by_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unbounded_object_count_and_concurrency_are_clamped_by_budget) (objects=61, concurrency=1) ... ERROR
+  test_unbounded_object_count_and_concurrency_are_clamped_by_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unbounded_object_count_and_concurrency_are_clamped_by_budget) (objects=84, concurrency=70) ... ERROR
+  test_unbounded_object_count_and_concurrency_are_clamped_by_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unbounded_object_count_and_concurrency_are_clamped_by_budget) (objects=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, concurrency=1) ... ERROR
+  test_unbounded_object_count_and_concurrency_are_clamped_by_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unbounded_object_count_and_concurrency_are_clamped_by_budget) (objects=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, concurrency=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000) ... ERROR
+test_unknown_new_pi_freeze_keeps_sixty_thousand_input_guard (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unknown_new_pi_freeze_keeps_sixty_thousand_input_guard) ... ok
+test_workflow_cost_counts_iterations_and_parallel_work (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_workflow_cost_counts_iterations_and_parallel_work) ... ok
+test_workflow_uses_critical_path_not_sum_of_parallel_nodes (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_workflow_uses_critical_path_not_sum_of_parallel_nodes) ... ok
+test_concurrent_children_share_atomic_cumulative_limit_and_usage (tests.unit.test_runtime_limits_derived.SharedInputPoolTests.test_concurrent_children_share_atomic_cumulative_limit_and_usage) ... ok
+test_actual_native_loop_late_continuation_and_durable_old_report_exit (tests.unit.test_bound_document_delivery.BoundDeliveryPG.test_actual_native_loop_late_continuation_and_durable_old_report_exit) ... ok
+test_index_read_alias_routes_to_common_record_reader (tests.unit.test_bound_document_delivery.BoundInputTests.test_index_read_alias_routes_to_common_record_reader) ... ok
+test_large_schema_declaration_keeps_legacy_caps (tests.unit.test_bound_document_delivery.BoundInputTests.test_large_schema_declaration_keeps_legacy_caps) ... FAIL
+test_new_budget_delivers_all_61_plus_medications (tests.unit.test_bound_document_delivery.BoundInputTests.test_new_budget_delivers_all_61_plus_medications) ... 
+  test_new_budget_delivers_all_61_plus_medications (tests.unit.test_bound_document_delivery.BoundInputTests.test_new_budget_delivers_all_61_plus_medications) (count=61) ... ERROR
+  test_new_budget_delivers_all_61_plus_medications (tests.unit.test_bound_document_delivery.BoundInputTests.test_new_budget_delivers_all_61_plus_medications) (count=84) ... ERROR
+test_record_attempt_caps_are_removed_but_input_total_time_caps_remain (tests.unit.test_bound_document_delivery.BoundInputTests.test_record_attempt_caps_are_removed_but_input_total_time_caps_remain) ... ok
+test_s1_s4_navigation_is_sent_100_percent_page_by_page_with_one_observer (tests.unit.test_bound_document_delivery.BoundInputTests.test_s1_s4_navigation_is_sent_100_percent_page_by_page_with_one_observer) ... ok
+test_shared_observer_composes_with_existing_consumer (tests.unit.test_bound_document_delivery.BoundInputTests.test_shared_observer_composes_with_existing_consumer) ... ok
+test_actual_prefix_cannot_authorize_unsent_tail_or_gap (tests.unit.test_bound_document_delivery.DeliveryTests.test_actual_prefix_cannot_authorize_unsent_tail_or_gap) ... ok
+test_compaction_keeps_full_host_evidence_and_cannot_activate_unsent_original (tests.unit.test_bound_document_delivery.DeliveryTests.test_compaction_keeps_full_host_evidence_and_cannot_activate_unsent_original) ... ok
+test_durable_window_restore_preserves_send_state_and_rejects_tamper_and_foreign_run (tests.unit.test_bound_document_delivery.DeliveryTests.test_durable_window_restore_preserves_send_state_and_rejects_tamper_and_foreign_run) ... ok
+test_generic_finalizer_notice_does_not_widen_or_erase_sent_prefix (tests.unit.test_bound_document_delivery.DeliveryTests.test_generic_finalizer_notice_does_not_widen_or_erase_sent_prefix) ... ok
+test_navigation_is_not_original_and_role_comes_from_host (tests.unit.test_bound_document_delivery.DeliveryTests.test_navigation_is_not_original_and_role_comes_from_host) ... ok
+test_new_public_window_receipts_restore_losslessly_and_old_receipts_keep_shape (tests.unit.test_bound_document_delivery.DeliveryTests.test_new_public_window_receipts_restore_losslessly_and_old_receipts_keep_shape) ... ok
+test_old_report_consumer_uses_actual_windows_even_without_delivery_adapter_and_after_restore (tests.unit.test_bound_document_delivery.DeliveryTests.test_old_report_consumer_uses_actual_windows_even_without_delivery_adapter_and_after_restore) ... ok
+test_prepare_return_and_actual_send_are_three_distinct_states (tests.unit.test_bound_document_delivery.DeliveryTests.test_prepare_return_and_actual_send_are_three_distinct_states) ... ok
+test_same_unit_continuations_are_distinct_and_late_window_is_citable (tests.unit.test_bound_document_delivery.DeliveryTests.test_same_unit_continuations_are_distinct_and_late_window_is_citable) ... ok
+
+======================================================================
+ERROR: test_unbounded_object_count_and_concurrency_are_clamped_by_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unbounded_object_count_and_concurrency_are_clamped_by_budget) (objects=61, concurrency=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_runtime_limits_derived.py", line 20, in test_unbounded_object_count_and_concurrency_are_clamped_by_budget
+    frozen=derive_budget(dict(S=100000,O=16384,capacity_source='fixture'),
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/runtime_limits.py", line 164, in derive_budget
+    raise ValueError('runtime_work_size_invalid')
+ValueError: runtime_work_size_invalid
+
+======================================================================
+ERROR: test_unbounded_object_count_and_concurrency_are_clamped_by_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unbounded_object_count_and_concurrency_are_clamped_by_budget) (objects=84, concurrency=70)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_runtime_limits_derived.py", line 20, in test_unbounded_object_count_and_concurrency_are_clamped_by_budget
+    frozen=derive_budget(dict(S=100000,O=16384,capacity_source='fixture'),
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/runtime_limits.py", line 164, in derive_budget
+    raise ValueError('runtime_work_size_invalid')
+ValueError: runtime_work_size_invalid
+
+======================================================================
+ERROR: test_unbounded_object_count_and_concurrency_are_clamped_by_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unbounded_object_count_and_concurrency_are_clamped_by_budget) (objects=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, concurrency=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_runtime_limits_derived.py", line 20, in test_unbounded_object_count_and_concurrency_are_clamped_by_budget
+    frozen=derive_budget(dict(S=100000,O=16384,capacity_source='fixture'),
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/runtime_limits.py", line 164, in derive_budget
+    raise ValueError('runtime_work_size_invalid')
+ValueError: runtime_work_size_invalid
+
+======================================================================
+ERROR: test_unbounded_object_count_and_concurrency_are_clamped_by_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unbounded_object_count_and_concurrency_are_clamped_by_budget) (objects=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, concurrency=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_runtime_limits_derived.py", line 20, in test_unbounded_object_count_and_concurrency_are_clamped_by_budget
+    frozen=derive_budget(dict(S=100000,O=16384,capacity_source='fixture'),
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/runtime_limits.py", line 164, in derive_budget
+    raise ValueError('runtime_work_size_invalid')
+ValueError: runtime_work_size_invalid
+
+======================================================================
+ERROR: test_new_budget_delivers_all_61_plus_medications (tests.unit.test_bound_document_delivery.BoundInputTests.test_new_budget_delivers_all_61_plus_medications) (count=61)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_bound_document_delivery.py", line 205, in test_new_budget_delivers_all_61_plus_medications
+    reader=self.make(count,frozen=frozen)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_bound_document_delivery.py", line 195, in make
+    input_adapter=BoundDocumentInput(conn=None,run_id='run',context=self.context,
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/tool_runtime/bound_document_input.py", line 115, in __init__
+    apply_budget(loop_budget, version['_runtime_limits'], objects=1 if self.object_scope is not None else len(self.delivery.expected))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/runtime_limits.py", line 230, in apply_budget
+    budget = frozen if objects is None else derive_budget(
+                                            ^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/runtime_limits.py", line 164, in derive_budget
+    raise ValueError('runtime_work_size_invalid')
+ValueError: runtime_work_size_invalid
+
+======================================================================
+ERROR: test_new_budget_delivers_all_61_plus_medications (tests.unit.test_bound_document_delivery.BoundInputTests.test_new_budget_delivers_all_61_plus_medications) (count=84)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_bound_document_delivery.py", line 205, in test_new_budget_delivers_all_61_plus_medications
+    reader=self.make(count,frozen=frozen)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_bound_document_delivery.py", line 195, in make
+    input_adapter=BoundDocumentInput(conn=None,run_id='run',context=self.context,
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/tool_runtime/bound_document_input.py", line 115, in __init__
+    apply_budget(loop_budget, version['_runtime_limits'], objects=1 if self.object_scope is not None else len(self.delivery.expected))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/runtime_limits.py", line 230, in apply_budget
+    budget = frozen if objects is None else derive_budget(
+                                            ^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/runtime_limits.py", line 164, in derive_budget
+    raise ValueError('runtime_work_size_invalid')
+ValueError: runtime_work_size_invalid
+
+======================================================================
+FAIL: test_numbered_prose_never_declares_completion (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_numbered_prose_never_declares_completion)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_runtime_limits_derived.py", line 32, in test_numbered_prose_never_declares_completion
+    self.assertEqual(checks,[])
+AssertionError: Lists differ: [{'check_id': '1', 'label': '搜索资料'}, {'check_id': '2', 'label': '整理答复'}] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+{'check_id': '1', 'label': '搜索资料'}
+
+- [{'check_id': '1', 'label': '搜索资料'}, {'check_id': '2', 'label': '整理答复'}]
++ []
+
+======================================================================
+FAIL: test_real_successful_long_loop_usage_has_no_new_cumulative_stop (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_real_successful_long_loop_usage_has_no_new_cumulative_stop)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_runtime_limits_derived.py", line 53, in test_real_successful_long_loop_usage_has_no_new_cumulative_stop
+    self.assertIsNone(new.max_total_input)
+AssertionError: 360000 is not None
+
+======================================================================
+FAIL: test_schema_ceiling_does_not_enlarge_legacy_material_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_schema_ceiling_does_not_enlarge_legacy_material_budget)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_runtime_limits_derived.py", line 78, in test_schema_ceiling_does_not_enlarge_legacy_material_budget
+    self.assertEqual(legacy.limits[key],LIMITS[key])
+AssertionError: 2000000 != 48000
+
+======================================================================
+FAIL: test_unbounded_object_count_and_concurrency_are_clamped_by_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unbounded_object_count_and_concurrency_are_clamped_by_budget) (objects=0, concurrency=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_runtime_limits_derived.py", line 24, in test_unbounded_object_count_and_concurrency_are_clamped_by_budget
+    self.assertGreaterEqual(frozen['T'],1500)
+AssertionError: 600 not greater than or equal to 1500
+
+======================================================================
+FAIL: test_large_schema_declaration_keeps_legacy_caps (tests.unit.test_bound_document_delivery.BoundInputTests.test_large_schema_declaration_keeps_legacy_caps)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/tests/unit/test_bound_document_delivery.py", line 215, in test_large_schema_declaration_keeps_legacy_caps
+    self.assertEqual((reader.loop_budget.max_input,reader.loop_budget.max_total_input,
+AssertionError: Tuples differ: (60000, 12000000, 900) != (48000, 360000, 900)
+
+First differing element 0:
+60000
+48000
+
+- (60000, 12000000, 900)
++ (48000, 360000, 900)
+
+----------------------------------------------------------------------
+Ran 41 tests in 5.921s
+
+FAILED (failures=5, errors=6)
+runner exit: 1

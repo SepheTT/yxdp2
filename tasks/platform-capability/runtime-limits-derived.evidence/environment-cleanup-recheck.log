@@ -1,0 +1,6 @@
+test_legacy_backfill_preserves_ids_rows_and_switches_all_fks (tests.unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_legacy_backfill_preserves_ids_rows_and_switches_all_fks) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.933s
+
+OK

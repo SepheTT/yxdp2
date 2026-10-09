@@ -3800,6 +3800,8 @@ def run_tool_runtime_agent(
     total_start = time.monotonic()
     from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
     loop_budget = ToolLoopBudget(settings, started=total_start)
+    from app.services.runtime_limits import apply_budget
+    apply_budget(loop_budget, version_meta.get("_runtime_limits"))
     strategy = _infer_tool_runtime_strategy(
         user_input=user_input,
         runtime_files=runtime_files,
@@ -4198,6 +4200,10 @@ def run_tool_runtime_agent(
                     messages.extend(record_input.messages())
                 else:
                     messages.append(record_input.message())
+            elif loop_budget.frozen_limits is not None and run_id:
+                from app.services.runtime_limits import freeze_pool
+                freeze_pool(host_conn,run_id,loop_budget.frozen_limits)
+                host_conn.commit()
             section_active = bool(table_rows is not None and table_rows.section_item is not None)
             if section_active:
                 # A bounded section needs no generic sandbox/task/examples prompt.
@@ -6496,6 +6502,9 @@ def run_tool_runtime_agent(
         result["evidence_floor_active"] = True
         if not result.get("output_object"):
             result["output_object"] = floor_result["output_object"]
+    from app.services.runtime_limits import expose_text_completion
+    if items_contract is None:
+        result = expose_text_completion(result, loop_budget.frozen_limits, reason=budget_stop_reason)
     from app.services.common_result_exit_service import submit_result
     result = submit_result(result, version=version_meta, original_input=original_input_records,
         registry=dispatch_ctx.knowledge_receipt_registry, run_id=run_id,
@@ -6508,7 +6517,7 @@ def run_tool_runtime_agent(
             "completed",
             payload={
                 "artifacts": len(artifacts),
-                "display_title": "运行完成",
+                "display_title": "结果已保存",
                 "display_summary": f"生成 {len(artifacts)} 个结果文件" if artifacts else "未生成结果文件",
             },
         )

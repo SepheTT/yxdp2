@@ -1,5 +1,6 @@
 "use client";
 
+import { AnalysisFailureMessage } from "./AnalysisFailureMessage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { AuthoringAnnotation } from "@/lib/api";
@@ -32,7 +33,7 @@ export function AnnotationList({ field, value, state, selected, onSelect }: {
   if (!target && !issues.length) return null;
   return <div id={`annotations-${field}`} aria-label={`${field}批注列表`} className="min-w-0 space-y-3 border-t pt-3 text-sm">
     {state.stale && <p className="text-muted-foreground">待重新分析 · 以下是旧批注。</p>}
-    {failure && <div className="flex flex-wrap items-center gap-2"><p>本栏分析未完成。</p>
+    {failure && <div className="flex flex-wrap items-center gap-2"><AnalysisFailureMessage reasonCode={target?.reason_code} />
       <Button variant="outline" size="sm" disabled={state.running || !state.current} onClick={() => void state.retry(field)}>重试本栏</Button></div>}
     {target?.status === "completed" && !state.stale && !failure && !items.length && !issues.length && !comparisons.length && !unchecked && <p className="text-muted-foreground">
       {target.model_analyzed ? "AI 没发现明显问题，请你再核对一遍" : "本栏没有填写文字，未调用 AI。"}</p>}
