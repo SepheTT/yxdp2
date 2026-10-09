@@ -102,6 +102,7 @@ type TestRunnerProps = {
     runId: string | null;
     running: boolean;
     detail: SavedVersionPreviewDetail | null;
+    error?: string | null;
   }) => void;
 };
 
@@ -243,6 +244,7 @@ export default function TestRunner({
     abortRef.current = controller;
     let activeRunId: string | null = null;
     let latestDetail: SavedVersionPreviewDetail | null = null;
+    let requestError: string | null = null;
     let pollActive = false;
     let pollPromise: Promise<void> | null = null;
 
@@ -325,11 +327,13 @@ export default function TestRunner({
 
       if (!response.ok) {
         const text = await response.text();
-        setError(savedVersionPreviewHttpErrorMessage(response.status, text));
+        requestError = savedVersionPreviewHttpErrorMessage(response.status, text);
+        setError(requestError);
         setRunning(false);
         return;
       }
       const responseRunId = response.headers.get("X-Run-Id");
+      if (savedVersionPreview && !responseRunId) requestError = "未收到试跑记录编号，请重新试跑；本次输出不能用于发布。";
       if (responseRunId) {
         activeRunId = responseRunId;
         setPreviewRunId(responseRunId);
@@ -443,7 +447,8 @@ export default function TestRunner({
       if ((err as Error).name === "AbortError") {
         setOutput((prev) => prev + "\n\n[已停止]");
       } else {
-        setError((err as Error).message || "运行失败");
+        requestError = (err as Error).message || "运行失败";
+        setError(requestError);
       }
     } finally {
       pollActive = false;
@@ -463,7 +468,7 @@ export default function TestRunner({
             setKnowledgeGroundingState("unavailable");
           }
         }
-        onSavedVersionRunChange?.({ runId: activeRunId, running: false, detail: latestDetail });
+        onSavedVersionRunChange?.({ runId: activeRunId, running: false, detail: latestDetail, error: requestError });
       }
     }
   }, [
@@ -498,6 +503,8 @@ export default function TestRunner({
   // headless workbench, and the "now you may proceed" for a caller whose
   // confirmation just vetoed one. Callers that never pass a token are
   // unaffected, because 0 never runs.
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
+
   const lastAutoRunRef = useRef(0);
   useEffect(() => {
     if (autoRunToken <= 0 || autoRunToken === lastAutoRunRef.current) return;

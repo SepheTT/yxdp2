@@ -109,7 +109,7 @@ def get_form_endpoint(form_draft_id: UUID, conn=Depends(get_db),
 def update_form_endpoint(form_draft_id: UUID, payload: UpdateAuthoringFormRequest, conn=Depends(get_db),
                          current_user: CurrentUser = Depends(require_role("member"))):
     return _form_call(forms.update_form, conn, current_user, form_draft_id=str(form_draft_id),
-                      expected_revision=payload.expected_revision, form=payload.form,
+                      expected_revision=payload.expected_revision, form=payload.form, preview_run_id=payload.preview_run_id,
                       is_admin=current_user.role == "admin")
 
 

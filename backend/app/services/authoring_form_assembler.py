@@ -8,7 +8,7 @@ import yaml
 from app.schemas.authoring_form import AuthoringFormInput
 from app.services.skill_brief import digest, table_check_declaration
 
-ASSEMBLER_VERSION = 'authoring_form_assembler_v1'
+ASSEMBLER_VERSION = 'authoring_form_assembler_v2'
 SECTIONS = (
     ('purpose', '用途 · 什么时候用'), ('input', '输入说明'),
     ('checks', '检查项和判断规则'), ('steps', '处理步骤'),
@@ -19,7 +19,7 @@ ROLE_PATHS = {'input_sample': 'assets/samples/input', 'output_sample': 'assets/s
 
 
 def assemble_body(form: AuthoringFormInput) -> str:
-    return '# ' + form.name + ''.join('\n\n## ' + title + '\n' + getattr(form, key) for key, title in SECTIONS)
+    return '# ' + form.name + ''.join('\n\n## ' + title + '\n' + getattr(form, key) for key, title in SECTIONS if getattr(form, key).strip())
 
 
 def form_choices(form: AuthoringFormInput) -> dict:

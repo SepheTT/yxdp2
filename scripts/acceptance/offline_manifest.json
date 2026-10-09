@@ -271,5 +271,9 @@
   ],
   "AI批注PR4已保存表单API与确定性生成复查": [
     "tests.unit.test_authoring_form_analysis_pg"
+  ],
+  "创建能力PR4试跑指针精确版本恢复与既有发布门和离线DOM": [
+    "tests.unit.test_authoring_form_trial_pg",
+    "tests.unit.test_authoring_form_trial_frontend"
   ]
 }
