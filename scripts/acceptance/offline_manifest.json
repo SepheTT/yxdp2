@@ -285,6 +285,9 @@
     "tests.unit.test_authoring_analysis",
     "tests.unit.test_authoring_analysis_transport"
   ],
+  "资料问答六分钟时限与分原因失败提示": [
+    "tests.unit.test_source_qa_deadline_failure"
+  ],
   "AI批注PR4已保存表单API与确定性生成复查": [
     "tests.unit.test_authoring_form_analysis_pg"
   ]

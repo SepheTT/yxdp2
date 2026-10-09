@@ -23,6 +23,7 @@ from app.services.source_qa_retrieval_policy import (VERSION as RETRIEVAL_POLICY
     SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, RELEVANCE_VERSIONS, admit_objects, lookup_capacity,
     retrieval_query, query_key)
 
+from app.services.source_qa_failure import failure_notice
 from app.services.source_qa_progress import append_event, events_for_state, source_summary
 
 def now():
@@ -279,7 +280,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
         pages = _explicit_source_pages(frozen["question"])
         if pages and len(documents) == 1:
             from app.services.document_source_reading_service import read_exact_source_pages
-            progress(label="按指定位置读取资料")
+            progress(stage="reading", label="按指定位置读取资料")
             read = read_exact_source_pages(conn, context=documents[0], authorization_context=auth,
                 pages=pages, budget=budget, check_execution=check_execution, query=query)
             progress(label="指定位置读取完成", detail=source_summary(read["citeable_units"]), elapsed_ms=(time.monotonic()-read_started)*1000)
@@ -349,7 +350,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             if not group:
                 continue
             read_started = time.monotonic()
-            progress(label="读取资料中", detail=str(doc.get("source_document_title") or doc.get("doc_title") or "读取已授权候选"))
+            progress(stage="reading", label="读取资料中", detail=str(doc.get("source_document_title") or doc.get("doc_title") or "读取已授权候选"))
             common = dict(question=query, retrieval_meta=meta, context=doc, authorization_context=auth,
                 accepted_retrieval_statuses={"complete", "degraded"})
             verified = revalidate_query_candidates_before_model(conn, candidates=group, **common)
@@ -685,7 +686,8 @@ def finish(turn_id, token, answer, *, error=None):
             conn.commit()
             return
         message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "source-qa-result:" + turn_id))
-        body = answer["body"] if answer else ("本次资料问答已取消。" if error == "source_qa_cancelled" else "本次资料问答未完成，未发布未经完整接收或来源校验的答案。")
+        failure = failure_notice(error, {**state, **({"stage": "queued"} if error == "source_qa_queue_expired" else {})}) if not answer else None
+        body = answer["body"] if answer else failure["message"]
         from app.services.source_qa_contract import RECOGNITION_POLICY, source_recognition_notice
         if answer and frozen.get("recognition_policy") == RECOGNITION_POLICY:
             body += source_recognition_notice(sources, answer.get("source_ids", []))
@@ -697,6 +699,8 @@ def finish(turn_id, token, answer, *, error=None):
             "message_id": message_id, "source_ids": (answer or {}).get("source_ids", []),
             "frozen_hash": frozen["hash"], "body_hash": digest(body),
             "source_hash": digest(sources), "calls": state.get("calls", 0)}
+        if failure:
+            result["failure"] = failure
         if answer and answer.get("basis"):
             result["basis"] = answer["basis"]
         if answer and answer.get("name_citation_violations"):
@@ -704,7 +708,7 @@ def finish(turn_id, token, answer, *, error=None):
         if answer and answer.get("citation_normalizations"):
             result["citation_normalizations"] = answer["citation_normalizations"]
         append_event(state, {"success":"回答已生成", "cancelled":"已取消"}.get(result["status"], "本次未完成"),
-            detail="资料问答未执行独立模型核查。", terminal=result["status"])
+            detail=failure["message"] if failure else "资料问答未执行独立模型核查。", terminal=result["status"])
         # Text and local source mapping commit atomically. No Review claim is made.
         public = display_result(version=frozen["version"], turn_id=turn_id,
             result=result, sources=sources, question=frozen["question"], scope=frozen["scope"],
@@ -757,8 +761,8 @@ async def execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
     budget = ReadingBudget(max_total_bytes=frozen["max_read_bytes"], max_actions=3)
     deadline = time.monotonic() + frozen["deadline_seconds"]
     sources, traces, attempts = {}, [], []
-    def progress(**event):
-        checkpoint(turn_id, token, progress=event)
+    def progress(*, stage=None, **event):
+        checkpoint(turn_id, token, progress=event, **({"stage": stage} if stage else {}))
     try:
         checkpoint(turn_id, token)
         requirement = frozen["context"].get("delivery_requirement", {})
@@ -780,7 +784,10 @@ async def execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
         traces.append(trace)
         admit_units(frozen, sources, units)
         checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")
+        if enhanced is not None:
+            checkpoint(turn_id, token, stage="verifying")
         answerability = await enhanced.before_generate(sources, deadline) if enhanced is not None else None
+        checkpoint(turn_id, token, stage="generating")
         target = resolve_target(task_name="default_agent_turn_v1", source_context={
             "source_kind": "chat_session", "source_id": frozen["chat_session_id"],
             "session_id": frozen["chat_session_id"], "run_id": runtime_run_id})
@@ -890,9 +897,9 @@ async def execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                 checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")
                 continue
             if answer["kind"] == "table":
-                progress(label="读取并构造表格筛选结果")
+                progress(stage="reading", label="读取并构造表格筛选结果")
                 answer = await asyncio.to_thread(table_answer, turn_id, token, frozen, answer, sources, budget, deadline)
-            progress(label="校验来源与准备发布", detail="执行来源身份和绑定检查，不代表独立语义审核。")
+            progress(stage="verifying", label="校验来源与准备发布", detail="执行来源身份和绑定检查，不代表独立语义审核。")
             if enhanced is not None:
                 answer = await enhanced.finalize(answer, sources, deadline)
             finish(turn_id, token, answer, **({"error": enhanced.receipt["revision_reason"]} if enhanced is not None and answer is None else {}))
