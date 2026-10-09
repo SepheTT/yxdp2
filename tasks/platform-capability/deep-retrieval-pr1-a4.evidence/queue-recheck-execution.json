@@ -1,0 +1,19 @@
+{
+  "phase": "queue-recheck",
+  "command": [
+    "/tmp/dra4-guarded-python",
+    "-m",
+    "unittest",
+    "tests.integration.test_document_distillation_runtime_queue_e2e.DocumentDistillationRuntimeQueueE2ETests",
+    "-v"
+  ],
+  "checks": [
+    {
+      "utc": "2026-10-09T17:18:38.108696+00:00",
+      "pg_stat_activity": 40
+    }
+  ],
+  "exitcode": 0,
+  "test_database": "dra4_a4_queue_recheck_44123_test",
+  "test_database_deleted": true
+}

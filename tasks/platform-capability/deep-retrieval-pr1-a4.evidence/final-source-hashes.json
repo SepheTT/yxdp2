@@ -1,0 +1,6 @@
+{
+  "backend/app/services/agent_composable_delivery_service.py": "4ba740d11d1ec3963ebcdc8ef8410cf3c3a31bbf49be873d3eceab4818a8515a",
+  "backend/tests/unit/test_composable_delivery_boundary.py": "28f6a3c5acebde971a12c720a68a8b2b8b58025e8e563328d994674194564d6b",
+  "backend/tests/fixtures/deep_retrieval_a4_frozen_scope.json": "98f99c1171d83bd172a668df338b95e9a7ca202c35ee395b64ce0a9947550bba",
+  "scripts/acceptance/offline_manifest.json": "751b44fc17a4bcc185fd7c19b3296737d64dc52d707afc5b50694e6c525efae1"
+}

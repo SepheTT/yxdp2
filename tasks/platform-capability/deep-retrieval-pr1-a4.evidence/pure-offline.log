@@ -1,0 +1,13 @@
+test_frozen_43_document_scope_reproduction (a4_regression.GenericScopeResolutionTests) ... ok
+test_generic_scope_does_not_request_a_document_name (a4_regression.GenericScopeResolutionTests) ... ok
+test_generic_scope_does_not_resolve_duplicate_titles (a4_regression.GenericScopeResolutionTests) ... ok
+test_generic_scope_keeps_exact_titles_and_multiple_versions (a4_regression.GenericScopeResolutionTests) ... ok
+test_generic_scope_preserves_nearby_history_only (a4_regression.GenericScopeResolutionTests) ... ok
+test_scope_words_are_not_unquoted_document_titles (a4_regression.GenericScopeResolutionTests) ... ok
+test_selected_scope_stays_empty_or_within_frozen_set (a4_regression.GenericScopeResolutionTests) ... ok
+test_unresolved_specific_names_are_not_generic_scope (a4_regression.GenericScopeResolutionTests) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.006s
+
+OK

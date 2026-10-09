@@ -328,5 +328,9 @@
   ],
   "内部轮询日志降噪与生产日志保留": [
     "tests.unit.test_polling_log_noise"
+  ],
+  "深度检索A4泛指范围与具体来源边界": [
+    "tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests",
+    "tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_generic_scope_query_reaches_retrieval_but_q12_still_clarifies"
   ]
 }
