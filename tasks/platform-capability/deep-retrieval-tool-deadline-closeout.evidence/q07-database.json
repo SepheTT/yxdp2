@@ -1,0 +1,1523 @@
+{
+  "read_only": "on",
+  "invocations": [
+    {
+      "invocation_id": "01a12285-0e7c-7587-9fd3-9ab610c7ac6b",
+      "tool_name": "document_source_quote",
+      "action": "query",
+      "created_at": "2026-10-10 05:15:07.807394+08:00",
+      "deadline_at": "2026-10-10 05:15:37.796000+08:00"
+    },
+    {
+      "invocation_id": "01a12285-2b1b-7587-9fd3-9ac04fc64b46",
+      "tool_name": "document_source_quote",
+      "action": "explain",
+      "created_at": "2026-10-10 05:15:15.133673+08:00",
+      "deadline_at": "2026-10-10 05:15:45.125000+08:00"
+    }
+  ],
+  "jobs": [
+    {
+      "invocation_id": "01a12285-0e7c-7587-9fd3-9ab610c7ac6b",
+      "state": "terminal",
+      "worker_job_id": null,
+      "lease_owner_id": null,
+      "lease_expires_at": null,
+      "cancel_requested_at": null,
+      "started_at": "2026-10-10 05:15:07.938474+08:00",
+      "updated_at": "2026-10-10 05:15:09.554133+08:00",
+      "terminal_at": "2026-10-10 05:15:09.554133+08:00",
+      "error_code": null
+    },
+    {
+      "invocation_id": "01a12285-2b1b-7587-9fd3-9ac04fc64b46",
+      "state": "terminal",
+      "worker_job_id": null,
+      "lease_owner_id": null,
+      "lease_expires_at": null,
+      "cancel_requested_at": null,
+      "started_at": "2026-10-10 05:15:15.515435+08:00",
+      "updated_at": "2026-10-10 05:15:45.261308+08:00",
+      "terminal_at": "2026-10-10 05:15:45.261308+08:00",
+      "error_code": "agent_tool_deadline_expired"
+    }
+  ],
+  "frozen": [
+    {
+      "tool_specs": [
+        {
+          "name": "create_rich_artifact",
+          "label": "create rich artifact",
+          "owner": "python",
+          "max_effect": "artifact_write",
+          "parameters": {
+            "type": "object",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "artifact_type",
+                  "title",
+                  "fallback_path",
+                  "fallback_markdown"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "artifact_type": {
+                    "const": "document"
+                  },
+                  "fallback_path": {
+                    "type": "string",
+                    "pattern": "^(?:(?:/output/|output/)|(?=[^/]))(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$)).+\\.(md|markdown|txt)$"
+                  },
+                  "fallback_markdown": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "artifact_type",
+                  "title",
+                  "fallback_path",
+                  "fallback_markdown",
+                  "table"
+                ],
+                "properties": {
+                  "table": {
+                    "type": "object",
+                    "required": [
+                      "columns",
+                      "rows"
+                    ],
+                    "properties": {
+                      "rows": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ]
+                          }
+                        },
+                        "maxItems": 500
+                      },
+                      "columns": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "key",
+                            "label"
+                          ],
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "maxLength": 80,
+                              "minLength": 1
+                            },
+                            "type": {
+                              "enum": [
+                                "text",
+                                "number",
+                                "date"
+                              ]
+                            },
+                            "label": {
+                              "type": "string",
+                              "maxLength": 120,
+                              "minLength": 1
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "maxItems": 24,
+                        "minItems": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "artifact_type": {
+                    "const": "table"
+                  },
+                  "fallback_path": {
+                    "type": "string",
+                    "pattern": "^(?:(?:/output/|output/)|(?=[^/]))(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$)).+\\.(md|markdown|txt)$"
+                  },
+                  "fallback_markdown": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "artifact_type",
+                  "title",
+                  "fallback_path",
+                  "fallback_markdown",
+                  "chart"
+                ],
+                "properties": {
+                  "chart": {
+                    "type": "object",
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "chart_kind",
+                          "data",
+                          "encoding"
+                        ],
+                        "properties": {
+                          "data": {
+                            "type": "array",
+                            "maxItems": 200,
+                            "minItems": 1
+                          },
+                          "encoding": {
+                            "type": "object",
+                            "required": [
+                              "x",
+                              "y"
+                            ],
+                            "properties": {
+                              "x": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "y": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "series": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "chart_kind": {
+                            "const": "bar"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "chart_kind",
+                          "data",
+                          "encoding"
+                        ],
+                        "properties": {
+                          "data": {
+                            "type": "array",
+                            "maxItems": 200,
+                            "minItems": 1
+                          },
+                          "encoding": {
+                            "type": "object",
+                            "required": [
+                              "x",
+                              "y"
+                            ],
+                            "properties": {
+                              "x": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "y": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "series": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "chart_kind": {
+                            "const": "line"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "chart_kind",
+                          "data",
+                          "encoding"
+                        ],
+                        "properties": {
+                          "data": {
+                            "type": "array",
+                            "maxItems": 200,
+                            "minItems": 1
+                          },
+                          "encoding": {
+                            "type": "object",
+                            "required": [
+                              "category",
+                              "value"
+                            ],
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "category": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "chart_kind": {
+                            "const": "pie"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    ],
+                    "additionalProperties": false
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "artifact_type": {
+                    "const": "chart"
+                  },
+                  "fallback_path": {
+                    "type": "string",
+                    "pattern": "^(?:(?:/output/|output/)|(?=[^/]))(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$)).+\\.(md|markdown|txt)$"
+                  },
+                  "fallback_markdown": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "anyOf": [
+                  {
+                    "required": [
+                      "file_path"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "file_content",
+                      "output_path"
+                    ]
+                  }
+                ],
+                "required": [
+                  "artifact_type",
+                  "title"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "file_path": {
+                    "type": "string",
+                    "pattern": "^(?:(?:/output/|output/)|(?=[^/]))(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$)).+",
+                    "description": "Existing /output file to publish as the downloadable artifact."
+                  },
+                  "output_path": {
+                    "type": "string",
+                    "pattern": "^(?:(?:/output/|output/)|(?=[^/]))(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$)).+",
+                    "description": "Target /output path for file_content, for example /output/medication-details.csv."
+                  },
+                  "file_content": {
+                    "type": "string",
+                    "description": "Text file body to write in this call. Do not use for PPTX, DOCX, XLSX, PDF, or other binary formats."
+                  },
+                  "artifact_type": {
+                    "const": "file",
+                    "description": "Use for downloadable deliverables. file_content is only for text files; binary formats must use file_path."
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          },
+          "timeout_ms": 120000,
+          "description": "Create a Default Agent rich artifact by writing a durable /output fallback and the internal /output/artifact_manifest.json display declaration. Use for chart, table, document/report, or downloadable file outputs. For CSV, TSV, JSON, TXT, source data, or other text downloads, call this tool with artifact_type='file' instead of only calling write_file. For binary deliverables such as PPTX, DOCX, XLSX, or PDF, generate a real file first and pass file_path; do not pass file_content for those extensions. For charts, use bar for category comparison, pie for composition/share, and line for trends; line charts can include encoding.series for multi-group trends.",
+          "replay_policy": "never",
+          "execution_mode": "async_job"
+        },
+        {
+          "name": "document_source_quote",
+          "label": "document source quote",
+          "owner": "python",
+          "max_effect": "read",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "enum": [
+                  "query",
+                  "find",
+                  "read",
+                  "select",
+                  "explain",
+                  "revise",
+                  "stop",
+                  "review",
+                  "completion_review"
+                ],
+                "type": "string",
+                "description": "Choose exactly one action from Host allowed_actions."
+              },
+              "read_ref": {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1,
+                "description": "Read only: exactly one opaque locator previously issued by the Host in this run."
+              },
+              "query_text": {
+                "type": "string",
+                "maxLength": 1200,
+                "minLength": 1,
+                "description": "Query only: current evidence search. Rephrasing retains the current task's budget. After a completed task, a separate task requires an exact disjoint complete clause from the original user request. Omit to use the full request; reuse read evidence without searching again."
+              },
+              "diagnostics": {},
+              "review_json": {
+                "type": "string",
+                "maxLength": 65536,
+                "description": "Host-only carrier for a complete isolated JSON review; never a generator argument."
+              },
+              "select_refs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 4,
+                "description": "Select only: complete unit refs already delivered to the model.",
+                "uniqueItems": true
+              },
+              "continuation": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "request_quote",
+                  "required_result_refs"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "none",
+                      "ordinary_text",
+                      "evidence",
+                      "skill"
+                    ],
+                    "type": "string"
+                  },
+                  "request_quote": {
+                    "type": "string"
+                  },
+                  "required_result_refs": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "uniqueItems": true
+                  }
+                },
+                "additionalProperties": false
+              },
+              "evidence_gap": {
+                "type": "string",
+                "maxLength": 400,
+                "minLength": 1,
+                "description": "Find/Read only in the current short-path contract: the concrete unresolved evidence gap this read is intended to close. It never proves sufficiency."
+              },
+              "request_part": {
+                "type": "string",
+                "maxLength": 1200,
+                "minLength": 1,
+                "description": "v24 Query/Explain only: optional exact complete clause from the original user request identifying an independent requested deliverable. After local completion, only a previously unstarted disjoint clause can get its own bounded task. Use Explain with existing unit refs to reuse evidence without retrieval. Never invent or paraphrase this field."
+              },
+              "table_filter": {
+                "type": "object",
+                "required": [
+                  "unit_ref",
+                  "column",
+                  "equals",
+                  "output_column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "description": "Exact source column header, not a synonym."
+                  },
+                  "equals": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "description": "Exact nonempty raw cell value; blank is not a negative."
+                  },
+                  "unit_ref": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "description": "Issued complete table-row unit identifying the exact table/version."
+                  },
+                  "output_column": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "description": "Exact source column header containing the requested item names."
+                  }
+                },
+                "description": "Explain alternative to explanation_segments for a single already located table: the Host reads its complete bounded rows, filters one exact raw column value, and constructs the INITIAL list with each row's own citations for normal Review. Do not supply rewritten list prose. Use only when this operation answers the user's question; complex interpretation stays on the normal path.",
+                "additionalProperties": false
+              },
+              "evidence_hash": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "description": "Review only: exact Host-issued authoritative evidence-object hash."
+              },
+              "answer_support": {
+                "enum": [
+                  "direct",
+                  "partial",
+                  "none",
+                  "unknown"
+                ],
+                "type": "string",
+                "description": "Review only: whether the candidate actually answers the current question, not merely describes the reading scope."
+              },
+              "candidate_hash": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "description": "Review only: exact Host-issued frozen explanation candidate hash."
+              },
+              "literal_keyword": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Find only: one literal keyword to locate source text in the frozen authorized scope, including documents missed by Query. When incomplete.find_continuation_available is true, repeat the same keyword for the next unseen matches. Matches are navigation previews; use Read for complete evidence."
+              },
+              "segment_reviews": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "segment_id",
+                    "verdict",
+                    "evidence_refs"
+                  ],
+                  "properties": {
+                    "verdict": {
+                      "enum": [
+                        "supported",
+                        "unsupported",
+                        "conflict",
+                        "unknown"
+                      ],
+                      "type": "string"
+                    },
+                    "segment_id": {
+                      "type": "string",
+                      "pattern": "^segment-[1-6]$"
+                    },
+                    "evidence_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "maxItems": 4,
+                      "uniqueItems": true
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "description": "Review only: one ordered verdict for every frozen segment."
+              },
+              "segment_updates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "anyOf": [
+                    {
+                      "required": [
+                        "text"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "evidence_refs"
+                      ]
+                    }
+                  ],
+                  "required": [
+                    "segment_id"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 1200,
+                      "minLength": 1
+                    },
+                    "segment_id": {
+                      "type": "string",
+                      "pattern": "^segment-[1-6]$"
+                    },
+                    "evidence_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "maxItems": 4,
+                      "minItems": 1,
+                      "uniqueItems": true
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "description": "Revise only: replace text and/or the complete evidence_refs list of named current segments. Omitted fields and segments stay byte-for-byte unchanged. Supply this OR complete explanation_segments, never both. The Host rebuilds and reviews the entire candidate; this is not approval."
+              },
+              "completion_token": {
+                "type": "string",
+                "maxLength": 131072,
+                "minLength": 32,
+                "description": "Completion review only: the exact opaque Host token from the isolated preflight context."
+              },
+              "segment_verdicts": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "supported",
+                    "unsupported",
+                    "conflict",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 6,
+                "minItems": 1
+              },
+              "table_route_exit": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "properties": {
+                  "detail": {
+                    "type": "string",
+                    "maxLength": 400,
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "enum": [
+                      "not_applicable",
+                      "needs_clarification"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "description": "Exit the Host table-plan stage when the operation cannot faithfully answer the question. Ordinary Q&A resumes; this is not Stop. Describe the concrete mismatch or ambiguity, never invent a filtering value.",
+                "additionalProperties": false
+              },
+              "boundary_decision": {
+                "enum": [
+                  "deliver",
+                  "continue",
+                  "uncertain"
+                ],
+                "type": "string",
+                "description": "Versioned Host parent boundary only; never a generator argument."
+              },
+              "delivery_coverage": {
+                "enum": [
+                  "complete",
+                  "partial",
+                  "undetermined"
+                ],
+                "type": "string",
+                "description": "v24 completion review only: coverage of ALL requested deliverables by the exact bound publications plus allowed ordinary result. A direct local answer is not proof of whole-request completion."
+              },
+              "segment_revisions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "segment_id",
+                    "operation"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 1200,
+                      "minLength": 1
+                    },
+                    "operation": {
+                      "enum": [
+                        "replace",
+                        "delete"
+                      ],
+                      "type": "string"
+                    },
+                    "segment_id": {
+                      "type": "string",
+                      "pattern": "^segment-[1-6]$"
+                    },
+                    "evidence_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "maxItems": 4,
+                      "minItems": 1,
+                      "uniqueItems": true
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "description": "Revise only: replace or delete named rejected segments; unchanged segments stay frozen."
+              },
+              "task_completeness": {
+                "enum": [
+                  "complete",
+                  "partial",
+                  "not_answered",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "support_assessment": {
+                "enum": [
+                  "complete",
+                  "partial",
+                  "unsupported",
+                  "conflict",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "base_candidate_hash": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "description": "Revise only: exact rejected candidate frozen by the Host."
+              },
+              "evidence_requirement": {
+                "enum": [
+                  "not_required",
+                  "publication_only",
+                  "required",
+                  "uncertain"
+                ],
+                "type": "string",
+                "description": "Completion review only: whether any user-visible candidate claim or requested subtask still depends on authorized source evidence not represented by a Host publication."
+              },
+              "explanation_segments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "text",
+                    "evidence_refs"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 1200,
+                      "minLength": 1
+                    },
+                    "evidence_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "maxItems": 4,
+                      "minItems": 0,
+                      "uniqueItems": true
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "description": "Explain only: plain-text claims; never source text, title, Markdown or source-card fields."
+              },
+              "segment_support_bases": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "source_text",
+                    "bounded_read_result",
+                    "whole_source_coverage"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "description": "v24 Review only: one source-coverage basis per candidate segment, in original order."
+              },
+              "applicability_boundary": {
+                "enum": [
+                  "within_source_scope",
+                  "overreaches_source_scope",
+                  "not_applicable",
+                  "unknown"
+                ],
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "timeout_ms": 30000,
+          "description": "Read the current Host-authorized knowledge-base scope inside an ordinary Chat turn. Query starts or restarts one local evidence task; Find and Read continue it; Select, Explain/Review, and Stop complete only that evidence task so other Chat or Skill work may continue.",
+          "replay_policy": "safe",
+          "execution_mode": "async_job"
+        },
+        {
+          "name": "execute_command",
+          "label": "execute command",
+          "owner": "python",
+          "max_effect": "artifact_write",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "command"
+            ],
+            "properties": {
+              "cwd": {
+                "type": "string",
+                "default": "/work"
+              },
+              "command": {
+                "type": "string"
+              },
+              "timeout_seconds": {
+                "type": "integer",
+                "default": 30
+              }
+            }
+          },
+          "timeout_ms": 120000,
+          "description": "Execute a shell command inside the sandbox using /work or /skill/scripts as cwd. timeout_seconds is capped at 30.",
+          "replay_policy": "never",
+          "execution_mode": "async_job"
+        },
+        {
+          "name": "list_files",
+          "label": "list files",
+          "owner": "python",
+          "max_effect": "read",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "recursive": {
+                "type": "boolean",
+                "default": false
+              },
+              "max_entries": {
+                "type": "integer",
+                "default": 200
+              }
+            }
+          },
+          "timeout_ms": 120000,
+          "description": "List files in a directory under /skill, /input, /work, or /output.",
+          "replay_policy": "safe",
+          "execution_mode": "async_job"
+        },
+        {
+          "name": "list_skills",
+          "label": "list skills",
+          "owner": "python",
+          "max_effect": "read",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "keyword"
+            ],
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "default": 20,
+                "maximum": 20,
+                "minimum": 1
+              },
+              "keyword": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Focused semantic keyword for the requested deliverable."
+              }
+            },
+            "additionalProperties": false
+          },
+          "timeout_ms": 30000,
+          "description": "List visible published yxdp2 Skills that the Default Agent may call. Always provide a focused semantic keyword derived from the requested deliverable. If the user names a Skill exactly, pass that complete name verbatim instead of shortening it to a broader category keyword. Discovery returns at most 20 candidates. A truncated result is incomplete and requires the one allowed narrower retry.",
+          "replay_policy": "safe",
+          "execution_mode": "async_job"
+        },
+        {
+          "name": "read_file",
+          "label": "read file",
+          "owner": "python",
+          "max_effect": "read",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "offset": {
+                "type": "integer",
+                "default": 0,
+                "description": "Optional character offset for chunked reading."
+              },
+              "max_chars": {
+                "type": "integer",
+                "default": 12000,
+                "description": "Maximum characters to read in this chunk."
+              }
+            }
+          },
+          "timeout_ms": 120000,
+          "description": "Read a text file from /skill, /input, /work, or /output.",
+          "replay_policy": "safe",
+          "execution_mode": "async_job"
+        },
+        {
+          "name": "request_skill_selection",
+          "label": "request skill selection",
+          "owner": "python",
+          "max_effect": "read",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "skill_ids",
+              "reason",
+              "content_source"
+            ],
+            "properties": {
+              "reason": {
+                "enum": [
+                  "ambiguous",
+                  "confirmation_required"
+                ],
+                "type": "string"
+              },
+              "skill_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "content_source": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "request"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "previous_answer"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "result_refs"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "current_evidence"
+                      },
+                      "result_refs": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "description": "Host-issued result handles from completed QFO results. Carry the exact selected set through user confirmation.",
+                        "uniqueItems": true
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "artifact"
+                      },
+                      "artifact_id": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ],
+                "description": "The exact server-bound content source to carry through the user's selection. When QFO completed before a confirmation-required Skill, use current_evidence with the Host-issued result_refs instead of copying excerpts into request text."
+              }
+            },
+            "additionalProperties": false
+          },
+          "timeout_ms": 30000,
+          "description": "Required structured action when delivered discovery leaves multiple suitable candidates or a non-auto candidate needs confirmation. Never replace this call with a plain-text candidate list. Candidate ids must come from the delivered list_skills result.",
+          "replay_policy": "safe",
+          "execution_mode": "async_job"
+        },
+        {
+          "name": "run_skill",
+          "label": "run skill",
+          "owner": "python",
+          "max_effect": "artifact_write",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "skill_id",
+              "input_text"
+            ],
+            "properties": {
+              "skill_id": {
+                "type": "string",
+                "description": "Exact skill_id from list_skills."
+              },
+              "input_text": {
+                "type": "string",
+                "description": "Instruction to pass to the child Skill."
+              },
+              "content_source": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "request"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "previous_answer"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "current_evidence"
+                      },
+                      "result_refs": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "description": "Host-issued result handles from content_sources.current_evidence. Select one or more exact results; omit for the latest result.",
+                        "uniqueItems": true
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "artifact"
+                      },
+                      "artifact_id": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ],
+                "description": "Server-bound source. Omit only when the request is self-contained."
+              },
+              "include_current_files": {
+                "type": "boolean",
+                "default": true,
+                "description": "Inherit current uploaded files visible to the Default Agent."
+              }
+            },
+            "additionalProperties": false
+          },
+          "timeout_ms": 1800000,
+          "description": "Run one existing yxdp2 Skill as a child run. Provide the exact skill_id returned by list_skills; names and fuzzy matching are not accepted. For a task based on the previous answer use content_source.previous_answer; for one or more Host-verified QFO results use current_evidence with the exact result_refs returned in content_sources; for editing an already delivered file use content_source.artifact. Never copy source text or a filesystem path into arguments to imitate a bound source.",
+          "replay_policy": "never",
+          "execution_mode": "async_job"
+        },
+        {
+          "name": "task_create",
+          "label": "task create",
+          "owner": "node",
+          "max_effect": "draft_write",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "subject"
+            ],
+            "properties": {
+              "subject": {
+                "type": "string",
+                "description": "Short task title."
+              },
+              "metadata": {
+                "type": "object",
+                "description": "Optional small JSON metadata."
+              },
+              "description": {
+                "type": "string",
+                "description": "Optional task detail."
+              }
+            },
+            "additionalProperties": false
+          },
+          "timeout_ms": 30000,
+          "description": "Create a run-local planning/progress task. Task state is not evidence or a clinical conclusion.",
+          "replay_policy": "safe",
+          "execution_mode": "immediate"
+        },
+        {
+          "name": "task_get",
+          "label": "task get",
+          "owner": "node",
+          "max_effect": "read",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "task_id"
+            ],
+            "properties": {
+              "task_id": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "timeout_ms": 30000,
+          "description": "Get one run-local planning/progress task by id.",
+          "replay_policy": "safe",
+          "execution_mode": "immediate"
+        },
+        {
+          "name": "task_list",
+          "label": "task list",
+          "owner": "node",
+          "max_effect": "read",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "timeout_ms": 30000,
+          "description": "List run-local planning/progress tasks for this run.",
+          "replay_policy": "safe",
+          "execution_mode": "immediate"
+        },
+        {
+          "name": "task_update",
+          "label": "task update",
+          "owner": "node",
+          "max_effect": "draft_write",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "task_id"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "pending",
+                  "in_progress",
+                  "completed"
+                ],
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "task_id": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "timeout_ms": 30000,
+          "description": "Update one run-local task's progress. Task completion does not validate evidence or final output.",
+          "replay_policy": "safe",
+          "execution_mode": "immediate"
+        },
+        {
+          "name": "web_fetch",
+          "label": "web fetch",
+          "owner": "python",
+          "max_effect": "read",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "url"
+            ],
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "Public http(s) URL to read."
+              },
+              "purpose": {
+                "type": "string",
+                "description": "Short reason for reading this URL."
+              }
+            },
+            "additionalProperties": false
+          },
+          "timeout_ms": 30000,
+          "description": "Read a public http(s) web page by URL. Localhost, private networks, metadata addresses, credentials, and non-standard ports are blocked.",
+          "replay_policy": "safe",
+          "execution_mode": "async_job"
+        },
+        {
+          "name": "web_search",
+          "label": "web search",
+          "owner": "python",
+          "max_effect": "read",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "query"
+            ],
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "Search query."
+              },
+              "max_results": {
+                "type": "integer",
+                "default": 5,
+                "maximum": 10,
+                "minimum": 1,
+                "description": "Maximum number of results to return."
+              }
+            },
+            "additionalProperties": false
+          },
+          "timeout_ms": 30000,
+          "description": "Search public web pages and return a small list of candidate sources. This tool requires a configured web search provider.",
+          "replay_policy": "safe",
+          "execution_mode": "async_job"
+        },
+        {
+          "name": "write_file",
+          "label": "write file",
+          "owner": "python",
+          "max_effect": "artifact_write",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "path",
+              "content"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "append": {
+                "type": "boolean",
+                "default": false,
+                "description": "Append content instead of replacing the file."
+              },
+              "content": {
+                "type": "string",
+                "maxLength": 4000,
+                "description": "UTF-8 text for this chunk. Keep each call at or below 4000 characters and use append=true for later chunks."
+              },
+              "overwrite": {
+                "type": "boolean",
+                "default": true
+              }
+            }
+          },
+          "timeout_ms": 120000,
+          "description": "Write a UTF-8 text file to /work or /output. For large outputs, create the file first and then append more chunks with append=true.",
+          "replay_policy": "never",
+          "execution_mode": "async_job"
+        }
+      ],
+      "parent_contract": {
+        "model_capacity": {
+          "O": 16384,
+          "S": 100000,
+          "capacity_source": "runtime-limits-audit:2026-10-09; L7 56643 pass/113242 fail"
+        },
+        "schema_version": "default-agent-composable-parent/v2",
+        "max_model_attempts": 48,
+        "max_single_model_input_bytes": 800000,
+        "cumulative_model_input_limit_enabled": false
+      },
+      "local_limits": {
+        "max_model_rounds": 16,
+        "max_tool_actions": 16,
+        "max_reading_actions": 12,
+        "max_source_text_bytes": 48000,
+        "max_single_model_input_bytes": 192000,
+        "max_cumulative_model_input_bytes": 96000,
+        "cumulative_model_input_limit_enabled": false
+      },
+      "source_read_lifecycle": null
+    }
+  ],
+  "audits": [
+    {
+      "task_name": "default_agent_turn_v1",
+      "source_kind": "agent_runtime_run",
+      "source_id": "agent_run_14b7e57bdb2dc42e3e751b01131cc1b1f0dc1359237b23ad",
+      "elapsed_ms": 1527,
+      "created_at": "2026-10-10 05:15:07.766223+08:00",
+      "prompt_tokens": 9281,
+      "completion_tokens": 55,
+      "error_kind": null
+    },
+    {
+      "task_name": "default_agent_turn_v1",
+      "source_kind": "agent_runtime_run",
+      "source_id": "agent_run_14b7e57bdb2dc42e3e751b01131cc1b1f0dc1359237b23ad",
+      "elapsed_ms": 5187,
+      "created_at": "2026-10-10 05:15:15.093276+08:00",
+      "prompt_tokens": 12622,
+      "completion_tokens": 155,
+      "error_kind": null
+    },
+    {
+      "task_name": "default_agent_turn_v1",
+      "source_kind": "agent_runtime_run",
+      "source_id": "agent_run_14b7e57bdb2dc42e3e751b01131cc1b1f0dc1359237b23ad",
+      "elapsed_ms": 6657,
+      "created_at": "2026-10-10 05:15:52.034963+08:00",
+      "prompt_tokens": 22722,
+      "completion_tokens": 61,
+      "error_kind": null
+    }
+  ],
+  "receipts": [
+    {
+      "receipt_id": "tool_receipt_e7855ed9439d49458621fc7ca8383e5b",
+      "invocation_id": "01a12285-0e7c-7587-9fd3-9ab610c7ac6b",
+      "status": "succeeded",
+      "error_code": null,
+      "created_at": "2026-10-10 05:15:09.554133+08:00",
+      "execution": {
+        "query": {
+          "stage": "result_budget",
+          "limitations": [
+            "context_truncated",
+            "reranker_not_ready_degraded"
+          ],
+          "hydration_ms": 44.1,
+          "deadline_stage": null,
+          "retrieval_status": "complete",
+          "gateway_elapsed_ms": 1122.0,
+          "parent_hydration_ms": 168.9,
+          "reranker_elapsed_ms": 0.0,
+          "embedding_elapsed_ms": 263.8,
+          "retrieval_elapsed_ms": 1395.3,
+          "validated_elapsed_ms": 1554.1,
+          "submission_reserve_ms": 2000,
+          "postprocess_elapsed_ms": 8.0,
+          "availability_elapsed_ms": 68.3,
+          "reranker_skipped_reason": "not_ready",
+          "unit_validation_elapsed_ms": 90.4
+        },
+        "queue_wait_ms": 132,
+        "deadline_overrun_ms": 0,
+        "dispatch_elapsed_ms": 1613
+      },
+      "failure": null
+    },
+    {
+      "receipt_id": "tool_receipt_d66eb64e93b24ad981ab70990c6bb6c6",
+      "invocation_id": "01a12285-2b1b-7587-9fd3-9ac04fc64b46",
+      "status": "failed",
+      "error_code": "agent_tool_deadline_expired",
+      "created_at": "2026-10-10 05:15:45.261308+08:00",
+      "execution": {
+        "deadline_overrun_ms": 136
+      },
+      "failure": {
+        "run_id": "agent_run_14b7e57bdb2dc42e3e751b01131cc1b1f0dc1359237b23ad",
+        "attempt_id": "01a12285-0714-7587-9fd3-9aa81535062a",
+        "error_code": "agent_tool_deadline_expired",
+        "invocation_id": "01a12285-2b1b-7587-9fd3-9ac04fc64b46"
+      }
+    }
+  ],
+  "runtime_facts": [
+    {
+      "entry_type": "custom",
+      "custom_type": "yxdp.tool-accepted.v1",
+      "seq": 34,
+      "payload": {
+        "data": {
+          "run_id": "agent_run_14b7e57bdb2dc42e3e751b01131cc1b1f0dc1359237b23ad",
+          "args_hash": "6b942a52e8e3522f9cccaf1357a9e418108ea6f53ca577ec6aba2c34419de40f",
+          "tool_name": "document_source_quote",
+          "attempt_id": "01a12285-0714-7587-9fd3-9aa81535062a",
+          "status_url": "/internal/agent-runtime/v1/tool-invocations/01a12285-0e7c-7587-9fd3-9ab610c7ac6b",
+          "custom_type": "yxdp.tool-accepted.v1",
+          "deadline_at": "2026-10-09T21:15:37.796000Z",
+          "invocation_id": "01a12285-0e7c-7587-9fd3-9ab610c7ac6b",
+          "poll_after_ms": 1000,
+          "schema_version": "agent-runtime.v1"
+        }
+      }
+    },
+    {
+      "entry_type": "custom",
+      "custom_type": "yxdp.tool-accepted.v1",
+      "seq": 57,
+      "payload": {
+        "data": {
+          "run_id": "agent_run_14b7e57bdb2dc42e3e751b01131cc1b1f0dc1359237b23ad",
+          "args_hash": "243e1edc53215f53351ccdcefdf08ea91366433bdc6787840e7347a6276e1f67",
+          "tool_name": "document_source_quote",
+          "attempt_id": "01a12285-0714-7587-9fd3-9aa81535062a",
+          "status_url": "/internal/agent-runtime/v1/tool-invocations/01a12285-2b1b-7587-9fd3-9ac04fc64b46",
+          "custom_type": "yxdp.tool-accepted.v1",
+          "deadline_at": "2026-10-09T21:15:45.125000Z",
+          "invocation_id": "01a12285-2b1b-7587-9fd3-9ac04fc64b46",
+          "poll_after_ms": 1000,
+          "schema_version": "agent-runtime.v1"
+        }
+      }
+    },
+    {
+      "entry_type": "custom",
+      "custom_type": "yxdp.run-terminal.v1",
+      "seq": 70,
+      "payload": {
+        "data": {
+          "run_id": "agent_run_14b7e57bdb2dc42e3e751b01131cc1b1f0dc1359237b23ad",
+          "attempt_id": "01a12285-0714-7587-9fd3-9aa81535062a",
+          "custom_type": "yxdp.run-terminal.v1",
+          "terminal_at": "2026-10-09T21:15:52.047000Z",
+          "operation_id": "01a12285-0714-7587-9fd3-9aab1d4495cf",
+          "business_refs": [],
+          "schema_version": "agent-runtime.v1",
+          "lane_last_result": {
+            "kind": "run",
+            "error": {
+              "code": "agent_controlled_action_not_offered",
+              "message": "agent_controlled_action_not_offered"
+            },
+            "leafId": "01a12285-2b41-7587-9fd3-9ac37f7c501b",
+            "outcome": "failed",
+            "operationId": "01a12285-0714-7587-9fd3-9aab1d4495cf"
+          },
+          "terminal_outcome": "failed",
+          "committed_tool_receipt_refs": [],
+          "cancelled_with_committed_effect": false,
+          "qualifying_completion_receipt_ref": null
+        }
+      }
+    }
+  ]
+}

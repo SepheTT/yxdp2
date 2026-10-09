@@ -957,7 +957,13 @@ def _is_failed_local_task(row: dict[str, Any], invocation: dict[str, Any], polic
         and row.get("error_code")
         and result.get("contract_version") == policy["tool_contract_version"]
         and result.get("local_completion") is True
-        and result.get("terminal") is False
+        and (result.get("terminal") is False or (
+            result.get("terminal") is True
+            and row.get("error_code") in {"agent_tool_deadline_expired", "agent_tool_deadline_expired_after_dispatch"}
+            and result.get("control") == "terminate"
+            and result.get("terminal_reason") == COMPOSABLE_EVIDENCE_RESULT_TERMINAL_REASON
+            and result.get("output") == ""
+        ))
         and result.get("qfo_closed_for_parent_turn") is True
         and (result.get("_host_state") or {}).get("qfo_closed_for_parent_turn") is True
         and publication.get("status") in ({STATUS_RETRIEVAL_FAILED, STATUS_REVIEW_INCOMPLETE}
@@ -1004,6 +1010,19 @@ def controlled_execution_failure_result(conn: Any, invocation: dict[str, Any], e
             "attempt_id": invocation["attempt_id"], "error_code": error_code,
         },
     })
+    # Deadline settlement is a technical closeout, never a new reading grant.
+    # The ordinary local-terminal path goes through parent-boundary attachment;
+    # executor/cancellation failures bypass it. Reuse the existing Host finalizer
+    # directly: it alone revalidates prior publications and qualifies completion.
+    from app.services.agent_composable_parent_boundary_service import enabled, _terminal
+    if enabled(invocation) and error_code in {
+        "agent_tool_deadline_expired", "agent_tool_deadline_expired_after_dispatch",
+    }:
+        result = _terminal(result, unfinished=True)
+        result["parent_unfinished_status"] = (
+            "本次资料工具超时，查证与复核未能完成；已通过复核的结果（如有）已保留，"
+            "其余内容尚未核实。这不表示资料中没有相关依据。"
+        )
     return result
 
 

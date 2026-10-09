@@ -1,0 +1,8 @@
+agent-runtime phase6a listening on 127.0.0.1:8117
+{"event":"agent_runtime_http","request_id":"node-mv1iph4x","method":"GET","route":"/readyz","status":200,"duration_ms":1}
+{"event":"agent_runtime_http","request_id":"node-mv1iphhr","method":"POST","route":"/internal/v1/sessions","status":200,"duration_ms":8}
+{"event":"agent_runtime_http","request_id":"node-mv1iphlo","session_id":"agent_chat_2eef086057a5561fad93c5bb514898d8","method":"POST","route":"/internal/v1/sessions/agent_chat_2eef086057a5561fad93c5bb514898d8/runs/prepare","status":200,"duration_ms":34}
+{"event":"agent_runtime_http","request_id":"node-mv1iphmp","run_id":"agent_run_34a1ea1a7131124d3783cece23cdcc26536d1b9e48bde68f","method":"POST","route":"/internal/v1/runs/agent_run_34a1ea1a7131124d3783cece23cdcc26536d1b9e48bde68f/start","status":200,"duration_ms":11}
+{"event":"agent_runtime_http","request_id":"node-mv1ipko9","run_id":"agent_run_34a1ea1a7131124d3783cece23cdcc26536d1b9e48bde68f","method":"POST","route":"/internal/v1/runs/agent_run_34a1ea1a7131124d3783cece23cdcc26536d1b9e48bde68f/measure-next-input","status":200,"duration_ms":7}
+{"event":"agent_runtime_http","request_id":"node-mv1ipw7p","run_id":"agent_run_34a1ea1a7131124d3783cece23cdcc26536d1b9e48bde68f","method":"POST","route":"/internal/v1/runs/agent_run_34a1ea1a7131124d3783cece23cdcc26536d1b9e48bde68f/measure-next-input","status":200,"duration_ms":24}
+{"event":"agent_runtime_http","request_id":"node-mv1iq0d5","session_id":"agent_chat_2eef086057a5561fad93c5bb514898d8","method":"GET","route":"/internal/v1/sessions/agent_chat_2eef086057a5561fad93c5bb514898d8/messages","status":200,"duration_ms":9}

@@ -20,6 +20,7 @@ import {
   type AssistantFinalizationReceiptV1,
   type CompletionReceiptV1,
   type ToolSettlement,
+  type ToolReceiptV1,
 } from "../providers/yxdp-python-tool-gateway.js";
 
 import {
@@ -36,6 +37,28 @@ const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
 const RUN_TERMINAL_CUSTOM_TYPE = "yxdp.run-terminal.v1";
 export const HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE = "yxdp.host-no-tool-recovery.v1";
+
+/** A failed safe read may terminate control flow, never qualify tool success. */
+export function isHostToolDeadlineCloseout(
+  receipt: ToolReceiptV1,
+  identity: { run_id: string; attempt_id: string },
+): boolean {
+  const result = receipt.result;
+  const rawFailure = result.execution_failure;
+  if (typeof rawFailure !== "object" || rawFailure === null || Array.isArray(rawFailure)) return false;
+  const failure = rawFailure as Record<string, unknown>;
+  return receipt.tool_name === "document_source_quote" && receipt.status === "failed"
+    && !receipt.effect_committed && !receipt.termination_eligible && receipt.replay_policy === "safe"
+    && ["agent_tool_deadline_expired", "agent_tool_deadline_expired_after_dispatch"].includes(receipt.error_code ?? "")
+    && failure.invocation_id === receipt.invocation_id && failure.run_id === identity.run_id
+    && failure.attempt_id === identity.attempt_id && failure.error_code === receipt.error_code
+    && result.error === receipt.error_code && result.discarded_after_execution === true
+    && result.local_completion === true && result.qfo_closed_for_parent_turn === true
+    && result.terminal === true && result.control === "terminate" && result.output === ""
+    && result.terminal_reason === "default_agent_composable_evidence_result_v1"
+    && result.units === undefined && result.evidence_refs === undefined
+    && receipt.evidence_refs.length === 0 && receipt.artifact_refs.length === 0;
+}
 
 export async function persistedHostNoToolRecoveryMessage(
   session: Session,
@@ -1052,7 +1075,10 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
       const identity = { run_id: prepared.run_id, attempt_id: prepared.attempt_id };
       hostFinalization = await this.hostFinalizer.persistedFinalization(identity);
       if (last.runCompletion === "terminated_tools") {
-        if (toolReceipt === undefined || toolReceipt.status !== "succeeded" || !toolReceipt.effect_committed) {
+        if (toolReceipt === undefined || (
+          (toolReceipt.status !== "succeeded" || !toolReceipt.effect_committed)
+          && !isHostToolDeadlineCloseout(toolReceipt, identity)
+        )) {
           throw new Error("agent_finalizer_terminal_tool_receipt_invalid");
         }
         if (hostFinalization === undefined) {

@@ -1,0 +1,29 @@
+{
+  "head": "3b0a5e2dc8e186abe98e8f35dc06528292c46a20",
+  "ports": [
+    8017,
+    8117,
+    6417
+  ],
+  "runtime_schema": "agent_runtime_drdeadline_20261010_injected",
+  "model_capture": "disabled",
+  "source_hashes": {
+    "backend/app/services/document_retrieval_gateway.py": "c08620d99114c526557c5d87850c9a19d71179aecfe366fe637f92ecb5f9b187",
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": "bd86e23d3d08fd568d3eb399f16b07edeac0ae90fed3a2bf7a36677dbeafcd65",
+    "agent-runtime/dist/server.js": "04f6121b6e6455d9d65726bd4e8fb1e6a70aad2e6ce71d7c5291857cc32a2d31"
+  },
+  "processes": [
+    {
+      "name": "private-redis",
+      "pid": 6497
+    },
+    {
+      "name": "temporary-backend",
+      "pid": 6498
+    },
+    {
+      "name": "temporary-runtime",
+      "pid": 6584
+    }
+  ]
+}

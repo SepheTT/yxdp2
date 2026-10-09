@@ -1,0 +1,30 @@
+{
+  "injected": {
+    "run_id": "agent_run_62d77f2c962ecf0b40ffa4906e2e8b4846314e70a5b38048",
+    "session_id": "2a92652e-6868-42b5-b23c-107d6b969fa5",
+    "seconds": 40.372699,
+    "model_calls": 2,
+    "answer_outcome": "execution_failed",
+    "completion_qualified": true,
+    "final_message_hash_verified": true,
+    "tool_actions": [
+      "query",
+      "explain"
+    ]
+  },
+  "normal": {
+    "run_id": "agent_run_34a1ea1a7131124d3783cece23cdcc26536d1b9e48bde68f",
+    "session_id": "748b0a84-e67a-4f83-96d6-d096db04c4fd",
+    "seconds": 24.430001,
+    "model_calls": 4,
+    "answer_outcome": "partial",
+    "completion_qualified": true,
+    "final_message_hash_verified": true,
+    "tool_actions": [
+      "query",
+      "explain",
+      "review",
+      "completion_review"
+    ]
+  }
+}

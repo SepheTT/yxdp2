@@ -1,7 +1,12 @@
 import { type AgentHarnessTool, type AgentMessage, type DriveResult, type Session } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
-import { type AssistantFinalizationReceiptV1, type CompletionReceiptV1, type ToolSettlement } from "../providers/yxdp-python-tool-gateway.js";
+import { type AssistantFinalizationReceiptV1, type CompletionReceiptV1, type ToolSettlement, type ToolReceiptV1 } from "../providers/yxdp-python-tool-gateway.js";
 export declare const HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE = "yxdp.host-no-tool-recovery.v1";
+/** A failed safe read may terminate control flow, never qualify tool success. */
+export declare function isHostToolDeadlineCloseout(receipt: ToolReceiptV1, identity: {
+    run_id: string;
+    attempt_id: string;
+}): boolean;
 export declare function persistedHostNoToolRecoveryMessage(session: Session, runId: string, recoveryTag?: string, inMemoryMessages?: AgentMessage[]): Promise<Extract<AgentMessage, {
     role: "user";
 }> | undefined>;

@@ -1,0 +1,17 @@
+{
+  "listeners": {
+    "8000": [
+      "4680",
+      "4687"
+    ],
+    "3000": [
+      "5022"
+    ]
+  },
+  "unchanged": true,
+  "temporary_ports_closed": {
+    "8017": true,
+    "8117": true,
+    "6417": true
+  }
+}
