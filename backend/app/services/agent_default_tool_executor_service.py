@@ -431,6 +431,8 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
             audit_source_context={
                 "_source": "pi_default_agent_v1",
                 "parent_agent_invocation_id": str(invocation["invocation_id"]),
+                "host_skill_runtime_limits": frozen.get("skill_runtime_limits", {}),
+                "parent_tool_deadline_at": str(invocation["deadline_at"]) if invocation.get("deadline_at") else None,
                 "chat_session_id": str(invocation["resource_id"]),
                 "current_user_message": str(frozen.get("current_user_message") or ""),
                 "execution_request": str(

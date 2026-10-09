@@ -320,6 +320,13 @@
   "深度检索动作越界恢复、受控反馈与证据审查": [
     "tests.unit.test_enhanced_action_not_offered"
   ],
+  "模型容量、规模预算、三类收尾和完成度": [
+    "tests.unit.test_runtime_limits_derived"
+  ],
+  "额度审查修复：病历全量分页与旧材料容量钳制": [
+    "tests.unit.test_bound_document_delivery",
+    "tests.unit.test_batch_child_budget"
+  ],
   "AI批注PR5能力模式原文高亮安全与离线前端": [
     "tests.unit.test_authoring_annotations_frontend"
   ],

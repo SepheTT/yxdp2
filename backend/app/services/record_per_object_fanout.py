@@ -303,13 +303,17 @@ def aggregate(snapshot, results, gaps, *, called_objects=0):
         else:
             for cid in snapshot['check_ids']:
                 code = gaps.get(oid, 'object_not_started')
+                from app.services.runtime_limits import stop_label
                 draft = dict(object_id=oid, check_id=cid, conclusion_code='not_checked', conclusion='未检查',
-                    reason='【未检查】该对象未形成封存结果：'+code, recommendation='核对缺口后重试该对象')
+                    reason='【未检查】'+stop_label(code)+'；该对象尚无可核对的保存结果', recommendation='核对缺口后重试该对象')
                 row, finding = qualify_item(draft, checks[cid], [], extra_gaps=[code])
                 row.update(origin='host_missing',object_name=obj.get('name') or oid,
                     object_source_role=obj.get('source_role'),check_label=checks[cid]['label'])
                 rows.append(row); findings.append(finding); missing.append(dict(object_id=oid,check_id=cid))
     resolved = sum(i['conclusion_code'] in ('issue','no_concern','not_applicable','out_of_scope') and not i['gap_reasons'] for i in rows)
+    for item in rows:
+        item['completion_state'] = ('not_checked' if item['conclusion_code']=='not_checked' else
+            'manual_required' if item['conclusion_code']=='manual_required' or item['gap_reasons'] else 'done')
     floor = dict(schema_version='evidence_floor/v1',findings=findings,needs_manual=any(i['gap_reasons'] for i in rows))
     completion = dict(status='complete' if resolved == len(rows) else 'partial' if resolved else 'not_completed',
         expected_pairs=len(rows),addressed_pairs=len(rows),resolved_pairs=resolved,model_submitted_pairs=submitted,
@@ -366,7 +370,8 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
                     for s in other.get('sources', [])]
                 frozen = dict(item_key=oid,object=obj,related_sources=deepcopy(related),
                     snapshot=deepcopy(snapshot),content_hash=content_hash,
-                    parent_started_at=parent['started_at'] or utc_now_iso())
+                    parent_started_at=parent['started_at'] or utc_now_iso(),
+                    runtime_limits=deepcopy(getattr(getattr(record_input, 'loop_budget', None), 'frozen_limits', None)))
                 store.insert_table(conn,run_id,i,frozen,profile=PROFILE,iteration_node_id=NODE)
             conn.commit()
             rows = [r for r in store.items(conn, run_id) if r['profile'] == PROFILE]
@@ -374,7 +379,9 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
                 loads_json(r['frozen_input_json'], {})['snapshot'] != snapshot or
                 loads_json(r['frozen_input_json'], {})['content_hash'] != content_hash for r in rows):
             raise ItemIdentityError('record_object_parent_snapshot_changed')
-        seconds = record_input.plan['limits']['max_run_seconds']
+        first_frozen = loads_json(rows[0]['frozen_input_json'], {}) if rows else {}
+        frozen_limits = first_frozen.get('runtime_limits')
+        seconds = frozen_limits['item_seconds'] if frozen_limits else record_input.plan['limits']['max_run_seconds']
         started = loads_json(rows[0]['frozen_input_json'], {})['parent_started_at'] if rows else utc_now_iso()
         results, gaps = {}, {}
         def authority():
@@ -390,7 +397,13 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
             live = fetch_one(conn, 'SELECT cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
             if live.get('cancel_requested_at'):
                 raise InterruptedError('record_object_cancelled')
-            if remaining_budget(seconds * max(1,len(rows)), started) <= 0:
+            parent_seconds = frozen_limits['T'] if frozen_limits else seconds * max(1,len(rows))
+            parent_remaining = remaining_budget(parent_seconds, started)
+            deadline = launch_snapshot.get('_runtime_limits', {}).get('parent_deadline_at')
+            if deadline:
+                from datetime import datetime, timezone
+                parent_remaining = min(parent_remaining,(datetime.fromisoformat(deadline.replace('Z','+00:00'))-datetime.now(timezone.utc)).total_seconds())
+            if parent_remaining <= 0:
                 raise TimeoutError('record_object_parent_budget_exhausted')
         def failed(item, exc, *, task=None):
             if task is not None and task.future is not None and not task.future.done():

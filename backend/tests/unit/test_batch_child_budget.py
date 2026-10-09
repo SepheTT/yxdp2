@@ -29,7 +29,11 @@ class ChildBudgetTests(unittest.TestCase):
     def test_non_material_default_and_invalid_plan_does_not_silently_fallback(self):
         self.assertEqual(batch.child_wait_budget(self.version({})), 305)
         with self.assertRaises(ValueError):
-            batch.child_wait_budget(self.version({'material_plan': plan(limits={'max_run_seconds': 901})}))
+            batch.child_wait_budget(self.version({'material_plan': plan(limits={'max_run_seconds': 432601})}))
+
+    def test_expanded_schema_does_not_enlarge_legacy_child_wait(self):
+        self.assertEqual(batch.child_wait_budget(self.version({'material_plan': plan(
+            limits={'max_run_seconds':432600})})),905)
 
     def test_parent_uses_whole_scheduling_waves_and_frozen_child_wait(self):
         self.assertEqual(batch.batch_budget(3, child_seconds=905, concurrency=4), 1505)
