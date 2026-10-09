@@ -240,11 +240,23 @@
     "tests.unit.test_startup_ddl_lock_pileup",
     "tests.integration.test_startup_ddl_lock"
   ],
+  "流程卡片DTO与确定性编译及平台问题映射": [
+    "tests.unit.test_workflow_cards",
+    "tests.unit.test_workflow_cards_pg",
+    "tests.unit.test_workflow_cards_frontend"
+  ],
+  "内容发布普通能力PR2精确版本导出与闭包": [
+    "tests.unit.test_content_release_general_export"
+  ],
   "创建能力批注合同、UTF-16定位与宿主固定规则": [
     "tests.unit.test_authoring_annotations"
   ],
   "用户原文确定性编译 PR2 与三类处理合同幂等恢复": [
     "tests.unit.test_authoring_form_assembler",
     "tests.unit.test_authoring_form_compile_pg"
+  ],
+  "创建能力样例表头、三类输入合同与依赖分层": [
+    "tests.unit.test_authoring_dependencies",
+    "tests.unit.test_authoring_dependencies_pg"
   ]
 }
