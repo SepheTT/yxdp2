@@ -1,0 +1,10 @@
+{"pg_stat_activity_before_start": 42}
+test_batched_provider_preserves_before_top12 (timing_baseline.LargeScopeRecallTests.test_batched_provider_preserves_before_top12) ... ok
+test_300_document_performance_and_bounded_scoring_without_disk_sort (timing_baseline.LargeScopeRecallTests.test_300_document_performance_and_bounded_scoring_without_disk_sort) ... ok
+test_large_toast_vectors_return_bounded_candidates_within_4_seconds (timing_baseline.LargeScopeRecallTests.test_large_toast_vectors_return_bounded_candidates_within_4_seconds) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 46.696s
+
+OK
+{"tests": 3, "failures": 0, "errors": 0, "skips": 0}
