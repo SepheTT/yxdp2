@@ -1,0 +1,49 @@
+=== 1) Backend unit tests ===
+tests (unittest.loader._FailedTest.tests) ... ERROR
+
+======================================================================
+ERROR: tests (unittest.loader._FailedTest.tests)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests
+Traceback (most recent call last):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/loader.py", line 452, in _find_test_path
+    package = self._get_module_from_name(name)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/loader.py", line 362, in _get_module_from_name
+    __import__(name)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deepfail/backend/tests/__init__.py", line 13, in <module>
+    from .support import test_env as _test_env  # noqa: F401  Initialize before app imports.
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deepfail/backend/tests/support/test_env.py", line 256, in <module>
+    bootstrap()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deepfail/backend/tests/support/test_env.py", line 248, in bootstrap
+    init_db()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deepfail/backend/app/core/database.py", line 86, in init_db
+    init_pg_tables()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deepfail/backend/app/core/database_pg.py", line 5333, in initialize
+    initializer()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deepfail/backend/app/core/database_pg.py", line 5345, in init_pg_tables
+    engine = get_engine()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deepfail/backend/app/core/database_pg.py", line 4625, in get_engine
+    return create_engine(
+           ^^^^^^^^^^^^^^
+  File "<string>", line 2, in create_engine
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/sqlalchemy/util/deprecations.py", line 281, in warned
+    return fn(*args, **kwargs)  # type: ignore[no-any-return]
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/create.py", line 564, in create_engine
+    u = _url.make_url(url)
+        ^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/url.py", line 856, in make_url
+    return _parse_url(name_or_url)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/sqlalchemy/engine/url.py", line 922, in _parse_url
+    raise exc.ArgumentError(
+sqlalchemy.exc.ArgumentError: Could not parse SQLAlchemy URL from given URL string
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

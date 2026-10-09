@@ -326,6 +326,9 @@
   "AI批注真实模型输出安全分类与失败文案": [
     "tests.unit.test_annotation_output_diagnostics"
   ],
+  "深度检索解释后隔离复核出站契约回归": [
+    "tests.unit.test_deep_retrieval_post_explain_failure"
+  ],
   "内部轮询日志降噪与生产日志保留": [
     "tests.unit.test_polling_log_noise"
   ]

@@ -1,0 +1,44 @@
+TAP version 13
+# Subtest: oversized local tool carrier reaches Host projection before transport validation
+not ok 1 - oversized local tool carrier reaches Host projection before transport validation
+  ---
+  duration_ms: 6.391
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deepfail/agent-runtime/dist/test/gateway-provider.test.js:536:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    0 !== 1
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deepfail/agent-runtime/dist/test/gateway-provider.test.js:557:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: transport text limit remains enforced after Host projection=false
+ok 2 - transport text limit remains enforced after Host projection=false
+  ---
+  duration_ms: 1.205
+  type: 'test'
+  ...
+# Subtest: transport text limit remains enforced after Host projection=true
+ok 3 - transport text limit remains enforced after Host projection=true
+  ---
+  duration_ms: 1.161084
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 2
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 413.585959
