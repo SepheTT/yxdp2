@@ -223,5 +223,8 @@
   "院内 full 叙述用药字段来源与消费闭环": [
     "tests.unit.test_his_narrative_medication_sources",
     "tests.unit.test_his_narrative_medication_sources_pg"
+  ],
+  "创建能力批注合同、UTF-16定位与宿主固定规则": [
+    "tests.unit.test_authoring_annotations"
   ]
 }
