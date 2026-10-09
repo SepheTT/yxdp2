@@ -203,6 +203,7 @@ def issue_browse_start(
 
 def read_bound_projection_availability(
     conn: Any, *, context: dict[str, Any], authorization_context: Any,
+    resolve_fn: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     """Navigation facts from the authorized *exact* projection, not evidence.
 
@@ -213,7 +214,7 @@ def read_bound_projection_availability(
     from app.services.document_table_page_safety_service import (
         validate_table_page_safety_receipt,
     )
-    _resolve_bound_canonical_scope(conn, context=context, authorization_context=authorization_context)
+    _resolve_bound_canonical_scope(conn, context=context, authorization_context=authorization_context, resolve_fn=resolve_fn)
     scope = _expected_scope(context)
     row = fetch_one(conn, """SELECT stats_json FROM document_retrieval_projections
         WHERE source_document_id=%s AND parse_run_id=%s AND projection_id=%s AND status='active'""",
@@ -245,6 +246,26 @@ def read_bound_projection_availability(
         'verified_prose_page_numbers': sorted({entry['page_no'] for entry in (receipt or {}).get('verified_prose', [])}),
         'instruction': ('On isolated pages only explicitly image-confirmed tables and verified prose are readable. Other excluded content remains unavailable; this does not prove full page or source coverage.' if (receipt or {}).get('confirmed_tables') else 'Failed table content remains excluded; only independently verified prose explicitly retained in this projection is readable. This does not establish full page or table coverage.' if (receipt or {}).get('verified_prose') else 'Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.'),
     }
+
+
+def query_scope_resolver(conn: Any, contexts: list[dict[str, Any]], authorization_context: Any):
+    """One fresh ACL/version snapshot per Query stage; consumers check their pins.
+
+    This cache never survives a tool call and never replaces publication revalidation.
+    """
+    from app.services.document_retrieval_gateway import RequestedScope, resolve_retrieval_scope
+    resolved = None
+
+    def resolve(current_conn, current_auth, requested_scope):
+        nonlocal resolved
+        if current_conn is not conn or current_auth != authorization_context:
+            raise DocumentSourceReadingError("reading_authorization_scope_invalid")
+        if resolved is None:
+            resolved = resolve_retrieval_scope(conn, authorization_context, RequestedScope(
+                requested_doc_ids=tuple(str(item.get("source_document_id") or "") for item in contexts)))
+        return resolved
+
+    return resolve
 
 
 def _resolve_bound_canonical_scope(

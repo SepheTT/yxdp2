@@ -3865,6 +3865,7 @@ async def _handle_pi_default_agent_turn(
     from app.services.agent_runtime_chat_activity_service import project_pi_chat_activity
 
     from app.services.source_qa_service import is_source_turn, stream_turn
+    from app.services.source_qa_contract import object_value
     with get_conn() as conn:
         qa_turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
     if qa_turn and is_source_turn(qa_turn):
@@ -3921,7 +3922,7 @@ async def _handle_pi_default_agent_turn(
         yield format_tool_call(
             tool_call_id,
             "default_agent",
-            {"mode": "default_agent_chat", "client_message_id": client_message_id},
+            {"mode": object_value((qa_turn or {}).get("dispatch_context_json")).get("answer_mode", "default_agent_chat"), "client_message_id": client_message_id},
         )
         dispatched = await asyncio.to_thread(dispatch_turn, turn_id=turn_id, node=node)
         lookup = dict(dispatched.get("node") or {})

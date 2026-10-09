@@ -1,6 +1,7 @@
 import { AgentHarness, DEFAULT_COMPACTION_SETTINGS, uuidv7, } from "@earendil-works/pi-agent-core";
 import { COMPLETION_RECEIPT_FACT_PREFIX, TOOL_RECEIPT_FACT_PREFIX, } from "../providers/yxdp-python-tool-gateway.js";
 import { canonicalDomainHash, canonicalSha256, readRuntimeConstants, validateContract, uuidV5, } from "../contracts.js";
+import { settleSourceFailureTasks } from "./default-agent-local-tools.js";
 const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
 const RUN_TERMINAL_CUSTOM_TYPE = "yxdp.run-terminal.v1";
@@ -253,9 +254,9 @@ export class Phase2ManualDriveAdapter {
                 }, critical);
             }
             this.harness.hooks.on("after_response", async ({ runId, message }) => {
-                // The gateway classifies Host-bound v23 and opt-in JSON reviews. Preserve its
-                // code through the failed terminal; Pi otherwise uses assistant_error.
-                if (message.stopReason === "error" && /^(agent_review_output_truncated|agent_review_incomplete(?::[a-z][a-z0-9_.:-]{2,120})?)$/.test(message.errorMessage ?? "")) {
+                // Preserve gateway/Host machine codes through the failed terminal.
+                // Free-text errors stay with Pi's generic assistant_error classification.
+                if (message.stopReason === "error" && /^agent_[a-z0-9_.:-]{2,153}$/.test(message.errorMessage ?? "")) {
                     throw new Error(message.errorMessage);
                 }
                 if (message.stopReason === "length") {
@@ -851,6 +852,10 @@ export class Phase2ManualDriveAdapter {
             if (hostFinalization === undefined || finalAssistantEntryId === undefined) {
                 throw new Error("agent_finalizer_completion_input_missing");
             }
+            const responseParts = hostFinalization.artifact_projection_json.composable_response_parts;
+            if (typeof responseParts === "object" && responseParts !== null && !Array.isArray(responseParts)) {
+                await settleSourceFailureTasks(this.session, prepared.run_id, String(responseParts.answer_outcome ?? ""), hostFinalization.receipt_id);
+            }
             completionReceipt = await this.hostFinalizer.verifyCompletion(identity, hostFinalization, finalAssistantEntryId);
         }
         const receiptQualifiedSuccess = this.hostFinalizer === undefined
@@ -868,6 +873,11 @@ export class Phase2ManualDriveAdapter {
             : receiptQualifiedSuccess
                 ? "succeeded"
                 : "failed";
+        if (terminalOutcome === "failed" && completionReceipt?.qualified === false) {
+            const code = completionReceipt.failure_codes.find((value) => /^completion_[a-z0-9_.:-]{2,148}$/.test(value));
+            if (code !== undefined)
+                laneLastResult.error = { code, message: code };
+        }
         const terminal = {
             schema_version: "agent-runtime.v1",
             custom_type: RUN_TERMINAL_CUSTOM_TYPE,

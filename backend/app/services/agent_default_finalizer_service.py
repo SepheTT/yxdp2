@@ -1122,8 +1122,11 @@ def finalize_default_agent_assistant(
                 ],
                 "failed_local_qfo_count": failed_local_qfo_count,
             }
+            from app.services.agent_composable_delivery_service import combined_outcome, bound_delivery_verdict
+            source_outcome = combined_outcome(guarded_publications, failed_local_count=failed_local_qfo_count)
+            if ordinary_response is None and source_outcome in {"execution_failed", "insufficient_evidence"}:
+                artifact_projection["composable_response_parts"]["answer_outcome"] = source_outcome
             if (context.get("delivery_requirement") or {}).get("schema_version") == "composable-delivery-requirement/v1":
-                from app.services.agent_composable_delivery_service import combined_outcome, bound_delivery_verdict
                 requirement, coverage = bound_delivery_verdict(composable_qfo_rows,
                     publications_hash=canonical_sha256(current_publications_snapshot), candidate_hash=candidate_hash)
                 artifact_projection["composable_response_parts"]["answer_outcome"] = combined_outcome(
@@ -1165,6 +1168,8 @@ def finalize_default_agent_assistant(
                 "ordinary": ordinary_response,
                 "publication_hashes": [],
                 "failed_local_qfo_count": failed_local_qfo_count,
+                **({"answer_outcome": "execution_failed" if failed_local_qfo_count else "insufficient_evidence"}
+                   if ordinary_response is None else {}),
             }
             evidence_refs = []
             finalization_kind = (
