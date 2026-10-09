@@ -8,7 +8,7 @@ import yaml
 from app.schemas.authoring_form import AuthoringFormInput
 from app.services.skill_brief import digest, table_check_declaration
 
-ASSEMBLER_VERSION = 'authoring_form_assembler_v1'
+ASSEMBLER_VERSION = 'authoring_form_assembler_v2'
 SECTIONS = (
     ('purpose', '用途 · 什么时候用'), ('input', '输入说明'),
     ('checks', '检查项和判断规则'), ('steps', '处理步骤'),
@@ -19,7 +19,7 @@ ROLE_PATHS = {'input_sample': 'assets/samples/input', 'output_sample': 'assets/s
 
 
 def assemble_body(form: AuthoringFormInput) -> str:
-    return '# ' + form.name + ''.join('\n\n## ' + title + '\n' + getattr(form, key) for key, title in SECTIONS)
+    return '# ' + form.name + ''.join('\n\n## ' + title + '\n' + getattr(form, key) for key, title in SECTIONS if getattr(form, key).strip())
 
 
 def form_choices(form: AuthoringFormInput) -> dict:
@@ -82,7 +82,10 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
 
 def form_candidate_hash(candidate: dict) -> str:
     # Exclude only live resource projections; every prose/config/file byte is bound.
-    return digest({k: candidate.get(k) for k in ('display_name', 'description', 'skill_spec', 'environment_requirements')})
+    keys = ('display_name', 'description', 'skill_spec', 'environment_requirements')
+    if candidate.get('workflow_spec') is not None:
+        keys += ('workflow_spec',)
+    return digest({k: candidate.get(k) for k in keys})
 
 
 def validate_form_source(session: dict, candidate: dict) -> list[str]:

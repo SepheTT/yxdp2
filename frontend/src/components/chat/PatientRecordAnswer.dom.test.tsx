@@ -18,6 +18,15 @@ async function main(){
   fireEvent.click(screen.getByRole('button',{name:'查看来源S1'}));
   assert.deepEqual(opened,['s']);
   cleanup();
+  for (const reason of ['模型服务当前较慢，本次在规定时间内没有完成。停在写答案这一步。请稍后重试，或把问题拆成几次问。',
+                        '回答或引用未通过核验，本次没有发布答案。请稍后重试。',
+                        '后台任务出现异常，本次资料问答没有完成。请稍后重试。']) {
+    render(<PatientRecordAnswer result={{kind:'patient_record_qa',engine:'source_qa',qa_run_id:'r',version_id:'v',
+      binding_revision:1,status:'failed',answer_body:'',citations:[],facts:[],gaps:[{reason}]}} onPage={()=>{}}/>);
+    assert.ok(screen.getByRole('alert').textContent?.includes(reason));
+    assert.equal(screen.queryByText('TimeoutError:'),null);
+    cleanup();
+  }
   console.log('PatientRecordAnswer citation click: passed');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

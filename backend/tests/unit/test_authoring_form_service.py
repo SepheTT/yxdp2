@@ -23,7 +23,7 @@ class AuthoringFormInputTests(unittest.TestCase):
         raw = '  中文\r\n\r\n```py\n print(1)\n```\n  '
         data = {key: raw for key in ('purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes')}
         self.assertEqual(AuthoringFormInput(**data).model_dump() | {'name': '未命名能力', 'assets': [], 'basis_file_ids': []},
-                         data | {'name': '未命名能力', 'assets': [], 'basis_file_ids': [], 'processing': 'material', 'record_variant': 'general_record_check'})
+                         data | {'name': '未命名能力', 'assets': [], 'basis_file_ids': [], 'mode': 'ability', 'processing': 'material', 'record_variant': 'general_record_check'})
 
     def test_six_roles_preserved_and_do_not_become_data_source(self):
         roles = ('input_sample', 'output_sample', 'template', 'reference', 'script', 'readme')

@@ -37,6 +37,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
+from app.schemas.authoring_form import WorkflowCardsSaveRequest
+from app.services import workflow_cards_draft_service as card_drafts
 from app.services.general_workflow_v2_service import (
     WorkflowV2Conflict,
     WorkflowV2Error,
@@ -350,3 +352,28 @@ def api_workflow_v2_publish_readiness(
     finally:
         conn.rollback()
     return ok(readiness)
+
+
+def _cards_call(fn, conn, current_user, **kwargs):
+    _require_enabled()
+    try:
+        return fn(conn, user_id=current_user.user_id, is_admin=current_user.role == 'admin', **kwargs)
+    except WorkflowV2Error as exc:
+        status = {'version_not_found': 404, 'resource_access_denied': 403, 'version_immutable': 409,
+                  'cards_revision_conflict': 409, 'cards_projection_read_only': 409}.get(exc.code, 422)
+        raise HTTPException(status_code=status, detail={'error': exc.code, 'message': exc.message}) from exc
+
+
+@router.get('/skills/{skill_id}/versions/{version_id}/cards')
+def api_workflow_v2_read_cards(skill_id: str, version_id: str, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role('member'))):
+    return ok(_cards_call(card_drafts.read_cards, conn, current_user, skill_id=skill_id, version_id=version_id))
+
+
+@router.put('/skills/{skill_id}/versions/{version_id}/cards')
+def api_workflow_v2_save_cards(skill_id: str, version_id: str, payload: WorkflowCardsSaveRequest, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role('member'))):
+    result = _cards_call(card_drafts.save_cards, conn, current_user, skill_id=skill_id, version_id=version_id,
+        **payload.model_dump())
+    conn.commit()
+    return ok(result)

@@ -3,6 +3,7 @@ from tests.support.document_source_qualification import mock_current_sources
 import time
 from dataclasses import replace
 import unittest
+from app.services.source_qa_contract import DEADLINE_SECONDS
 from unittest.mock import patch
 import psycopg
 from psycopg.rows import dict_row
@@ -38,13 +39,13 @@ class DeadlineCompositionTests(unittest.TestCase):
         self.assertEqual(inner.execute('SELECT 1 AS n').fetchone()['n'], 1)
         self.assertEqual(outer.execute('SELECT 2 AS n').fetchone()['n'], 2)
 
-    def test_180_to_8(self): self.check_composition(180, 8)
-    def test_8_to_180(self): self.check_composition(8, 180)
+    def test_total_to_8(self): self.check_composition(DEADLINE_SECONDS, 8)
+    def test_8_to_total(self): self.check_composition(8, DEADLINE_SECONDS)
     def test_equal_deadlines(self): self.check_composition(8, 8)
 
     def test_cancelled_outer_is_not_revived(self):
         conn = self.connect()
-        outer_budget = gateway._DeadlineBudget(time.monotonic()+180, cancelled_stage='outer_read')
+        outer_budget = gateway._DeadlineBudget(time.monotonic()+DEADLINE_SECONDS, cancelled_stage='outer_read')
         outer = gateway._deadline_connection(conn, outer_budget)
         inner = gateway._deadline_connection(outer, gateway._DeadlineBudget(time.monotonic()+8))
         with self.assertRaises(gateway._RetrievalDeadlineExceeded) as caught:
@@ -52,10 +53,10 @@ class DeadlineCompositionTests(unittest.TestCase):
         self.assertEqual(caught.exception.stage, 'outer_read')
 
     def test_expired_outer_remains_expired(self):
-        self.check_expired(-1, 180)
+        self.check_expired(-1, DEADLINE_SECONDS)
 
     def test_expired_inner_does_not_expire_outer(self):
-        self.check_expired(180, -1)
+        self.check_expired(DEADLINE_SECONDS, -1)
 
     def check_expired(self, outer_seconds, inner_seconds):
         conn = self.connect()
@@ -68,7 +69,7 @@ class DeadlineCompositionTests(unittest.TestCase):
     def check_cancel_restore(self, autocommit=False):
         conn = self.connect(autocommit=autocommit)
         conn.execute("SET statement_timeout='1200ms'")
-        outer = gateway._deadline_connection(conn, gateway._DeadlineBudget(time.monotonic()+180))
+        outer = gateway._deadline_connection(conn, gateway._DeadlineBudget(time.monotonic()+DEADLINE_SECONDS))
         inner_budget = gateway._DeadlineBudget(time.monotonic()+0.12)
         inner = gateway._deadline_connection(outer, inner_budget)
         with self.assertRaises(gateway._RetrievalDeadlineExceeded) as caught:

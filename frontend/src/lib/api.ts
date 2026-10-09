@@ -4440,9 +4440,7 @@ export async function createSkillPlatformDraft(
 /** Saved partial input only. Generation identities and owner are server-owned. */
 export type AuthoringFormAssetRole = "input_sample" | "output_sample" | "template" | "reference" | "script" | "readme";
 export type AuthoringFormState = "editing" | "generated" | "applied" | "published" | "archived";
-export type AuthoringFormInput = {
-  processing?: "material" | "table" | "encounter";
-  record_variant?: "general_record_check" | "medication_review";
+export type AuthoringFormCommonInput = {
   name: string;
   purpose: string;
   input: string;
@@ -4454,7 +4452,19 @@ export type AuthoringFormInput = {
   assets: { file_id: string; role: AuthoringFormAssetRole }[];
   basis_file_ids: string[];
 };
+export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
+  mode?: "ability";
+  processing?: "material" | "table" | "encounter";
+  record_variant?: "general_record_check" | "medication_review";
+};
+export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
+  mode: "workflow";
+  cards: import("@/components/skill-studio/authoring/workflow-cards/workflow-card-types").WorkflowCards;
+};
+export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
+  name?: string;
+  processing?: AbilityAuthoringFormInput["processing"];
   form_draft_id: string;
   schema_version: "authoring_form_v1";
   revision: number;
@@ -4462,7 +4472,8 @@ export type AuthoringFormSummary = {
   created_at: string;
   updated_at: string;
 };
-export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared };
+export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
+  workflow_return_contexts?: Record<string, WorkflowReturnContext> };
 export type AuthoringFormApplyResult = {
   skill_id: string; version_id: string; editor_kind?: string; editor_url: string;
 };
@@ -4476,12 +4487,18 @@ export type AuthoringFormPrepared = {
   checks_status?: "empty" | "organized" | "failed";
   checks_error?: string | null;
   checks_review_hash?: string;
-  issues: Array<{ code: string; field_keys: string[]; asset_id: string | null; message_template: string; owner_ref: string }>;
+  issues: Array<{ code: string; field_keys: string[]; asset_id: string | null; message_template: string; owner_ref: string }
+    | import("@/components/skill-studio/authoring/workflow-cards/workflow-card-types").WorkflowCardIssue>;
+  workflow_cards?: WorkflowCardsSidecar;
+  step_node_map?: WorkflowCardsSidecar["step_node_map"];
+  projection?: import("@/components/skill-editor/workflow-mode/v2/workflow-v2-definition").WorkflowV2Definition;
+  warnings?: import("@/components/skill-studio/authoring/workflow-cards/workflow-card-types").WorkflowCardIssue[];
   notices?: string[];
   preview?: { body: string; skill_md: string; bundle_files: Array<{ path: string; content: string }> };
   external_assets?: Array<{ file_id: string; role: AuthoringFormAssetRole; name: string; status: "library_only"; message: string }>;
   candidate?: Record<string, unknown> | null;
   apply_result?: AuthoringFormApplyResult | null;
+  preview_run_id?: string | null;
 };
 export type PrepareAuthoringFormRequest = {
   expected_revision: number; retry_checks?: boolean; no_concern_reference_check_ids?: string[];
@@ -4497,7 +4514,7 @@ export function generateAuthoringForm(formDraftId: string, payload: GenerateAuth
 }
 export type AuthoringFormList = { items: AuthoringFormSummary[]; total: number; page: number; page_size: number };
 export type CreateAuthoringFormRequest = { create_request_id: string; form?: Partial<AuthoringFormInput> };
-export type UpdateAuthoringFormRequest = { expected_revision: number; form: AuthoringFormInput };
+export type UpdateAuthoringFormRequest = { expected_revision: number; form: AuthoringFormInput; preview_run_id?: string };
 
 export function createAuthoringForm(payload: CreateAuthoringFormRequest): Promise<AuthoringFormDraft> {
   return requestJson("/general-authoring/forms", { method: "POST", body: JSON.stringify(payload) });
@@ -13727,6 +13744,32 @@ export function getPatientRecordUnitContent(id: string, unitId: string) {
   return requestJson<SnapshotReading>(patientRecordPath(`versions/${recordId(id)}/units/${recordId(unitId)}/content`));
 }
 
+export type WorkflowCardsSidecar = {
+  schema_version: 'workflow_cards/v1';
+  cards: import('@/components/skill-studio/authoring/workflow-cards/workflow-card-types').WorkflowCards;
+  step_node_map: import('@/components/skill-studio/authoring/workflow-cards/workflow-card-types').WorkflowCardsPreparation['step_node_map'];
+  execution_definition_hash: string;
+};
+export type WorkflowReturnContext = {
+  context_id: string; request_id: string; step_id: string; source_revision: number; step_hash: string;
+  child_form_draft_id: string; state: 'pending' | 'completed' | 'cancelled'; skill_id?: string; version_id?: string;
+};
+export function createWorkflowReturnContext(formDraftId: string, payload: { expected_revision: number; request_id: string; step_id: string }): Promise<WorkflowReturnContext> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/workflow-return-context`, { method: 'POST', body: JSON.stringify(payload) });
+}
+export function completeWorkflowReturnContext(formDraftId: string, contextId: string, payload: { expected_revision: number; action: 'complete' | 'cancel'; version_id?: string }): Promise<{ context: WorkflowReturnContext; form: AuthoringFormDraft; preparation?: import('@/components/skill-studio/authoring/workflow-cards/workflow-card-types').WorkflowCardsPreparation }> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/workflow-return-context/${encodeURIComponent(contextId)}/complete`, { method: 'POST', body: JSON.stringify(payload) });
+}
+export type WorkflowCardsProjection = {
+  draft_etag_hash: string; cards_hash: string;
+} & ({ reversible: true; cards: WorkflowCardsSidecar['cards']; step_node_map: WorkflowCardsSidecar['step_node_map']; execution_definition_hash: string }
+  | { reversible: false; reason: string; message: string; nodes: Array<{ node_id: string; type: string; label: string; parent_node_id: string | null }> });
+export function getWorkflowVersionCards(skillId: string, versionId: string): Promise<WorkflowCardsProjection> {
+  return requestJson(`/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/cards`, { cache: 'no-store' });
+}
+export function saveWorkflowVersionCards(skillId: string, versionId: string, payload: { expected_draft_etag_hash: string; expected_cards_hash: string; cards: WorkflowCardsSidecar['cards'] }): Promise<{ cards_hash: string; draft_etag_hash: string; cards: WorkflowCardsSidecar['cards']; step_node_map: WorkflowCardsSidecar['step_node_map'] }> {
+  return requestJson(`/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/cards`, { method: 'PUT', body: JSON.stringify(payload) });
+}
 // Saved ability form analysis. Workflow cards are explicitly unavailable here.
 export type AuthoringAnalysisSection = "purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes";
 export type AuthoringAnalysisLocation = { section: AuthoringAnalysisSection; step_id: string | null; field_key: string };
