@@ -1,0 +1,24 @@
+{
+  "mapper": {
+    "passed": 29,
+    "failed": 0,
+    "skipped": 0,
+    "exit_code": 0
+  },
+  "dom": {
+    "passed": 6,
+    "failed": 0,
+    "skipped": 0,
+    "exit_code": 0
+  },
+  "tsc": {
+    "exit_code": 0,
+    "command": "frontend/node_modules/.bin/tsc --noEmit --incremental false"
+  },
+  "mapper_before": {
+    "passed": 23,
+    "failed": 6,
+    "exit_code": 1
+  },
+  "dom_before": "initial harness lacked writable React act flag and requestAnimationFrame; pre-fix Node test runner stalled and was terminated; not product verification"
+}

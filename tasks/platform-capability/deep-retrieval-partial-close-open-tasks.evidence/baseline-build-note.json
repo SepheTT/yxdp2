@@ -1,0 +1,15 @@
+{
+  "reason": "Build surfaced pre-existing source/dist tool timeout drift; excluded unrelated build output from task. No source or budget change.",
+  "files": [
+    {
+      "file": "agent-runtime/dist/runtime/agent-runtime.js",
+      "generated_hash": "bb86513ef3587ce7a48578419a9a757b85c6762f14b2b246d6100ade6cc8780f",
+      "baseline_hash": "e4b5f34ab20a7980a97ec95cc5e98dd7d29ba3100e04965cb176661a67948d93"
+    },
+    {
+      "file": "agent-runtime/dist/runtime/agent-runtime.js.map",
+      "generated_hash": "4e68de60ee6b750ff2d3e336324531e23c7157712850fbd756fd6ac1c40c456f",
+      "baseline_hash": "80579a8fe461eb6c0b21b336ac6f7f4751f7ed4e841676e6014a979cc0a3fb3c"
+    }
+  ]
+}

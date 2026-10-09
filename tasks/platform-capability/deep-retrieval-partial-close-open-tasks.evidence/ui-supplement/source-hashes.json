@@ -1,0 +1,8 @@
+{
+  "frontend/src/components/chat/agentActivity.ts": "0cf0ea383cf143b76294fc7cc21287ea349360488e3fe72bd4d3a1a234e6267f",
+  "frontend/src/components/chat/AgentActivityCard.tsx": "b7db83447e8fca0edc5ddcc4978fc73fcf7d857f07821e5e920908e9c327fc20",
+  "frontend/src/components/chat/agentActivity.test.ts": "9cffde287b66dfbfee308d27a4b7e38f674df59c2b49fe3983a25b50e515d648",
+  "frontend/src/components/chat/AgentActivityCard.dom.test.tsx": "9cc5755ae84a9bbfceda3dc37042813003272ba0bfc6592d503b02884a86fc10",
+  "backend/tests/unit/test_agent_activity_terminal_frontend.py": "c4aeb043836435d4bda845ca1da7cdc7858b225b1792e8b1505a5dd82feaf172",
+  "scripts/acceptance/offline_manifest.json": "87c93fcdbd5f97ca90d0276243f38c535884ce19e3477ecb2672758e8a7fb21a"
+}

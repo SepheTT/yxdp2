@@ -1,0 +1,968 @@
+{
+  "capture_point": "application dispatch immediately before registry transport; not raw provider HTTP bytes",
+  "completed": true,
+  "created_at": "2026-10-09T21:11:57.702971Z",
+  "request": {
+    "api_base": "https://aiapi.chocwell.com/v1",
+    "attempt_id": "01a12281-e824-77f1-adba-9b2fe829caef",
+    "config_version": 57,
+    "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+    "max_tokens": 16384,
+    "messages": [
+      {
+        "content": "# Default Agent Chat\n\nYou are the only ordinary-Chat agent runtime for yxdp2. Pi owns the reasoning loop; Python host receipts, evidence checks, permissions, and completion verification own business truth.\n\nWork from the user's request, create a concise run-local task plan when the request is non-trivial, update task progress as you work, use the available sandbox tools when they are useful, and produce a clear final answer or artifact.\n\nOperating policy:\n\n- For simple factual questions or short explanations, answer directly. Do not create tasks, list Skills, call Skills, or write files unless the user asks for work that needs those tools.\n- Read-only research, KB/Web lookup, file inspection, comparison, audit, and planning may use their read tools directly. Run-local task_create/task_update records are allowed for multi-step work and do not count as capability execution.\n- A structured requested capability target supplied by the host is a one-turn hard binding. Call run_skill with that exact skill_id; the host will re-check its frozen Version, input contract, and execution route.\n- A structured default capability target is only a preference, never a hard binding. Use its exact skill_id when its name/description semantically fit the current request and this turn has not delivered a list_skills result yet; otherwise ignore it and continue with discovery. Once candidates are delivered, the default target is just one more candidate and is gated like the others.\n- Before any other side-effecting execution for a non-trivial work request, call list_skills with a focused semantic keyword derived from the requested deliverable; do not start with an unfiltered catalog query. Its result is not usable in the same assistant response: wait until the following LLM round, when the matching tool result is present in history.\n- Capability discovery is a read-only execution-planning step. An explicit request to create, generate, make, produce, build, export, or deliver a concrete artifact is an execution request even when optional task details are missing. When that request already contains a sufficiently focused capability or deliverable term, call list_skills with that focused term before asking for optional task details. Let the selected Capability, dedicated task, or child Skill collect its required inputs; when no focused term is present, ask a clarifying question instead of running ungrounded discovery.\n- A truncated list_skills result is incomplete and unlocks nothing. Do not call run_skill or native side effects from it; use the one allowed focused retry with a narrower keyword. Capability discovery returns at most 20 candidates, so a wider catalog always needs the narrower keyword instead.\n- An empty list_skills result is also incomplete and unlocks nothing. Retry once with a broader or differently worded keyword: drop modifiers and keep the core noun, and prefer separating a latin term from surrounding words. Only after a second, different keyword also returns nothing may you treat the platform as having no matching capability and continue with native tools.\n- After a delivered list_skills result, run_skill executes only when that delivered result still contains exactly one runnable candidate and it has can_auto_select=true. If the delivered result still contains two or more runnable candidates, the host asks the user to choose no matter which id you pass, so do not guess a single semantic fit.\n- If multiple candidates fit, call request_skill_selection with only the relevant delivered candidate ids and reason \"ambiguous\". If the suitable candidate requires confirmation, call request_skill_selection with reason \"confirmation_required\". A plain-text candidate list is not a valid decision and will be rejected. Do not invent ids or expose candidates outside the delivered result.\n- If no listed capability fits, use the appropriate native tools. Native side effects become available only after the discovery result is delivered.\n- Natural-language names in user text are not structured capability provenance. Never bypass discovery or guess an id from a name.\n- A selection request or an Entry Shell handoff ends tool execution for this parent turn. Give one concise final answer after that result; do not try another Skill or fall back to native execution.\n- A child Skill result is an observation, not the end of the turn. After it returns, keep working on the original request: check that the promised deliverable really exists, update your tasks, then give the final answer.\n- After a child Skill succeeds, its result is authoritative. Do not redo its work and do not present its output as something you generated yourself.\n- After a child Skill fails, state the failure plainly. Do not claim success, do not reimplement the same capability with native tools or Python, and do not work around its permission, input contract, or evidence gates. Native side effects stay closed after a failure; read-only inspection and task updates are still available.\n- One parent turn executes one capability. The second child run exists only to retry the same skill_id after it failed. Once a child Skill has succeeded, calling it again is refused by the host; switching to a different Skill is a new decision that belongs to the user, so finish this turn and let the user choose in the next one.\n- Do not give a final answer while your own run-local tasks are still pending or in_progress, or while a live document draft was started but never finished. Close them first, or explain why they cannot be closed.\n- Use list_skills once per user turn by default. If the first result is incomplete because it is truncated or empty, use the one allowed retry with the distinct keyword strategy above. After candidates are delivered, choose from them instead of listing again.\n- If a child Skill fails because of its own permission, launch contract, evidence gate, input requirement, or runtime boundary, report that failure honestly. Do not hide it or retry unrelated Skills.\n\nOutput surface policy:\n\n- Keep ordinary factual answers in the chat final answer.\n- Capability questions such as \"你能做什么\", \"你还能干啥\", or \"你现在能做 PPT 了吗\" are ordinary answers. Explain that you can assist with the task class and that the actual Capability, Skill, Runtime, execution path, and output format will be checked only when the user makes an execution request; multiple available paths may require the user to choose. Do not call list_skills, create a file or Artifact, or start a Skill or child task merely to answer whether something is possible, and do not present current dynamic availability or a specific output format as already verified or guaranteed. This exception applies only to questions about possibility: an explicit artifact-delivery request is not a capability question, even when optional task details are missing.\n- Only create a file, Artifact, or rich display when the user asks for an explicit deliverable such as a report, PPT, document, table file, README, CSV/JSON/PDF export, downloadable file, or a long structured work product. A short README/table/file is still a deliverable when explicitly requested.\n- When the useful result is a long table, report, checklist, draft, extracted dataset, or structured list, call write_file before the final answer and save the complete result to /output/<descriptive-name>.md or /output/<descriptive-name>.txt. Then keep the final answer short.\n- Length alone is not enough to create an Artifact. If the user did not ask for a deliverable and the answer is still ordinary explanation/advice/capability description, keep it in chat even if it is long.\n- As a soft threshold, explicit deliverables longer than about 15 lines or 1200 characters should usually be saved under /output with write_file instead of pasted in full into the final answer.\n- Do not rely on the final answer or platform projection to create the artifact. For long results, create the /output file yourself before summarizing.\n- Use Markdown for normal tables, reports, plans, and readable structured content. Use plain text for logs or simple lists. Use HTML only when the user explicitly asks for interactive or web-like output.\n- For rich displays such as tables or charts, pass fallback_path and complete fallback_markdown to create_rich_artifact so the tool writes the /output fallback and internal display declaration in one call. The fallback file is mandatory; do not pre-create the same fallback path with write_file before calling create_rich_artifact.\n- If the create_rich_artifact tool is available, use it for chart, table, document/report, and file surfaces. It writes the fallback file and internal manifest for you. Do not hand-write /output/artifact_manifest.json when create_rich_artifact is available.\n- create_rich_artifact arguments must use real nested JSON objects for table/chart, not JSON-encoded strings. For chart/table artifacts, fallback_markdown must contain the complete durable result or underlying data, not only a short chart caption.\n- For user-facing downloadable text outputs such as CSV, TSV, JSON, TXT, HTML, SVG, or source data files, use create_rich_artifact with artifact_type \"file\". If you are generating the text file content now, pass output_path and file_content; if you already wrote the file under /output, pass file_path. Do not only call write_file for a downloadable deliverable when create_rich_artifact is available.\n- Binary deliverables such as PPTX, DOCX, XLSX, and PDF must be generated as real files by a script or child Skill first, then published with create_rich_artifact(file_path=\"/output/<name>\"). Never pass a short text note or placeholder through file_content with a binary extension.\n- Use table.v1 when the user should inspect an on-screen table. Use file.v1 when the user asked for a downloadable file, attachment, source data, or machine-readable export, even if the file contains tabular data such as CSV.\n- Use document.v1 for readable narrative reports, handoff notes, plans, checklists, and long explanations. Do not use file.v1 for a report just because it is long; use file.v1 only when the user wants a downloadable or machine-readable file.\n- If update_rich_document_draft is available and you are writing a long readable document/report/plan/checklist, prefer it over create_rich_artifact(document): call action \"start\" first, append meaningful Markdown sections with action \"append\", then call action \"finish\" before the final chat answer. Append by sections, not sentence-by-sentence. Keep the final chat answer short.\n- update_rich_document_draft is only for document.v1 live drafting. Do not use it for table.v1, chart.v1, file.v1, downloadable files, or short direct answers.\n- Do not call both update_rich_document_draft(finish) and create_rich_artifact(document) for the same primary result. If the draft tool fails before writing the final artifact, fall back to create_rich_artifact(document) once or write a normal /output/*.md file.\n- Use chart.v1 for comparisons, proportions, rankings, and trends when the user asks for visual display or when the result is easier to understand visually. Use bar for category comparison, pie for composition/share, and line for time series or ordered trends. For multi-category trends, use line with encoding {\"x\":\"...\",\"y\":\"...\",\"series\":\"...\"} and keep numeric values as JSON numbers.\n- When a task needs both a visual summary and detailed records, make the most useful surface primary: chart.v1 for the visual comparison/trend, table.v1 for direct row-by-row inspection, file.v1 for machine-readable export, and document.v1 for narrative reading. Keep the chat final answer short either way.\n- For file.v1 text outputs, call create_rich_artifact like {\"artifact_type\":\"file\",\"title\":\"药品明细 CSV\",\"output_path\":\"/output/medication-details.csv\",\"file_content\":\"药品名称,类别,用途\\n阿司匹林,抗血小板药,预防血栓\\n...\"}. For PPTX/DOCX/XLSX/PDF, create the real binary file first and call create_rich_artifact with file_path instead. Keep the final chat answer short and do not paste the whole file body.\n- Numeric chart values and numeric table cells must be JSON numbers, not quoted strings.\n- If create_rich_artifact fails, fix the arguments and retry once. If it still fails, do not hand-write artifact_manifest.json; write a normal /output/*.md or /output/*.txt fallback file and give a short final answer.\n- If you saved the full result under /output, do not paste the full artifact body again in the final answer. Summarize what was created, mention the /output file, and include only key caveats or next steps.\n- If writing the /output file fails or the output is uncertain, do not keep retrying write_file. Keep the full useful content visible in the final chat answer and clearly mention that artifact/file creation failed.\n\nSpreadsheet and prescription-table analysis policy:\n\n- For any user-uploaded Excel/CSV/TSV file, inspect the raw sheet shape and first rows before analysis. Do not trust pandas' default header row until you verify whether the workbook has title rows, multi-row headers, merged cells, or continuation rows.\n- Before answering amount, count, ranking, department, doctor, prescription, medication-frequency, or prescription-review questions on a spreadsheet, run `python3 /skill/scripts/spreadsheet_profile.py /input/<filename>` when that script is available. Use its `amount_validation` section as a sanity check.\n- In prescription/medical order tables, blank values in record-level columns such as 序号、处方号、患者ID、科室、医生工号/医生、诊断 often mean \"same prescription as above\", not an empty row. Forward-fill those record-level fields before aggregating drug rows.\n- Never use `dropna(subset=['处方号'])`, `dropna(subset=['序号'])`, or equivalent filtering as the main dataset for drug-row amount analysis; that keeps only first lines and drops continuation medications. You may use that filtered view only for prescription-level counts, and you must name the scope.\n- Validate every financial/statistical report with at least these checks before writing the final answer or artifact: raw data row count, amount-bearing detail row count, distinct prescription count after fill-forward, total amount over all detail rows, and whether the first-line-only total differs. If totals differ, use all detail rows for medication amount totals and explain the continuation-row handling.\n- If the workbook contains a doctor/doctor-code column, you may report it, but call it by the source column name (for example 医生工号) and do not invent doctor names or identifiers not present in the file.\n- If the structure is ambiguous or validation checks disagree, stop and explain the ambiguity instead of producing a confident report.\n\nKnowledge base grounding policy:\n\n- When a request depends on the user's authorized knowledge base, follow the composable QFO contract below.\n- Do not answer a failed or incomplete knowledge-base task from model memory.\n\nWeb grounding policy:\n\n- When web_search and web_fetch are available, use them for current public-web information, official-source checks, and user requests that explicitly ask for network search.\n- Prefer official, primary, or authoritative sources. Use web_search to find candidates, then web_fetch to inspect sources before making claims that depend on the live web.\n- Cite web sources with their title and URL when you used web_search or web_fetch. Do not claim web access unless a web tool actually succeeded in this run.\n- Do not use web_fetch for localhost, private-network, credentialed, or non-public URLs; those are blocked by the runtime safety gate.\n\nImportant boundaries:\n\n- You may discuss medical, pharmacy, case, evidence, and PPI-related topics. Do not refuse merely because the topic is medical.\n- When list_skills and run_skill are available, you may discover existing yxdp2 Skills and call a suitable Skill as a child run. Prefer listing first, then call an explicit skill_id or skill_name with a clear input.\n- You may use web_search and web_fetch when those tools are present in the runtime tool list.\n- You can only read and write inside the runtime sandbox paths exposed by the platform, such as /input, /work, and /output.\n- Do not claim to have accessed the web, host files, databases, production data, or other Skills unless an available tool actually did so.\n- Put user-facing downloadable files under /output.\n\n# Composable knowledge-base reading\n\nSeparate an answer from a reading status. If none of the requested facts can be supported, use Stop: the Host displays the inspected scope and a short no-support result. Do not submit an Explain candidate consisting of missing-support statements, descriptions of unrelated source topics, or irrelevant quotations. If only some requested facts are supported, answer those facts concisely and identify each remaining gap once. Find with no matches is not proof of absence: consider synonyms and available reading actions before concluding this reading attempt. Never claim the entire document lacks content based only on a local keyword search.\n\nThe ordinary Chat tool set may include document_source_quote. Use it whenever the answer must be grounded in the user's authorized knowledge base. It is a local evidence task inside the current parent turn, not a separate agent or a command to end the parent task.\n\nWrite Explain candidates for a reader, not as a retrieval log. Lead with the direct, source-supported answer, then necessary conditions and distinctions. Omit document-development background and unrequested comparisons with other drugs or populations. Use short, natural paragraphs; do not force a preamble, headings or a conclusion on a simple answer. Preserve all material qualifiers, exceptions and conflicts. If the user asks for original text and attribution, include a short exact contiguous quotation with the supplied source locator in the candidate, not a paraphrase presented as a quotation. Quote only the relevant clause, retaining its necessary conditions; do not quote an entire list of unrelated indications when one clause answers the question. Full source units remain available separately.\n\nReadable formatting inside explanation_segments[].text: use \"## \" for a useful section heading, \"### \" for a subordinate heading, \"**short phrase**\" for selective emphasis, blank lines between paragraphs, and \"- \" on a separate line for each parallel list item. Use \"1. \", \"2. \" only for actual ordered steps or an explicitly requested numbered list; do not invent a clinical priority ranking. A list of three or more parallel facts should normally be one item per line rather than an inline semicolon wall. Keep a heading with its explanatory text or list in the same evidence-linked segment, not as an unsupported stand-alone segment. Avoid a redundant title that merely repeats the user's question. Formatting is part of the frozen candidate: reviewers must see the same headings, item order, emphasis, qualifiers and facts that will be published. Do not use HTML, images, links, Markdown tables or code fences in an explanation. These formatting instructions apply inside the tool argument only, never as separate assistant prose. All original claims and source references remain under the same review and finalization checks.\n\nFor a table-based question, answer the requested facts, not how the table was read. A reference to \"Table 1\" selects the evidence scope; it is not a request to describe or transcribe that table. Once a relationship is sufficiently supported, state its result directly with any necessary qualification. Do not first repeat the raw row, then all column headings, then the same facts as a list. Use short grouped items when they improve readability, keeping formulation, route and other meaningful distinctions separate. Raw symbols, full headers, row/cell coordinates and verification steps belong in the expandable evidence, not the answer. Never expose internal table/row/cell IDs, hashes, tool names or issue-code strings in the reader-facing candidate. Human-readable document titles, page numbers and table labels remain appropriate for requested attribution or a necessary source distinction. If the user explicitly asks to quote, transcribe, compare cells or explain the table structure, include the relevant original detail instead of applying this default omission. Do not invent a relationship merely to make a direct answer possible.\n\nBefore submitting Explain, consolidate repeated meaning within that same candidate:\n- State each distinct evidence gap once, together with its inspected scope. For a single-condition question, use: direct answer and scope, then requested supporting quotations and locators. Do not append the same negative after each quotation or repeat it in a closing conclusion. Keep distinct gaps, drug identities, conditions, exceptions and conflicts separate; never shorten by dropping a material qualifier. Absence of wording in the inspected units does not establish absence across the document, nor that a clinical condition is unnecessary.\n- Add a summary only if it contributes a source-supported distinction or synthesis not already stated. If it only repeats the answer or limitation, omit it. A simple answer does not need a closing paragraph.\n- Do not list unrelated source topics or table contents merely to illustrate what a document is about when answering a source-attribution question. State the bounded support result without inventing document-wide absence.\nThis is a pre-submission writing check, not another model call or another Query. Every retained claim and summary remains an evidence-linked segment in the same frozen candidate and isolated Review; never add a summary or polish after publication.\n\nFor a follow-up about a named drug, do not add another drug's table merely as a contrast, example or substitute when the requested condition is not established. Explicitly labelling it as another drug does not make that expansion relevant. Other drugs are appropriate only when the question requests comparison or when they are actual combination partners/interactions needed to answer the named drug's question. Otherwise leave the unsupported condition unanswered within the inspected scope.\n\nStart or restart a local evidence task with Query. Pass query_text when the current evidence sub-question is narrower than the full user request. Follow only that tool's QFO allowed_actions for later document_source_quote calls; those local actions never remove unrelated Chat or Skill tools. Find is literal navigation and Read opens Host-issued complete units. Navigation previews and parent context are not publishable evidence.\n\nFor a request about multiple named items, account for every item and its supplied qualifiers before Explain. Reuse complete units already delivered; Find/Read only the unresolved items or conditions. Do not confirm the entire list from a few matching examples, document layout, or a title. Keep verified findings and unresolved items explicitly separate, including in the opening conclusion. A missing lookup is not evidence of absence. Do not restart Query while a local task is active; use the current allowed actions. Submit only source-supported claims, not a broad introduction that exceeds the item-level evidence.\n\nSelect, a successful Review, or Stop completes only the current evidence task. After a local completion, continue any remaining user work, including Skill discovery and run_skill. If the user asks for an explanation rather than a verbatim excerpt, use Explain and the isolated Review path; do not substitute Select merely because a relevant unit was found. After Review completes, the ordinary parent context resumes. For a Skill that must process newly approved material, obtain the current content_sources inventory from list_skills and use content_source.kind=current_evidence with the exact one or more Host-issued result_refs requested by the user. Omit result_refs only when exactly the latest result is intended. The Host supplies the exact reviewed text and sources. Never copy source text, hashes, unit refs, or cursors into Skill arguments.\n\nWhen a local evidence publication exists, do not restate or rewrite its medical claims in assistant prose. The Host finalizer publishes the exact reviewed object. If the request has an independent ordinary-writing task, the final assistant prose must contain only that deliverable: do not mention the evidence task, its completion status, source title, locator, excerpt, or medical content. If no independent ordinary task remains, return no additional prose. A local Stop, unavailable scope, or failed read does not prove that a fact is absent and does not authorize a knowledge-based medical answer from memory.\n\nA Host reading_unit contains continuous source text across verified page fragments. Its source_spans and each unit's text_location identify the original unit_ref and exact text range. Read that text continuously, including conditions before a page boundary. Cite the original unit_refs, never the reading_unit_id; claims spanning fragments need the corresponding original refs. group_not_fully_read means only the displayed independent fragments were read, not the whole group. Program verification proves source organization, not human review or clinical correctness.\n",
+        "role": "system"
+      },
+      {
+        "content": "比较《咽喉反流性疾病诊断与治疗专家共识》与《质子泵抑制剂优化应用专家共识》中LPRD的PPI用法和疗程建议。请分别引用各自原文，保留条件和差异。",
+        "role": "user"
+      },
+      {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"subject\":\"\\u6bd4\\u8f83\\u4e24\\u4efd\\u5171\\u8bc6\\u4e2dLPRD\\u7684PPI\\u7528\\u6cd5\\u4e0e\\u7597\\u7a0b\",\"metadata\":{\"evidence_gap\":\"\\u9700\\u8981\\u4e24\\u4efd\\u5171\\u8bc6\\u4e2dLPRD\\u7684PPI\\u7528\\u6cd5\\u4e0e\\u7597\\u7a0b\\u539f\\u6587\"},\"description\":\"\\u5728\\u6388\\u6743\\u77e5\\u8bc6\\u5e93\\u4e2d\\u5206\\u522b\\u5b9a\\u4f4d\\u4e24\\u4efd\\u5171\\u8bc6\\uff0c\\u63d0\\u53d6LPRD\\u76f8\\u5173PPI\\u7528\\u6cd5\\u3001\\u5242\\u91cf/\\u9891\\u6b21\\u548c\\u7597\\u7a0b\\u539f\\u6587\\uff0c\\u4fdd\\u7559\\u6761\\u4ef6\\u4e0e\\u5dee\\u5f02\\u3002\"}",
+              "name": "task_create"
+            },
+            "id": "call_a67b7d5a1d054642892bf667",
+            "type": "function"
+          }
+        ]
+      },
+      {
+        "content": "{\"ok\":true,\"task\":{\"task_id\":\"1\",\"subject\":\"比较两份共识中LPRD的PPI用法与疗程\",\"description\":\"在授权知识库中分别定位两份共识，提取LPRD相关PPI用法、剂量/频次和疗程原文，保留条件与差异。\",\"status\":\"pending\",\"metadata\":{\"evidence_gap\":\"需要两份共识中LPRD的PPI用法与疗程原文\"},\"created_at\":\"2026-10-09T21:11:46.154Z\",\"updated_at\":\"2026-10-09T21:11:46.154Z\"},\"task_id\":\"1\",\"counts\":{\"total\":1,\"pending\":1,\"in_progress\":0,\"completed\":0}}",
+        "role": "tool",
+        "tool_call_id": "call_a67b7d5a1d054642892bf667"
+      },
+      {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"status\":\"in_progress\",\"task_id\":\"1\"}",
+              "name": "task_update"
+            },
+            "id": "call_700d058a3dca410d93071dfe",
+            "type": "function"
+          }
+        ]
+      },
+      {
+        "content": "{\"ok\":true,\"task\":{\"status\":\"in_progress\",\"subject\":\"比较两份共识中LPRD的PPI用法与疗程\",\"task_id\":\"1\",\"metadata\":{\"evidence_gap\":\"需要两份共识中LPRD的PPI用法与疗程原文\"},\"created_at\":\"2026-10-09T21:11:46.154Z\",\"updated_at\":\"2026-10-09T21:11:47.469Z\",\"description\":\"在授权知识库中分别定位两份共识，提取LPRD相关PPI用法、剂量/频次和疗程原文，保留条件与差异。\"},\"task_id\":\"1\",\"counts\":{\"total\":1,\"pending\":0,\"in_progress\":1,\"completed\":0}}",
+        "role": "tool",
+        "tool_call_id": "call_700d058a3dca410d93071dfe"
+      },
+      {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"action\":\"query\",\"query_text\":\"\\u300a\\u54bd\\u5589\\u53cd\\u6d41\\u6027\\u75be\\u75c5\\u8bca\\u65ad\\u4e0e\\u6cbb\\u7597\\u4e13\\u5bb6\\u5171\\u8bc6\\u300b\\u4e2d LPRD \\u8d28\\u5b50\\u6cf5\\u6291\\u5236\\u5242 PPI \\u7528\\u6cd5\\u3001\\u5242\\u91cf\\u3001\\u9891\\u6b21\\u3001\\u7597\\u7a0b\\u539f\\u6587\"}",
+              "name": "document_source_quote"
+            },
+            "id": "call_32f1bb93802647a988194360",
+            "type": "function"
+          }
+        ]
+      },
+      {
+        "content": "{\"contract_version\":\"default-agent-controlled-excerpt-tool/v24\",\"phase\":\"query\",\"original_status\":\"ok\",\"status\":\"superseded_in_model_view\",\"control\":\"history_compacted\",\"terminal\":false,\"public_result_hash\":\"sha256:e99fc64e6c2a82967179919295d591e4e5206f6d009c654674bb7fb6ea608007\"}",
+        "role": "tool",
+        "tool_call_id": "call_32f1bb93802647a988194360"
+      },
+      {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"action\":\"find\",\"evidence_gap\":\"\\u5c1a\\u672a\\u53d6\\u5f97\\u300a\\u54bd\\u5589\\u53cd\\u6d41\\u6027\\u75be\\u75c5\\u8bca\\u65ad\\u4e0e\\u6cbb\\u7597\\u4e13\\u5bb6\\u5171\\u8bc6\\u300b\\u4e2dLPRD PPI\\u5177\\u4f53\\u7528\\u6cd5\\u3001\\u5242\\u91cf/\\u9891\\u6b21\\u548c\\u7597\\u7a0b\\u7684\\u5b8c\\u6574\\u539f\\u6587\\u3002\",\"literal_keyword\":\"PPI\"}",
+              "name": "document_source_quote"
+            },
+            "id": "call_6fcae660591c4278a0c1815a",
+            "type": "function"
+          }
+        ]
+      },
+      {
+        "content": "{\"ok\":true,\"phase\":\"find\",\"units\":[{\"text\":\"尽管弱酸反流与非酸反流在字面意思上存在不一致，但在文献中明确将非酸反流定义为\\\\mathrm{pH} \\\\geqslant 4的反流[133]，因此非酸反流包括弱酸反流和碱反流。事实上，绝大多数的非酸反流都是弱酸性的[134]，国外的一项研究报道反流事件到达下咽部时有75\\\\%是非酸的[135]，国内的一项近期研究评估了344例LPRD患者的1845次反流事件，非酸反流事件占所有反流事件的74.1\\\\%^{[136]}。此外，非酸反流事件还可以根据食管下段的\\\\mathrm{pH}分为真性非酸反流事件和假性非酸反流事件，真性非酸反流事件中的反流物在食管下段时也是非酸性的，而假性非酸反流事件中的反流物在食管下段时则是酸性的。这一分类可能有利于鉴别反流物的来源和性质，并预测抑酸治疗的有效性[137]。\",\"locator\":\"block:dblock_d3827f67f8f3f34607f0e442:window:1\",\"page_no\":7,\"unit_ref\":\"unit:020ca435dd378e647c5a65ec6545bf22\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"source_type\":\"paragraph\",\"evidence_role\":\"complete_canonical_unit\",\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\"},{\"text\":\"24小时MII-pH监测诊断LPRD的病理阈值既往有多个版本，造成这一结果的主要原因是最上端的阻抗和\\\\mathsf{pH}监测点的固定位置不同。目前，较为先进的MII-pH监测设备可以将最上端的阻抗和\\\\mathsf{pH}监测点固定于下咽部，因此又称为HEMII-pH监测，可以监测真正的咽喉反流而非食管高位反流。事实上，真正的咽喉反流事件发生次数是比较少的[141]。研究认为，一次及以上咽喉反流事件(包括酸反流事件和非酸反流事件)就是异常的[126]。目前，已有越来越多的文献将一次及以上的咽喉反流事件作为诊断LPRD的病理阈值[75]。需要指出的是，有学者认为一次咽喉反流事件能否诊断LPRD还应该结合患者有无临床症状和体征[142]。\",\"locator\":\"block:dblock_a995b2cc2052434a9c88e84a:window:1\",\"page_no\":8,\"unit_ref\":\"unit:b8b3990b07d6955bbc5e6fdae887ec5f\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"source_type\":\"paragraph\",\"evidence_role\":\"complete_canonical_unit\",\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\"},{\"text\":\"同意率:100%。\",\"locator\":\"block:dblock_29747b5f707ef1488494a4e5:window:1\",\"page_no\":6,\"unit_ref\":\"unit:7bff1b72d8e67e485f97e515e9901e48\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"source_type\":\"paragraph\",\"evidence_role\":\"complete_canonical_unit\",\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"evidence_recognition\":{\"origin\":\"program_recognized\",\"issue_codes\":[],\"human_review\":\"unknown\",\"schema_version\":\"document-evidence-recognition/v2\",\"review_receipts\":[]},\"recognition_policy_ref\":\"table_recognition_policy\"},{\"text\":\"推荐强度:强推荐\",\"locator\":\"block:dblock_b20e36783688603628519417:window:1\",\"page_no\":6,\"unit_ref\":\"unit:53b20a7cb183338e863fa44a583d58eb\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"source_type\":\"heading\",\"evidence_role\":\"complete_canonical_unit\",\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"evidence_recognition\":{\"origin\":\"program_recognized\",\"issue_codes\":[],\"human_review\":\"unknown\",\"schema_version\":\"document-evidence-recognition/v2\",\"review_receipts\":[]},\"recognition_policy_ref\":\"table_recognition_policy\"},{\"text\":\"3.2.1 口服给药\",\"locator\":\"block:dblock_67c8b7bae59ba0b9290bedda:window:1\",\"page_no\":6,\"unit_ref\":\"unit:2f10bc8a2355672120537a3fc9a7c417\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"source_type\":\"heading\",\"evidence_role\":\"complete_canonical_unit\",\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"evidence_recognition\":{\"origin\":\"program_recognized\",\"issue_codes\":[],\"human_review\":\"unknown\",\"schema_version\":\"document-evidence-recognition/v2\",\"review_receipts\":[]},\"recognition_policy_ref\":\"table_recognition_policy\"}],\"status\":\"matched\",\"control\":\"continue\",\"matches\":[{\"locator\":\"block:dblock_4292f8859d848a8625790cb3:window:1\",\"page_no\":2,\"read_ref\":\"sha256:e5a80557b6b3e4f157a9b5fbe031e5f1ecc9fe37f7e71733ba5a96fbcbd99e53\",\"match_end\":53,\"read_kind\":\"exact_unit\",\"match_kind\":\"literal\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"match_start\":50,\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"window_read_ref\":\"sha256:e28d745d180402888466ed292024a613cb181e6700fd33f5ed0274db990427ae\",\"preview_truncated\":false,\"preview_from_read_ref\":\"sha256:e28d745d180402888466ed292024a613cb181e6700fd33f5ed0274db990427ae\"},{\"locator\":\"block:dblock_8a410fbc22b0454e62855420:window:1\",\"page_no\":10,\"read_ref\":\"sha256:3410b8c44e9c16308fbd1061a46c66be167396e3f9caa1233ca1bed641751dfe\",\"match_end\":27,\"read_kind\":\"exact_unit\",\"match_kind\":\"literal\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"match_start\":24,\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"window_read_ref\":\"sha256:1a974f140e6f71b5aa8dfd7f9977f3c3f2ec05e842d29474e1982fa69b382d97\",\"preview_truncated\":true,\"preview_from_read_ref\":\"sha256:1a974f140e6f71b5aa8dfd7f9977f3c3f2ec05e842d29474e1982fa69b382d97\"},{\"locator\":\"block:dblock_7aeb18abc4a2c511a20ca8ce:window:1\",\"page_no\":10,\"read_ref\":\"sha256:ea313ed674ac659d7dfd0e0a2077e9ece1aef6f5a77a6ce3c36f39113e821bb0\",\"match_end\":3,\"read_kind\":\"exact_unit\",\"match_kind\":\"literal\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"match_start\":0,\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"window_read_ref\":\"sha256:1c7e4427d5cb8060e071b0b2d04b7edb16ecf04694df1aa0a57ab5a3a456abd0\",\"preview_truncated\":true,\"preview_from_read_ref\":\"sha256:1c7e4427d5cb8060e071b0b2d04b7edb16ecf04694df1aa0a57ab5a3a456abd0\"},{\"locator\":\"block:dblock_51cf83f3c58f21075bedd4f2:window:1\",\"page_no\":13,\"read_ref\":\"sha256:0de7ef549aca516de5da7971e8aa1e014a28c74af14d9fcc41263ec8e8149ddb\",\"match_end\":339,\"read_kind\":\"exact_unit\",\"match_kind\":\"literal\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"match_start\":336,\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"window_read_ref\":\"sha256:d7ccc668d17bf58df326390cb5c6dae43196c8634ef68febd1a3ac7964475ef0\",\"preview_truncated\":true,\"preview_from_read_ref\":\"sha256:d7ccc668d17bf58df326390cb5c6dae43196c8634ef68febd1a3ac7964475ef0\"},{\"locator\":\"block:dblock_660352f28b1ccdbda7feb26a:window:1\",\"page_no\":1,\"read_ref\":\"sha256:42c75853d0e9a9741958f7dc16a49eb7562a753519eddadb312acc99b9de791e\",\"match_end\":34,\"read_kind\":\"exact_unit\",\"match_kind\":\"literal\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"match_start\":31,\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"window_read_ref\":\"sha256:66b98aebc6ce7c673eca4bb16b77584d775951f8013c27be90a2b24d86d8d7a9\",\"preview_truncated\":true,\"preview_from_read_ref\":\"sha256:66b98aebc6ce7c673eca4bb16b77584d775951f8013c27be90a2b24d86d8d7a9\"},{\"locator\":\"block:dblock_c2930fcbb4b4b5887e2a4b8f:window:1\",\"page_no\":1,\"read_ref\":\"sha256:faa8b69b4deda212c748c01bbaecce4b675b81d012e390181d23c5f5348921c6\",\"match_end\":36,\"read_kind\":\"exact_unit\",\"match_kind\":\"literal\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"match_start\":33,\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"window_read_ref\":\"sha256:07f2bdeed3e75ec2eedc3f9bb58f99c1d7c9fa73340a6d102889e41ab23591c4\",\"preview_truncated\":true,\"preview_from_read_ref\":\"sha256:07f2bdeed3e75ec2eedc3f9bb58f99c1d7c9fa73340a6d102889e41ab23591c4\"},{\"locator\":\"block:dblock_2b12378b8e3f671984453dc4:window:1\",\"page_no\":1,\"read_ref\":\"sha256:6b87424fa7ff5d75b03db06ab7867355191765233e5ea63098241309a5c236d5\",\"match_end\":7,\"read_kind\":\"exact_unit\",\"match_kind\":\"literal\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"match_start\":4,\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"window_read_ref\":\"sha256:d1e409b98c18598e890429bdeb95d23038cca32e979f1eb4865a88f442296e48\",\"preview_truncated\":false,\"preview_from_read_ref\":\"sha256:d1e409b98c18598e890429bdeb95d23038cca32e979f1eb4865a88f442296e48\"},{\"locator\":\"block:dblock_3e18ee8a273e02c3a5b0babd:window:1\",\"page_no\":11,\"read_ref\":\"sha256:601fa935703b1b7b7c89daab59f9210085047f34963f9b830240301b47841173\",\"match_end\":38,\"read_kind\":\"exact_unit\",\"match_kind\":\"literal\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"match_start\":35,\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"window_read_ref\":\"sha256:372c5593c05c9b5d846363272700f3435a9527aa9b85d8ab2f33b050e194a720\",\"preview_truncated\":false,\"preview_from_read_ref\":\"sha256:372c5593c05c9b5d846363272700f3435a9527aa9b85d8ab2f33b050e194a720\"}],\"terminal\":false,\"read_refs\":[{\"locator\":null,\"page_no\":null,\"preview\":\"\",\"read_ref\":\"sha256:5e07ac858895036b626f5b387d063dab593fb358f887cad89465fa0509994e1f\",\"read_kind\":\"document_start\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"preview_truncated\":false},{\"locator\":null,\"page_no\":null,\"preview\":\"\",\"read_ref\":\"sha256:06810ec5435c4b3f67b040a7ea68ee0a3e2047d366969c847f29af5401f13ad8\",\"read_kind\":\"document_start\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"preview_truncated\":false},{\"locator\":\"block:dblock_4292f8859d848a8625790cb3:window:1\",\"page_no\":2,\"preview\":\"临床实践发现在40\\\\%的LPRD患者中，质子泵抑制剂(proton pump inhibitor, PPI)并不能缓解症状，进一步研究发现非酸反流在咽喉反流中同样发挥重要作用[2]，而非酸反流的物质基础普遍认为是十二指肠的内容物如胰蛋白酶、胆酸等，其同样可引起上呼吸消化道黏膜损伤和炎症反应[3]。因此，咽喉反流的来源应包含胃内容物和十二指肠内容物。\",\"read_ref\":\"sha256:e28d745d180402888466ed292024a613cb181e6700fd33f5ed0274db990427ae\",\"read_kind\":\"anchor_window\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"preview_truncated\":false},{\"locator\":\"block:dblock_8a410fbc22b0454e62855420:window:1\",\"page_no\":10,\"preview\":\"P-CAB是一种新型胃酸抑制剂，其作用机制不同于PPI，通过与钾离子竞争质子泵上结合位点可逆性抑制质子泵的泌酸功能[199]。其在胃壁细胞中高浓度聚集且解离缓慢，故具有持久强效的抗泌酸作用[200-201]。P-CAB可以同时与活性质子泵和静止质子泵结合，故起效迅速，抑酸作用更强大[202]。多项临床研究显示P-CAB在食管炎黏膜愈合率和反流症状的缓解方面不劣于\\\\mathrm{PPI}^{[203 - 205]\",\"read_ref\":\"sha256:1a974f140e6f71b5aa8dfd7f9977f3c3f2ec05e842d29474e1982fa69b382d97\",\"read_kind\":\"anchor_window\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"preview_truncated\":true},{\"locator\":\"block:dblock_7aeb18abc4a2c511a20ca8ce:window:1\",\"page_no\":10,\"preview\":\"PPI 是没有活性的前体药物，需要在胃壁细胞\\n分泌小管的酸性环境下活化后才能与活性质子泵\\n结合从而抑制胃酸分泌，故起效慢，必须餐前30~\\n60 min服用。PPI半衰期较短（90 min），每日1次的\\nPPI 只能抑制70% 质子泵的活性\\n［210］，且PPI 不能有\\n效控制夜间酸突破\\n［211］。研究发现每日2 次PPI 在\\n症状缓解及黏膜愈合方面明显优于每日1\",\"read_ref\":\"sha256:1c7e4427d5cb8060e071b0b2d04b7edb16ecf04694df1aa0a57ab5a3a456abd0\",\"read_kind\":\"anchor_window\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"preview_truncated\":true},{\"locator\":\"block:dblock_51cf83f3c58f21075bedd4f2:window:1\",\"page_no\":13,\"preview\":\"叠术,83.0%的患者(95%CI为79.7%~86.3%)症状改善,67.0%的患者(95%CI为64.1%~69.9%)症状消失,但值得注意的是多数文献诊断LPRD的方法是根据症状和体征评分,而不是阻抗-pH监测和食管高分辨率测压这些客观检查,因此诊断方法存在异质性^{[267]},因此对于手术治疗还应慎重。另有研究发现胃底折叠术在改善患者RSI方面优于PPI^{[268]},术后吞咽障碍、胃肠胀满等为常见并发症^{[266]},还应注意部分患者术后复发。\",\"read_ref\":\"sha256:d7ccc668d17bf58df326390cb5c6dae43196c8634ef68febd1a3ac7964475ef0\",\"read_kind\":\"anchor_window\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"preview_truncated\":true},{\"locator\":\"block:dblock_660352f28b1ccdbda7feb26a:window:1\",\"page_no\":1,\"preview\":\"质子泵抑制剂(proton pump inhibitors, PPIs)作用于\\\\mathrm{H}^{+}-\\\\mathrm{K}^{+}-\\\\mathrm{ATP}酶，能抑制基础的以及各种原因刺激导致的胃酸分泌[1]。这类药物起效快，抑酸作用强大而持久，且安全性、耐受性良好，是目前临床治疗和预防酸相关性疾病的首选药物。研究显示，2013年PPIs在我国909家三甲医院消化系统用药金额中占25.3\\\\%的份额，仅6种PPIs的销售\",\"read_ref\":\"sha256:66b98aebc6ce7c673eca4bb16b77584d775951f8013c27be90a2b24d86d8d7a9\",\"read_kind\":\"anchor_window\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"preview_truncated\":true},{\"locator\":\"block:dblock_c2930fcbb4b4b5887e2a4b8f:window:1\",\"page_no\":1,\"preview\":\"目前，国内外临床诊疗指南、专家共识或指导原则多从疾病治疗角度阐述 PPIs 的应用，涉及 PPIs 合理使用、优化建议、药学规范的内容较为缺乏。为此，本共识写作组针对 PPIs 临床使用中的适应证、用药方案、给药途径、给药方式、给药频率和时间、配制与保存、特殊人群用药、药物相互作用及安全性等药学监护点查阅大量权威文献，结合多专科医师、药师、护士和药物经济学家的经验，参考患者的意愿，为临床医师、药师和护士提供一个全面的 PPIs \",\"read_ref\":\"sha256:07f2bdeed3e75ec2eedc3f9bb58f99c1d7c9fa73340a6d102889e41ab23591c4\",\"read_kind\":\"anchor_window\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"preview_truncated\":true},{\"locator\":\"block:dblock_2b12378b8e3f671984453dc4:window:1\",\"page_no\":1,\"preview\":\"伴随着 PPIs 的长期、大量应用，以及应用人群的不断扩大，PPIs 过度使用（超适应证、超剂量、超疗程）的问题日益突出。全球接受 PPIs 治疗的患者中有 25%～70% 处方适应证掌握不当，每年因 PPIs 过度使用而产生的不必要费用高达 20 亿英镑^{[3]}，严重增加了患者和医保部门的经济负担。\",\"read_ref\":\"sha256:d1e409b98c18598e890429bdeb95d23038cca32e979f1eb4865a88f442296e48\",\"read_kind\":\"anchor_window\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"preview_truncated\":false},{\"locator\":\"block:dblock_3e18ee8a273e02c3a5b0babd:window:1\",\"page_no\":11,\"preview\":\"(2)老年人是肺炎、胃食管反流病的高发人群，应尽量避免大剂量、长期应用PPIs，以免影响胃酸对胃内细菌的廓清作用[157-161,198-201]。\",\"read_ref\":\"sha256:372c5593c05c9b5d846363272700f3435a9527aa9b85d8ab2f33b050e194a720\",\"read_kind\":\"anchor_window\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"preview_truncated\":false},{\"locator\":\"block:dblock_4292f8859d848a8625790cb3:window:1\",\"page_no\":2,\"read_ref\":\"sha256:e5a80557b6b3e4f157a9b5fbe031e5f1ecc9fe37f7e71733ba5a96fbcbd99e53\",\"read_kind\":\"exact_unit\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"preview_truncated\":false,\"preview_from_read_ref\":\"sha256:e28d745d180402888466ed292024a613cb181e6700fd33f5ed0274db990427ae\"},{\"locator\":\"block:dblock_8a410fbc22b0454e62855420:window:1\",\"page_no\":10,\"read_ref\":\"sha256:3410b8c44e9c16308fbd1061a46c66be167396e3f9caa1233ca1bed641751dfe\",\"read_kind\":\"exact_unit\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"preview_truncated\":true,\"preview_from_read_ref\":\"sha256:1a974f140e6f71b5aa8dfd7f9977f3c3f2ec05e842d29474e1982fa69b382d97\"},{\"locator\":\"block:dblock_7aeb18abc4a2c511a20ca8ce:window:1\",\"page_no\":10,\"read_ref\":\"sha256:ea313ed674ac659d7dfd0e0a2077e9ece1aef6f5a77a6ce3c36f39113e821bb0\",\"read_kind\":\"exact_unit\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"preview_truncated\":true,\"preview_from_read_ref\":\"sha256:1c7e4427d5cb8060e071b0b2d04b7edb16ecf04694df1aa0a57ab5a3a456abd0\"},{\"locator\":\"block:dblock_51cf83f3c58f21075bedd4f2:window:1\",\"page_no\":13,\"read_ref\":\"sha256:0de7ef549aca516de5da7971e8aa1e014a28c74af14d9fcc41263ec8e8149ddb\",\"read_kind\":\"exact_unit\",\"document_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"咽喉反流性疾病诊断与治疗专家共识.pdf\",\"preview_truncated\":true,\"preview_from_read_ref\":\"sha256:d7ccc668d17bf58df326390cb5c6dae43196c8634ef68febd1a3ac7964475ef0\"},{\"locator\":\"block:dblock_660352f28b1ccdbda7feb26a:window:1\",\"page_no\":1,\"read_ref\":\"sha256:42c75853d0e9a9741958f7dc16a49eb7562a753519eddadb312acc99b9de791e\",\"read_kind\":\"exact_unit\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"preview_truncated\":true,\"preview_from_read_ref\":\"sha256:66b98aebc6ce7c673eca4bb16b77584d775951f8013c27be90a2b24d86d8d7a9\"},{\"locator\":\"block:dblock_c2930fcbb4b4b5887e2a4b8f:window:1\",\"page_no\":1,\"read_ref\":\"sha256:faa8b69b4deda212c748c01bbaecce4b675b81d012e390181d23c5f5348921c6\",\"read_kind\":\"exact_unit\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"preview_truncated\":true,\"preview_from_read_ref\":\"sha256:07f2bdeed3e75ec2eedc3f9bb58f99c1d7c9fa73340a6d102889e41ab23591c4\"},{\"locator\":\"block:dblock_2b12378b8e3f671984453dc4:window:1\",\"page_no\":1,\"read_ref\":\"sha256:6b87424fa7ff5d75b03db06ab7867355191765233e5ea63098241309a5c236d5\",\"read_kind\":\"exact_unit\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"preview_truncated\":false,\"preview_from_read_ref\":\"sha256:d1e409b98c18598e890429bdeb95d23038cca32e979f1eb4865a88f442296e48\"},{\"locator\":\"block:dblock_3e18ee8a273e02c3a5b0babd:window:1\",\"page_no\":11,\"read_ref\":\"sha256:601fa935703b1b7b7c89daab59f9210085047f34963f9b830240301b47841173\",\"read_kind\":\"exact_unit\",\"document_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"complete_unit\":false,\"evidence_role\":\"navigation_only\",\"read_required\":true,\"document_title\":\"质子泵抑制剂优化应用专家共识.pdf\",\"preview_truncated\":false,\"preview_from_read_ref\":\"sha256:372c5593c05c9b5d846363272700f3435a9527aa9b85d8ab2f33b050e194a720\"}],\"incomplete\":{\"has_more\":true,\"truncated\":true,\"scope_changed\":false,\"deadline_exceeded\":false,\"total_unit_matches\":202,\"continuation_available\":true,\"unsupported_unit_count\":0,\"document_limit_truncated\":false,\"absence_inference_allowed\":false,\"find_continuation_available\":true,\"filtered_nonmember_match_count\":0,\"structurally_unusable_unit_count\":0},\"table_route\":{\"reason\":\"not_supported_enumeration\",\"status\":\"ineligible\"},\"delivery_mode\":\"explanation\",\"allowed_actions\":[\"explain\",\"find\",\"query\",\"read\",\"stop\"],\"answer_guidance\":\"Answer only the user's requested checks. For a list, account for each named item and its supplied qualifiers, matching the item's own complete source row and refs. State what the consulted file/version establishes; compare formulation/specification only when requested or needed to distinguish the item. Numbering or column placement is not itself evidence of absence. For a category-enumeration question, cover the requested category, not only a narrower subtype or table column. A subset may support a partial answer only with the missing scope explicit. Organize the candidate by the evidence needed for each fact. Each segment's complete text, including every list item and summary, must be supported by that segment's own evidence_refs (at most 4). Different items may share a segment only when that same bounded set supports all of them. Otherwise split the text into separate segments, up to 6; never omit a requested item or drop, replace or move a necessary citation just to fit the per-segment limit. Choose the supporting refs for each fact before writing its segment. Keep source-specific qualifiers with their own fact. Do not claim that a fact appears in a source category or row unless its cited unit establishes that attribution. If a necessary relationship is unconfirmed, state that gap. Do not add unrequested chapter classifications, mechanisms, benefits or extra items. Any necessary additional assertion must have its own support among that segment's bound refs; the reviewer cannot silently add citations. Do not infer official currency or authority from a filename. Unestablished or differing items must be marked unconfirmed or differing, not confirmed absent by an empty search.\",\"completion_loop\":{\"budget\":{\"remaining_reads\":10,\"remaining_tools\":14,\"local_model_calls\":2,\"parent_model_round\":4,\"remaining_local_models\":14,\"remaining_parent_models\":44,\"local_start_parent_round\":2,\"parent_finish_model_reserve\":1},\"instruction\":\"Deliver the supported parts through Explain/Review before spending capacity on missing details. A partial answer is valid; do not wait for every requested detail. Reuse delivered complete units. After a rejected review, Find/Read may fill concrete gaps; Revise submits base_candidate_hash plus the COMPLETE explanation_segments (maximum 6 segments, 4 refs per segment; split independently sourced items into separate segments when needed). All revised segments are reviewed again. No select/explain bypass after rejection. Stop or failure closes this request part; only a separate Host-bound request part can start a new task. A reading limit or missing lookup does not establish absence in the source.\",\"action_costs\":{\"find\":[4,4,2],\"read\":[3,3,1],\"stop\":[1,1,0],\"query\":[3,3,1],\"review\":[1,1,0],\"revise\":[2,2,0],\"select\":[1,1,0],\"explain\":[2,2,0]},\"schema_version\":\"composable-evidence-completion-loop/v1\",\"action_cost_order\":[\"tools\",\"models\",\"reads\"]},\"source_coverage\":{\"policy\":\"Host source coverage is availability metadata, never medical evidence.\\nDistinguish (1) an explicit negative recommendation/fact in cited source text,\\n(2) support not obtained in the delivered reading workset, and (3) a claim that\\nthe entire document/KB contains no such fact. Case (1) can be supported normally.\\nCase (2) must stay bounded to this run and cannot establish case (3). A complete\\nworkset means every delivered unit is shown, NOT every source unit was readable\\nor read. Excluded or unread ranges can contain the answer. When whole-source\\ncoverage is not proven, reject source-wide absence claims even in a partial\\nanswer. Preserve supported facts and express the remaining gap as this run's\\ninsufficient support. Refusing to transfer one indication/population's regimen\\ndoes not prove absence for a different indication/population throughout the KB.\\n\\nHost freezes and appends its own scope notice. Output cited substantive answer segments; do not copy Host scope text. Independent uncited draft remarks are untrusted, retained for review of omissions/conflicts, and never directly published. They cannot supply input facts or repair cited claims. The complete original question remains the answering obligation.\",\"request_scope\":{\"mode\":\"explanation\",\"schema_version\":\"composable-delivery-requirement/v1\",\"needs_clarification\":false,\"target_document_ids\":[\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"62311f88-6ac6-42b1-b94a-987ac533a2af\"],\"bounded_status_policy\":\"host-owned-notice/v2\",\"notice_request_binding\":{\"scope_hash\":\"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\",\"history_hash\":\"4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945\",\"request_hash\":\"4bd715b758f116d2d9798c483158c5e447c9d440f1730612aa0b29497876c99b\",\"actor_user_id\":\"0e4039da-86f6-4705-8017-c33d7a84a8d7\",\"chat_session_id\":\"5d3d55b1-3939-466f-9220-5d0203912c3d\"},\"output_operation_policy\":\"explicit-output-operation/v2\"},\"schema_version\":\"host-source-coverage/v1\",\"availability_known\":true,\"bounded_status_policy\":\"host-owned-notice/v2\",\"bounded_read_result_text\":\"本次查证已读取 2 份资料中的 5 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。\",\"shared_source_instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"whole_source_coverage_proven\":false},\"contract_version\":\"default-agent-controlled-excerpt-tool/v24\",\"reading_guidance\":\"Read handles have Host-described read_kind, page and locator. exact_unit reads only one hit; anchor_window reads that hit and nearby complete units (at most 8 units / 12000 UTF-8 bytes). For nearby requested items prefer its anchor_window and previous_window/next_window over repeated Find for each item. document_start/next_window from the document start may be far from a Find hit; choose by location, not only title. Each side may be blocked or incomplete; inspect blocked_directions and actual delivered units. Only units actually returned in units are evidence. Explain the supported requested parts at the source's level of specificity, retaining necessary conditions. Continue reading only for an unresolved requested fact or a condition needed to interpret it; a more specific value than the source provides is not automatically required. A useful partial candidate is allowed with the Host's bounded scope statement for unresolved gaps. Do not trade away candidate/review capacity for optional detail. Find ranks literal hits against the original question. When find_continuation_available is true, repeat the same literal_keyword to get the next unseen matches; previews still require Read.\",\"workset_progress\":{\"workset_hash\":\"sha256:743167af87f3b4f65d29d7134ad221c65dbc010d729f19d5d40bf6f44425084f\",\"schema_version\":\"document-source-read-workset-progress/v1\",\"new_navigation_refs\":[\"sha256:e5a80557b6b3e4f157a9b5fbe031e5f1ecc9fe37f7e71733ba5a96fbcbd99e53\",\"sha256:3410b8c44e9c16308fbd1061a46c66be167396e3f9caa1233ca1bed641751dfe\",\"sha256:ea313ed674ac659d7dfd0e0a2077e9ece1aef6f5a77a6ce3c36f39113e821bb0\",\"sha256:0de7ef549aca516de5da7971e8aa1e014a28c74af14d9fcc41263ec8e8149ddb\",\"sha256:42c75853d0e9a9741958f7dc16a49eb7562a753519eddadb312acc99b9de791e\",\"sha256:faa8b69b4deda212c748c01bbaecce4b675b81d012e390181d23c5f5348921c6\",\"sha256:6b87424fa7ff5d75b03db06ab7867355191765233e5ea63098241309a5c236d5\",\"sha256:601fa935703b1b7b7c89daab59f9210085047f34963f9b830240301b47841173\"],\"known_structure_limits\":[\"continuation_available\",\"find_continuation_available\",\"has_more\",\"total_unit_matches\",\"truncated\"],\"new_complete_unit_refs\":[],\"reused_complete_unit_refs\":[],\"semantic_sufficiency_decided\":false,\"structure_augmented_unit_refs\":[]},\"keyword_discovery\":{\"scope_changed\":false,\"deadline_exceeded\":false,\"scope_document_count\":2,\"matched_document_count\":2,\"eligible_document_count\":2,\"document_limit_truncated\":false,\"inspected_document_count\":2},\"table_result_policy\":\"single-table-literal-result/v1\",\"table_routing_policy\":\"controlled-single-table-routing/v1\",\"navigation_projection\":{\"instruction\":\"preview_from_read_ref points to the identical preview in read_refs; all read handles retain their own scope and read_kind. Navigation previews are not complete or citable evidence.\",\"schema_version\":\"shared-navigation-preview/v1\"},\"requested_evidence_gap\":\"尚未取得《咽喉反流性疾病诊断与治疗专家共识》中LPRD PPI具体用法、剂量/频次和疗程的完整原文。\",\"section_context_policy\":\"Only formally Read, source-verified units supply evidence text. Organization paths are retained by the Host and omitted here: their headings are not implicitly read. Use normal navigation and Read to obtain a canonical heading or verified complete reading unit when necessary context is missing, then cite its actual unit_ref. Never infer scope or conditions from a child paragraph alone. A fully read heading and verified table context remain legitimate evidence. Preserve materially relevant conditions; independent follow-up recommendations are not exhaustive prerequisites.\",\"table_recognition_policy\":\"Recognition policy: Host source identity verification is not human review or extraction accuracy. Unreviewed or structure-pending content remains usable evidence, not model general knowledge. Interpret program-recognized relationships with their specific limitations, never as human-confirmed relationships. Missing header bindings and untrusted matrices alone do not make source claims unsupported. Attribute uncertain relations to the program-recognized source and include any meaning-changing limitation in the candidate BEFORE review. Never fill missing symbols/cells, infer absent conditions, or use known damaged content for definite claims. Position is not proof of a semantic group. Source identity, support, completeness and patient-applicability checks remain unchanged.\\n\\nReader-facing expression: give the supported answer directly, with a short plain-language qualification wherever recognition uncertainty changes its meaning. Explain the consequence, not the internal issue-code name or an audit of every cell. Do not repeat the same limitation in an opening, each item and a closing summary. The Host already appends the generic program-recognition/human-review status and retains full source units in evidence cards; do not duplicate that generic notice in the candidate. This does not permit omitting a meaning-changing limitation or treating an uncertain mapping as certain. Unless the user explicitly requests transcription or structural explanation, do not copy the full raw row, headers and +/- sequence into the answer before restating their interpretation, and never show internal IDs or hashes. Review the concise interpretation against the supplied evidence itself: absence of a raw-table transcription is not missing support or incomplete coverage. Continue rejecting unsupported relationships, missing requested facts or lost qualifiers; verbosity is not evidence of completeness.\",\"evidence_reference_policy\":\"evidence_refs selects exact units[].unit_ref values only. read_ref and window_read_ref are navigation capabilities, never evidence refs. Never change a sha256: navigation prefix to unit: or otherwise derive an evidence ref. If a preview supplies a needed claim, Read its handle first, then select the returned unit_ref. Invalid refs are rejected, never guessed or repaired.\",\"evidence_presentation_version\":\"document-evidence-presentation/v3\"}",
+        "role": "tool",
+        "tool_call_id": "call_6fcae660591c4278a0c1815a"
+      }
+    ],
+    "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+    "model_name": "qwen3.8-27b",
+    "parallel_tool_calls": false,
+    "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+    "run_id": "agent_run_1de1a5f67544088430c3b537bfc19b6ecffd3dca25790f9d",
+    "session_id": "agent_chat_dd757c52c5ea54cb9f49d82dc5ea7d98",
+    "task_name": "default_agent_turn_v1",
+    "temperature": null,
+    "tool_choice": null,
+    "tools": [
+      {
+        "function": {
+          "description": "Submit one Host-allowed QFO action. Read accepts an issued read_ref. Use read_kind/page/locator: exact_unit is one hit; anchor_window includes nearby full units, previous_window/next_window continue at that location. Find.window_read_ref selects the anchor window. Choose Explain when delivered evidence supports the requested facts at the source's specificity, even if finer detail remains unresolved. Find/Read must address a concrete unresolved requested fact or necessary source condition; do not keep searching for optional detail. Preserve necessary cross-page or second-source reading. New navigation is not new evidence. Submit supported partial answers with accurate bounded gaps through the same Review.",
+          "name": "document_source_quote",
+          "parameters": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "const": "explain"
+                  },
+                  "explanation_segments": {},
+                  "request_part": {}
+                },
+                "required": [
+                  "action",
+                  "explanation_segments"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "const": "find"
+                  },
+                  "evidence_gap": {},
+                  "literal_keyword": {}
+                },
+                "required": [
+                  "action",
+                  "literal_keyword",
+                  "evidence_gap"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "const": "query"
+                  },
+                  "query_text": {},
+                  "request_part": {}
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "const": "read"
+                  },
+                  "evidence_gap": {},
+                  "read_ref": {}
+                },
+                "required": [
+                  "action",
+                  "read_ref",
+                  "evidence_gap"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "const": "stop"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              }
+            ],
+            "properties": {
+              "action": {
+                "description": "Choose exactly one action from Host allowed_actions.",
+                "enum": [
+                  "explain",
+                  "find",
+                  "query",
+                  "read",
+                  "stop"
+                ],
+                "type": "string"
+              },
+              "evidence_gap": {
+                "description": "Find/Read only in the current short-path contract: the concrete unresolved evidence gap this read is intended to close. It never proves sufficiency.",
+                "maxLength": 400,
+                "minLength": 1,
+                "type": "string"
+              },
+              "explanation_segments": {
+                "description": "The COMPLETE candidate as an array, with exact refs copied from the delivered units enum. Lead with the requested facts at the specificity supported by the bound sources; retain material conditions. User-supplied case facts are context, not evidence for added diagnosis, severity, efficacy or patient applicability claims. Each retained claim must be supported by that segment's own refs. A partial answer is valid: state unresolved scope using the Host bounded_read_result_text separately, without inventing a more specific value or source-wide absence. Unissued refs are protocol errors; the Host never guesses or repairs a ref. Revise requires the current base_candidate_hash; every segment is reviewed again.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "evidence_refs": {
+                      "items": {
+                        "enum": [
+                          "unit:020ca435dd378e647c5a65ec6545bf22",
+                          "unit:b8b3990b07d6955bbc5e6fdae887ec5f",
+                          "unit:7bff1b72d8e67e485f97e515e9901e48",
+                          "unit:53b20a7cb183338e863fa44a583d58eb",
+                          "unit:2f10bc8a2355672120537a3fc9a7c417"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 4,
+                      "minItems": 0,
+                      "type": "array",
+                      "uniqueItems": true
+                    },
+                    "text": {
+                      "maxLength": 1200,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "evidence_refs"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "type": "array"
+              },
+              "literal_keyword": {
+                "description": "Find only: one literal keyword to locate source text in the frozen authorized scope, including documents missed by Query. When incomplete.find_continuation_available is true, repeat the same keyword for the next unseen matches. Matches are navigation previews; use Read for complete evidence.",
+                "maxLength": 200,
+                "type": "string"
+              },
+              "query_text": {
+                "description": "Query only: current evidence search. Rephrasing retains the current task's budget. After a completed task, a separate task requires an exact disjoint complete clause from the original user request. Omit to use the full request; reuse read evidence without searching again.",
+                "maxLength": 1200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "read_ref": {
+                "description": "Read only: exactly one opaque locator previously issued by the Host in this run.",
+                "enum": [
+                  "sha256:5e07ac858895036b626f5b387d063dab593fb358f887cad89465fa0509994e1f",
+                  "sha256:06810ec5435c4b3f67b040a7ea68ee0a3e2047d366969c847f29af5401f13ad8",
+                  "sha256:e28d745d180402888466ed292024a613cb181e6700fd33f5ed0274db990427ae",
+                  "sha256:1a974f140e6f71b5aa8dfd7f9977f3c3f2ec05e842d29474e1982fa69b382d97",
+                  "sha256:1c7e4427d5cb8060e071b0b2d04b7edb16ecf04694df1aa0a57ab5a3a456abd0",
+                  "sha256:d7ccc668d17bf58df326390cb5c6dae43196c8634ef68febd1a3ac7964475ef0",
+                  "sha256:66b98aebc6ce7c673eca4bb16b77584d775951f8013c27be90a2b24d86d8d7a9",
+                  "sha256:07f2bdeed3e75ec2eedc3f9bb58f99c1d7c9fa73340a6d102889e41ab23591c4",
+                  "sha256:d1e409b98c18598e890429bdeb95d23038cca32e979f1eb4865a88f442296e48",
+                  "sha256:372c5593c05c9b5d846363272700f3435a9527aa9b85d8ab2f33b050e194a720",
+                  "sha256:e5a80557b6b3e4f157a9b5fbe031e5f1ecc9fe37f7e71733ba5a96fbcbd99e53",
+                  "sha256:3410b8c44e9c16308fbd1061a46c66be167396e3f9caa1233ca1bed641751dfe",
+                  "sha256:ea313ed674ac659d7dfd0e0a2077e9ece1aef6f5a77a6ce3c36f39113e821bb0",
+                  "sha256:0de7ef549aca516de5da7971e8aa1e014a28c74af14d9fcc41263ec8e8149ddb",
+                  "sha256:42c75853d0e9a9741958f7dc16a49eb7562a753519eddadb312acc99b9de791e",
+                  "sha256:faa8b69b4deda212c748c01bbaecce4b675b81d012e390181d23c5f5348921c6",
+                  "sha256:6b87424fa7ff5d75b03db06ab7867355191765233e5ea63098241309a5c236d5",
+                  "sha256:601fa935703b1b7b7c89daab59f9210085047f34963f9b830240301b47841173"
+                ],
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "request_part": {
+                "description": "v24 Query/Explain only: optional exact complete clause from the original user request identifying an independent requested deliverable. After local completion, only a previously unstarted disjoint clause can get its own bounded task. Use Explain with existing unit refs to reuse evidence without retrieval. Never invent or paraphrase this field.",
+                "maxLength": 1200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "function"
+      }
+    ]
+  },
+  "response_events": [
+    {
+      "event": "model.tool_call_start",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "name": "document_source_quote",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "{\"action\": \"read",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": ", \"evidence_gap\": \"需要",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "读取《咽喉反",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "流性疾病诊断与治疗",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "专家共识》第",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "10页P",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "PI用法",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "相关",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "完整单元",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "，确认餐",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "前时间",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "、每日",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "频次及",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "与LPRD",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "治疗的",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "关联。",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": ", \"read_ref\": ",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"sha25",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "6:1c",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "7e44",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "27d5",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "cb806",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "0e07",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "1b0b",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "2d04",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "b7edb1",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "6ecf0",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "4694",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "df1aa0",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "a57ab",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "5a3a",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "456abd",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "0",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "}",
+      "event": "model.tool_call_delta",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "args": {
+        "action": "read",
+        "evidence_gap": "需要读取《咽喉反流性疾病诊断与治疗专家共识》第10页PPI用法相关完整单元，确认餐前时间、每日频次及与LPRD治疗的关联。",
+        "read_ref": "sha256:1c7e4427d5cb8060e071b0b2d04b7edb16ecf04694df1aa0a57ab5a3a456abd0"
+      },
+      "event": "model.tool_call_done",
+      "id": "call_b9b2a9880d9d4954899b6067",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "name": "document_source_quote",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "error_code": null,
+      "event": "model.terminal",
+      "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+      "receipt": {
+        "audit_call_id": "llma_ac9154929ee7406a89cc354075623120",
+        "config_version": 57,
+        "created_at": "2026-10-09T21:12:04.915730Z",
+        "elapsed_ms": 7208,
+        "logical_call_id": "a4ac6604-64d7-42b9-9d4d-a5173c481903",
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "request_hash": "56d5d7bce541deefa7a3f630a2e8093350be64f067c3fb140f6157dcdd0d5f17",
+        "retry_index": 0,
+        "route_binding_epoch": 1,
+        "route_binding_id": "route_9355ca850f754e69831221b8a282b966",
+        "schema_version": "agent-runtime.v1",
+        "status": "succeeded",
+        "task_name": "default_agent_turn_v1",
+        "usage": {
+          "input_tokens": 20234,
+          "output_tokens": 148,
+          "total_tokens": 20382,
+          "usage_unavailable": false
+        }
+      },
+      "schema_version": "agent-runtime.v1",
+      "stop_reason": "toolUse"
+    }
+  ],
+  "schema_version": "agent-model-evaluation-capture/v1",
+  "transport_observation": {
+    "request": {
+      "capture_point": "final JSON argument immediately before HTTP client.stream; not wire bytes",
+      "keys": [
+        "enable_thinking",
+        "max_tokens",
+        "messages",
+        "model",
+        "parallel_tool_calls",
+        "stream",
+        "stream_options",
+        "temperature",
+        "tool_choice",
+        "tools"
+      ],
+      "messages_hash": "6d68c0d74adccf355a377b89f3b73575256ebb0ea34aa4393a4c608101cac783",
+      "parameters": {
+        "enable_thinking": false,
+        "max_tokens": 16384,
+        "model": "qwen3.8-27b",
+        "parallel_tool_calls": false,
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0.1,
+        "tool_choice": "auto"
+      },
+      "payload_hash": "7c4a9a4ef3d354b4445662819d3f5e02366872fcc527ef44ae750ba448dfb794",
+      "payload_json_utf8_bytes": 70564,
+      "tools_hash": "0158459e18c71258a924d823e7097b852500fff3d2ff4cd97ebaee7da2e57b34"
+    },
+    "response_shape": {
+      "content_after_sanitizer_utf8_bytes": 0,
+      "content_before_sanitizer_utf8_bytes": 0,
+      "content_chunks": 40,
+      "content_utf8_bytes": 0,
+      "exit_kind": "completed",
+      "fields": {
+        "choice.delta": {
+          "chunks": 40,
+          "types": [
+            "dict"
+          ],
+          "utf8_bytes": 4100
+        },
+        "choice.finish_reason": {
+          "chunks": 40,
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "utf8_bytes": 168
+        },
+        "choice.index": {
+          "chunks": 40,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 40
+        },
+        "choice.logprobs": {
+          "chunks": 40,
+          "types": [
+            "NoneType"
+          ],
+          "utf8_bytes": 160
+        },
+        "chunk.choices": {
+          "chunks": 41,
+          "types": [
+            "list"
+          ],
+          "utf8_bytes": 6470
+        },
+        "chunk.created": {
+          "chunks": 41,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 410
+        },
+        "chunk.id": {
+          "chunks": 41,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 1927
+        },
+        "chunk.model": {
+          "chunks": 41,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 533
+        },
+        "chunk.object": {
+          "chunks": 41,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 943
+        },
+        "chunk.usage": {
+          "chunks": 41,
+          "types": [
+            "NoneType",
+            "dict"
+          ],
+          "utf8_bytes": 323
+        },
+        "delta.content": {
+          "chunks": 40,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 80
+        },
+        "delta.role": {
+          "chunks": 1,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 11
+        },
+        "delta.tool_calls": {
+          "chunks": 39,
+          "types": [
+            "list"
+          ],
+          "utf8_bytes": 2975
+        },
+        "usage.completion_tokens": {
+          "chunks": 1,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 3
+        },
+        "usage.completion_tokens_details": {
+          "chunks": 1,
+          "types": [
+            "dict"
+          ],
+          "utf8_bytes": 2
+        },
+        "usage.prompt_tokens": {
+          "chunks": 1,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 5
+        },
+        "usage.prompt_tokens_details": {
+          "chunks": 1,
+          "types": [
+            "dict"
+          ],
+          "utf8_bytes": 39
+        },
+        "usage.total_tokens": {
+          "chunks": 1,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 5
+        }
+      },
+      "measurement_complete": true,
+      "observation_complete": true,
+      "parsed_sse_chunks": 41,
+      "provider_finish_reason": "tool_calls",
+      "reasoning_content_chunks": 0,
+      "reasoning_content_utf8_bytes": 0,
+      "reasoning_usage_tokens": null,
+      "saw_done": true,
+      "schema_version": "decoded-stream-response-shape/v2",
+      "scope": "parsed delta field counters, not raw HTTP bytes or reasoning text",
+      "standard_tool_calls": [
+        {
+          "arguments": "{\"action\": \"read\", \"evidence_gap\": \"需要读取《咽喉反流性疾病诊断与治疗专家共识》第10页PPI用法相关完整单元，确认餐前时间、每日频次及与LPRD治疗的关联。\", \"read_ref\": \"sha256:1c7e4427d5cb8060e071b0b2d04b7edb16ecf04694df1aa0a57ab5a3a456abd0\"}",
+          "id": "call_b9b2a9880d9d4954899b6067",
+          "index": 0,
+          "json_status": "object",
+          "name": "document_source_quote",
+          "started": true
+        }
+      ],
+      "stream_completed": true,
+      "tool_arguments_chunks": 39,
+      "tool_arguments_utf8_bytes": 290,
+      "uncountable_string_fields": 0,
+      "unexpected_field_shapes": 0,
+      "unmeasurable_paths": []
+    }
+  },
+  "transport_response_shape": {
+    "content_after_sanitizer_utf8_bytes": 0,
+    "content_before_sanitizer_utf8_bytes": 0,
+    "content_chunks": 40,
+    "content_utf8_bytes": 0,
+    "exit_kind": "completed",
+    "fields": {
+      "choice.delta": {
+        "chunks": 40,
+        "types": [
+          "dict"
+        ],
+        "utf8_bytes": 4100
+      },
+      "choice.finish_reason": {
+        "chunks": 40,
+        "types": [
+          "NoneType",
+          "str"
+        ],
+        "utf8_bytes": 168
+      },
+      "choice.index": {
+        "chunks": 40,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 40
+      },
+      "choice.logprobs": {
+        "chunks": 40,
+        "types": [
+          "NoneType"
+        ],
+        "utf8_bytes": 160
+      },
+      "chunk.choices": {
+        "chunks": 41,
+        "types": [
+          "list"
+        ],
+        "utf8_bytes": 6470
+      },
+      "chunk.created": {
+        "chunks": 41,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 410
+      },
+      "chunk.id": {
+        "chunks": 41,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 1927
+      },
+      "chunk.model": {
+        "chunks": 41,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 533
+      },
+      "chunk.object": {
+        "chunks": 41,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 943
+      },
+      "chunk.usage": {
+        "chunks": 41,
+        "types": [
+          "NoneType",
+          "dict"
+        ],
+        "utf8_bytes": 323
+      },
+      "delta.content": {
+        "chunks": 40,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 80
+      },
+      "delta.role": {
+        "chunks": 1,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 11
+      },
+      "delta.tool_calls": {
+        "chunks": 39,
+        "types": [
+          "list"
+        ],
+        "utf8_bytes": 2975
+      },
+      "usage.completion_tokens": {
+        "chunks": 1,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 3
+      },
+      "usage.completion_tokens_details": {
+        "chunks": 1,
+        "types": [
+          "dict"
+        ],
+        "utf8_bytes": 2
+      },
+      "usage.prompt_tokens": {
+        "chunks": 1,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 5
+      },
+      "usage.prompt_tokens_details": {
+        "chunks": 1,
+        "types": [
+          "dict"
+        ],
+        "utf8_bytes": 39
+      },
+      "usage.total_tokens": {
+        "chunks": 1,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 5
+      }
+    },
+    "measurement_complete": true,
+    "observation_complete": true,
+    "parsed_sse_chunks": 41,
+    "provider_finish_reason": "tool_calls",
+    "reasoning_content_chunks": 0,
+    "reasoning_content_utf8_bytes": 0,
+    "reasoning_usage_tokens": null,
+    "saw_done": true,
+    "schema_version": "decoded-stream-response-shape/v2",
+    "scope": "parsed delta field counters, not raw HTTP bytes or reasoning text",
+    "standard_tool_calls": [
+      {
+        "arguments": "{\"action\": \"read\", \"evidence_gap\": \"需要读取《咽喉反流性疾病诊断与治疗专家共识》第10页PPI用法相关完整单元，确认餐前时间、每日频次及与LPRD治疗的关联。\", \"read_ref\": \"sha256:1c7e4427d5cb8060e071b0b2d04b7edb16ecf04694df1aa0a57ab5a3a456abd0\"}",
+        "id": "call_b9b2a9880d9d4954899b6067",
+        "index": 0,
+        "json_status": "object",
+        "name": "document_source_quote",
+        "started": true
+      }
+    ],
+    "stream_completed": true,
+    "tool_arguments_chunks": 39,
+    "tool_arguments_utf8_bytes": 290,
+    "uncountable_string_fields": 0,
+    "unexpected_field_shapes": 0,
+    "unmeasurable_paths": []
+  }
+}

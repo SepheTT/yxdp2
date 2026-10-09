@@ -20,9 +20,9 @@ import {
 import { ExecutionProcessCard, ExecutionTimeline, type ExecutionStep } from "./ExecutionTimeline";
 
 function taskDot(task: AgentActivityTask) {
-  if (task.status === "completed") return <CheckCircle2 className="size-3.5 text-success-fg" />;
-  if (task.status === "failed" || task.status === "blocked") return <AlertTriangle className="size-3.5 text-warning-fg" />;
-  if (task.status === "in_progress") return <Loader2 className="size-3.5 animate-spin text-primary" />;
+  if (task.displayStatus === "completed") return <CheckCircle2 className="size-3.5 text-success-fg" />;
+  if (task.displayStatus === "failed" || task.displayStatus === "blocked") return <AlertTriangle className="size-3.5 text-warning-fg" />;
+  if (task.displayStatus === "in_progress") return <Loader2 className="size-3.5 animate-spin text-primary" />;
   return <CircleDot className="size-3.5 text-muted-foreground" />;
 }
 
@@ -79,6 +79,7 @@ export function AgentActivityCard({
             {view.taskCounts?.total ? (
               <span className="text-[11px] text-muted-foreground">
                 {view.taskCounts.completed ?? 0}/{view.taskCounts.total} 已完成
+                {view.taskCounts.incomplete ? ` · ${view.taskCounts.incomplete} 未完成` : ""}
               </span>
             ) : null}
           </div>

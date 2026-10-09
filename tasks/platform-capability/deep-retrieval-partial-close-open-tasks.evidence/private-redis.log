@@ -1,0 +1,11 @@
+99935:C 10 Oct 2026 05:11:35.639 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo
+99935:C 10 Oct 2026 05:11:35.639 * Redis version=8.8.0, bits=64, commit=00000000, modified=1, pid=99935, just started
+99935:C 10 Oct 2026 05:11:35.639 * Configuration loaded
+99935:M 10 Oct 2026 05:11:35.639 * monotonic clock: ARM CNTVCT @ 1000 ticks/us
+99935:M 10 Oct 2026 05:11:35.640 * Running mode=standalone, port=6414.
+99935:M 10 Oct 2026 05:11:35.640 * Server initialized
+99935:M 10 Oct 2026 05:11:35.640 * Ready to accept connections tcp
+99935:M 10 Oct 2026 05:11:35.640 # WARNING: Redis does not require authentication. Redis will accept connections from any local client.
+99935:signal-handler (1791580519) Received SIGTERM scheduling shutdown...
+99935:M 10 Oct 2026 05:15:19.866 * User requested shutdown...
+99935:M 10 Oct 2026 05:15:19.866 # Redis is now ready to exit, bye bye...

@@ -1,0 +1,1649 @@
+{
+  "run_id": "agent_run_22ffe8e91e5c3400abf96518021d110e0163840e48efa026",
+  "host": {
+    "runtime_session_id": "agent_chat_a55ea8a7b7da5814bbca9680a6722776",
+    "state": "terminal",
+    "current_round": 19
+  },
+  "finalizers": [
+    {
+      "receipt_id": "assistant_finalization_c3c23ce185454b2ba96726e6fda8e57a",
+      "finalization_kind": "default_agent_composable_evidence_v2",
+      "final_text": "## 资料结果\n\n资料解释\n\n## 《咽喉反流性疾病诊断与治疗专家共识》\n\n该共识对LPRD的PPI用法和疗程有明确表述：\n\n- **用法**：\"治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB\"\n- **疗程**：\"疗程 8~12 周, 甚至更长\"\n- **推荐级别**：证据等级中等质量；弱推荐\n\n补充说明（同一文档）：\n- \"多数 LPRD 是一个慢性病程, 故推荐疗程至少为 8 周, 因为这是炎症受损的咽喉黏膜愈合和再生所需要的时间, 理想情况下初始治疗时间应为 3 个月。\"\n- \"单倍剂量 PPI 或 P-CAB 治疗无效可改用双倍剂量, 一种抑酸药无效可尝试换用另一种。\"\n- \"PPI 是没有活性的前体药物……必须餐前30~60 min服用。PPI半衰期较短（90 min），每日1次的PPI 只能抑制70% 质子泵的活性，且PPI 不能有效控制夜间酸突破。研究发现每日2 次PPI 在症状缓解及黏膜愈合方面明显优于每日1 次的治疗。\"\n\n本次仅确认上述有来源支持的部分；原问题尚未全部得到确认。\n\n本次查证已读取 2 份资料中的 21 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。\n\n本次资料任务已结束，不能在本轮重新补证据；已保留通过复核的部分结果，未完成部分仍未核实。请在下一轮明确要查证的剩余问题。",
+      "final_text_hash": "d658b347f1126f0414d1b3708ddd3600ceec57da8492eab57a8d65bc19707d76",
+      "artifact_projection_json": {
+        "composable_response_parts": {
+          "ordinary": null,
+          "answer_outcome": "partial",
+          "schema_version": "default-agent-composable-response/v1",
+          "publication_hashes": [
+            "sha256:f60863ea063bd65554d48adfed4e5204a57f82b2418599acabcce6f6055a46bd"
+          ],
+          "failed_local_qfo_count": 0
+        },
+        "controlled_excerpt_publication": {
+          "mode": "controlled_limited_source_explanation",
+          "review": {
+            "host_notice": {
+              "text": "本次查证已读取 2 份资料中的 21 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。",
+              "coverage": {
+                "policy": "Host source coverage is availability metadata, never medical evidence.\nDistinguish (1) an explicit negative recommendation/fact in cited source text,\n(2) support not obtained in the delivered reading workset, and (3) a claim that\nthe entire document/KB contains no such fact. Case (1) can be supported normally.\nCase (2) must stay bounded to this run and cannot establish case (3). A complete\nworkset means every delivered unit is shown, NOT every source unit was readable\nor read. Excluded or unread ranges can contain the answer. When whole-source\ncoverage is not proven, reject source-wide absence claims even in a partial\nanswer. Preserve supported facts and express the remaining gap as this run's\ninsufficient support. Refusing to transfer one indication/population's regimen\ndoes not prove absence for a different indication/population throughout the KB.\n\nHost freezes and appends its own scope notice. Output cited substantive answer segments; do not copy Host scope text. Independent uncited draft remarks are untrusted, retained for review of omissions/conflicts, and never directly published. They cannot supply input facts or repair cited claims. The complete original question remains the answering obligation.",
+                "sources": [
+                  {
+                    "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                    "instruction": "Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.",
+                    "reason_codes": [],
+                    "receipt_hash": null,
+                    "evidence_role": "availability_only",
+                    "retrieval_tier": "canonical",
+                    "schema_version": "bound-projection-availability/v1",
+                    "read_unit_count": 11,
+                    "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                    "confirmed_table_ids": [],
+                    "excluded_unit_count": 79,
+                    "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                    "projected_unit_count": 479,
+                    "excluded_page_numbers": [],
+                    "unread_projected_unit_count": 468,
+                    "verified_prose_page_numbers": [],
+                    "whole_source_coverage_proven": false,
+                    "unresolved_projected_unit_count": 8
+                  },
+                  {
+                    "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+                    "instruction": "Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.",
+                    "reason_codes": [],
+                    "receipt_hash": null,
+                    "evidence_role": "availability_only",
+                    "retrieval_tier": "canonical",
+                    "schema_version": "bound-projection-availability/v1",
+                    "read_unit_count": 10,
+                    "active_parse_run_id": "prun_2dc18def3bb4700ec2481cb427dc616c",
+                    "confirmed_table_ids": [],
+                    "excluded_unit_count": 58,
+                    "active_projection_id": "drp_7eecfdff69fa84b4698e8fc87b068073",
+                    "projected_unit_count": 669,
+                    "excluded_page_numbers": [],
+                    "unread_projected_unit_count": 659,
+                    "verified_prose_page_numbers": [],
+                    "whole_source_coverage_proven": false,
+                    "unresolved_projected_unit_count": 132
+                  }
+                ],
+                "request_scope": {
+                  "mode": "explanation",
+                  "schema_version": "composable-delivery-requirement/v1",
+                  "needs_clarification": false,
+                  "target_document_ids": [
+                    "344036e0-e763-440b-bd7f-abd652bb2b11",
+                    "62311f88-6ac6-42b1-b94a-987ac533a2af"
+                  ],
+                  "bounded_status_policy": "host-owned-notice/v2",
+                  "notice_request_binding": {
+                    "scope_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                    "history_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                    "request_hash": "4bd715b758f116d2d9798c483158c5e447c9d440f1730612aa0b29497876c99b",
+                    "actor_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+                    "chat_session_id": "2260c2d8-d200-4401-a286-fb9864c69b27"
+                  },
+                  "output_operation_policy": "explicit-output-operation/v2"
+                },
+                "schema_version": "host-source-coverage/v1",
+                "availability_known": true,
+                "bounded_status_policy": "host-owned-notice/v2",
+                "bounded_read_result_text": "本次查证已读取 2 份资料中的 21 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。",
+                "whole_source_coverage_proven": false
+              },
+              "coverage_hash": "sha256:6749c7706117b70a82a0c6a760f85f948c974833c0363baf0123e421bb9ba12f",
+              "schema_version": "host-owned-notice/v2"
+            },
+            "review_hash": "sha256:d04aa5b84d3344fed7ec7fe5249e7cda517d342181e64ba524211715a734a2dc",
+            "evidence_hash": "sha256:77fed7bbfd29d335b6ef030ffaa62e78f8a1381209d5d216b09cd575360fdd16",
+            "reviewer_kind": "isolated_same_route_semantic_review",
+            "answer_support": "partial",
+            "candidate_hash": "sha256:41240271ca9dd464beccc5a15b39b8453f69444a505c1a7fb5a6f1fe8f4cb88c",
+            "schema_version": "document-source-limited-explanation-review/v3",
+            "segment_reviews": [
+              {
+                "verdict": "supported",
+                "segment_id": "segment-1",
+                "evidence_unit_refs": [
+                  "unit:0d0643ca7d8345355b54cffb959514b2",
+                  "unit:dc8b7a9c81928aed3ea5cb07129b2f51",
+                  "unit:efa6802d74a99635335f886beeca3acd"
+                ]
+              }
+            ],
+            "source_integrity": "host_revalidated",
+            "task_completeness": "partial",
+            "support_assessment": "complete",
+            "review_context_hash": "sha256:ce9d8bdb45b6081463676bae1a52fa3b85d89fd7e38c11be7d8ee394a44cf89c",
+            "applicability_boundary": "within_source_scope",
+            "medical_applicability_checked": false
+          },
+          "status": "published",
+          "sources": [
+            {
+              "locator": "block:dblock_e0bd661f5fd3bb69b44bd206:window:1",
+              "page_no": 10,
+              "source_ref": "sha256:a9d3514cc8b25cbde888997dda072778668236de19211537579cf44eee5e9951",
+              "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+              "source_type": "heading",
+              "content_hash": "sha256:055f81a42bff330f378974254a4854b4877e58441492482f32feff4c9e9cb9c1",
+              "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+              "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+              "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf"
+            },
+            {
+              "locator": "block:dblock_9d88eeae9389086b2da078d5:window:1",
+              "page_no": 11,
+              "source_ref": "sha256:ad4b489dc2d8ab865a65336b8b8ba4edeb6181607b0e3fe2bc687bc3f7b55511",
+              "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+              "source_type": "paragraph",
+              "content_hash": "sha256:c99b06df9f129c007907e1c6db7044cd61210ec6b8c0b495339c360c4261e69d",
+              "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+              "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+              "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf"
+            },
+            {
+              "locator": "block:dblock_7aeb18abc4a2c511a20ca8ce:window:1",
+              "page_no": 10,
+              "source_ref": "sha256:89aa4a6d3359310244e6148dd7d488a0e9d017c748ae7b8469a4998372d360fc",
+              "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+              "source_type": "paragraph",
+              "content_hash": "sha256:9493159864609fdc2a4aa98094cb009f91e4b970cf95e5be93a69036fee12fec",
+              "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+              "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+              "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf"
+            }
+          ],
+          "excerpts": [
+            {
+              "text": "6.3.1 共识意见: 治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB, 疗程 8~12 周, 甚至更长。[证据等级: 中等质量; 推荐级别: 弱推荐]",
+              "locator": "block:dblock_e0bd661f5fd3bb69b44bd206:window:1",
+              "page_no": 10,
+              "chunk_id": "kbc_993e7c080e73216f94329c9e2a1c0107e6ee5167",
+              "document": {
+                "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+                "source_file_id": "721c4f3e-5f50-49f3-aa69-4c98ee816b6f",
+                "document_ir_hash": "sha256:5633cdac96cd1d16cf4b0aec5f8a32b6acb1d2d791554a2bcef6ea0db80d5006",
+                "source_file_sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80"
+              },
+              "unit_ref": "unit:0d0643ca7d8345355b54cffb959514b2",
+              "source_ref": "sha256:a9d3514cc8b25cbde888997dda072778668236de19211537579cf44eee5e9951",
+              "source_type": "heading",
+              "content_hash": "sha256:055f81a42bff330f378974254a4854b4877e58441492482f32feff4c9e9cb9c1",
+              "source_unit_id": "dsu_aa83b2132cd3789f80b6d20b929ae97a",
+              "context_completeness": "not_evaluated"
+            },
+            {
+              "text": "多数 LPRD 是一个慢性病程, 故推荐疗程至少为 8 周, 因为这是炎症受损的咽喉黏膜愈合和再生所需要的时间, 理想情况下初始治疗时间应为 3 个月^{[75]}。单倍剂量 PPI 或 P-CAB 治疗无效可改用双倍剂量, 一种抑酸药无效可尝试换用另一种。PPI 双倍剂量治疗可使 24 h 内胃内 pH 值 >4 的时间持续 15.6~20.4 h^{[215]}。P-CAB 双倍剂量时控制胃内 pH 值 >4 的时间明显优于单倍剂量^{[205]}。",
+              "locator": "block:dblock_9d88eeae9389086b2da078d5:window:1",
+              "page_no": 11,
+              "chunk_id": "kbc_b1cc6fb603d3e85b6d74b8355fadd17ff4fd3da0",
+              "document": {
+                "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+                "source_file_id": "721c4f3e-5f50-49f3-aa69-4c98ee816b6f",
+                "document_ir_hash": "sha256:5633cdac96cd1d16cf4b0aec5f8a32b6acb1d2d791554a2bcef6ea0db80d5006",
+                "source_file_sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80"
+              },
+              "unit_ref": "unit:dc8b7a9c81928aed3ea5cb07129b2f51",
+              "source_ref": "sha256:ad4b489dc2d8ab865a65336b8b8ba4edeb6181607b0e3fe2bc687bc3f7b55511",
+              "source_type": "paragraph",
+              "content_hash": "sha256:c99b06df9f129c007907e1c6db7044cd61210ec6b8c0b495339c360c4261e69d",
+              "source_unit_id": "dsu_cd480507bb114942edaed8a8ed6db664",
+              "context_completeness": "not_evaluated"
+            },
+            {
+              "text": "PPI 是没有活性的前体药物，需要在胃壁细胞\n分泌小管的酸性环境下活化后才能与活性质子泵\n结合从而抑制胃酸分泌，故起效慢，必须餐前30~\n60 min服用。PPI半衰期较短（90 min），每日1次的\nPPI 只能抑制70% 质子泵的活性\n［210］，且PPI 不能有\n效控制夜间酸突破\n［211］。研究发现每日2 次PPI 在\n症状缓解及黏膜愈合方面明显优于每日1 次的治",
+              "locator": "block:dblock_7aeb18abc4a2c511a20ca8ce:window:1",
+              "page_no": 10,
+              "chunk_id": "kbc_3e37298dfca6a6adc968bb8c779a8af27c107548",
+              "document": {
+                "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+                "source_file_id": "721c4f3e-5f50-49f3-aa69-4c98ee816b6f",
+                "document_ir_hash": "sha256:5633cdac96cd1d16cf4b0aec5f8a32b6acb1d2d791554a2bcef6ea0db80d5006",
+                "source_file_sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80"
+              },
+              "unit_ref": "unit:efa6802d74a99635335f886beeca3acd",
+              "source_ref": "sha256:89aa4a6d3359310244e6148dd7d488a0e9d017c748ae7b8469a4998372d360fc",
+              "source_type": "paragraph",
+              "content_hash": "sha256:9493159864609fdc2a4aa98094cb009f91e4b970cf95e5be93a69036fee12fec",
+              "source_unit_id": "dsu_c67c593d7b72e44a374f31d777ed50b4",
+              "context_completeness": "not_evaluated"
+            }
+          ],
+          "segments": [
+            {
+              "text": "## 《咽喉反流性疾病诊断与治疗专家共识》\n\n该共识对LPRD的PPI用法和疗程有明确表述：\n\n- **用法**：\"治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB\"\n- **疗程**：\"疗程 8~12 周, 甚至更长\"\n- **推荐级别**：证据等级中等质量；弱推荐\n\n补充说明（同一文档）：\n- \"多数 LPRD 是一个慢性病程, 故推荐疗程至少为 8 周, 因为这是炎症受损的咽喉黏膜愈合和再生所需要的时间, 理想情况下初始治疗时间应为 3 个月。\"\n- \"单倍剂量 PPI 或 P-CAB 治疗无效可改用双倍剂量, 一种抑酸药无效可尝试换用另一种。\"\n- \"PPI 是没有活性的前体药物……必须餐前30~60 min服用。PPI半衰期较短（90 min），每日1次的PPI 只能抑制70% 质子泵的活性，且PPI 不能有效控制夜间酸突破。研究发现每日2 次PPI 在症状缓解及黏膜愈合方面明显优于每日1 次的治疗。\"",
+              "segment_id": "segment-1",
+              "evidence_source_refs": [
+                "sha256:a9d3514cc8b25cbde888997dda072778668236de19211537579cf44eee5e9951",
+                "sha256:ad4b489dc2d8ab865a65336b8b8ba4edeb6181607b0e3fe2bc687bc3f7b55511",
+                "sha256:89aa4a6d3359310244e6148dd7d488a0e9d017c748ae7b8469a4998372d360fc"
+              ]
+            }
+          ],
+          "documents": [
+            {
+              "document_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+              "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+              "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+              "document_title": "艾沙妥昔单抗注射液说明书.pdf",
+              "source_file_id": "cda56679-d99b-4891-a6f9-ae2e8d7e5b8f",
+              "document_ir_hash": "sha256:4f786fe08276302892d01fcdddd96240d1ff8285459264967ed760ab03b0d6e6",
+              "source_file_sha256": "80afb43ce78fbaa3f2c8619fd9b4764f999603bce79fd1baffd2a8065869ed33"
+            },
+            {
+              "document_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+              "parse_run_id": "prun_f7b6c114ed1bec259da6b3b07323da25",
+              "projection_id": "drp_1a2bb325baf8669835cfd86260db88a4",
+              "document_title": "临床常用四环素类药物合理应用多学科专家共识.pdf",
+              "source_file_id": "eda4f0a1-4241-4424-84c7-5122432dca75",
+              "document_ir_hash": "sha256:dcf1a5c6ca67d756586b75b9669db02c47cc449b1c5d982ea283b9bda34a4aba",
+              "source_file_sha256": "2fafd3aea753d8ccbafaf87fbe2884b776c0fd649a362084ebd8739d7b3d9dc9"
+            },
+            {
+              "document_id": "07491404-47c4-4251-a88a-64dc93379353",
+              "parse_run_id": "prun_f9e597f51046e6c5109a55d6ba4648b2",
+              "projection_id": "drp_43dca70fcd84d58019f9b40dd60abdf5",
+              "document_title": "13_硬化注射治疗血管瘤专家共识_2021.pdf",
+              "source_file_id": "002e1101-bcef-4c7c-b078-8be2cac251b0",
+              "document_ir_hash": "sha256:e8dec94922295fe51265ade5182e927af02cbcbfb63c53137f48caf5c1022cf0",
+              "source_file_sha256": "637abea1e8b6ecffacbe0c09386a5717d4455a28e91b8008bb041b91b597c19d"
+            },
+            {
+              "document_id": "0a3f2fe0-9d4a-4518-9460-7f50de2f8f5a",
+              "parse_run_id": "prun_f978eaa32a9b6f22fff24f693fec644e",
+              "projection_id": "drp_8fe9894bdb7ec0e9a289622452b38dba",
+              "document_title": "14_儿童神经放射学欧洲多学会共识_2022.pdf",
+              "source_file_id": "59520877-bc41-4283-ba94-a2f6e8471b2a",
+              "document_ir_hash": "sha256:42efe9994ea4cccfe81bf393f856a85975e294400cc78f345201c30460dc5e0c",
+              "source_file_sha256": "b2a953a5f0c71e81b4abe73bf21d64947756f5c44c93ff161c41217902031754"
+            },
+            {
+              "document_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+              "parse_run_id": "prun_499984dd858e24fd4e96503ab4c96445",
+              "projection_id": "drp_3cbd130ab2634947d927c8c2cd3fc619",
+              "document_title": "阿替利珠单抗注射液皮下注射说明书.pdf",
+              "source_file_id": "0c409993-ecea-43b5-bf28-5a855e672653",
+              "document_ir_hash": "sha256:8d260bae4796b9432834ca44735d862796481cdbea4003d26f4be511fb620bdd",
+              "source_file_sha256": "6c2811b2f10c766365d51c18bf3042f0303069dadc3b291cf1b38c64aae66498"
+            },
+            {
+              "document_id": "15307166-f668-4412-81b6-51d82648b233",
+              "parse_run_id": "prun_010f1e0cd0468438870d5358680f88f3",
+              "projection_id": "drp_1e558c42a4286c3025858638478537c5",
+              "document_title": "多黏菌素临床应用中国专家共识.pdf",
+              "source_file_id": "fe18bcbb-71a9-478d-8ecd-2823b08941a8",
+              "document_ir_hash": "sha256:e265ccf5961210e12a98c00edfe1afb5c46a1ddcfb6366ff274507676aec2110",
+              "source_file_sha256": "648bcd803b7f0a79d5884863dd2b722439246e2db71b72de9dc9e7c41a25c73d"
+            },
+            {
+              "document_id": "26725c22-5e95-4d79-b1ec-5b071ecf6d58",
+              "parse_run_id": "prun_d8b5407609325756623d5d12c0da49c3",
+              "projection_id": "drp_3ad06f4b8970c34ab6b2ed014cb1741b",
+              "document_title": "09_新生儿儿童腹部手术抗菌预防共识_2022.pdf",
+              "source_file_id": "386c229e-4c79-4e78-9e90-b2caea1bf52e",
+              "document_ir_hash": "sha256:c1ee4fb51f38eaf974f083098408f4db8ac6400caf8814d91407bf475e2b2657",
+              "source_file_sha256": "58f3b47597d62613279096ded4c0c2630597e97f16d429d126c8521313f24e5f"
+            },
+            {
+              "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+              "parse_run_id": "prun_215bdc33169a4c51f9d281e2d38cff7a",
+              "projection_id": "drp_58c8f3b6a4b578cb561eb03659e316e4",
+              "document_title": "部门规章-处方管理办法.pdf",
+              "source_file_id": "215ae935-c6e0-4824-bde0-90c7c7e2f80a",
+              "document_ir_hash": "sha256:78cf061643026bbf62fed9e587a535830d2c19d92e7186b618c4aaf5be2132e1",
+              "source_file_sha256": "3fb9482f344712ea1d87cfc799d8f55a803df0b98faea9fa7971186f4f6ac17e"
+            },
+            {
+              "document_id": "2d90336e-b5b5-43a7-b923-6b95c51b3812",
+              "parse_run_id": "prun_dc4a6201ac1a5d97611b33175b0949d4",
+              "projection_id": "drp_5e9738f96e6108168528f1fe4b279e8f",
+              "document_title": "16_儿童癫痫持续状态诊疗共识_2022.pdf",
+              "source_file_id": "74970b46-6f10-4d8f-8691-4f1685ee7a0a",
+              "document_ir_hash": "sha256:6096f8d9e7e5a4b5cf72e7d0858c4f073f90c31cb8979e95366345d2076172e2",
+              "source_file_sha256": "0c8d93191d2296487d145c11b5b7ec51cc7d8573ecbc7bce92a3b44e4464ef2f"
+            },
+            {
+              "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+              "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+              "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+              "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+              "source_file_id": "721c4f3e-5f50-49f3-aa69-4c98ee816b6f",
+              "document_ir_hash": "sha256:5633cdac96cd1d16cf4b0aec5f8a32b6acb1d2d791554a2bcef6ea0db80d5006",
+              "source_file_sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80"
+            },
+            {
+              "document_id": "35467110-15af-4fbb-9218-4666b67e1561",
+              "parse_run_id": "prun_e0859b1e2fc1e17a3d12278959ef651c",
+              "projection_id": "drp_569ad3a83fbab384d59a9cb7a6a461b0",
+              "document_title": "慢性阻塞性肺疾病伴肺曲霉病诊治和管理专家共识.pdf",
+              "source_file_id": "6d2d4cea-1cff-452e-9be7-df84d9de27a8",
+              "document_ir_hash": "sha256:81ba9d54fb35506cfe94fb08d244b946431bb174d6afee77697aa61ecd6238a1",
+              "source_file_sha256": "4866ade715cfbc2153671b061ae5e09f6fa50e8c2656fc9f8e0735fa48c2f4f4"
+            },
+            {
+              "document_id": "3c202a3d-2ba6-4c43-87c2-fe84110ae803",
+              "parse_run_id": "prun_376bda7a26d1ff337551b9faa07636e1",
+              "projection_id": "drp_9934e2485888f7db0737541fd1924730",
+              "document_title": "国家基本药物目录（2026年版） - 副本_加水印(1).pdf",
+              "source_file_id": "41a3f751-a577-4491-87b5-494fbce5c2cb",
+              "document_ir_hash": "sha256:9a14f583b420b0fcb8e839df571809357cd271c30343272bd97f188301fb5883",
+              "source_file_sha256": "557b84d3a2e630b67e4e04449cd0c27b7c789295bc3d4f28543993f674c2a5a1"
+            },
+            {
+              "document_id": "415429c4-efa9-47ea-94bc-6c2d9ec038eb",
+              "parse_run_id": "prun_032004670be43869a266588b125a7e32",
+              "projection_id": "drp_b49dd847e4e9ebc93efe68c44c28e7c7",
+              "document_title": "11_儿童社区获得性肺炎诊疗规范_2019.pdf",
+              "source_file_id": "b699f504-dff2-44bf-bf4f-d89b1e9619dc",
+              "document_ir_hash": "sha256:a713c44b3108d7ffb3e6ec324554290474f50fa88e89464c36458432c5f0bf3f",
+              "source_file_sha256": "f7dd1377683e4ceb66a41277a6d4f92cfb7521236ebc84cb835d61774dc2e299"
+            },
+            {
+              "document_id": "41731986-73bb-4c20-982d-278c1f165a75",
+              "parse_run_id": "prun_9d672d234f15dfa9c92bce2db29e055d",
+              "projection_id": "drp_4b09523e70c133d7500c87be31740c32",
+              "document_title": "特立妥单抗注射液说明书.pdf",
+              "source_file_id": "4146442a-1904-4678-be0c-b84bdea40cc7",
+              "document_ir_hash": "sha256:c595aa486acf5c7009203bdb89d83d2b3d9edc91957a6c8722e6fd728fcf0913",
+              "source_file_sha256": "9fd8d9ec432ef0df7b74f33893cd061a3a7ddacf5f9449fb8f1ddc8ff1269d3b"
+            },
+            {
+              "document_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+              "parse_run_id": "prun_c1537ccfb2363be223574e5a73ced68c",
+              "projection_id": "drp_af5273264f599654bd081625ffda5740",
+              "document_title": "12_血管瘤与脉管畸形诊疗指南_2024.pdf",
+              "source_file_id": "238b43ad-5e5c-4dea-8500-0f2634b2e68c",
+              "document_ir_hash": "sha256:774be9d011124139915df272481a466bc24fda43eef25cc80b4534b7d8f8edf4",
+              "source_file_sha256": "eeec35c7f752cf454df51be801113f9153bc3e9b571acefab6f2e7502331978b"
+            },
+            {
+              "document_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+              "parse_run_id": "prun_b414d73217454ae94ede05946db0b24f",
+              "projection_id": "drp_3276547d5d491172b7fa41d8dfd1b7f4",
+              "document_title": "02_地塞米松磷酸钠_新华_说明书.pdf",
+              "source_file_id": "be19723a-c4b6-4f4f-bab4-aa363a7fd6a0",
+              "document_ir_hash": "sha256:84afabf5967a6b15a56ffa38c20b2d19f941723ef75643759ed0e35a6aacb763",
+              "source_file_sha256": "f45d7a78258b0d3b598e1c278d4869f7040a1adb63759cdf6475fa3abceed00e"
+            },
+            {
+              "document_id": "4925d0cf-b06c-4091-a35a-c1273ee2f9b1",
+              "parse_run_id": "prun_778f7745f7d1f477f08af9bff86e5ad6",
+              "projection_id": "drp_38410383176de64bf37d29f8c61c4c7e",
+              "document_title": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+              "source_file_id": "2bad83b6-729b-488d-91c0-c13e1e63bd99",
+              "document_ir_hash": "sha256:5a7451b74eca8d4f6e6a8068d9d44aa7da9f4b893422c552ecaf9ad99a2eae8f",
+              "source_file_sha256": "1e241c0597cd4720f37b8fab95e97d4a0f9b18925c5838c051d99e9d73493120"
+            },
+            {
+              "document_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+              "parse_run_id": "prun_eab7c6c22e6bbce0d1ed833e7f7f8236",
+              "projection_id": "drp_4648bba9f82eae133dbfaf1d8958a81f",
+              "document_title": "注射用维泊妥珠单抗说明书.pdf",
+              "source_file_id": "da9880ae-fc98-4372-b3d6-2be5c966cfee",
+              "document_ir_hash": "sha256:8693d5d47ad4ed81f9a6460e57ebf064180cb12536ed1bb59e79f0df11dff62e",
+              "source_file_sha256": "6a39d8bbd7b74aa5019eb2b08ef5dddb71b8c982f5a618bbe42d3b654bbe795e"
+            },
+            {
+              "document_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+              "parse_run_id": "prun_2dc18def3bb4700ec2481cb427dc616c",
+              "projection_id": "drp_7eecfdff69fa84b4698e8fc87b068073",
+              "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+              "source_file_id": "29abb58e-ae97-45e7-9a55-04afe0d4abe2",
+              "document_ir_hash": "sha256:851451021e284692901aa39127dc1409cfa031604e871aeaeaa9fe1e6bec438e",
+              "source_file_sha256": "e79a8bccfadbbdf1b964c01cdc326509225dccbf79035c38cc81668b00ae020a"
+            },
+            {
+              "document_id": "65034a8e-383e-4b44-8b63-707f87c60532",
+              "parse_run_id": "prun_f202e6d857816c6a903af1023af45601",
+              "projection_id": "drp_db834a7bb0784d276b881da789582010",
+              "document_title": "07_儿童急性坏死性脑病诊疗方案_2023.pdf",
+              "source_file_id": "abe59488-c723-4533-bbf7-45ea0416bac7",
+              "document_ir_hash": "sha256:30b1983cdc0cbb19043d9247b60fd76e050ad0fe1b509c967cb6705ead91d593",
+              "source_file_sha256": "32a3eea578eaaf77daed8e520601b11b507a9ee27b5bd1b9100a3288a9de1ea9"
+            },
+            {
+              "document_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+              "parse_run_id": "prun_f735cc632d20f020c62ea492431d29ba",
+              "projection_id": "drp_db231c562c92ad73beb0813fe5e3552a",
+              "document_title": "04_左乙拉西坦注射用浓溶液_汇宇_说明书.pdf",
+              "source_file_id": "8c22e506-a812-46af-8d79-284d7eb81348",
+              "document_ir_hash": "sha256:b2b9a5f38925923efd864e539b1abb93e47e8745d3698a4e1f93eaf22d89933c",
+              "source_file_sha256": "fec1505dd815f8b722ed337dfbbfebbcc5e90e824489e03e52739246c84fa0bd"
+            },
+            {
+              "document_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+              "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+              "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+              "document_title": "塔奎妥单抗注射液说明书.pdf",
+              "source_file_id": "26d52f42-1a3a-456a-9449-11f5eeac9625",
+              "document_ir_hash": "sha256:8bc62d4d5ba90cf73027e1c674aedf79811229856235cb7fc311d8173479a285",
+              "source_file_sha256": "95bd27469b763d6a6198de29076c053d336f4ce02c7f627976a69e1a3a04cd8f"
+            },
+            {
+              "document_id": "8582627a-bcc4-4788-b545-0d3afecf6b99",
+              "parse_run_id": "prun_b65f329f7df48adee3d2893a166971c4",
+              "projection_id": "drp_abdb83cdc276195e250c420bc7a1c2e7",
+              "document_title": "Lipitor_阿托伐他汀钙片_FDA说明书_2022.pdf",
+              "source_file_id": "3abc3ffe-8e47-4ae3-b0bd-5d76e7d27bb0",
+              "document_ir_hash": "sha256:84a87427b808427f7521f6f167af841a20695dc7ebf0b0627a0d72ee07ee0b2b",
+              "source_file_sha256": "7aefe45e8e1c3cbd39386bf3e67078852f6401fbbe3a03842e65500482d90300"
+            },
+            {
+              "document_id": "87045b86-2ba0-4017-bb1a-c193ccc14532",
+              "parse_run_id": "prun_d94d16a7fb0db60eb1dc5e7804053193",
+              "projection_id": "drp_0837bdbd66375b02f201f209012bf0f7",
+              "document_title": "抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+              "source_file_id": "8666554b-1a74-4523-88e6-c2fa62b07e82",
+              "document_ir_hash": "sha256:55db745f7abbfc2a94ed195de2c157653dec031a5d1d19da5b4ae819e634f8a3",
+              "source_file_sha256": "61b07d3995a16518795483eb9455723f268004680391a20730dd5d99434b0fe9"
+            },
+            {
+              "document_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+              "parse_run_id": "prun_b3534d248c77fb08b8aae1a2884da2a3",
+              "projection_id": "drp_a393fd243902f15c0701308bd8544d76",
+              "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+              "source_file_id": "66583d23-8d47-4a84-a17d-bae1b21774b2",
+              "document_ir_hash": "sha256:f24fcc209adc6e4d3c2f600292b766c28edae287d8a29e963743a3d2b4207095",
+              "source_file_sha256": "3f3d877f6b5cdb33e61f146d6a50155604c1d7d7c750d8473bf301359c854cb0"
+            },
+            {
+              "document_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+              "parse_run_id": "prun_1c52774db5e722945a274f0c1f618372",
+              "projection_id": "drp_99cc6672bff5264790aaa572af205266",
+              "document_title": "临床重症与药学超说明书用药专家共识·2025版.pdf",
+              "source_file_id": "f18d328d-2b55-47a8-b479-a43374b28bdc",
+              "document_ir_hash": "sha256:7c7fcfb8489891647d94c9af96bc471db5f037d86b52d715bfa7c471f933ac4b",
+              "source_file_sha256": "4179e7c71fed88cf480b1be5d8412f497380bac12ad9615b99d3dbb001735205"
+            },
+            {
+              "document_id": "a11e5c23-eb2f-416a-8d33-93de39a709e3",
+              "parse_run_id": "prun_c14331816422b92bdf3aba7012593e96",
+              "projection_id": "drp_0ddbd9e9bd2af373c20a79016ca452c8",
+              "document_title": "抗流行性感冒病毒药物合理使用专家共识.pdf",
+              "source_file_id": "273e9a3e-df3b-4a85-91c2-15959e863576",
+              "document_ir_hash": "sha256:543523a973ff4280fd4a53251f7a24f3296838ba937c68e523014cee13b3dacc",
+              "source_file_sha256": "288e3d78b24afa3bf04692d9d89da6b2360a96a8f8c62e1d16350accdce98d64"
+            },
+            {
+              "document_id": "a4be786c-9ec0-44e0-9742-2ad62e9b92f6",
+              "parse_run_id": "prun_64d001ae816bdc6614476ef78dbabcdb",
+              "projection_id": "drp_ff5bbdf112202a6c70cb31fbaa02b425",
+              "document_title": "05_碘海醇_汉森_官方网页转存.pdf",
+              "source_file_id": "b8c214f9-0171-4e1b-a562-ef8581391ca7",
+              "document_ir_hash": "sha256:7d401695b30ee1468348295189d6c5be41759ab0311c445336e7bbfc0d47721e",
+              "source_file_sha256": "7ceb310c6c829decd79348ae6813e622b0ad4553432e4c2ad9b4c0989525e4d3"
+            },
+            {
+              "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+              "parse_run_id": "prun_f4374b972e9998a0e7582fd77e9be367",
+              "projection_id": "drp_bffe39a7c1d82fcf4a6028fb86688730",
+              "document_title": "10_新生儿儿童高风险手术抗菌预防共识_2022.pdf",
+              "source_file_id": "376f2722-6173-4ed0-9916-9faa85963c17",
+              "document_ir_hash": "sha256:75bee2fb7b7e2015fd05d0257d468133880593debb69710dcd4b9f42ccabb431",
+              "source_file_sha256": "5a0f2768a7b84345805b0f52bf66136dc34bb1ea6686f098463f97e7d9b87bff"
+            },
+            {
+              "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+              "parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+              "projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee",
+              "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+              "source_file_id": "0a381886-b45c-4792-bdcb-e590379340de",
+              "document_ir_hash": "sha256:fa2b74f2a81e48b1007bc2e8eb392dff1f4acfdfcf1a9ebdf4eda8f70c843c07",
+              "source_file_sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521"
+            },
+            {
+              "document_id": "b3cad7ed-4724-4306-9033-bc4a66d0a211",
+              "parse_run_id": "prun_0694ae692f336febc4d7072979e40836",
+              "projection_id": "drp_9fc625df5fb8bb424ec53c772472449f",
+              "document_title": "15_左乙拉西坦片及口服溶液_UCB美国_说明书.pdf",
+              "source_file_id": "dfa2245a-460e-4cba-9200-1018c9b85898",
+              "document_ir_hash": "sha256:1d6b17a2c9650a57215a179861310c03173bb11d1fe7b12b9ba427801aba4831",
+              "source_file_sha256": "32d7fde29a1c1f76e8ebcf4c957ac84d68a9ab9a3889f4cd7607399fc44f9d13"
+            },
+            {
+              "document_id": "b9a39b8d-e8f4-48a1-acb0-8f18e45b05b2",
+              "parse_run_id": "prun_c6fb43c332f6871898732a7b2b3cdaee",
+              "projection_id": "drp_4756e77386e41d878924f4ecd1aa1e2e",
+              "document_title": "17_儿童肺炎支原体肺炎诊疗指南_2025.pdf",
+              "source_file_id": "d50d4763-fad9-40f8-94d5-9d468908bfb7",
+              "document_ir_hash": "sha256:ab8e87ae7d8e75e590a4a076843aae644b62111d6d4bf8a2d2849f902214a478",
+              "source_file_sha256": "452e1442cbcae7231e1bac8f23031f84085a7e75aef347fac6d9a04162575b32"
+            },
+            {
+              "document_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+              "parse_run_id": "prun_6a5db201d4d9541bae2a60a037a18216",
+              "projection_id": "drp_326209233cd2fcc29b8201ab0b332e0c",
+              "document_title": "06_头孢噻肟钠_东瑞_说明书.pdf",
+              "source_file_id": "b66c1310-0e65-40b8-97b0-92c8420947bb",
+              "document_ir_hash": "sha256:4bff8e4138c6d882f07406b14becdefdfb5388fd22952258da0a3e3d640529f0",
+              "source_file_sha256": "dd2a7dd7b6df64579a66b1640ba4f38f8f71ba3fa82070f9210a438624e654ec"
+            },
+            {
+              "document_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+              "parse_run_id": "prun_605a484ba76396aadf744152b07162df",
+              "projection_id": "drp_f15ebc02d7ee5438330dd941aac7ca96",
+              "document_title": "中国成人社区获得性肺炎诊断和治疗指南(2016年版).pdf",
+              "source_file_id": "edf85fe4-ab74-46ba-b946-3273ee4735df",
+              "document_ir_hash": "sha256:87044373e9898513a98a161eb98b9614056809008802532a8f3c5521cbbe1942",
+              "source_file_sha256": "ee053f05ca655fc9bdb87e90b0ca9b4ff1ce7a45c1a866b6dd0a999f42086c0c"
+            },
+            {
+              "document_id": "cda8b87e-f69e-4285-9a50-825187d95c7b",
+              "parse_run_id": "prun_0156eeabd1bdca24bbfd0f39c66da13e",
+              "projection_id": "drp_771c95b4b2ab762bc4b900503d9bbb23",
+              "document_title": "08_幼儿碘对比剂后甲状腺监测_多学会声明_2026.pdf",
+              "source_file_id": "5e1972b1-8250-4551-9cb1-999bfbcb0ec3",
+              "document_ir_hash": "sha256:10e81c4c6e26e8f5de51b40567f7612dce560f1b2ca0c745a5df3dd7964a9068",
+              "source_file_sha256": "ccbe7399c2a3ffb2686e28a7db47e2bd2b32fc3fc75988f642a5693d666193ac"
+            },
+            {
+              "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+              "parse_run_id": "prun_d81d68e13e534cfee6b21aeb3e69bc30",
+              "projection_id": "drp_a402b2a10ff47c79cc207dd6dbc523b2",
+              "document_title": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "source_file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+              "document_ir_hash": "sha256:35e0b54be124c7eebea831ee3f405e2ed30be2eea4d9f5ec8f396f3b4c9d2a66",
+              "source_file_sha256": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5"
+            },
+            {
+              "document_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+              "parse_run_id": "prun_2477ac117ae4554fa0f2731f39bf084c",
+              "projection_id": "drp_ca0cbaeba5ac2bf1ef821bb9f604d124",
+              "document_title": "肺真菌病诊断和治疗专家共识1 (1).pdf",
+              "source_file_id": "b34bf8a4-28d2-4d5d-a71c-3b4665c23895",
+              "document_ir_hash": "sha256:09437d8339535f7d81d73c2168cf2c5b6feee80dfcd9b8ed0e9905821bd86383",
+              "source_file_sha256": "e167775ffe6b5d782a2febfb46e8eb9c5198214f7599e3e0354dc5adc3dbb490"
+            },
+            {
+              "document_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+              "parse_run_id": "prun_e1cda5d7102b1fe0e8b9a542bc7b252c",
+              "projection_id": "drp_78a51c9ac0c87b4faf959241aac5114c",
+              "document_title": "Crestor_瑞舒伐他汀钙片_FDA说明书_2023.pdf",
+              "source_file_id": "ac5624e7-ba1d-4c06-a325-ce3d9a15d66a",
+              "document_ir_hash": "sha256:0631fa924137957614f5ec80dd66bbf330029c79ff384eb8924eba39821e82b5",
+              "source_file_sha256": "288200996b62e42ca834039f8c6ede341b63fb8fb1a2d6949628bbf9f95e86e3"
+            },
+            {
+              "document_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+              "parse_run_id": "prun_50513abd1a8d9e1f7d3d06224d1b290c",
+              "projection_id": "drp_fb78c5683b65040468103b4857c767b4",
+              "document_title": "连续性肾替代治疗抗菌药物剂量调整专家共识（2024年版）.pdf",
+              "source_file_id": "3e4037b3-97db-4bbe-bab8-4b89c1a111b1",
+              "document_ir_hash": "sha256:2c38dcf3f8bbf4476f1335d1ab560925435aa01644e0389619b14c34058485f0",
+              "source_file_sha256": "e7db641c19210611fdbb83fed6c080d5cec902806f4ea5d3063c09b7ec807bf2"
+            },
+            {
+              "document_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+              "parse_run_id": "prun_c169244f5d467fab5d518022b3f8a57a",
+              "projection_id": "drp_46dfc42075eb994c1a9f404beb4d6648",
+              "document_title": "儿童流感诊疗及预防指南(1).pdf",
+              "source_file_id": "70a3a19a-b301-4838-8050-007a6e906506",
+              "document_ir_hash": "sha256:10f73b1280ac6a0e49cf9d1b3d56f50ac1b9303d9053945571a7f6f163464755",
+              "source_file_sha256": "2075bd1bea56dd6add937fb344db0d8eb94e302759aff9c56c7fc8c29f358c42"
+            },
+            {
+              "document_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+              "parse_run_id": "prun_2e87f59ecf481c3c1a88b4a788fa09a0",
+              "projection_id": "drp_9853eb854874bca7b21ac635ce7e6292",
+              "document_title": "抗菌药物药代动力学_药效学理论临床应用专家共识.pdf",
+              "source_file_id": "f3063b50-5084-4c46-80b6-f40c0330f1ad",
+              "document_ir_hash": "sha256:7b466f0b6e751e9d339d567d11403ea8016aec9ed6a860796aa947eb5ed42335",
+              "source_file_sha256": "fb668afdd6776de14c746b28a6d929357ea127244d24bc0be3aa67ff73d56946"
+            },
+            {
+              "document_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+              "parse_run_id": "prun_83d4e62724f90a3676b478c849144fe3",
+              "projection_id": "drp_b4ee76f4f256b3328e6d5040fa2afcb0",
+              "document_title": "01_甲泼尼龙琥珀酸钠_辉瑞_说明书.pdf",
+              "source_file_id": "7ffb78ae-eb83-4ae7-a940-0f6affca25a6",
+              "document_ir_hash": "sha256:c59ac0ad6a0a7ae1a68c33c098b752d13db8033017699cac76ca02aa36e8781c",
+              "source_file_sha256": "2b4dcb16e02b06da14db3b623188d4eb138e6fb4c2dcd5d16542a4472b6f5ce1"
+            },
+            {
+              "document_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+              "parse_run_id": "prun_03e7663e2ce4214e1df256bdb531e17b",
+              "projection_id": "drp_1da15819abb3e4b7e854d78e01aa701b",
+              "document_title": "口服抗栓药物相关消化道损伤防治专家共识.pdf",
+              "source_file_id": "e6f12725-cd69-49b1-b3eb-a3417f0ef2a4",
+              "document_ir_hash": "sha256:f0a5febde06f3ab84621b1cff00ea5524506b9af73902c95c54b243214196ebb",
+              "source_file_sha256": "da38a27458fec6b5f70cb9bee9cb793ecb33ac66e29546852be801582b0c9469"
+            }
+          ],
+          "host_notice": {
+            "text": "本次查证已读取 2 份资料中的 21 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。",
+            "coverage": {
+              "policy": "Host source coverage is availability metadata, never medical evidence.\nDistinguish (1) an explicit negative recommendation/fact in cited source text,\n(2) support not obtained in the delivered reading workset, and (3) a claim that\nthe entire document/KB contains no such fact. Case (1) can be supported normally.\nCase (2) must stay bounded to this run and cannot establish case (3). A complete\nworkset means every delivered unit is shown, NOT every source unit was readable\nor read. Excluded or unread ranges can contain the answer. When whole-source\ncoverage is not proven, reject source-wide absence claims even in a partial\nanswer. Preserve supported facts and express the remaining gap as this run's\ninsufficient support. Refusing to transfer one indication/population's regimen\ndoes not prove absence for a different indication/population throughout the KB.\n\nHost freezes and appends its own scope notice. Output cited substantive answer segments; do not copy Host scope text. Independent uncited draft remarks are untrusted, retained for review of omissions/conflicts, and never directly published. They cannot supply input facts or repair cited claims. The complete original question remains the answering obligation.",
+              "sources": [
+                {
+                  "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                  "instruction": "Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.",
+                  "reason_codes": [],
+                  "receipt_hash": null,
+                  "evidence_role": "availability_only",
+                  "retrieval_tier": "canonical",
+                  "schema_version": "bound-projection-availability/v1",
+                  "read_unit_count": 11,
+                  "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                  "confirmed_table_ids": [],
+                  "excluded_unit_count": 79,
+                  "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                  "projected_unit_count": 479,
+                  "excluded_page_numbers": [],
+                  "unread_projected_unit_count": 468,
+                  "verified_prose_page_numbers": [],
+                  "whole_source_coverage_proven": false,
+                  "unresolved_projected_unit_count": 8
+                },
+                {
+                  "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+                  "instruction": "Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.",
+                  "reason_codes": [],
+                  "receipt_hash": null,
+                  "evidence_role": "availability_only",
+                  "retrieval_tier": "canonical",
+                  "schema_version": "bound-projection-availability/v1",
+                  "read_unit_count": 10,
+                  "active_parse_run_id": "prun_2dc18def3bb4700ec2481cb427dc616c",
+                  "confirmed_table_ids": [],
+                  "excluded_unit_count": 58,
+                  "active_projection_id": "drp_7eecfdff69fa84b4698e8fc87b068073",
+                  "projected_unit_count": 669,
+                  "excluded_page_numbers": [],
+                  "unread_projected_unit_count": 659,
+                  "verified_prose_page_numbers": [],
+                  "whole_source_coverage_proven": false,
+                  "unresolved_projected_unit_count": 132
+                }
+              ],
+              "request_scope": {
+                "mode": "explanation",
+                "schema_version": "composable-delivery-requirement/v1",
+                "needs_clarification": false,
+                "target_document_ids": [
+                  "344036e0-e763-440b-bd7f-abd652bb2b11",
+                  "62311f88-6ac6-42b1-b94a-987ac533a2af"
+                ],
+                "bounded_status_policy": "host-owned-notice/v2",
+                "notice_request_binding": {
+                  "scope_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                  "history_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "request_hash": "4bd715b758f116d2d9798c483158c5e447c9d440f1730612aa0b29497876c99b",
+                  "actor_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+                  "chat_session_id": "2260c2d8-d200-4401-a286-fb9864c69b27"
+                },
+                "output_operation_policy": "explicit-output-operation/v2"
+              },
+              "schema_version": "host-source-coverage/v1",
+              "availability_known": true,
+              "bounded_status_policy": "host-owned-notice/v2",
+              "bounded_read_result_text": "本次查证已读取 2 份资料中的 21 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。",
+              "whole_source_coverage_proven": false
+            },
+            "coverage_hash": "sha256:6749c7706117b70a82a0c6a760f85f948c974833c0363baf0123e421bb9ba12f",
+            "schema_version": "host-owned-notice/v2"
+          },
+          "body_markdown": "资料解释\n\n## 《咽喉反流性疾病诊断与治疗专家共识》\n\n该共识对LPRD的PPI用法和疗程有明确表述：\n\n- **用法**：\"治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB\"\n- **疗程**：\"疗程 8~12 周, 甚至更长\"\n- **推荐级别**：证据等级中等质量；弱推荐\n\n补充说明（同一文档）：\n- \"多数 LPRD 是一个慢性病程, 故推荐疗程至少为 8 周, 因为这是炎症受损的咽喉黏膜愈合和再生所需要的时间, 理想情况下初始治疗时间应为 3 个月。\"\n- \"单倍剂量 PPI 或 P-CAB 治疗无效可改用双倍剂量, 一种抑酸药无效可尝试换用另一种。\"\n- \"PPI 是没有活性的前体药物……必须餐前30~60 min服用。PPI半衰期较短（90 min），每日1次的PPI 只能抑制70% 质子泵的活性，且PPI 不能有效控制夜间酸突破。研究发现每日2 次PPI 在症状缓解及黏膜愈合方面明显优于每日1 次的治疗。\"\n\n本次仅确认上述有来源支持的部分；原问题尚未全部得到确认。\n\n本次查证已读取 2 份资料中的 21 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。",
+          "schema_version": "document-source-limited-explanation-publication/v9",
+          "medical_support": "not_evaluated",
+          "publication_hash": "sha256:f60863ea063bd65554d48adfed4e5204a57f82b2418599acabcce6f6055a46bd",
+          "template_version": "document-source-limited-explanation-plain/v5",
+          "rendered_body_hash": "sha256:8dabac2677099582154d640e68202f7b753c4fac30b42e2efd59ee3f7ff1b7f7",
+          "answer_completeness": "limited_source_scope_reviewed",
+          "patient_applicability": "not_evaluated"
+        },
+        "composable_evidence_publications": [
+          {
+            "mode": "controlled_limited_source_explanation",
+            "review": {
+              "host_notice": {
+                "text": "本次查证已读取 2 份资料中的 21 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。",
+                "coverage": {
+                  "policy": "Host source coverage is availability metadata, never medical evidence.\nDistinguish (1) an explicit negative recommendation/fact in cited source text,\n(2) support not obtained in the delivered reading workset, and (3) a claim that\nthe entire document/KB contains no such fact. Case (1) can be supported normally.\nCase (2) must stay bounded to this run and cannot establish case (3). A complete\nworkset means every delivered unit is shown, NOT every source unit was readable\nor read. Excluded or unread ranges can contain the answer. When whole-source\ncoverage is not proven, reject source-wide absence claims even in a partial\nanswer. Preserve supported facts and express the remaining gap as this run's\ninsufficient support. Refusing to transfer one indication/population's regimen\ndoes not prove absence for a different indication/population throughout the KB.\n\nHost freezes and appends its own scope notice. Output cited substantive answer segments; do not copy Host scope text. Independent uncited draft remarks are untrusted, retained for review of omissions/conflicts, and never directly published. They cannot supply input facts or repair cited claims. The complete original question remains the answering obligation.",
+                  "sources": [
+                    {
+                      "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                      "instruction": "Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.",
+                      "reason_codes": [],
+                      "receipt_hash": null,
+                      "evidence_role": "availability_only",
+                      "retrieval_tier": "canonical",
+                      "schema_version": "bound-projection-availability/v1",
+                      "read_unit_count": 11,
+                      "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                      "confirmed_table_ids": [],
+                      "excluded_unit_count": 79,
+                      "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                      "projected_unit_count": 479,
+                      "excluded_page_numbers": [],
+                      "unread_projected_unit_count": 468,
+                      "verified_prose_page_numbers": [],
+                      "whole_source_coverage_proven": false,
+                      "unresolved_projected_unit_count": 8
+                    },
+                    {
+                      "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+                      "instruction": "Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.",
+                      "reason_codes": [],
+                      "receipt_hash": null,
+                      "evidence_role": "availability_only",
+                      "retrieval_tier": "canonical",
+                      "schema_version": "bound-projection-availability/v1",
+                      "read_unit_count": 10,
+                      "active_parse_run_id": "prun_2dc18def3bb4700ec2481cb427dc616c",
+                      "confirmed_table_ids": [],
+                      "excluded_unit_count": 58,
+                      "active_projection_id": "drp_7eecfdff69fa84b4698e8fc87b068073",
+                      "projected_unit_count": 669,
+                      "excluded_page_numbers": [],
+                      "unread_projected_unit_count": 659,
+                      "verified_prose_page_numbers": [],
+                      "whole_source_coverage_proven": false,
+                      "unresolved_projected_unit_count": 132
+                    }
+                  ],
+                  "request_scope": {
+                    "mode": "explanation",
+                    "schema_version": "composable-delivery-requirement/v1",
+                    "needs_clarification": false,
+                    "target_document_ids": [
+                      "344036e0-e763-440b-bd7f-abd652bb2b11",
+                      "62311f88-6ac6-42b1-b94a-987ac533a2af"
+                    ],
+                    "bounded_status_policy": "host-owned-notice/v2",
+                    "notice_request_binding": {
+                      "scope_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                      "history_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                      "request_hash": "4bd715b758f116d2d9798c483158c5e447c9d440f1730612aa0b29497876c99b",
+                      "actor_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+                      "chat_session_id": "2260c2d8-d200-4401-a286-fb9864c69b27"
+                    },
+                    "output_operation_policy": "explicit-output-operation/v2"
+                  },
+                  "schema_version": "host-source-coverage/v1",
+                  "availability_known": true,
+                  "bounded_status_policy": "host-owned-notice/v2",
+                  "bounded_read_result_text": "本次查证已读取 2 份资料中的 21 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。",
+                  "whole_source_coverage_proven": false
+                },
+                "coverage_hash": "sha256:6749c7706117b70a82a0c6a760f85f948c974833c0363baf0123e421bb9ba12f",
+                "schema_version": "host-owned-notice/v2"
+              },
+              "review_hash": "sha256:d04aa5b84d3344fed7ec7fe5249e7cda517d342181e64ba524211715a734a2dc",
+              "evidence_hash": "sha256:77fed7bbfd29d335b6ef030ffaa62e78f8a1381209d5d216b09cd575360fdd16",
+              "reviewer_kind": "isolated_same_route_semantic_review",
+              "answer_support": "partial",
+              "candidate_hash": "sha256:41240271ca9dd464beccc5a15b39b8453f69444a505c1a7fb5a6f1fe8f4cb88c",
+              "schema_version": "document-source-limited-explanation-review/v3",
+              "segment_reviews": [
+                {
+                  "verdict": "supported",
+                  "segment_id": "segment-1",
+                  "evidence_unit_refs": [
+                    "unit:0d0643ca7d8345355b54cffb959514b2",
+                    "unit:dc8b7a9c81928aed3ea5cb07129b2f51",
+                    "unit:efa6802d74a99635335f886beeca3acd"
+                  ]
+                }
+              ],
+              "source_integrity": "host_revalidated",
+              "task_completeness": "partial",
+              "support_assessment": "complete",
+              "review_context_hash": "sha256:ce9d8bdb45b6081463676bae1a52fa3b85d89fd7e38c11be7d8ee394a44cf89c",
+              "applicability_boundary": "within_source_scope",
+              "medical_applicability_checked": false
+            },
+            "status": "published",
+            "sources": [
+              {
+                "locator": "block:dblock_e0bd661f5fd3bb69b44bd206:window:1",
+                "page_no": 10,
+                "source_ref": "sha256:a9d3514cc8b25cbde888997dda072778668236de19211537579cf44eee5e9951",
+                "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                "source_type": "heading",
+                "content_hash": "sha256:055f81a42bff330f378974254a4854b4877e58441492482f32feff4c9e9cb9c1",
+                "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf"
+              },
+              {
+                "locator": "block:dblock_9d88eeae9389086b2da078d5:window:1",
+                "page_no": 11,
+                "source_ref": "sha256:ad4b489dc2d8ab865a65336b8b8ba4edeb6181607b0e3fe2bc687bc3f7b55511",
+                "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                "source_type": "paragraph",
+                "content_hash": "sha256:c99b06df9f129c007907e1c6db7044cd61210ec6b8c0b495339c360c4261e69d",
+                "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf"
+              },
+              {
+                "locator": "block:dblock_7aeb18abc4a2c511a20ca8ce:window:1",
+                "page_no": 10,
+                "source_ref": "sha256:89aa4a6d3359310244e6148dd7d488a0e9d017c748ae7b8469a4998372d360fc",
+                "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                "source_type": "paragraph",
+                "content_hash": "sha256:9493159864609fdc2a4aa98094cb009f91e4b970cf95e5be93a69036fee12fec",
+                "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf"
+              }
+            ],
+            "excerpts": [
+              {
+                "text": "6.3.1 共识意见: 治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB, 疗程 8~12 周, 甚至更长。[证据等级: 中等质量; 推荐级别: 弱推荐]",
+                "locator": "block:dblock_e0bd661f5fd3bb69b44bd206:window:1",
+                "page_no": 10,
+                "chunk_id": "kbc_993e7c080e73216f94329c9e2a1c0107e6ee5167",
+                "document": {
+                  "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                  "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                  "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                  "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+                  "source_file_id": "721c4f3e-5f50-49f3-aa69-4c98ee816b6f",
+                  "document_ir_hash": "sha256:5633cdac96cd1d16cf4b0aec5f8a32b6acb1d2d791554a2bcef6ea0db80d5006",
+                  "source_file_sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80"
+                },
+                "unit_ref": "unit:0d0643ca7d8345355b54cffb959514b2",
+                "source_ref": "sha256:a9d3514cc8b25cbde888997dda072778668236de19211537579cf44eee5e9951",
+                "source_type": "heading",
+                "content_hash": "sha256:055f81a42bff330f378974254a4854b4877e58441492482f32feff4c9e9cb9c1",
+                "source_unit_id": "dsu_aa83b2132cd3789f80b6d20b929ae97a",
+                "context_completeness": "not_evaluated"
+              },
+              {
+                "text": "多数 LPRD 是一个慢性病程, 故推荐疗程至少为 8 周, 因为这是炎症受损的咽喉黏膜愈合和再生所需要的时间, 理想情况下初始治疗时间应为 3 个月^{[75]}。单倍剂量 PPI 或 P-CAB 治疗无效可改用双倍剂量, 一种抑酸药无效可尝试换用另一种。PPI 双倍剂量治疗可使 24 h 内胃内 pH 值 >4 的时间持续 15.6~20.4 h^{[215]}。P-CAB 双倍剂量时控制胃内 pH 值 >4 的时间明显优于单倍剂量^{[205]}。",
+                "locator": "block:dblock_9d88eeae9389086b2da078d5:window:1",
+                "page_no": 11,
+                "chunk_id": "kbc_b1cc6fb603d3e85b6d74b8355fadd17ff4fd3da0",
+                "document": {
+                  "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                  "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                  "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                  "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+                  "source_file_id": "721c4f3e-5f50-49f3-aa69-4c98ee816b6f",
+                  "document_ir_hash": "sha256:5633cdac96cd1d16cf4b0aec5f8a32b6acb1d2d791554a2bcef6ea0db80d5006",
+                  "source_file_sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80"
+                },
+                "unit_ref": "unit:dc8b7a9c81928aed3ea5cb07129b2f51",
+                "source_ref": "sha256:ad4b489dc2d8ab865a65336b8b8ba4edeb6181607b0e3fe2bc687bc3f7b55511",
+                "source_type": "paragraph",
+                "content_hash": "sha256:c99b06df9f129c007907e1c6db7044cd61210ec6b8c0b495339c360c4261e69d",
+                "source_unit_id": "dsu_cd480507bb114942edaed8a8ed6db664",
+                "context_completeness": "not_evaluated"
+              },
+              {
+                "text": "PPI 是没有活性的前体药物，需要在胃壁细胞\n分泌小管的酸性环境下活化后才能与活性质子泵\n结合从而抑制胃酸分泌，故起效慢，必须餐前30~\n60 min服用。PPI半衰期较短（90 min），每日1次的\nPPI 只能抑制70% 质子泵的活性\n［210］，且PPI 不能有\n效控制夜间酸突破\n［211］。研究发现每日2 次PPI 在\n症状缓解及黏膜愈合方面明显优于每日1 次的治",
+                "locator": "block:dblock_7aeb18abc4a2c511a20ca8ce:window:1",
+                "page_no": 10,
+                "chunk_id": "kbc_3e37298dfca6a6adc968bb8c779a8af27c107548",
+                "document": {
+                  "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                  "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                  "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                  "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+                  "source_file_id": "721c4f3e-5f50-49f3-aa69-4c98ee816b6f",
+                  "document_ir_hash": "sha256:5633cdac96cd1d16cf4b0aec5f8a32b6acb1d2d791554a2bcef6ea0db80d5006",
+                  "source_file_sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80"
+                },
+                "unit_ref": "unit:efa6802d74a99635335f886beeca3acd",
+                "source_ref": "sha256:89aa4a6d3359310244e6148dd7d488a0e9d017c748ae7b8469a4998372d360fc",
+                "source_type": "paragraph",
+                "content_hash": "sha256:9493159864609fdc2a4aa98094cb009f91e4b970cf95e5be93a69036fee12fec",
+                "source_unit_id": "dsu_c67c593d7b72e44a374f31d777ed50b4",
+                "context_completeness": "not_evaluated"
+              }
+            ],
+            "segments": [
+              {
+                "text": "## 《咽喉反流性疾病诊断与治疗专家共识》\n\n该共识对LPRD的PPI用法和疗程有明确表述：\n\n- **用法**：\"治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB\"\n- **疗程**：\"疗程 8~12 周, 甚至更长\"\n- **推荐级别**：证据等级中等质量；弱推荐\n\n补充说明（同一文档）：\n- \"多数 LPRD 是一个慢性病程, 故推荐疗程至少为 8 周, 因为这是炎症受损的咽喉黏膜愈合和再生所需要的时间, 理想情况下初始治疗时间应为 3 个月。\"\n- \"单倍剂量 PPI 或 P-CAB 治疗无效可改用双倍剂量, 一种抑酸药无效可尝试换用另一种。\"\n- \"PPI 是没有活性的前体药物……必须餐前30~60 min服用。PPI半衰期较短（90 min），每日1次的PPI 只能抑制70% 质子泵的活性，且PPI 不能有效控制夜间酸突破。研究发现每日2 次PPI 在症状缓解及黏膜愈合方面明显优于每日1 次的治疗。\"",
+                "segment_id": "segment-1",
+                "evidence_source_refs": [
+                  "sha256:a9d3514cc8b25cbde888997dda072778668236de19211537579cf44eee5e9951",
+                  "sha256:ad4b489dc2d8ab865a65336b8b8ba4edeb6181607b0e3fe2bc687bc3f7b55511",
+                  "sha256:89aa4a6d3359310244e6148dd7d488a0e9d017c748ae7b8469a4998372d360fc"
+                ]
+              }
+            ],
+            "documents": [
+              {
+                "document_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+                "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+                "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+                "document_title": "艾沙妥昔单抗注射液说明书.pdf",
+                "source_file_id": "cda56679-d99b-4891-a6f9-ae2e8d7e5b8f",
+                "document_ir_hash": "sha256:4f786fe08276302892d01fcdddd96240d1ff8285459264967ed760ab03b0d6e6",
+                "source_file_sha256": "80afb43ce78fbaa3f2c8619fd9b4764f999603bce79fd1baffd2a8065869ed33"
+              },
+              {
+                "document_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+                "parse_run_id": "prun_f7b6c114ed1bec259da6b3b07323da25",
+                "projection_id": "drp_1a2bb325baf8669835cfd86260db88a4",
+                "document_title": "临床常用四环素类药物合理应用多学科专家共识.pdf",
+                "source_file_id": "eda4f0a1-4241-4424-84c7-5122432dca75",
+                "document_ir_hash": "sha256:dcf1a5c6ca67d756586b75b9669db02c47cc449b1c5d982ea283b9bda34a4aba",
+                "source_file_sha256": "2fafd3aea753d8ccbafaf87fbe2884b776c0fd649a362084ebd8739d7b3d9dc9"
+              },
+              {
+                "document_id": "07491404-47c4-4251-a88a-64dc93379353",
+                "parse_run_id": "prun_f9e597f51046e6c5109a55d6ba4648b2",
+                "projection_id": "drp_43dca70fcd84d58019f9b40dd60abdf5",
+                "document_title": "13_硬化注射治疗血管瘤专家共识_2021.pdf",
+                "source_file_id": "002e1101-bcef-4c7c-b078-8be2cac251b0",
+                "document_ir_hash": "sha256:e8dec94922295fe51265ade5182e927af02cbcbfb63c53137f48caf5c1022cf0",
+                "source_file_sha256": "637abea1e8b6ecffacbe0c09386a5717d4455a28e91b8008bb041b91b597c19d"
+              },
+              {
+                "document_id": "0a3f2fe0-9d4a-4518-9460-7f50de2f8f5a",
+                "parse_run_id": "prun_f978eaa32a9b6f22fff24f693fec644e",
+                "projection_id": "drp_8fe9894bdb7ec0e9a289622452b38dba",
+                "document_title": "14_儿童神经放射学欧洲多学会共识_2022.pdf",
+                "source_file_id": "59520877-bc41-4283-ba94-a2f6e8471b2a",
+                "document_ir_hash": "sha256:42efe9994ea4cccfe81bf393f856a85975e294400cc78f345201c30460dc5e0c",
+                "source_file_sha256": "b2a953a5f0c71e81b4abe73bf21d64947756f5c44c93ff161c41217902031754"
+              },
+              {
+                "document_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+                "parse_run_id": "prun_499984dd858e24fd4e96503ab4c96445",
+                "projection_id": "drp_3cbd130ab2634947d927c8c2cd3fc619",
+                "document_title": "阿替利珠单抗注射液皮下注射说明书.pdf",
+                "source_file_id": "0c409993-ecea-43b5-bf28-5a855e672653",
+                "document_ir_hash": "sha256:8d260bae4796b9432834ca44735d862796481cdbea4003d26f4be511fb620bdd",
+                "source_file_sha256": "6c2811b2f10c766365d51c18bf3042f0303069dadc3b291cf1b38c64aae66498"
+              },
+              {
+                "document_id": "15307166-f668-4412-81b6-51d82648b233",
+                "parse_run_id": "prun_010f1e0cd0468438870d5358680f88f3",
+                "projection_id": "drp_1e558c42a4286c3025858638478537c5",
+                "document_title": "多黏菌素临床应用中国专家共识.pdf",
+                "source_file_id": "fe18bcbb-71a9-478d-8ecd-2823b08941a8",
+                "document_ir_hash": "sha256:e265ccf5961210e12a98c00edfe1afb5c46a1ddcfb6366ff274507676aec2110",
+                "source_file_sha256": "648bcd803b7f0a79d5884863dd2b722439246e2db71b72de9dc9e7c41a25c73d"
+              },
+              {
+                "document_id": "26725c22-5e95-4d79-b1ec-5b071ecf6d58",
+                "parse_run_id": "prun_d8b5407609325756623d5d12c0da49c3",
+                "projection_id": "drp_3ad06f4b8970c34ab6b2ed014cb1741b",
+                "document_title": "09_新生儿儿童腹部手术抗菌预防共识_2022.pdf",
+                "source_file_id": "386c229e-4c79-4e78-9e90-b2caea1bf52e",
+                "document_ir_hash": "sha256:c1ee4fb51f38eaf974f083098408f4db8ac6400caf8814d91407bf475e2b2657",
+                "source_file_sha256": "58f3b47597d62613279096ded4c0c2630597e97f16d429d126c8521313f24e5f"
+              },
+              {
+                "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+                "parse_run_id": "prun_215bdc33169a4c51f9d281e2d38cff7a",
+                "projection_id": "drp_58c8f3b6a4b578cb561eb03659e316e4",
+                "document_title": "部门规章-处方管理办法.pdf",
+                "source_file_id": "215ae935-c6e0-4824-bde0-90c7c7e2f80a",
+                "document_ir_hash": "sha256:78cf061643026bbf62fed9e587a535830d2c19d92e7186b618c4aaf5be2132e1",
+                "source_file_sha256": "3fb9482f344712ea1d87cfc799d8f55a803df0b98faea9fa7971186f4f6ac17e"
+              },
+              {
+                "document_id": "2d90336e-b5b5-43a7-b923-6b95c51b3812",
+                "parse_run_id": "prun_dc4a6201ac1a5d97611b33175b0949d4",
+                "projection_id": "drp_5e9738f96e6108168528f1fe4b279e8f",
+                "document_title": "16_儿童癫痫持续状态诊疗共识_2022.pdf",
+                "source_file_id": "74970b46-6f10-4d8f-8691-4f1685ee7a0a",
+                "document_ir_hash": "sha256:6096f8d9e7e5a4b5cf72e7d0858c4f073f90c31cb8979e95366345d2076172e2",
+                "source_file_sha256": "0c8d93191d2296487d145c11b5b7ec51cc7d8573ecbc7bce92a3b44e4464ef2f"
+              },
+              {
+                "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+                "source_file_id": "721c4f3e-5f50-49f3-aa69-4c98ee816b6f",
+                "document_ir_hash": "sha256:5633cdac96cd1d16cf4b0aec5f8a32b6acb1d2d791554a2bcef6ea0db80d5006",
+                "source_file_sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80"
+              },
+              {
+                "document_id": "35467110-15af-4fbb-9218-4666b67e1561",
+                "parse_run_id": "prun_e0859b1e2fc1e17a3d12278959ef651c",
+                "projection_id": "drp_569ad3a83fbab384d59a9cb7a6a461b0",
+                "document_title": "慢性阻塞性肺疾病伴肺曲霉病诊治和管理专家共识.pdf",
+                "source_file_id": "6d2d4cea-1cff-452e-9be7-df84d9de27a8",
+                "document_ir_hash": "sha256:81ba9d54fb35506cfe94fb08d244b946431bb174d6afee77697aa61ecd6238a1",
+                "source_file_sha256": "4866ade715cfbc2153671b061ae5e09f6fa50e8c2656fc9f8e0735fa48c2f4f4"
+              },
+              {
+                "document_id": "3c202a3d-2ba6-4c43-87c2-fe84110ae803",
+                "parse_run_id": "prun_376bda7a26d1ff337551b9faa07636e1",
+                "projection_id": "drp_9934e2485888f7db0737541fd1924730",
+                "document_title": "国家基本药物目录（2026年版） - 副本_加水印(1).pdf",
+                "source_file_id": "41a3f751-a577-4491-87b5-494fbce5c2cb",
+                "document_ir_hash": "sha256:9a14f583b420b0fcb8e839df571809357cd271c30343272bd97f188301fb5883",
+                "source_file_sha256": "557b84d3a2e630b67e4e04449cd0c27b7c789295bc3d4f28543993f674c2a5a1"
+              },
+              {
+                "document_id": "415429c4-efa9-47ea-94bc-6c2d9ec038eb",
+                "parse_run_id": "prun_032004670be43869a266588b125a7e32",
+                "projection_id": "drp_b49dd847e4e9ebc93efe68c44c28e7c7",
+                "document_title": "11_儿童社区获得性肺炎诊疗规范_2019.pdf",
+                "source_file_id": "b699f504-dff2-44bf-bf4f-d89b1e9619dc",
+                "document_ir_hash": "sha256:a713c44b3108d7ffb3e6ec324554290474f50fa88e89464c36458432c5f0bf3f",
+                "source_file_sha256": "f7dd1377683e4ceb66a41277a6d4f92cfb7521236ebc84cb835d61774dc2e299"
+              },
+              {
+                "document_id": "41731986-73bb-4c20-982d-278c1f165a75",
+                "parse_run_id": "prun_9d672d234f15dfa9c92bce2db29e055d",
+                "projection_id": "drp_4b09523e70c133d7500c87be31740c32",
+                "document_title": "特立妥单抗注射液说明书.pdf",
+                "source_file_id": "4146442a-1904-4678-be0c-b84bdea40cc7",
+                "document_ir_hash": "sha256:c595aa486acf5c7009203bdb89d83d2b3d9edc91957a6c8722e6fd728fcf0913",
+                "source_file_sha256": "9fd8d9ec432ef0df7b74f33893cd061a3a7ddacf5f9449fb8f1ddc8ff1269d3b"
+              },
+              {
+                "document_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+                "parse_run_id": "prun_c1537ccfb2363be223574e5a73ced68c",
+                "projection_id": "drp_af5273264f599654bd081625ffda5740",
+                "document_title": "12_血管瘤与脉管畸形诊疗指南_2024.pdf",
+                "source_file_id": "238b43ad-5e5c-4dea-8500-0f2634b2e68c",
+                "document_ir_hash": "sha256:774be9d011124139915df272481a466bc24fda43eef25cc80b4534b7d8f8edf4",
+                "source_file_sha256": "eeec35c7f752cf454df51be801113f9153bc3e9b571acefab6f2e7502331978b"
+              },
+              {
+                "document_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+                "parse_run_id": "prun_b414d73217454ae94ede05946db0b24f",
+                "projection_id": "drp_3276547d5d491172b7fa41d8dfd1b7f4",
+                "document_title": "02_地塞米松磷酸钠_新华_说明书.pdf",
+                "source_file_id": "be19723a-c4b6-4f4f-bab4-aa363a7fd6a0",
+                "document_ir_hash": "sha256:84afabf5967a6b15a56ffa38c20b2d19f941723ef75643759ed0e35a6aacb763",
+                "source_file_sha256": "f45d7a78258b0d3b598e1c278d4869f7040a1adb63759cdf6475fa3abceed00e"
+              },
+              {
+                "document_id": "4925d0cf-b06c-4091-a35a-c1273ee2f9b1",
+                "parse_run_id": "prun_778f7745f7d1f477f08af9bff86e5ad6",
+                "projection_id": "drp_38410383176de64bf37d29f8c61c4c7e",
+                "document_title": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+                "source_file_id": "2bad83b6-729b-488d-91c0-c13e1e63bd99",
+                "document_ir_hash": "sha256:5a7451b74eca8d4f6e6a8068d9d44aa7da9f4b893422c552ecaf9ad99a2eae8f",
+                "source_file_sha256": "1e241c0597cd4720f37b8fab95e97d4a0f9b18925c5838c051d99e9d73493120"
+              },
+              {
+                "document_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+                "parse_run_id": "prun_eab7c6c22e6bbce0d1ed833e7f7f8236",
+                "projection_id": "drp_4648bba9f82eae133dbfaf1d8958a81f",
+                "document_title": "注射用维泊妥珠单抗说明书.pdf",
+                "source_file_id": "da9880ae-fc98-4372-b3d6-2be5c966cfee",
+                "document_ir_hash": "sha256:8693d5d47ad4ed81f9a6460e57ebf064180cb12536ed1bb59e79f0df11dff62e",
+                "source_file_sha256": "6a39d8bbd7b74aa5019eb2b08ef5dddb71b8c982f5a618bbe42d3b654bbe795e"
+              },
+              {
+                "document_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+                "parse_run_id": "prun_2dc18def3bb4700ec2481cb427dc616c",
+                "projection_id": "drp_7eecfdff69fa84b4698e8fc87b068073",
+                "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+                "source_file_id": "29abb58e-ae97-45e7-9a55-04afe0d4abe2",
+                "document_ir_hash": "sha256:851451021e284692901aa39127dc1409cfa031604e871aeaeaa9fe1e6bec438e",
+                "source_file_sha256": "e79a8bccfadbbdf1b964c01cdc326509225dccbf79035c38cc81668b00ae020a"
+              },
+              {
+                "document_id": "65034a8e-383e-4b44-8b63-707f87c60532",
+                "parse_run_id": "prun_f202e6d857816c6a903af1023af45601",
+                "projection_id": "drp_db834a7bb0784d276b881da789582010",
+                "document_title": "07_儿童急性坏死性脑病诊疗方案_2023.pdf",
+                "source_file_id": "abe59488-c723-4533-bbf7-45ea0416bac7",
+                "document_ir_hash": "sha256:30b1983cdc0cbb19043d9247b60fd76e050ad0fe1b509c967cb6705ead91d593",
+                "source_file_sha256": "32a3eea578eaaf77daed8e520601b11b507a9ee27b5bd1b9100a3288a9de1ea9"
+              },
+              {
+                "document_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+                "parse_run_id": "prun_f735cc632d20f020c62ea492431d29ba",
+                "projection_id": "drp_db231c562c92ad73beb0813fe5e3552a",
+                "document_title": "04_左乙拉西坦注射用浓溶液_汇宇_说明书.pdf",
+                "source_file_id": "8c22e506-a812-46af-8d79-284d7eb81348",
+                "document_ir_hash": "sha256:b2b9a5f38925923efd864e539b1abb93e47e8745d3698a4e1f93eaf22d89933c",
+                "source_file_sha256": "fec1505dd815f8b722ed337dfbbfebbcc5e90e824489e03e52739246c84fa0bd"
+              },
+              {
+                "document_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+                "parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+                "projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+                "document_title": "塔奎妥单抗注射液说明书.pdf",
+                "source_file_id": "26d52f42-1a3a-456a-9449-11f5eeac9625",
+                "document_ir_hash": "sha256:8bc62d4d5ba90cf73027e1c674aedf79811229856235cb7fc311d8173479a285",
+                "source_file_sha256": "95bd27469b763d6a6198de29076c053d336f4ce02c7f627976a69e1a3a04cd8f"
+              },
+              {
+                "document_id": "8582627a-bcc4-4788-b545-0d3afecf6b99",
+                "parse_run_id": "prun_b65f329f7df48adee3d2893a166971c4",
+                "projection_id": "drp_abdb83cdc276195e250c420bc7a1c2e7",
+                "document_title": "Lipitor_阿托伐他汀钙片_FDA说明书_2022.pdf",
+                "source_file_id": "3abc3ffe-8e47-4ae3-b0bd-5d76e7d27bb0",
+                "document_ir_hash": "sha256:84a87427b808427f7521f6f167af841a20695dc7ebf0b0627a0d72ee07ee0b2b",
+                "source_file_sha256": "7aefe45e8e1c3cbd39386bf3e67078852f6401fbbe3a03842e65500482d90300"
+              },
+              {
+                "document_id": "87045b86-2ba0-4017-bb1a-c193ccc14532",
+                "parse_run_id": "prun_d94d16a7fb0db60eb1dc5e7804053193",
+                "projection_id": "drp_0837bdbd66375b02f201f209012bf0f7",
+                "document_title": "抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+                "source_file_id": "8666554b-1a74-4523-88e6-c2fa62b07e82",
+                "document_ir_hash": "sha256:55db745f7abbfc2a94ed195de2c157653dec031a5d1d19da5b4ae819e634f8a3",
+                "source_file_sha256": "61b07d3995a16518795483eb9455723f268004680391a20730dd5d99434b0fe9"
+              },
+              {
+                "document_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+                "parse_run_id": "prun_b3534d248c77fb08b8aae1a2884da2a3",
+                "projection_id": "drp_a393fd243902f15c0701308bd8544d76",
+                "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+                "source_file_id": "66583d23-8d47-4a84-a17d-bae1b21774b2",
+                "document_ir_hash": "sha256:f24fcc209adc6e4d3c2f600292b766c28edae287d8a29e963743a3d2b4207095",
+                "source_file_sha256": "3f3d877f6b5cdb33e61f146d6a50155604c1d7d7c750d8473bf301359c854cb0"
+              },
+              {
+                "document_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+                "parse_run_id": "prun_1c52774db5e722945a274f0c1f618372",
+                "projection_id": "drp_99cc6672bff5264790aaa572af205266",
+                "document_title": "临床重症与药学超说明书用药专家共识·2025版.pdf",
+                "source_file_id": "f18d328d-2b55-47a8-b479-a43374b28bdc",
+                "document_ir_hash": "sha256:7c7fcfb8489891647d94c9af96bc471db5f037d86b52d715bfa7c471f933ac4b",
+                "source_file_sha256": "4179e7c71fed88cf480b1be5d8412f497380bac12ad9615b99d3dbb001735205"
+              },
+              {
+                "document_id": "a11e5c23-eb2f-416a-8d33-93de39a709e3",
+                "parse_run_id": "prun_c14331816422b92bdf3aba7012593e96",
+                "projection_id": "drp_0ddbd9e9bd2af373c20a79016ca452c8",
+                "document_title": "抗流行性感冒病毒药物合理使用专家共识.pdf",
+                "source_file_id": "273e9a3e-df3b-4a85-91c2-15959e863576",
+                "document_ir_hash": "sha256:543523a973ff4280fd4a53251f7a24f3296838ba937c68e523014cee13b3dacc",
+                "source_file_sha256": "288e3d78b24afa3bf04692d9d89da6b2360a96a8f8c62e1d16350accdce98d64"
+              },
+              {
+                "document_id": "a4be786c-9ec0-44e0-9742-2ad62e9b92f6",
+                "parse_run_id": "prun_64d001ae816bdc6614476ef78dbabcdb",
+                "projection_id": "drp_ff5bbdf112202a6c70cb31fbaa02b425",
+                "document_title": "05_碘海醇_汉森_官方网页转存.pdf",
+                "source_file_id": "b8c214f9-0171-4e1b-a562-ef8581391ca7",
+                "document_ir_hash": "sha256:7d401695b30ee1468348295189d6c5be41759ab0311c445336e7bbfc0d47721e",
+                "source_file_sha256": "7ceb310c6c829decd79348ae6813e622b0ad4553432e4c2ad9b4c0989525e4d3"
+              },
+              {
+                "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+                "parse_run_id": "prun_f4374b972e9998a0e7582fd77e9be367",
+                "projection_id": "drp_bffe39a7c1d82fcf4a6028fb86688730",
+                "document_title": "10_新生儿儿童高风险手术抗菌预防共识_2022.pdf",
+                "source_file_id": "376f2722-6173-4ed0-9916-9faa85963c17",
+                "document_ir_hash": "sha256:75bee2fb7b7e2015fd05d0257d468133880593debb69710dcd4b9f42ccabb431",
+                "source_file_sha256": "5a0f2768a7b84345805b0f52bf66136dc34bb1ea6686f098463f97e7d9b87bff"
+              },
+              {
+                "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+                "parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+                "projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee",
+                "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+                "source_file_id": "0a381886-b45c-4792-bdcb-e590379340de",
+                "document_ir_hash": "sha256:fa2b74f2a81e48b1007bc2e8eb392dff1f4acfdfcf1a9ebdf4eda8f70c843c07",
+                "source_file_sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521"
+              },
+              {
+                "document_id": "b3cad7ed-4724-4306-9033-bc4a66d0a211",
+                "parse_run_id": "prun_0694ae692f336febc4d7072979e40836",
+                "projection_id": "drp_9fc625df5fb8bb424ec53c772472449f",
+                "document_title": "15_左乙拉西坦片及口服溶液_UCB美国_说明书.pdf",
+                "source_file_id": "dfa2245a-460e-4cba-9200-1018c9b85898",
+                "document_ir_hash": "sha256:1d6b17a2c9650a57215a179861310c03173bb11d1fe7b12b9ba427801aba4831",
+                "source_file_sha256": "32d7fde29a1c1f76e8ebcf4c957ac84d68a9ab9a3889f4cd7607399fc44f9d13"
+              },
+              {
+                "document_id": "b9a39b8d-e8f4-48a1-acb0-8f18e45b05b2",
+                "parse_run_id": "prun_c6fb43c332f6871898732a7b2b3cdaee",
+                "projection_id": "drp_4756e77386e41d878924f4ecd1aa1e2e",
+                "document_title": "17_儿童肺炎支原体肺炎诊疗指南_2025.pdf",
+                "source_file_id": "d50d4763-fad9-40f8-94d5-9d468908bfb7",
+                "document_ir_hash": "sha256:ab8e87ae7d8e75e590a4a076843aae644b62111d6d4bf8a2d2849f902214a478",
+                "source_file_sha256": "452e1442cbcae7231e1bac8f23031f84085a7e75aef347fac6d9a04162575b32"
+              },
+              {
+                "document_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+                "parse_run_id": "prun_6a5db201d4d9541bae2a60a037a18216",
+                "projection_id": "drp_326209233cd2fcc29b8201ab0b332e0c",
+                "document_title": "06_头孢噻肟钠_东瑞_说明书.pdf",
+                "source_file_id": "b66c1310-0e65-40b8-97b0-92c8420947bb",
+                "document_ir_hash": "sha256:4bff8e4138c6d882f07406b14becdefdfb5388fd22952258da0a3e3d640529f0",
+                "source_file_sha256": "dd2a7dd7b6df64579a66b1640ba4f38f8f71ba3fa82070f9210a438624e654ec"
+              },
+              {
+                "document_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+                "parse_run_id": "prun_605a484ba76396aadf744152b07162df",
+                "projection_id": "drp_f15ebc02d7ee5438330dd941aac7ca96",
+                "document_title": "中国成人社区获得性肺炎诊断和治疗指南(2016年版).pdf",
+                "source_file_id": "edf85fe4-ab74-46ba-b946-3273ee4735df",
+                "document_ir_hash": "sha256:87044373e9898513a98a161eb98b9614056809008802532a8f3c5521cbbe1942",
+                "source_file_sha256": "ee053f05ca655fc9bdb87e90b0ca9b4ff1ce7a45c1a866b6dd0a999f42086c0c"
+              },
+              {
+                "document_id": "cda8b87e-f69e-4285-9a50-825187d95c7b",
+                "parse_run_id": "prun_0156eeabd1bdca24bbfd0f39c66da13e",
+                "projection_id": "drp_771c95b4b2ab762bc4b900503d9bbb23",
+                "document_title": "08_幼儿碘对比剂后甲状腺监测_多学会声明_2026.pdf",
+                "source_file_id": "5e1972b1-8250-4551-9cb1-999bfbcb0ec3",
+                "document_ir_hash": "sha256:10e81c4c6e26e8f5de51b40567f7612dce560f1b2ca0c745a5df3dd7964a9068",
+                "source_file_sha256": "ccbe7399c2a3ffb2686e28a7db47e2bd2b32fc3fc75988f642a5693d666193ac"
+              },
+              {
+                "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+                "parse_run_id": "prun_d81d68e13e534cfee6b21aeb3e69bc30",
+                "projection_id": "drp_a402b2a10ff47c79cc207dd6dbc523b2",
+                "document_title": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+                "source_file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+                "document_ir_hash": "sha256:35e0b54be124c7eebea831ee3f405e2ed30be2eea4d9f5ec8f396f3b4c9d2a66",
+                "source_file_sha256": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5"
+              },
+              {
+                "document_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+                "parse_run_id": "prun_2477ac117ae4554fa0f2731f39bf084c",
+                "projection_id": "drp_ca0cbaeba5ac2bf1ef821bb9f604d124",
+                "document_title": "肺真菌病诊断和治疗专家共识1 (1).pdf",
+                "source_file_id": "b34bf8a4-28d2-4d5d-a71c-3b4665c23895",
+                "document_ir_hash": "sha256:09437d8339535f7d81d73c2168cf2c5b6feee80dfcd9b8ed0e9905821bd86383",
+                "source_file_sha256": "e167775ffe6b5d782a2febfb46e8eb9c5198214f7599e3e0354dc5adc3dbb490"
+              },
+              {
+                "document_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+                "parse_run_id": "prun_e1cda5d7102b1fe0e8b9a542bc7b252c",
+                "projection_id": "drp_78a51c9ac0c87b4faf959241aac5114c",
+                "document_title": "Crestor_瑞舒伐他汀钙片_FDA说明书_2023.pdf",
+                "source_file_id": "ac5624e7-ba1d-4c06-a325-ce3d9a15d66a",
+                "document_ir_hash": "sha256:0631fa924137957614f5ec80dd66bbf330029c79ff384eb8924eba39821e82b5",
+                "source_file_sha256": "288200996b62e42ca834039f8c6ede341b63fb8fb1a2d6949628bbf9f95e86e3"
+              },
+              {
+                "document_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+                "parse_run_id": "prun_50513abd1a8d9e1f7d3d06224d1b290c",
+                "projection_id": "drp_fb78c5683b65040468103b4857c767b4",
+                "document_title": "连续性肾替代治疗抗菌药物剂量调整专家共识（2024年版）.pdf",
+                "source_file_id": "3e4037b3-97db-4bbe-bab8-4b89c1a111b1",
+                "document_ir_hash": "sha256:2c38dcf3f8bbf4476f1335d1ab560925435aa01644e0389619b14c34058485f0",
+                "source_file_sha256": "e7db641c19210611fdbb83fed6c080d5cec902806f4ea5d3063c09b7ec807bf2"
+              },
+              {
+                "document_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+                "parse_run_id": "prun_c169244f5d467fab5d518022b3f8a57a",
+                "projection_id": "drp_46dfc42075eb994c1a9f404beb4d6648",
+                "document_title": "儿童流感诊疗及预防指南(1).pdf",
+                "source_file_id": "70a3a19a-b301-4838-8050-007a6e906506",
+                "document_ir_hash": "sha256:10f73b1280ac6a0e49cf9d1b3d56f50ac1b9303d9053945571a7f6f163464755",
+                "source_file_sha256": "2075bd1bea56dd6add937fb344db0d8eb94e302759aff9c56c7fc8c29f358c42"
+              },
+              {
+                "document_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+                "parse_run_id": "prun_2e87f59ecf481c3c1a88b4a788fa09a0",
+                "projection_id": "drp_9853eb854874bca7b21ac635ce7e6292",
+                "document_title": "抗菌药物药代动力学_药效学理论临床应用专家共识.pdf",
+                "source_file_id": "f3063b50-5084-4c46-80b6-f40c0330f1ad",
+                "document_ir_hash": "sha256:7b466f0b6e751e9d339d567d11403ea8016aec9ed6a860796aa947eb5ed42335",
+                "source_file_sha256": "fb668afdd6776de14c746b28a6d929357ea127244d24bc0be3aa67ff73d56946"
+              },
+              {
+                "document_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+                "parse_run_id": "prun_83d4e62724f90a3676b478c849144fe3",
+                "projection_id": "drp_b4ee76f4f256b3328e6d5040fa2afcb0",
+                "document_title": "01_甲泼尼龙琥珀酸钠_辉瑞_说明书.pdf",
+                "source_file_id": "7ffb78ae-eb83-4ae7-a940-0f6affca25a6",
+                "document_ir_hash": "sha256:c59ac0ad6a0a7ae1a68c33c098b752d13db8033017699cac76ca02aa36e8781c",
+                "source_file_sha256": "2b4dcb16e02b06da14db3b623188d4eb138e6fb4c2dcd5d16542a4472b6f5ce1"
+              },
+              {
+                "document_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+                "parse_run_id": "prun_03e7663e2ce4214e1df256bdb531e17b",
+                "projection_id": "drp_1da15819abb3e4b7e854d78e01aa701b",
+                "document_title": "口服抗栓药物相关消化道损伤防治专家共识.pdf",
+                "source_file_id": "e6f12725-cd69-49b1-b3eb-a3417f0ef2a4",
+                "document_ir_hash": "sha256:f0a5febde06f3ab84621b1cff00ea5524506b9af73902c95c54b243214196ebb",
+                "source_file_sha256": "da38a27458fec6b5f70cb9bee9cb793ecb33ac66e29546852be801582b0c9469"
+              }
+            ],
+            "host_notice": {
+              "text": "本次查证已读取 2 份资料中的 21 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。",
+              "coverage": {
+                "policy": "Host source coverage is availability metadata, never medical evidence.\nDistinguish (1) an explicit negative recommendation/fact in cited source text,\n(2) support not obtained in the delivered reading workset, and (3) a claim that\nthe entire document/KB contains no such fact. Case (1) can be supported normally.\nCase (2) must stay bounded to this run and cannot establish case (3). A complete\nworkset means every delivered unit is shown, NOT every source unit was readable\nor read. Excluded or unread ranges can contain the answer. When whole-source\ncoverage is not proven, reject source-wide absence claims even in a partial\nanswer. Preserve supported facts and express the remaining gap as this run's\ninsufficient support. Refusing to transfer one indication/population's regimen\ndoes not prove absence for a different indication/population throughout the KB.\n\nHost freezes and appends its own scope notice. Output cited substantive answer segments; do not copy Host scope text. Independent uncited draft remarks are untrusted, retained for review of omissions/conflicts, and never directly published. They cannot supply input facts or repair cited claims. The complete original question remains the answering obligation.",
+                "sources": [
+                  {
+                    "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+                    "instruction": "Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.",
+                    "reason_codes": [],
+                    "receipt_hash": null,
+                    "evidence_role": "availability_only",
+                    "retrieval_tier": "canonical",
+                    "schema_version": "bound-projection-availability/v1",
+                    "read_unit_count": 11,
+                    "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+                    "confirmed_table_ids": [],
+                    "excluded_unit_count": 79,
+                    "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+                    "projected_unit_count": 479,
+                    "excluded_page_numbers": [],
+                    "unread_projected_unit_count": 468,
+                    "verified_prose_page_numbers": [],
+                    "whole_source_coverage_proven": false,
+                    "unresolved_projected_unit_count": 8
+                  },
+                  {
+                    "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+                    "instruction": "Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.",
+                    "reason_codes": [],
+                    "receipt_hash": null,
+                    "evidence_role": "availability_only",
+                    "retrieval_tier": "canonical",
+                    "schema_version": "bound-projection-availability/v1",
+                    "read_unit_count": 10,
+                    "active_parse_run_id": "prun_2dc18def3bb4700ec2481cb427dc616c",
+                    "confirmed_table_ids": [],
+                    "excluded_unit_count": 58,
+                    "active_projection_id": "drp_7eecfdff69fa84b4698e8fc87b068073",
+                    "projected_unit_count": 669,
+                    "excluded_page_numbers": [],
+                    "unread_projected_unit_count": 659,
+                    "verified_prose_page_numbers": [],
+                    "whole_source_coverage_proven": false,
+                    "unresolved_projected_unit_count": 132
+                  }
+                ],
+                "request_scope": {
+                  "mode": "explanation",
+                  "schema_version": "composable-delivery-requirement/v1",
+                  "needs_clarification": false,
+                  "target_document_ids": [
+                    "344036e0-e763-440b-bd7f-abd652bb2b11",
+                    "62311f88-6ac6-42b1-b94a-987ac533a2af"
+                  ],
+                  "bounded_status_policy": "host-owned-notice/v2",
+                  "notice_request_binding": {
+                    "scope_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                    "history_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                    "request_hash": "4bd715b758f116d2d9798c483158c5e447c9d440f1730612aa0b29497876c99b",
+                    "actor_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+                    "chat_session_id": "2260c2d8-d200-4401-a286-fb9864c69b27"
+                  },
+                  "output_operation_policy": "explicit-output-operation/v2"
+                },
+                "schema_version": "host-source-coverage/v1",
+                "availability_known": true,
+                "bounded_status_policy": "host-owned-notice/v2",
+                "bounded_read_result_text": "本次查证已读取 2 份资料中的 21 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。",
+                "whole_source_coverage_proven": false
+              },
+              "coverage_hash": "sha256:6749c7706117b70a82a0c6a760f85f948c974833c0363baf0123e421bb9ba12f",
+              "schema_version": "host-owned-notice/v2"
+            },
+            "body_markdown": "资料解释\n\n## 《咽喉反流性疾病诊断与治疗专家共识》\n\n该共识对LPRD的PPI用法和疗程有明确表述：\n\n- **用法**：\"治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB\"\n- **疗程**：\"疗程 8~12 周, 甚至更长\"\n- **推荐级别**：证据等级中等质量；弱推荐\n\n补充说明（同一文档）：\n- \"多数 LPRD 是一个慢性病程, 故推荐疗程至少为 8 周, 因为这是炎症受损的咽喉黏膜愈合和再生所需要的时间, 理想情况下初始治疗时间应为 3 个月。\"\n- \"单倍剂量 PPI 或 P-CAB 治疗无效可改用双倍剂量, 一种抑酸药无效可尝试换用另一种。\"\n- \"PPI 是没有活性的前体药物……必须餐前30~60 min服用。PPI半衰期较短（90 min），每日1次的PPI 只能抑制70% 质子泵的活性，且PPI 不能有效控制夜间酸突破。研究发现每日2 次PPI 在症状缓解及黏膜愈合方面明显优于每日1 次的治疗。\"\n\n本次仅确认上述有来源支持的部分；原问题尚未全部得到确认。\n\n本次查证已读取 2 份资料中的 21 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。",
+            "schema_version": "document-source-limited-explanation-publication/v9",
+            "medical_support": "not_evaluated",
+            "publication_hash": "sha256:f60863ea063bd65554d48adfed4e5204a57f82b2418599acabcce6f6055a46bd",
+            "template_version": "document-source-limited-explanation-plain/v5",
+            "rendered_body_hash": "sha256:8dabac2677099582154d640e68202f7b753c4fac30b42e2efd59ee3f7ff1b7f7",
+            "answer_completeness": "limited_source_scope_reviewed",
+            "patient_applicability": "not_evaluated"
+          }
+        ]
+      },
+      "tool_receipt_refs": [
+        "tool_receipt_b723eb6766da41b0ad90ec6daf303f17",
+        "tool_receipt_c9aeb510aa7c43b99c81b2b28b04808a",
+        "tool_receipt_eb665b92a53f47469f0b5410d8e39743",
+        "tool_receipt_6e37927ef1a643ddbb5c49e1e4fcd570",
+        "tool_receipt_cf88669fb9e944eabbf8e15f0ba768b2",
+        "tool_receipt_b47f5f5700e9461da8954a2686d7f391",
+        "tool_receipt_c0f8093d4e054254902254533f9f1020",
+        "tool_receipt_0a467cf3c856436980460118b1755bd2",
+        "tool_receipt_45916c10166e44cbbbbe190a944a22e6",
+        "tool_receipt_c1a5a37f93ac49d1866a79ad773d0170",
+        "tool_receipt_217043bef4e6415e80f522471dc0d8a4",
+        "tool_receipt_cf2ee617436a4ef5b44621bf12231e1e",
+        "tool_receipt_b6e00ec97184437b8c93d7700cb03154",
+        "tool_receipt_c494cfbd8b8d411c82fb5b6deb830c2a",
+        "tool_receipt_e1ea4ade65ab441789e78b29ac4bce7d",
+        "tool_receipt_02a2108fc21e4ebb8b4ac81cc23eaea1",
+        "tool_receipt_12fcbba272164760a8092089599a110c"
+      ],
+      "model_receipt_refs": [
+        "llma_684cd22cc60045e1b4122095612796fc",
+        "llma_8fa8e81e9f7b4cb98936ffeaa0a0d7fd",
+        "llma_565323d83c6e4c4987d542d0d5e98d36",
+        "llma_0dec839795bd462893c0955aa0052882",
+        "llma_930d06ba2c0b49a386cca000fc19a26b",
+        "llma_bdcbde8a5c604e4aa5cce090e6b7a5c1",
+        "llma_14a60248af234b36b3ba2539906c78f4",
+        "llma_5417fb28025249b7b59cad3358069273",
+        "llma_56474455fed3433fa1feb2a5b8974052",
+        "llma_5a3f1aed217e494c92dbde89b3ff272b",
+        "llma_a1b7d29a3f854bd580cc4c0b51918055",
+        "llma_49c7b934b9c143c8995619f3ccf0fc60",
+        "llma_4a50f1faac424fd28df83d1daa552092",
+        "llma_a0dc3285b4624c25a747ebe1b6917bfe",
+        "llma_f77b2895dddd41b992172bdff45b2d25",
+        "llma_bef3f9b503c04cd3bc9dd6aa2a79e21f",
+        "llma_b75b51108ee542fc97f0521e80d45d67",
+        "llma_b70986dd82da41249c641c23608b1e55",
+        "llma_945a8b71de2f47149439ab75357078af"
+      ]
+    }
+  ],
+  "task_state": {
+    "value": {
+      "tasks": [
+        {
+          "status": "in_progress",
+          "subject": "检索两份共识中LPRD的PPI用法与疗程原文",
+          "task_id": "1",
+          "metadata": {},
+          "created_at": "2026-10-09T20:27:38.409Z",
+          "updated_at": "2026-10-09T20:27:39.829Z",
+          "description": "在两份专家共识中分别定位LPRD的PPI用法与疗程建议，保留原文条件与差异。"
+        }
+      ],
+      "next_id": 2
+    }
+  },
+  "tools": [
+    {
+      "invocation_id": "01a12259-a107-7259-ab8c-4bceca7fcf6f",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_b723eb6766da41b0ad90ec6daf303f17",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a12259-d7d4-7259-ab8c-4bd979350232",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_c9aeb510aa7c43b99c81b2b28b04808a",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a12259-faca-7259-ab8c-4be2bf180165",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_eb665b92a53f47469f0b5410d8e39743",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225a-18a5-7259-ab8c-4bede363c787",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_6e37927ef1a643ddbb5c49e1e4fcd570",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225a-3bef-7259-ab8c-4bf66e6971de",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_cf88669fb9e944eabbf8e15f0ba768b2",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225a-617d-7259-ab8c-4c00c9cdece2",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_b47f5f5700e9461da8954a2686d7f391",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225a-7bad-7259-ab8c-4c0b88ff1f7c",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_c0f8093d4e054254902254533f9f1020",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225a-9979-7259-ab8c-4c149d2ce361",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_0a467cf3c856436980460118b1755bd2",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225a-b8b1-7259-ab8c-4c1eb42a8b12",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_45916c10166e44cbbbbe190a944a22e6",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225a-d97d-7259-ab8c-4c2944ee5a92",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_c1a5a37f93ac49d1866a79ad773d0170",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225b-03b4-7259-ab8c-4c3386b8f9ae",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_217043bef4e6415e80f522471dc0d8a4",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225b-2909-7259-ab8c-4c3c2d618a3c",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_cf2ee617436a4ef5b44621bf12231e1e",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225b-6ebf-7259-ab8c-4c469251b999",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_b6e00ec97184437b8c93d7700cb03154",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225b-9056-7259-ab8c-4c5188025a2f",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_c494cfbd8b8d411c82fb5b6deb830c2a",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225b-c269-7259-ab8c-4c5a050b9c3a",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_e1ea4ade65ab441789e78b29ac4bce7d",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225b-e158-7259-ab8c-4c652e8ca586",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_02a2108fc21e4ebb8b4ac81cc23eaea1",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": false,
+      "job_state": "terminal",
+      "result_json": {}
+    },
+    {
+      "invocation_id": "01a1225b-f17a-7259-ab8c-4c6f6d808d75",
+      "tool_name": "document_source_quote",
+      "receipt_id": "tool_receipt_12fcbba272164760a8092089599a110c",
+      "status": "succeeded",
+      "effect_committed": true,
+      "termination_eligible": true,
+      "job_state": "terminal",
+      "result_json": {
+        "phase": "completion_review",
+        "status": "parent_uncertain",
+        "terminal": true,
+        "control": "terminate",
+        "terminal_reason": "default_agent_composable_evidence_result_v1",
+        "parent_unfinished_status": "本次资料任务已结束，不能在本轮重新补证据；已保留通过复核的部分结果，未完成部分仍未核实。请在下一轮明确要查证的剩余问题。",
+        "parent_decision": {
+          "decision": "uncertain",
+          "continuation": {
+            "kind": "evidence",
+            "request_quote": "《质子泵抑制剂优化应用专家共识》中LPRD的PPI用法和疗程建议。请分别引用各自原文，保留条件和差异",
+            "required_result_refs": [
+              "evidence_result_1"
+            ]
+          },
+          "allowed_tools": [],
+          "boundary_token": "v2.YO2iMKZwngO3c0NLeL3eez2nmWXm73UEyOBc86OEhN8",
+          "decision_round": 19,
+          "schema_version": "default-agent-composable-parent-boundary/v2",
+          "selected_skill": null,
+          "decision_source": "parent_model",
+          "host_limit_reason": "closed_goal_replay",
+          "reported_decision": "continue",
+          "result_invocation_id": "01a1225b-e158-7259-ab8c-4c652e8ca586"
+        }
+      }
+    }
+  ]
+}

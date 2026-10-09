@@ -1,0 +1,10 @@
+{
+  "frontend/src/components/chat/agentActivity.ts": "28bf63f897fbd7fc1efbf0925f4f95c0f3d83606a24c5e00e21d192a71e4817c",
+  "frontend/src/components/chat/AgentActivityCard.tsx": "a515310784f3dc5526342d3cc1c6df1e7db1b113a824485d8374788cc20f4bd7",
+  "frontend/src/components/chat/agentActivity.test.ts": "af7c73181485a1889decd285834c06e92abbdb711cc48d4ee910d64a2073c892",
+  "backend/app/services/agent_completion_service.py": "d0c374f703924e56b028a2224e635d3b5dea4911939bbd1a891c709d65fb14e3",
+  "agent-runtime/src/runtime/default-agent-local-tools.ts": "43b0723d72773e91c018cbbddc642c204f3950ded737ae4fbf50f527714394b2",
+  "agent-runtime/src/runtime/manual-drive-adapter.ts": "79e76f3801f73fe5d1a59b8050f37ebd96cce7540bd8d9a6d55573ccee2cb35f",
+  "scripts/acceptance/offline_manifest.json": "1a8214a6cfb31ff7d52a8cba16be12717c70d4e04c60e27251a8029f51a43e69",
+  "tasks/platform-capability/deep-retrieval-partial-close-open-tasks.report.md": "67ccb176dc7bd85fba5aac50d54a4571769244cc5dcda3e050ad0c3d0bb4a1a2"
+}

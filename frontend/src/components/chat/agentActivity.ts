@@ -15,6 +15,8 @@ export type AgentActivityTask = {
   taskId: string;
   subject: string;
   status: string;
+  /** Display projection only; status retains the recorded task fact. */
+  displayStatus: string;
   statusLabel: string;
   updatedAt?: string;
   firstSeq: number;
@@ -110,6 +112,7 @@ const TASK_STATUS_LABELS: Record<string, string> = {
   completed: "已完成",
   blocked: "需要处理",
   failed: "未完成",
+  incomplete: "未完成",
 };
 
 const RUN_STATUS_LABELS: Record<AgentActivityStatus, string> = {
@@ -212,7 +215,7 @@ function taskStatusLabel(status: string): string {
   return TASK_STATUS_LABELS[status] || status || "待处理";
 }
 
-function buildTasks(events: RunProgressEvent[]): {
+function buildTasks(events: RunProgressEvent[], ended: boolean): {
   tasks: AgentActivityTask[];
   counts?: Record<string, number>;
 } {
@@ -240,11 +243,13 @@ function buildTasks(events: RunProgressEvent[]): {
 
     const previous = byId.get(taskId);
     const status = cleanString(task.status) || "pending";
+    const displayStatus = ended && status !== "completed" ? "incomplete" : status;
     byId.set(taskId, {
       taskId,
       subject,
       status,
-      statusLabel: taskStatusLabel(status),
+      displayStatus,
+      statusLabel: taskStatusLabel(displayStatus),
       updatedAt: cleanString(task.updated_at) || event.created_at,
       firstSeq: previous?.firstSeq ?? event.seq,
       lastSeq: event.seq,
@@ -254,6 +259,11 @@ function buildTasks(events: RunProgressEvent[]): {
   const tasks = Array.from(byId.values())
     .sort((left, right) => left.firstSeq - right.firstSeq || left.taskId.localeCompare(right.taskId, "zh-CN"));
 
+  if (ended && tasks.length > 0) {
+    const total = latestCounts?.total ?? tasks.length;
+    const completed = latestCounts?.completed ?? tasks.filter((task) => task.status === "completed").length;
+    return { tasks, counts: { total, completed, incomplete: Math.max(0, total - completed) } };
+  }
   return { tasks, counts: latestCounts };
 }
 
@@ -508,7 +518,10 @@ function chooseSubtitle(params: {
 
   const total = numberValue(params.counts?.total) ?? params.tasks.length;
   const completed = numberValue(params.counts?.completed) ?? params.tasks.filter((task) => task.status === "completed").length;
-  if (total > 0) return `${completed}/${total} 项已完成`;
+  if (total > 0) {
+    const incomplete = numberValue(params.counts?.incomplete) ?? 0;
+    return `${completed}/${total} 项已完成${incomplete > 0 ? ` · ${incomplete} 项未完成` : ""}`;
+  }
 
   if (params.status === "success") return "请求已处理完成";
   if (params.status === "cancelled") return "已停止处理，已有结果仍会保留";
@@ -523,7 +536,6 @@ export function buildAgentActivityView(
 ): AgentActivityView {
   const events = runProgress?.events ?? [];
   const sourceQa = options.mode === "source_qa";
-  const { tasks, counts } = buildTasks(events);
   const discovery = buildDiscovery(events);
   const selection = buildSelection(events);
   const deliveryRecovery = buildDeliveryRecovery(events);
@@ -536,6 +548,7 @@ export function buildAgentActivityView(
       || (options.isComplete ? "success" : undefined)
       || events[events.length - 1]?.status,
   );
+  const { tasks, counts } = buildTasks(events, status !== "running" || options.isComplete === true);
   const incidents = buildProtocolIncidentLedger({ events });
   const notices = status === "success" ? [] : buildNotices(events, incidents, discovery);
   const awaitingUserSelection = status === "success" && Boolean(selection);

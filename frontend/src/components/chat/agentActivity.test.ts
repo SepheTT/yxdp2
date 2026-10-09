@@ -86,6 +86,54 @@ function rawDedicatedCandidate(index: number, name = `能力${index}`) {
 
 console.log("agentActivity mapper tests:");
 
+for (const runStatus of ["success", "failed", "cancelled", "running"]) {
+  test(`open tasks display as incomplete after ${runStatus === "running" ? "isComplete" : runStatus}`, () => {
+    const events = ["in_progress", "pending", "blocked", "failed", "completed"].map((status, index) => event({
+      seq: index + 1,
+      event_type: "agent_task_created",
+      status: "done",
+      payload: { task: { task_id: String(index), subject: `任务${index}`, status } },
+    }));
+    const before = JSON.stringify(events);
+    const view = buildAgentActivityView(progress(events, runStatus), { isComplete: runStatus === "running" });
+    assert(view.tasks.slice(0, 4).every((task) => task.displayStatus === "incomplete" && task.statusLabel === "未完成"));
+    assert(view.tasks[0].status === "in_progress" && view.tasks[1].status === "pending", "task facts must be preserved");
+    assert(view.tasks[4].displayStatus === "completed" && view.tasks[4].statusLabel === "已完成");
+    assert(view.taskCounts?.completed === 1 && view.taskCounts?.incomplete === 4 && view.taskCounts?.total === 5);
+    assert(view.subtitle === "1/5 项已完成 · 4 项未完成", `unexpected subtitle: ${view.subtitle}`);
+    assert(JSON.stringify(events) === before, "source events must not be changed");
+  });
+}
+
+test("running task display and host counts remain unchanged", () => {
+  const view = buildAgentActivityView(progress(["in_progress", "pending"].map((status, index) => event({
+    seq: index + 1,
+    event_type: "agent_task_created",
+    status: "done",
+    payload: {
+      task: { task_id: String(index), subject: `任务${index}`, status },
+      counts: { total: 2, in_progress: 1, pending: 1, completed: 0 },
+    },
+  })), "running"));
+  assert(view.tasks[0].displayStatus === "in_progress" && view.tasks[0].statusLabel === "进行中");
+  assert(view.tasks[1].displayStatus === "pending" && view.tasks[1].statusLabel === "待处理");
+  assert(view.taskCounts?.in_progress === 1 && view.taskCounts?.pending === 1 && view.taskCounts?.incomplete === undefined);
+  assert(view.subtitle === "0/2 项已完成");
+});
+
+test("terminal host counts are projected into completed and incomplete", () => {
+  const view = buildAgentActivityView(progress([event({
+    event_type: "agent_task_updated",
+    status: "done",
+    payload: {
+      task: { task_id: "1", subject: "检索原文", status: "in_progress" },
+      counts: { total: 3, completed: 1, in_progress: 1, pending: 1 },
+    },
+  })], "success"));
+  assert(JSON.stringify(view.taskCounts) === JSON.stringify({ total: 3, completed: 1, incomplete: 2 }));
+  assert(view.subtitle === "1/3 项已完成 · 2 项未完成");
+});
+
 test("simple direct answer stays compact and does not invent tasks", () => {
   const view = buildAgentActivityView(progress([
     event({ seq: 1, event_type: "completed", status: "done", payload: { display_title: "运行完成" } }),
