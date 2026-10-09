@@ -1,0 +1,48 @@
+{
+  "baseline": {
+    "tests": 3,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "concurrent_target_rounds": [
+    {
+      "tests": 8,
+      "failures": 0,
+      "errors": 0,
+      "skips": 0
+    },
+    {
+      "tests": 8,
+      "failures": 0,
+      "errors": 0,
+      "skips": 0
+    },
+    {
+      "tests": 8,
+      "failures": 0,
+      "errors": 0,
+      "skips": 0
+    }
+  ],
+  "platform_final": {
+    "tests": 2208,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "exit_code": 0
+  },
+  "initial_platform_failure": {
+    "tests": 2208,
+    "failures": 1,
+    "errors": 0,
+    "skips": 0,
+    "cause": "missing existing local ajv dependency; restored local runtime dependency link"
+  },
+  "database_cleanup": {
+    "owned_databases_checked": 6,
+    "remaining": []
+  },
+  "source_hashes_verified": true,
+  "manifest_original_entries_unchanged": true
+}

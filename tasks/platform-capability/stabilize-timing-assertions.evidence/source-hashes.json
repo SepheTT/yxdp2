@@ -1,0 +1,13 @@
+{
+  "base_sha": "a4a89f238dc25ce645fc4f5cc20270d57cd67d45",
+  "branch": "test/stabilize-timing-assertions",
+  "files": {
+    "backend/tests/support/timing.py": "f59ed2f8fea5f52ed32e501bf7db0d573348b99bfa521b747b97487027cef31e",
+    "backend/tests/unit/test_timing_assertions.py": "721e72b0f0cf4c6cdf01d302331eef4dcbd3b54f8647bca730fd04902843a1cb",
+    "backend/tests/unit/test_lexical_generic_term_scoring.py": "3b1a47e1253175497ab0a6df2c5ba5509171d3dc54dd0e421ecdc2a85b94aeea",
+    "scripts/acceptance/offline_manifest.json": "64e44a6c74688e242f72063899ca83150478567786fbfe4bf3490f127af03237",
+    "backend/tests/fixtures/lexical_generic_corpus.json.gz": "782f4680c0c2f1d0bca6c3165734524f7f46f948a46eaeb4ca2b9c0c6239cb10"
+  },
+  "corpus_provenance": "restored unchanged from yxdp2-wt-lognoise; identical SHA-256 across 12 existing worktree copies; query fixture identical",
+  "dependencies": "local frontend/node_modules and agent-runtime/node_modules symlinks to existing main-checkout dependencies; no installs"
+}

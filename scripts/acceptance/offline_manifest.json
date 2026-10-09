@@ -357,6 +357,9 @@
   "内部轮询日志降噪与生产日志保留": [
     "tests.unit.test_polling_log_noise"
   ],
+  "性能计时预热三次最小值与原阈值失败保护": [
+    "tests.unit.test_timing_assertions"
+  ],
   "深度检索生成器投影PR2冻结表示与独立复核保真": [
     "tests.unit.test_document_evidence_presentation"
   ],
