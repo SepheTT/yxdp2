@@ -279,5 +279,8 @@
   ],
   "AI批注PR4已保存表单API与确定性生成复查": [
     "tests.unit.test_authoring_form_analysis_pg"
+  ],
+  "内容发布普通能力PR4目标证明正式发布批量重绑与恢复": [
+    "tests.unit.test_content_general_lifecycle"
   ]
 }

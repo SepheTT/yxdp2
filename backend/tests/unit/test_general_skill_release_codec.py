@@ -313,9 +313,9 @@ class GeneralSkillArchiveTests(unittest.TestCase):
             archive = write_archive(root, payload, {"SKILL.md": b"unrelated"})
             self.assert_archive_error(archive, "general_skill_header_bundle_mismatch")
 
-    def test_capability_required_and_target_does_not_advertise_it(self):
+    def test_capability_required_and_target_advertises_complete_pr4_owner(self):
         from app.services.content_deployment_service import CONTENT_RELEASE_SCHEMA_CAPABILITIES
-        self.assertNotIn(GENERAL_SKILL_CAPABILITY, CONTENT_RELEASE_SCHEMA_CAPABILITIES)
+        self.assertIn(GENERAL_SKILL_CAPABILITY, CONTENT_RELEASE_SCHEMA_CAPABILITIES)
         with tempfile.TemporaryDirectory() as raw:
             archive = write_archive(Path(raw), mutate_manifest=lambda m: m["target_requirements"].update(schema_capabilities=["content_release_v1"]))
             self.assert_archive_error(archive, "general_skill_target_capability_required")

@@ -777,6 +777,11 @@ async def stream_skill_run(
         if frozen_supplements:
             inputs_snapshot["supplementary_files"] = frozen_supplements
             inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
+        from app.services.content_deployment_service import capture_content_release_run_proof
+        release_proof = capture_content_release_run_proof(conn, version, inputs_snapshot)
+        if release_proof:
+            version_snapshot["content_release_proof"] = release_proof
+            skill_version_snapshot_json = json.dumps(version_snapshot, ensure_ascii=False)
         actual_file_ids = runtime_file_ids + [f["file_id"] for f in frozen_supplements]
         execute(
             conn,

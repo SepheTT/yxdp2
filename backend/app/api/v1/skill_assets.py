@@ -46,6 +46,7 @@ from app.services.content_deployment_service import (
     install_content_deployment,
     preflight_content_deployment,
     prepare_content_restore_handoff,
+    prepare_general_batch,
     reconcile_content_restore_evidence,
     retry_content_deployment_smoke,
     validate_content_deployment_asset,
@@ -498,6 +499,18 @@ def validate_content_deployment_asset_endpoint(
         return validate_content_deployment_asset(
             conn, deployment_id, asset_key=asset_key, proof_run_id=payload.proof_run_id
         )
+    except ContentReleaseError as exc:
+        _raise_content_error(exc)
+
+
+@router.post("/content-deployments/{deployment_id}/prepare-batch")
+def prepare_content_general_batch_endpoint(
+    deployment_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        return prepare_general_batch(conn, deployment_id, actor_user_id=current_user.user_id)
     except ContentReleaseError as exc:
         _raise_content_error(exc)
 
