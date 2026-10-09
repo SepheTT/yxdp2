@@ -1347,6 +1347,7 @@ def build_document_retrieval_projection_v3(
         annotation: dict[str, Any] | None,
         search_extra: tuple[str, ...] = (),
         evidence_segments: list[dict[str, Any]] | None = None,
+        char_offset: int = 0,
     ) -> None:
         windows = source_unit_token_windows(
             evidence_source,
@@ -1394,8 +1395,8 @@ def build_document_retrieval_projection_v3(
             ref = {
                 **source_ref,
                 "source_unit_id": source_unit_id,
-                "char_start": int(window["char_start"]),
-                "char_end": int(window["char_end"]),
+                "char_start": char_offset + int(window["char_start"]),
+                "char_end": char_offset + int(window["char_end"]),
                 "window_index": window_index,
                 "window_count": int(window["window_count"]),
             }
@@ -1420,8 +1421,8 @@ def build_document_retrieval_projection_v3(
                     "source_unit_id": source_unit_id,
                     "window_index": window_index,
                     "window_count": int(window["window_count"]),
-                    "char_start": int(window["char_start"]),
-                    "char_end": int(window["char_end"]),
+                    "char_start": char_offset + int(window["char_start"]),
+                    "char_end": char_offset + int(window["char_end"]),
                     "token_count": int(window["token_count"]),
                     "split_kind": window["split_kind"],
                     "evidence_text": evidence_text,
@@ -1454,13 +1455,23 @@ def build_document_retrieval_projection_v3(
         coverage[(unit_kind, unit_id)]["status"] = "returned"
         coverage[(unit_kind, unit_id)]["reason"] = None
 
-    for block in document_ir.get("blocks") or []:
+    from app.services.document_label_heading_service import structural_ir_blocks
+    rules = structure_annotation.get("ruleset_version")
+    blocks = (structural_ir_blocks(document_ir,
+        repair_reference_headings=rules in {"document_structure_rules/v14", "document_structure_rules/v15"},
+        strict_context=rules == "document_structure_rules/v15")
+        if rules in {"document_structure_rules/v13", "document_structure_rules/v14", "document_structure_rules/v15"}
+        else document_ir.get("blocks") or [])
+    original_blocks = {b["block_id"]: b for b in document_ir.get("blocks") or []}
+    for block in blocks:
         if not isinstance(block, dict):
             continue
         block_id = str(block.get("block_id") or "").strip()
         if not block_id:
             continue
         annotation = annotations.get(("block", block_id))
+        span = block.get("label_heading_span") or {}
+        original = original_blocks[span.get("block_id", block_id)]
         source_unit_id = str((annotation or {}).get("source_unit_id") or _v3_source_unit_id("block", block_id))
         _begin_coverage("block", block_id, source_unit_id)
         role = str(block.get("role_hint") or block.get("source_role") or "").strip().lower()
@@ -1499,14 +1510,16 @@ def build_document_retrieval_projection_v3(
             page_no=block.get("page_no"),
             page_order_index=block.get("page_order_index"),
             paragraph_prefix=f"block:{block_id}",
-            source_sort_index=0,
+            source_sort_index=span.get("char_start", 0),
+            char_offset=span.get("char_start", 0),
             evidence_source=str(block.get("text") or ""),
             source_ref={
                 "unit_kind": "block",
-                "block_id": block_id,
+                "block_id": original["block_id"],
                 "source_item_id": block.get("source_item_id"),
-                "block_kind": block.get("block_kind"),
-                "role_hint": block.get("role_hint"),
+                "block_kind": original.get("block_kind"),
+                "role_hint": original.get("role_hint"),
+                **({"label_heading_span": span} if span else {}),
                 "page_no": _int_or_none(block.get("page_no")),
                 "page_order_index": _int_or_none(block.get("page_order_index")),
                 "locator": block.get("locator"),

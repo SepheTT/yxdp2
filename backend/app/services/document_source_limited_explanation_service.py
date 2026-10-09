@@ -262,7 +262,7 @@ def evidence_model_view(
     from app.services.document_evidence_presentation_service import enabled, compact_source_coverage
     if enabled(authority):
         view = compact_source_coverage(view)
-        if authority.get("evidence_presentation_version") == "document-evidence-presentation/v2":
+        if authority.get("evidence_presentation_version") in {"document-evidence-presentation/v2", "document-evidence-presentation/v3"}:
             for unit in view["units"]:
                 unit.pop("section_context", None)
     mapping = [{"unit_ref": unit["unit_ref"], "authority_unit_hash": _object_hash(unit)} for unit in units]
@@ -613,7 +613,7 @@ def with_host_bound_review_decisions(review_context: dict[str, Any]) -> dict[str
             "refs, hashes, support_assessment or task_completeness. Stop returns only action=stop.")
         if recognition:
             payload["system_prompt"] += "\n\n" + POLICY
-    if payload["evidence"].get("evidence_presentation_version") == "document-evidence-presentation/v2":
+    if payload["evidence"].get("evidence_presentation_version") in {"document-evidence-presentation/v2", "document-evidence-presentation/v3"}:
         from app.services.document_evidence_presentation_service import SEGMENT_REVIEW_POLICY
         text = payload["system_prompt"]
         recognition = text.endswith("\n\n" + POLICY)

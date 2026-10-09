@@ -701,3 +701,56 @@ test("unavailable platform checks are explicitly unverified without claiming can
   await click("开始分析"); assert.ok(screen.getByText("平台还有项目暂时无法核对，请你再确认；这不代表平台做不到。"));
   assert.equal(screen.queryByText("必须修改"), null); assert.equal(screen.getAllByText("AI 没发现明显问题，请你再核对一遍").length, 6);
 });
+
+test("BIN-PR3 directory uses host binary manifest and does not offer binary text preview", async () => {
+  stored = draft({ ...emptyForm, name: "文件能力", purpose: "用途", input: "输入", output: "输出", assets: [{ file_id: "binary", role: "template" }] });
+  prepareResult = { ...prepared(), bundle_assets: { schema_version: "authoring_bundle_assets/v1", asset_revision: 1,
+    files: [{ asset_ref: "host-ref", path: "assets/templates/报告.xlsx", size_bytes: 123, sha256: "a".repeat(64), editable: false, source_kind: "library_file", source_file_id: "binary" }] } };
+  await mount(true); await click("核对并准备草稿");
+  const directory = within(document.querySelector("aside")!);
+  assert.ok(directory.getByText(/123 bytes · SHA-256 aaaaaaaaaaaa/));
+  assert.equal((directory.getByRole("button", { name: /assets\/templates\/报告.xlsx/ }) as HTMLButtonElement).disabled, true);
+  assert.ok(screen.getByText("已核对落点：assets/templates/报告.xlsx"));
+  assert.equal(screen.queryByText("保存在文件库，尚未进入目录"), null);
+});
+
+test("BIN-PR3 deletion confirms exact target and hash, invalidates trial and retains operation on conflict", async () => {
+  const target = { asset_ref: "exact-ref", path: "assets/templates/报告.xlsx", size_bytes: 8, sha256: "a".repeat(64), editable: false, source_kind: "library_file", source_file_id: "binary" };
+  stored = draft({ ...emptyForm, name: "文件能力", purpose: "用途", input: "输入", output: "输出", assets: [{file_id:"binary",role:"template"}] });
+  stored.generation = { ...prepared(), bundle_assets: {schema_version:"authoring_bundle_assets/v1",asset_revision:1,files:[target]},
+    apply_result: {skill_id:"skill-one",version_id:"version-one",editor_url:"/skills/skill-one/edit"}, preview_run_id:"preview-one" };
+  stored.last_applied_generation = clone(stored.generation);
+  const confirmations: string[] = [];
+  window.confirm = message => { confirmations.push(message || ""); return false; };
+  await mount(true); await click("移除文件 报告.xlsx");
+  assert.ok(screen.getByRole("button", {name:"移除文件 报告.xlsx"}));
+  assert.ok(confirmations[0].includes(target.path)); assert.ok(confirmations[0].includes(target.sha256));
+  window.confirm = () => true;
+  await click("移除文件 报告.xlsx");
+  assert.equal(screen.queryByRole("button", {name:"移除文件 报告.xlsx"}),null);
+  assert.ok(screen.getByText("已过期，需重新生成并试跑"));
+  saveError = new api.ApiRequestError(409, "conflict", "form_revision_conflict");
+  await click("保存草稿");
+  const saved = calls.filter(c => c.name === "update").at(-1)!.args[1];
+  assert.equal(saved.form.asset_operations[0].target_ref,target.asset_ref);
+  assert.equal(saved.form.asset_operations[0].before_sha256,target.sha256);
+  assert.equal(saved.form.asset_operations[0].confirmed,true);
+  assert.ok(screen.getByText(/服务器中的这份填写内容已变化/));
+  assert.equal(input("purpose").value,"用途");
+});
+
+test("BIN-PR3 replacement target survives saved revision and stores explicit old hash", async () => {
+  const target = {asset_ref:"old-target",path:"assets/templates/报告.xlsx",size_bytes:8,sha256:"b".repeat(64),editable:false,source_kind:"library_file",source_file_id:"old-file"};
+  stored = draft({...emptyForm,name:"文件能力",purpose:"用途",input:"输入",output:"输出",assets:[{file_id:"old-file",role:"template"},{file_id:"binary",role:"template"}]});
+  stored.last_applied_generation = {...prepared(),source_revision:0,bundle_assets:{schema_version:"authoring_bundle_assets/v1",asset_revision:1,files:[target]},apply_result:{skill_id:"skill-one",version_id:"version-one",editor_url:"/skills/skill-one/edit"}};
+  stored.revision=1;
+  let confirmation=""; window.confirm = message => {confirmation=message || "";return true;};
+  await mount(true); fireEvent.change(screen.getByLabelText("替换目标 报告.xlsx"),{target:{value:target.asset_ref}}); await settle();
+  assert.ok(confirmation.includes(target.path)); assert.ok(confirmation.includes(target.sha256));
+  await click("保存草稿");
+  const form = calls.filter(c => c.name === "update").at(-1)!.args[1].form;
+  assert.deepEqual(form.assets,[{file_id:"binary",role:"template"}]);
+  assert.equal(form.asset_operations[0].action,"replace");
+  assert.equal(form.asset_operations[0].file_id,"binary");
+  assert.equal(form.asset_operations[0].before_sha256,target.sha256);
+});

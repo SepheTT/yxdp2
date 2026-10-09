@@ -1,0 +1,5308 @@
+{
+  "method": "对本机全部12份实际说明书及1份标题含说明书的共识，逐项查看标准标记上下文后冻结人工期望；非盲测。计数以已解析原始IR中的标记为分母，不覆盖OCR未产生的标记。",
+  "summary": [
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "title": "01_甲泼尼龙琥珀酸钠_辉瑞_说明书.pdf",
+      "markers": 40,
+      "inline_heading": 0,
+      "reference": 16,
+      "detached_heading": 24,
+      "corpus_role": "label",
+      "false_splits": 0,
+      "missed_splits": 0
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "title": "02_地塞米松磷酸钠_新华_说明书.pdf",
+      "markers": 22,
+      "inline_heading": 16,
+      "reference": 0,
+      "detached_heading": 6,
+      "corpus_role": "label",
+      "false_splits": 0,
+      "missed_splits": 0
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "title": "04_左乙拉西坦注射用浓溶液_汇宇_说明书.pdf",
+      "markers": 15,
+      "inline_heading": 2,
+      "reference": 2,
+      "detached_heading": 11,
+      "corpus_role": "label",
+      "false_splits": 0,
+      "missed_splits": 0
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "title": "06_头孢噻肟钠_东瑞_说明书.pdf",
+      "markers": 24,
+      "inline_heading": 3,
+      "reference": 0,
+      "detached_heading": 21,
+      "corpus_role": "label",
+      "false_splits": 0,
+      "missed_splits": 0
+    },
+    {
+      "doc_id": "b3cad7ed-4724-4306-9033-bc4a66d0a211",
+      "title": "15_左乙拉西坦片及口服溶液_UCB美国_说明书.pdf",
+      "markers": 0,
+      "inline_heading": 0,
+      "reference": 0,
+      "detached_heading": 0,
+      "corpus_role": "label",
+      "false_splits": 0,
+      "missed_splits": 0
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "title": "Crestor_瑞舒伐他汀钙片_FDA说明书_2023.pdf",
+      "markers": 0,
+      "inline_heading": 0,
+      "reference": 0,
+      "detached_heading": 0,
+      "corpus_role": "label",
+      "false_splits": 0,
+      "missed_splits": 0
+    },
+    {
+      "doc_id": "8582627a-bcc4-4788-b545-0d3afecf6b99",
+      "title": "Lipitor_阿托伐他汀钙片_FDA说明书_2022.pdf",
+      "markers": 0,
+      "inline_heading": 0,
+      "reference": 0,
+      "detached_heading": 0,
+      "corpus_role": "label",
+      "false_splits": 0,
+      "missed_splits": 0
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "title": "临床重症与药学超说明书用药专家共识·2025版.pdf",
+      "markers": 0,
+      "inline_heading": 0,
+      "reference": 0,
+      "detached_heading": 0,
+      "corpus_role": "excluded_non_label_consensus",
+      "false_splits": 0,
+      "missed_splits": 0
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "title": "塔奎妥单抗注射液说明书.pdf",
+      "markers": 55,
+      "inline_heading": 0,
+      "reference": 30,
+      "detached_heading": 25,
+      "corpus_role": "label",
+      "false_splits": 0,
+      "missed_splits": 0
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "title": "注射用维泊妥珠单抗说明书.pdf",
+      "markers": 62,
+      "inline_heading": 6,
+      "reference": 35,
+      "detached_heading": 21,
+      "corpus_role": "label",
+      "false_splits": 0,
+      "missed_splits": 0
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "title": "特立妥单抗注射液说明书.pdf",
+      "markers": 48,
+      "inline_heading": 0,
+      "reference": 22,
+      "detached_heading": 26,
+      "corpus_role": "label",
+      "false_splits": 0,
+      "missed_splits": 0
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "title": "艾沙妥昔单抗注射液说明书.pdf",
+      "markers": 27,
+      "inline_heading": 1,
+      "reference": 1,
+      "detached_heading": 25,
+      "corpus_role": "label",
+      "false_splits": 0,
+      "missed_splits": 0
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "title": "阿替利珠单抗注射液皮下注射说明书.pdf",
+      "markers": 65,
+      "inline_heading": 0,
+      "reference": 39,
+      "detached_heading": 26,
+      "corpus_role": "label",
+      "false_splits": 0,
+      "missed_splits": 0
+    }
+  ],
+  "totals": {
+    "markers": 358,
+    "expected_headings": 213,
+    "references": 145,
+    "false_splits": 0,
+    "missed_splits": 0
+  },
+  "page_number_examples": [
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_9de7b228b9bea51345e88fd5",
+      "page_no": 1,
+      "text": "1",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_40ef9d5198a97e355c267346",
+      "page_no": 2,
+      "text": "2",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_1daea7d69c60886610d9a940",
+      "page_no": 3,
+      "text": "3",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_87ee3e5f0df941aa561754f4",
+      "page_no": 4,
+      "text": "4",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_24dfedf021175194d8e816c1",
+      "page_no": 5,
+      "text": "5",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_e522604e01814c4d9e946fd8",
+      "page_no": 6,
+      "text": "6",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_1bb6aec2fc00e1d1943a3574",
+      "page_no": 7,
+      "text": "7",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_4b1d15f1f0f676a123cccc46",
+      "page_no": 8,
+      "text": "8",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_d139e4fa600e1edcae4ec19d",
+      "page_no": 9,
+      "text": "9",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_364b5e70f40f659936c9a383",
+      "page_no": 10,
+      "text": "10",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_c27b91b8e75cf3fa792fd499",
+      "page_no": 11,
+      "text": "11",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_144bd4ad880c5ec5e3e3124b",
+      "page_no": 12,
+      "text": "12",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_bf4c06dc1c3f14cd1d77175a",
+      "page_no": 13,
+      "text": "13",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_9cb4a17188e06e4860f57601",
+      "page_no": 14,
+      "text": "14",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_16d335e45956febffb0db00b",
+      "page_no": 15,
+      "text": "15",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_1c01910dc4f511dc6b674fc1",
+      "page_no": 16,
+      "text": "16",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_1a29d8a3d49cd401088a947d",
+      "page_no": 17,
+      "text": "17",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_1d1b5f3629b210aa9334984c",
+      "page_no": 18,
+      "text": "18",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_96db656800c94b80d7c1f4f4",
+      "page_no": 19,
+      "text": "19",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_1bee559a30cf3627edd85945",
+      "page_no": 20,
+      "text": "20",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_db77dda567799bfea318dd47",
+      "page_no": 21,
+      "text": "21",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_7235f9fef38a18ee05ad3c6f",
+      "page_no": 22,
+      "text": "22",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_8b3a4b14150d4222cfcf84b8",
+      "page_no": 23,
+      "text": "23",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_2b854504e94fab69b1ee65bf",
+      "page_no": 24,
+      "text": "24",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_e2ee29fcdb071348ce5c2c42",
+      "page_no": 25,
+      "text": "25",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_c87d7fd924f22054d10fa8fc",
+      "page_no": 26,
+      "text": "26",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_030a50c7a08583fdb21efebd",
+      "page_no": 27,
+      "text": "27",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_cdb8e9211fde560865f9ae50",
+      "page_no": 28,
+      "text": "28",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_60b99c5c07a3841696e07bbf",
+      "page_no": 29,
+      "text": "29",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_9d38307056c6a052822de48a",
+      "page_no": 30,
+      "text": "30",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_cb7f7423e4012c6581e25340",
+      "page_no": 31,
+      "text": "31",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_bf1d20b6a3d2a162abbfcef7",
+      "page_no": 32,
+      "text": "32",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_dcf1f34bb14fc4e6cfd22a28",
+      "page_no": 33,
+      "text": "33",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_7f67c18b884416efa64aec18",
+      "page_no": 34,
+      "text": "34",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_f924d84abbd330fd36e685fc",
+      "page_no": 35,
+      "text": "35",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "block_id": "dblock_3b45add618833e3853922ac2",
+      "page_no": 36,
+      "text": "36",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_a35d8cddc185a886aa4505cb",
+      "page_no": 1,
+      "text": "1",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_24abc772867a7f549e621473",
+      "page_no": 2,
+      "text": "2",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_257488d255dc0824986f277b",
+      "page_no": 3,
+      "text": "3",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_df7946f968c19058c5ea3d0e",
+      "page_no": 4,
+      "text": "4",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_9335fcc3976239f085e6bb31",
+      "page_no": 5,
+      "text": "5",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_a3a47597c183880db46c3ca1",
+      "page_no": 6,
+      "text": "6",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_8e3a128d7c7f5c95871b176e",
+      "page_no": 7,
+      "text": "7",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_d2344f367fff0f4b9d3fc389",
+      "page_no": 8,
+      "text": "8",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_be831ea062ef36ae1607e0f4",
+      "page_no": 9,
+      "text": "9",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_05ec65140705cd16cf576075",
+      "page_no": 10,
+      "text": "10",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_a58256fc62b5a57d581a0b9e",
+      "page_no": 11,
+      "text": "11",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_d0d28131acf21ae9e64cf037",
+      "page_no": 12,
+      "text": "12",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_02867d7ac22940ef3777c5d8",
+      "page_no": 13,
+      "text": "13",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_eb0eef0b34bf6f42a3d5a8ec",
+      "page_no": 14,
+      "text": "14",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_9f46da58119e024b8e626f5b",
+      "page_no": 15,
+      "text": "15",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_e0150e75272d1115658ddaab",
+      "page_no": 16,
+      "text": "16",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_192f3acd314196da057f9246",
+      "page_no": 17,
+      "text": "17",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_1236e47b360d7c7c838ebaab",
+      "page_no": 18,
+      "text": "18",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_26ef47569df19edda00bbc57",
+      "page_no": 19,
+      "text": "19",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_eba5bf58ccf33b3a6d69ae2a",
+      "page_no": 20,
+      "text": "20",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_74b478138b4728434238a0e5",
+      "page_no": 21,
+      "text": "21",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_80c2ecd75406f2c4114b68f7",
+      "page_no": 22,
+      "text": "22",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_df2164d53246b1f3b1e9ab51",
+      "page_no": 23,
+      "text": "23",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_1ac56512b2f7eeed88aa136f",
+      "page_no": 24,
+      "text": "24",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_52b0d4308947cb311611de7e",
+      "page_no": 25,
+      "text": "25",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_4bd7b1ca61e5127f74308c6e",
+      "page_no": 26,
+      "text": "26",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_e7a737c2e141b216da703217",
+      "page_no": 27,
+      "text": "27",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_66a08160d266785218667e02",
+      "page_no": 28,
+      "text": "28",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_43fb50d193f9e3ae69dadb1e",
+      "page_no": 29,
+      "text": "29",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_8238ed7008be6947d9ebe6a5",
+      "page_no": 30,
+      "text": "30",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_5d07ad8da094bbedd4449d51",
+      "page_no": 31,
+      "text": "31",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_38dcdf78815b5641d8cd29d9",
+      "page_no": 32,
+      "text": "32",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_192c9cc2b818ee9e64462ce3",
+      "page_no": 33,
+      "text": "33",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_f267ba0838dd0bedd8c25573",
+      "page_no": 34,
+      "text": "34",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_761b75033626fe0d9daaf7b2",
+      "page_no": 35,
+      "text": "35",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "block_id": "dblock_0f21b2785fc0558fa1741813",
+      "page_no": 36,
+      "text": "36",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_80f36c68b13c26aaf360284d",
+      "page_no": 1,
+      "text": "第1页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_6cd5b264d21bbc6fbb72d85b",
+      "page_no": 2,
+      "text": "第2页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_12b103b75a99203131ba8d8c",
+      "page_no": 3,
+      "text": "第3页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_c1911dde452ba2b6ceb14b76",
+      "page_no": 4,
+      "text": "第4页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_8f2fc68f39e059cb86a37169",
+      "page_no": 5,
+      "text": "第5页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_4de7873c3ae2bfc321fa4391",
+      "page_no": 6,
+      "text": "第6页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_4ec6f6733de2ec542e49c084",
+      "page_no": 7,
+      "text": "第7页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_8390df24d8e5213a1a9f5c7a",
+      "page_no": 8,
+      "text": "第8页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_0f2f0015377ba4b559e59a5b",
+      "page_no": 9,
+      "text": "第9页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_3c59725055de94ac63f59220",
+      "page_no": 10,
+      "text": "第10页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_1534ae3ed87c8efc6c2146e2",
+      "page_no": 11,
+      "text": "第11页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_ee99340a3e616058ab79d542",
+      "page_no": 12,
+      "text": "第12页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_ed6c6772fd37fb481ac3e232",
+      "page_no": 13,
+      "text": "第13页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_068c5c410617f8aec5a6ab74",
+      "page_no": 14,
+      "text": "第14页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_e7c8054f41bfc1a360650cca",
+      "page_no": 15,
+      "text": "第15页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_8eaec83f2b63d8c9c5fefe88",
+      "page_no": 16,
+      "text": "第16页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_23559c34d8aaf65bb517423d",
+      "page_no": 17,
+      "text": "第17页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_cd315989674b27e2fb238894",
+      "page_no": 18,
+      "text": "第18页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_c465e63c30f99d6e1a96b350",
+      "page_no": 19,
+      "text": "第19页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_59f01ca471cf1e5c153e9ee6",
+      "page_no": 20,
+      "text": "第20页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_6f9a020383d0c34e10b113cb",
+      "page_no": 21,
+      "text": "第21页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_51c1baaffb795d45e48690f1",
+      "page_no": 22,
+      "text": "第22页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_dc9e7a9eb7c086203d4cf70c",
+      "page_no": 23,
+      "text": "第23页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_63a236712edffc8bd479bdeb",
+      "page_no": 24,
+      "text": "第24页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_c50e912e5f1e3ca40d0e6e2e",
+      "page_no": 25,
+      "text": "第25页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_01f314a8847ec11b8d902b45",
+      "page_no": 26,
+      "text": "第26页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_de9b0f8eed497cb7b7f19dfa",
+      "page_no": 27,
+      "text": "第27页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_5f059e7e5b5c2a9b6fc8b119",
+      "page_no": 28,
+      "text": "第28页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_aa190571b3a9bfd9dfeb967c",
+      "page_no": 29,
+      "text": "第29页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_e0d9adb4422e9eebb88c8cc9",
+      "page_no": 30,
+      "text": "第30页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_30d071bc8096a1ac5cc3688a",
+      "page_no": 1,
+      "text": "第1页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_06de95662ea7ddb6d96447e0",
+      "page_no": 2,
+      "text": "第2页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_231e4ba03b597c7d34f308aa",
+      "page_no": 3,
+      "text": "第3页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_0aa4e11c2656dab048bef925",
+      "page_no": 4,
+      "text": "第4页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_c52dd24c88a69b1b01b01c9b",
+      "page_no": 5,
+      "text": "第5页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_053044ee9eebe83b60db2722",
+      "page_no": 6,
+      "text": "第6页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_b1762f1a046397777651a35d",
+      "page_no": 7,
+      "text": "第7页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_f3239c925ad7435aed3373a7",
+      "page_no": 8,
+      "text": "第8页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_c6a41cf3c56524e2a071f3de",
+      "page_no": 9,
+      "text": "第9页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_c83ec2f908a29f5780d1a7e5",
+      "page_no": 10,
+      "text": "第10页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_784b521f8af3e69094431d82",
+      "page_no": 11,
+      "text": "第11页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_c21ed94b8ea19a0f9a9f872f",
+      "page_no": 12,
+      "text": "第12页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_71b0fa8ecec6c26a7714ea1a",
+      "page_no": 13,
+      "text": "第13页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_8336fb337f06e52a69839665",
+      "page_no": 14,
+      "text": "第14页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_e6c992129a9566d2a96ad7ec",
+      "page_no": 15,
+      "text": "第15页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_b74c3fd8fb92b3d770ea4a52",
+      "page_no": 16,
+      "text": "第16页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_199163ddddd1f1b1bad27092",
+      "page_no": 17,
+      "text": "第17页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_9ab7f12e465b8f4591f6d5ce",
+      "page_no": 18,
+      "text": "第18页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_54ae2fd71901ab7c878e01d2",
+      "page_no": 19,
+      "text": "第19页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_e226f21274da6e8722918840",
+      "page_no": 20,
+      "text": "第20页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_754836e05e0ff081ce8a3f71",
+      "page_no": 21,
+      "text": "第21页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_f3e2e5cec1ca81be7a70dfd8",
+      "page_no": 22,
+      "text": "第22页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_9b6986881366fc15e5d72b2d",
+      "page_no": 23,
+      "text": "第23页",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_4bf8178851f5a7a795cc7e6b",
+      "page_no": 1,
+      "text": "1/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_e9f683fdda7f61b15bcbf407",
+      "page_no": 2,
+      "text": "2/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_72ec8b7a6205872d4f32c06d",
+      "page_no": 3,
+      "text": "3/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_3180fd04d99a84c998cf6e04",
+      "page_no": 4,
+      "text": "4/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_4284a0bfe128d841ab245e4a",
+      "page_no": 5,
+      "text": "5/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_33fbb544fda4793499fda701",
+      "page_no": 6,
+      "text": "6/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_21a4b5269ed1b1d1d8569991",
+      "page_no": 7,
+      "text": "7/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_84e2ca1f743c4f59d49d4f40",
+      "page_no": 8,
+      "text": "8/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_709a5cd14e6e6b7d48955f3d",
+      "page_no": 9,
+      "text": "9/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_cda53f589f1cb1da3c5ba752",
+      "page_no": 10,
+      "text": "10/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_4ff8af6a1df2b3d62625361f",
+      "page_no": 11,
+      "text": "11/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_a2f0ba1d7f360d748c5f93ea",
+      "page_no": 12,
+      "text": "12/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_5b2127b1f1cf80affdd6357b",
+      "page_no": 13,
+      "text": "13/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_33527883ab62b15d416af0a2",
+      "page_no": 14,
+      "text": "14/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_0936be1f5799183b5f456157",
+      "page_no": 15,
+      "text": "15/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_bfd1a3a7223e9413423b5d49",
+      "page_no": 16,
+      "text": "16/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_b13bb2e0ace179f5b6f10f50",
+      "page_no": 17,
+      "text": "17/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_caf1260164bad6113cad8be6",
+      "page_no": 18,
+      "text": "18/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_9e8c913fc8ed94ac0a404f5d",
+      "page_no": 19,
+      "text": "19/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_0bcab3aa2bd7956d70c6f11b",
+      "page_no": 20,
+      "text": "20/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_a5246a84e566d01ea8cb0e8d",
+      "page_no": 21,
+      "text": "21/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_f36b9df745f35b8a2ffe3691",
+      "page_no": 22,
+      "text": "22/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_521a315bee4831d513b97c5f",
+      "page_no": 23,
+      "text": "23/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_e63d1c0e4cf7c3551f7adb4b",
+      "page_no": 24,
+      "text": "24/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_97c4640323ae6ef536950f08",
+      "page_no": 25,
+      "text": "25/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_ee9c79994fe0da6b30cff995",
+      "page_no": 26,
+      "text": "26/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_1ca3e489faea097798871217",
+      "page_no": 27,
+      "text": "27/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_fa115c6d9751c9d59f8ea8cd",
+      "page_no": 28,
+      "text": "28/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_622023f4abac9a1d5af54f7f",
+      "page_no": 29,
+      "text": "29/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_92f8e616b23c51471109c36b",
+      "page_no": 31,
+      "text": "31/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_3dc21ca71a23fec35ca880e2",
+      "page_no": 32,
+      "text": "32/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_14fbaa03bb58ac63c80a1df4",
+      "page_no": 33,
+      "text": "33/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_4312ab4ddca272b1c54edb83",
+      "page_no": 34,
+      "text": "34/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_bc088b779d40c49d14304332",
+      "page_no": 35,
+      "text": "35/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_33b1873993ccc36a8266bb49",
+      "page_no": 36,
+      "text": "36/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_754c45e4b3f4225304ceb432",
+      "page_no": 37,
+      "text": "37/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_f267dc33403069b045cde5b4",
+      "page_no": 38,
+      "text": "38/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_66e143b8c79a87687ccb9062",
+      "page_no": 39,
+      "text": "39/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_301e2eeb7d39e64519489f6c",
+      "page_no": 40,
+      "text": "40/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_7c879a7416a8827ca51b0969",
+      "page_no": 41,
+      "text": "41/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_aff6aa7a6fc6f791a4b990e1",
+      "page_no": 42,
+      "text": "42/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_dfc5c3472920d5c2c7f3ccb9",
+      "page_no": 43,
+      "text": "43/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_b26895a5fbcdead2230b0c34",
+      "page_no": 44,
+      "text": "44/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_e04909c2d42ab7bd8d437337",
+      "page_no": 45,
+      "text": "45/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_5fb2bbad48940f3d04b178d6",
+      "page_no": 46,
+      "text": "46/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_7802a331ca6e7b51483bee40",
+      "page_no": 47,
+      "text": "47/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_ee1e13b938b660d014702928",
+      "page_no": 48,
+      "text": "48/49",
+      "role_hint": "footer"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_65b813c6c82deadd1728f547",
+      "page_no": 49,
+      "text": "49/49",
+      "role_hint": "footer"
+    }
+  ],
+  "markers": [
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_e125cd6c56559bf516a54756",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【药品名称】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_4d6f5242cd53ae20712e474c",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【成份】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_92fdc69c9507fec914e77a32",
+      "page": 2,
+      "start": 0,
+      "end": 4,
+      "text": "【性状】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_d413d7d9383e93a2b42cf751",
+      "page": 2,
+      "start": 0,
+      "end": 5,
+      "text": "【适应症】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_9cfd318ee81c0d7ddbefcc5d",
+      "page": 4,
+      "start": 80,
+      "end": 86,
+      "text": "对常规治疗无反应的失血性、创伤性及手术性休克。尽管没有完善的（双盲对照）临床研究，但动物实验的资料显示本品可能对常规疗法（例如：补液）无效的休克有效。同时请参阅【注意事项】中的“感染性休克”部分。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_ab693343fc36977f3eb8102e",
+      "page": 4,
+      "start": 0,
+      "end": 4,
+      "text": "【规格】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_c80e13b10cbdc3e84dda1838",
+      "page": 4,
+      "start": 0,
+      "end": 6,
+      "text": "【用法用量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_b98865563883d35b321bf099",
+      "page": 5,
+      "start": 87,
+      "end": 93,
+      "text": "作为对生命构成威胁的情况的辅助药物时，推荐剂量为 30mg/kg，应至少用 30 分钟静脉注射。根据临床需要，此剂量可在医院内于 48 小时内每隔 4~6 小时重复一次（参阅【注意事项】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_c66a0f8d43bd1944fd19c924",
+      "page": 6,
+      "start": 0,
+      "end": 6,
+      "text": "【不良反应】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_bda055bde61fa868a25101c5",
+      "page": 6,
+      "start": 40,
+      "end": 46,
+      "text": "以下不良反应是甲泼尼龙琥珀酸钠的典型不良反应。治疗开始时可能会发生超敏反应（参见【注意事项】）。皮质类固醇治疗期间也可能会发生严重感染（包括机会性感染）。其他不良反应包括：惊厥、病理性骨折和椎体压缩性骨折、胃溃疡伴穿孔或出血、肌腱断裂、精神疾病或表现、库欣综合征、类固醇停药综合征、高血压、肌病、青光眼、囊内性白内障、糖耐量降低、皮疹、液体潴留、腹痛，恶心、头痛和头晕。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_12c549b285bf7f7ded789df8",
+      "page": 8,
+      "start": 40,
+      "end": 46,
+      "text": "* 腹膜炎可能是胃肠道异常（如穿孔、梗阻或胰腺炎）发生时的主要体征或症状。（参见【注意事项】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_6703afee3446e5fc9924217f",
+      "page": 8,
+      "start": 17,
+      "end": 23,
+      "text": "有报道静脉给药时患者出现肝炎（参见【注意事项】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_d1c74daf797b052409c0c800",
+      "page": 8,
+      "start": 26,
+      "end": 32,
+      "text": "长期接受糖皮质激素治疗的儿童可能会出现生长抑制（参见【注意事项】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_8fdcab5868c14bbc7ddad01d",
+      "page": 8,
+      "start": 0,
+      "end": 4,
+      "text": "【禁忌】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_ffe4224923730e4f2dd7c719",
+      "page": 8,
+      "start": 38,
+      "end": 44,
+      "text": "对属于下列特殊风险人群的患者应采取严密的医疗监护并应尽可能缩短疗程（同时参见【注意事项】和【不良反应】）：儿童；糖尿病患者；高血压患者；有精神病史者；有明显症状的某些感染性疾病，如结核病；或有明显症状的某些病毒性疾病，如波及眼部的疱疹及带状疱疹。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_ffe4224923730e4f2dd7c719",
+      "page": 8,
+      "start": 45,
+      "end": 51,
+      "text": "对属于下列特殊风险人群的患者应采取严密的医疗监护并应尽可能缩短疗程（同时参见【注意事项】和【不良反应】）：儿童；糖尿病患者；高血压患者；有精神病史者；有明显症状的某些感染性疾病，如结核病；或有明显症状的某些病毒性疾病，如波及眼部的疱疹及带状疱疹。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_1d8def9a3437c40a98d068be",
+      "page": 9,
+      "start": 0,
+      "end": 6,
+      "text": "【注意事项】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_3a0a2b8f73d61929c15ffe49",
+      "page": 11,
+      "start": 29,
+      "end": 35,
+      "text": "已有与鞘内/硬脑膜外给药途径相关的严重医疗事件的报告（参见【不良反应】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_81fee4375a3231d36ebe5034",
+      "page": 13,
+      "start": 30,
+      "end": 36,
+      "text": "通常情况下应尽量缩短疗程。长期治疗建议在医疗监护下进行（参见【用法用量】）。长期治疗后停药也应在医疗监护下进行（逐量递减，评估肾上腺皮质的功能）。肾上腺皮质机能不全最重要的症状为无力、体位性低血压及抑郁。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_f684eb5b91cf2ffa40d30d75",
+      "page": 13,
+      "start": 121,
+      "end": 129,
+      "text": "和含有可比司他（Cobicistat）的产品在内的 CYP3A 抑制剂联合用药时，可能会增加全身性副作用的风险。因此应避免这种联合用药，除非判断治疗的益处大于系统性皮质类固醇副作用的潜在风险，在这种情况下患者应监测全身性皮质类固醇副作用（参见【药物相互作用】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_e281ae2a493421d8db4a4f94",
+      "page": 14,
+      "start": 0,
+      "end": 12,
+      "text": "【孕妇及哺乳期妇女用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_6c19d7d3ac90346c3a454762",
+      "page": 14,
+      "start": 35,
+      "end": 41,
+      "text": "动物研究表明，妊娠期间使用大剂量的皮质类固醇，可能会导致胎儿畸形（参见【药理毒理】）。然而，怀孕妇女使用皮质类固醇似乎并不会引起先天性异常。由于甲泼尼龙琥珀酸钠对人类生殖的影响缺乏足够的研究，仅在仔细评价对母亲和胎儿的获益风险比后才可在妊娠期使用本品。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_d8f242fcf6b1f242aedde286",
+      "page": 14,
+      "start": 36,
+      "end": 42,
+      "text": "如妊娠期需停止皮质类固醇长期治疗（与其他长期治疗一样），应逐步停药（参见【用法用量】）。在某些情况下（如肾上腺皮质功能不全的替代治疗），如必要应继续治疗甚至增加剂量。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_4d5fe1f3e6a8c2ac3e9d1030",
+      "page": 14,
+      "start": 24,
+      "end": 30,
+      "text": "在动物研究中，已显示皮质类固醇可损害生育力（参见【药理毒理】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_46e9def36426e30ca33fa4c0",
+      "page": 14,
+      "start": 0,
+      "end": 6,
+      "text": "【儿童用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_8107573968a151e58c59c9ca",
+      "page": 15,
+      "start": 0,
+      "end": 6,
+      "text": "【老年用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_64a74877261c7cfa4e8b6813",
+      "page": 15,
+      "start": 75,
+      "end": 81,
+      "text": "老年患者的治疗计划（尤其是长期治疗）应考虑到老年患者使用皮质类固醇发生更严重后果的可能性，尤其是骨质疏松症、糖尿病、高血压、感染易感性和皮肤变薄（参见【注意事项】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_54a45b4701b9c43cc2e5f4ab",
+      "page": 15,
+      "start": 0,
+      "end": 8,
+      "text": "【药物相互作用】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_44410fe8cf3031f1e853bf54",
+      "page": 18,
+      "start": 0,
+      "end": 6,
+      "text": "【药物过量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_7a9c95f0062fec0e64570642",
+      "page": 18,
+      "start": 0,
+      "end": 6,
+      "text": "【药理毒理】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_0a4350cf46a63576d14f45c4",
+      "page": 18,
+      "start": 0,
+      "end": 7,
+      "text": "【药代动力学】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_c2e562b3865c45b8d992fce4",
+      "page": 19,
+      "start": 21,
+      "end": 29,
+      "text": "在肝脏主要通过 CYP3A4 代谢。（参见【药物相互作用】，提供了一份基于 CYP3A4 介导代谢的药物相互作用列表。）",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_0851eed6a1a523d996df3d7f",
+      "page": 19,
+      "start": 0,
+      "end": 4,
+      "text": "【贮藏】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_9fcb2ec4878f906c97c628c2",
+      "page": 19,
+      "start": 0,
+      "end": 4,
+      "text": "【包装】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_4b859c3262793d14370ae100",
+      "page": 19,
+      "start": 0,
+      "end": 5,
+      "text": "【有效期】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_ec27e8dd401271bd61587175",
+      "page": 19,
+      "start": 0,
+      "end": 6,
+      "text": "【执行标准】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_d340dc26cd5d6628328e5f47",
+      "page": 20,
+      "start": 0,
+      "end": 6,
+      "text": "【批准文号】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_af781b2c992ea61f91fc592b",
+      "page": 20,
+      "start": 0,
+      "end": 9,
+      "text": "【上市许可持有人】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_6bfbf59c94a8a0ee74c619ba",
+      "page": 20,
+      "start": 0,
+      "end": 6,
+      "text": "【生产企业】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "block_id": "dblock_234bed58c5c51bf1d532bd0a",
+      "page": 20,
+      "start": 0,
+      "end": 7,
+      "text": "【境内责任人】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_f5658a6b3c9898669b60c276",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【药品名称】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_4b075ecb359b98d0659b02ff",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【成份】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_3484fb4c6ad4db932a96d620",
+      "page": 2,
+      "start": 0,
+      "end": 4,
+      "text": "【性状】本品为无色的澄明液体。",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_268b71a90396d0981269a126",
+      "page": 2,
+      "start": 0,
+      "end": 5,
+      "text": "【适应症】主要用于过敏性与自身免疫性炎症性疾病。多用于结缔组织病、活动性风湿病、类风湿",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_b37e735641f83022a5d5eb3e",
+      "page": 2,
+      "start": 0,
+      "end": 4,
+      "text": "【规格】(1)1ml: 1mg; (2)1ml: 2mg; (3)1ml: 5mg。",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_621cca91f2e24bd9f25a87ef",
+      "page": 2,
+      "start": 0,
+      "end": 6,
+      "text": "【用法用量】一般剂量静脉注射每次 2～20mg；静脉滴注时，应以 5% 葡萄糖注射液稀释，可 2～6 小",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_785046d6e8fb7a309def5173",
+      "page": 2,
+      "start": 0,
+      "end": 6,
+      "text": "【不良反应】糖皮质激素在应用生理剂量替代治疗时无明显不良反应，不良反应多发生在应用药理",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_c97aaea5c34f73572bc0bc44",
+      "page": 3,
+      "start": 0,
+      "end": 4,
+      "text": "【禁忌】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_0d717960c2f7ac2f515f52d5",
+      "page": 4,
+      "start": 0,
+      "end": 6,
+      "text": "【注意事项】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_80a197b05a2bb727484e14f8",
+      "page": 4,
+      "start": 0,
+      "end": 12,
+      "text": "【孕妇及哺乳期妇女用药】妊娠期妇女使用可增加胎盘功能不全、新生儿体重减少或死胎的发生率，",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_aad4987ecc7dbbd6d778dcd0",
+      "page": 5,
+      "start": 0,
+      "end": 6,
+      "text": "【儿童用药】小儿如使用肾上腺皮质激素，须十分慎重，用激素可抑制患儿的生长和发育，如确有",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_f79e6f76c4a6c5c80d98071a",
+      "page": 5,
+      "start": 0,
+      "end": 6,
+      "text": "【老年用药】易产生高血压及糖尿病，老年患者尤其是更年期后的女性使用易加重骨质疏松。",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_4ada8290a4813376eb48073f",
+      "page": 5,
+      "start": 0,
+      "end": 8,
+      "text": "【药物相互作用】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_d9a62918f326cd07cc8b1cd9",
+      "page": 5,
+      "start": 0,
+      "end": 6,
+      "text": "【药物过量】可引起类肾上腺皮质功能亢进综合症。",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_25382f1942375e148c5703fa",
+      "page": 5,
+      "start": 0,
+      "end": 6,
+      "text": "【药理毒理】肾上腺皮质激素类药。具有抗炎、抗过敏、抗风湿、免疫抑制作用，其作用机理为：",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_86e8363d9a0ec16ea5803231",
+      "page": 6,
+      "start": 0,
+      "end": 7,
+      "text": "【药代动力学】肌注本品于1小时达血药峰浓度。本品血浆蛋白结合率较其他皮质激素类药物低。",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_3d7386361e64c35ca9d5e34b",
+      "page": 6,
+      "start": 0,
+      "end": 4,
+      "text": "【贮藏】遮光，密闭保存。",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_0d65d2913791e975e4cc3882",
+      "page": 6,
+      "start": 0,
+      "end": 4,
+      "text": "【包装】1ml 安瓿，10 支/盒。",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_65e49b30045a7b968ae1c908",
+      "page": 6,
+      "start": 0,
+      "end": 5,
+      "text": "【有效期】24个月。",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_10baa720e3ba0c794db79730",
+      "page": 6,
+      "start": 0,
+      "end": 6,
+      "text": "【执行标准】中国药典 2015 年版二部",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_65a1b747750b1e681430e547",
+      "page": 6,
+      "start": 0,
+      "end": 6,
+      "text": "【批准文号】(1)1ml：1mg 国药准字 H37020291；",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "block_id": "dblock_59ddfe1079e3dfcc5b77695d",
+      "page": 6,
+      "start": 0,
+      "end": 6,
+      "text": "【生产企业】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_a9c78419743170e8cc009200",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【药品名称】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_0bd2c69ac4a133a10223d18e",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【成份】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_39847797a491cb58fade90f0",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【性状】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_87a6f38f9da5f612ebd37e98",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【规格】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_59205adb121529dfc235e5bd",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【用法用量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_705b022c6789fc04d57f3c9f",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【不良反应】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_78ab00dea2932fe5bc629423",
+      "page": 1,
+      "start": 67,
+      "end": 73,
+      "text": "对于肾功能损伤的患者，应调整左乙拉西坦的应用剂量，对于严重肝功能损伤的患者，在选择服用剂量之前，需进行肾功能检测，患者的服用剂量需参照【用法用量】。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_ee5ca6631143f74bedaf61ae",
+      "page": 1,
+      "start": 40,
+      "end": 46,
+      "text": "动物试验中未观测到对生殖能力的影响。尚无临床试验资料，对人类的潜在影响尚属未知。【老年用药】",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_392cf305200aa17126ce47fb",
+      "page": 1,
+      "start": 1,
+      "end": 7,
+      "text": "见【用法用量】项。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_1bc0642580d48e638e033d48",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【药物过量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_4e7fb21f54860f580d8cab1d",
+      "page": 1,
+      "start": 0,
+      "end": 7,
+      "text": "【药代动力学】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_1b9c0ba74a9fbaa2a3ced0e3",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【贮藏】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_be6da319fb0c957db5a1860d",
+      "page": 1,
+      "start": 47,
+      "end": 52,
+      "text": "中硼硅玻璃管制注射剂瓶、注射液用卤化丁基橡胶塞(氯化)、抗生素瓶用铝塑组合盖包装，10瓶/盒。【有效期】",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_0c07ddd24cc5f0f2e2aff5b0",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【包装】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "block_id": "dblock_4f7febd6905a687f70fe2527",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【生产企业】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_3ed83ad0b1e9d314d7aeb628",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【药品名称】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_caa09e411c34a8c1b1dc5922",
+      "page": 1,
+      "start": 30,
+      "end": 34,
+      "text": "汉语拼音：Zhusheyong Toubaosaiwona 【成份】",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_e430ad67209db36d490399b3",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【性状】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_564d441088ea1eecc6475881",
+      "page": 1,
+      "start": 16,
+      "end": 21,
+      "text": "本品为白色至微黄色结晶或粉末。\n【适应症】",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_a4a94533bfe9b5300ad50c11",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【规格】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_bd81c8bcfe6f68ffccb8c9b7",
+      "page": 1,
+      "start": 45,
+      "end": 51,
+      "text": "按C_{16}H_{17}N_{5}O_{7}S_{2}计（1）1.0g （2）2.0g 【用法用量】",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_70aa38df0fd98c985aaf8d4d",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【不良反应】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_3f6517e2c89030ac3fdb4811",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【禁忌】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_a51e9fb3d99b2870774665b3",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【注意事项】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_27d01d3418f182be6e45564e",
+      "page": 1,
+      "start": 0,
+      "end": 12,
+      "text": "【孕妇及哺乳期妇女用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_14a14b6e9aec68124d30062d",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【儿童用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_ec6a81dd04ae930233868278",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【老年用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_08f6b7f9a680369596adb33c",
+      "page": 1,
+      "start": 0,
+      "end": 8,
+      "text": "【药物相互作用】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_079b94119c914f8f3f043d5d",
+      "page": 2,
+      "start": 0,
+      "end": 6,
+      "text": "【药物过量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_2378201acaf073f1abc68e2b",
+      "page": 2,
+      "start": 0,
+      "end": 6,
+      "text": "【药理毒理】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_f13cca5bb2a7784db5e97e71",
+      "page": 2,
+      "start": 0,
+      "end": 7,
+      "text": "【药代动力学】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_e0cea0c4deedcdbd159869e7",
+      "page": 2,
+      "start": 0,
+      "end": 4,
+      "text": "【贮藏】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_d6d076a5d8ffd1e633e310c9",
+      "page": 2,
+      "start": 0,
+      "end": 4,
+      "text": "【包装】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_b75795ff2d4e3f25f7d30bc5",
+      "page": 2,
+      "start": 0,
+      "end": 5,
+      "text": "【有效期】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_601f1d4ed2e41390099a2fa4",
+      "page": 2,
+      "start": 0,
+      "end": 6,
+      "text": "【执行标准】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_b646cd01084094b0851b8639",
+      "page": 2,
+      "start": 0,
+      "end": 6,
+      "text": "【批准文号】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_795597792fe3102ccb36aa80",
+      "page": 2,
+      "start": 0,
+      "end": 9,
+      "text": "【上市许可持有人】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_f8c7c1d3248a7db66cd42598",
+      "page": 2,
+      "start": 0,
+      "end": 6,
+      "text": "【生产企业】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "block_id": "dblock_f5877f783b5561747405ad1c",
+      "page": 2,
+      "start": 0,
+      "end": 8,
+      "text": "【受托生产企业】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_11c5f0d38df38bc9916948a3",
+      "page": 1,
+      "start": 102,
+      "end": 108,
+      "text": "● 接受本品治疗的患者可能发生细胞因子释放综合征（CRS），包括危及生命或致死性反应。以递增剂量给药开始本品治疗，以降低发生 CRS 的风险。视严重程度暂停本品给药直至 CRS 消退，或永久终止治疗。（见【用法用量】和【注意事项】）",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_11c5f0d38df38bc9916948a3",
+      "page": 1,
+      "start": 109,
+      "end": 115,
+      "text": "● 接受本品治疗的患者可能发生细胞因子释放综合征（CRS），包括危及生命或致死性反应。以递增剂量给药开始本品治疗，以降低发生 CRS 的风险。视严重程度暂停本品给药直至 CRS 消退，或永久终止治疗。（见【用法用量】和【注意事项】）",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_da738582f1835c91ab55524b",
+      "page": 1,
+      "start": 117,
+      "end": 123,
+      "text": "- 接受本品治疗可能发生神经毒性，包括免疫效应细胞相关性神经毒性综合征（ICANS）以及严重和危及生命或致死性反应。在治疗期间监测患者是否发生神经毒性（包括ICANS）的体征和症状并及时进行治疗。视严重程度暂停或永久终止本品治疗。（见【用法用量】和【注意事项】）",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_da738582f1835c91ab55524b",
+      "page": 1,
+      "start": 124,
+      "end": 130,
+      "text": "- 接受本品治疗可能发生神经毒性，包括免疫效应细胞相关性神经毒性综合征（ICANS）以及严重和危及生命或致死性反应。在治疗期间监测患者是否发生神经毒性（包括ICANS）的体征和症状并及时进行治疗。视严重程度暂停或永久终止本品治疗。（见【用法用量】和【注意事项】）",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_f6cedaabc92c0021c020b4ec",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【药品名称】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_e2df4f3e84d90ff361a80d98",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【成份】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_172606756b8e29de3378c644",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【性状】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_6d3f2c7e50ef75e29e1787f1",
+      "page": 1,
+      "start": 0,
+      "end": 5,
+      "text": "【适应症】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_4ed1684c065909340c737e1f",
+      "page": 2,
+      "start": 0,
+      "end": 4,
+      "text": "【规格】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_27be9f9f55608df34cafbfb4",
+      "page": 2,
+      "start": 0,
+      "end": 6,
+      "text": "【用法用量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_d7a624e323dcdc9bd2a24b34",
+      "page": 4,
+      "start": 21,
+      "end": 27,
+      "text": "可能需要延迟给药来管理与本品有关的毒性（见【注意事项】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_e29115e9fb6fab5c080fa1f0",
+      "page": 4,
+      "start": 15,
+      "end": 21,
+      "text": "应根据临床表现诊断 CRS（见【注意事项】）。应评估和治疗其他原因导致的发热、缺氧和低血压。如果怀疑发生 CRS，应暂停本品治疗，直至 CRS 消退，并应根据表 3 中的建议进行管理。应针对 CRS 提供支持性疗法，可能包括对重度或危及生命的 CRS 进行重症监护。应考虑进行实验室检查，以监测弥散性血管内凝血（DIC）、血常规参数以及肺、心脏、肾和肝功能。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_3c71b0e7f186e55865bb4d7e",
+      "page": 6,
+      "start": 93,
+      "end": 99,
+      "text": "一旦出现神经毒性（包括 ICANS）体征，应暂停本品治疗并考虑进行神经学评估。应排除导致神经系统症状的其他原因。应提供支持性疗法，可能包括对重度或危及生命的 ICANS 进行重症监护（见【注意事项】）。ICANS 和神经毒性的管理建议总结分别见表 4 和表 5。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_bc9d449d64a3e0a7ae1e3db1",
+      "page": 10,
+      "start": 19,
+      "end": 25,
+      "text": "不建议调整轻度肝功能损伤患者的剂量（见【临床药理】）。中度肝功能损伤患者的数据有限，重度肝功能损伤患者尚无可用数据。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_ae8434a7ea96dfc0f8527897",
+      "page": 10,
+      "start": 32,
+      "end": 38,
+      "text": "基于群体药代动力学分析,轻度或中度肾功能损伤患者无需调整剂量(见【临床药理】)。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_c3c39d1eb0641ede40659781",
+      "page": 11,
+      "start": 12,
+      "end": 18,
+      "text": "老年患者无需调整剂量（见【老年用药】及【临床药理】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_c3c39d1eb0641ede40659781",
+      "page": 11,
+      "start": 19,
+      "end": 25,
+      "text": "老年患者无需调整剂量（见【老年用药】及【临床药理】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_d4ac01e66563e8df194f9543",
+      "page": 11,
+      "start": 53,
+      "end": 59,
+      "text": "本品应由接受过充分培训的医务人员进行给药，且应具备适当的医疗设备以管理严重反应，包括细胞因子释放综合征（见【注意事项】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_ec88007f666b88753e23bb72",
+      "page": 14,
+      "start": 0,
+      "end": 6,
+      "text": "【不良反应】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_3fff3949fc0aee171cd3f69f",
+      "page": 18,
+      "start": 0,
+      "end": 4,
+      "text": "【禁忌】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_b0e125a7266fd5a8c0ef87e5",
+      "page": 18,
+      "start": 0,
+      "end": 6,
+      "text": "【注意事项】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_3e78954fb8bf31b831e18d91",
+      "page": 18,
+      "start": 37,
+      "end": 43,
+      "text": "接受本品治疗的患者可能发生细胞因子释放综合征，包括危及生命或致死性反应（见【不良反应】）。CRS 的临床体征和症状可能包括但不限于发热、低血",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_03fc9d8ee1c0903c03e2fa9d",
+      "page": 19,
+      "start": 116,
+      "end": 122,
+      "text": "以递增剂量给药开始本品治疗，且递增剂量给药期内每次本品给药前应给予治疗前用药（皮质类固醇、抗组胺药和退热剂），以降低 CRS 发生风险。在本品给药后对患者进行相应监测。对于发生 CRS 的患者，在下一次本品给药前应给予治疗前用药（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_9bfd0411e0b0e6033db80921",
+      "page": 19,
+      "start": 158,
+      "end": 164,
+      "text": "如果患者出现 CRS 的体征或症状, 应建议患者立即就医。患者一旦出现 CRS 体征时, 应立刻评价患者是否需要住院治疗, 并视严重程度开始支持性治疗、托珠单抗和/或皮质类固醇治疗。CRS 发生期间应避免使用骨髓生长因子, 特别是粒细胞-巨噬细胞集落刺激因子（GM-CSF）。应暂停本品治疗, 直至 CRS 消退（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_6f0e70998ef650e0e81ec154",
+      "page": 19,
+      "start": 30,
+      "end": 36,
+      "text": "患者接受本品治疗后曾有 ICANS 发生，包括致死性反应（见【不良反应】）。ICANS 可能与 CRS 同时发生、在 CRS 消退后发生或未发生 CRS 的情况下发生。ICANS 的临床体征和症状可能包括但不限于意识模糊状态、意识水平下降、定向力障碍、嗜睡、困倦和思想迟顿。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_0a18b3997712efb01dc6c523",
+      "page": 19,
+      "start": 148,
+      "end": 154,
+      "text": "应监测患者是否出现神经毒性（包括 ICANS）体征和症状，并及时进行治疗。如果患者出现神经毒性（包括 ICANS）的体征或症状，应建议其立即就医。患者一旦出现神经毒性（包括 ICANS）体征，应立即对患者进行评估。根据其严重程度提供支持性治疗并视严重程度暂停或永久终止本品治疗，并遵循管理意见（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_251b92150c76e66f3acab057",
+      "page": 20,
+      "start": 109,
+      "end": 115,
+      "text": "一旦出现共济失调/平衡障碍体征，应暂停本品治疗，立即对患者进行评估并考虑进行神经学评估。排除神经系统症状的其他原因，并视严重程度提供支持性治疗；视严重程度暂停或永久终止本品治疗，并考虑根据现行实践指南进行进一步管理（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_5c8afbce2aa27be7b8f3ab3c",
+      "page": 20,
+      "start": 39,
+      "end": 45,
+      "text": "接受本品治疗后可能会出现口腔毒性，包括味觉障碍、口干、吞咽困难和口腔黏膜炎（见【不良反应】）。74.6%的患者发生了1级或2级事件，1.8%的患者发生了3级事件。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_64be8a738fbf10a7ebb3d785",
+      "page": 20,
+      "start": 102,
+      "end": 108,
+      "text": "应监测患者是否存在口腔毒性的体征及症状。如果患者出现口腔毒性的体征或症状，应建议患者就医，并提供支持性治疗。支持性治疗可能包括唾液刺激剂、类固醇漱口水或安排营养学家会诊。暂停本品治疗或考虑下调给药频率（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_b455671a0725a22ee43e92ea",
+      "page": 20,
+      "start": 22,
+      "end": 28,
+      "text": "随着时间的推移，可能会出现明显的体重下降（见【不良反应】）。治疗期间应定期监测体重变化。应进一步评估有临床意义的体重下降。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_ee036f26ad65da6b4cdaf87c",
+      "page": 20,
+      "start": 33,
+      "end": 39,
+      "text": "已有接受本品治疗的患者报告严重感染，包括危及生命或致死性的感染（见【不良反应】）。在本品治疗前和治疗期间应监测患者是否出现感染体征和症状，并进行适当治疗。根据当地指南进行预防性抗微生物治疗。应按照指征，暂停本品治疗（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_ee036f26ad65da6b4cdaf87c",
+      "page": 20,
+      "start": 109,
+      "end": 115,
+      "text": "已有接受本品治疗的患者报告严重感染，包括危及生命或致死性的感染（见【不良反应】）。在本品治疗前和治疗期间应监测患者是否出现感染体征和症状，并进行适当治疗。根据当地指南进行预防性抗微生物治疗。应按照指征，暂停本品治疗（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_db91e103aeb8f0099552707f",
+      "page": 20,
+      "start": 89,
+      "end": 95,
+      "text": "在接受本品治疗的患者中观察到了治疗期间的 3 级或 4 级中性粒细胞减少症和血小板减少症。大多数事件发生在前 8-10 周。在治疗期间监测全血细胞计数，并根据需要暂停本品治疗（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_b557061c193642dc2b7cb670",
+      "page": 20,
+      "start": 31,
+      "end": 37,
+      "text": "接受本品治疗的患者发生了皮疹，包括斑丘疹、红斑和红斑性发疹（见【不良反应】）。应监测皮疹进展，以便进行早期干预和皮质类固醇治疗。皮疹应采用外用类固醇进行积极治疗，并在早期考虑短期口服类固醇，以降低皮疹进展的风险。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_1b3d28fd0e097d1f83d7cd95",
+      "page": 21,
+      "start": 35,
+      "end": 41,
+      "text": "由于可能发生 ICANS，接受本品治疗的患者存在意识水平下降的风险（见【注意事项】）。建议患者在递增剂量给药期内以及递增剂量给药期完成后 48 小时内（见【用法用量】），以及新发任何神经病学症状的情况下，应避免驾驶或操作重型机械或有潜在危险的机械（直至症状消退）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_1b3d28fd0e097d1f83d7cd95",
+      "page": 21,
+      "start": 77,
+      "end": 83,
+      "text": "由于可能发生 ICANS，接受本品治疗的患者存在意识水平下降的风险（见【注意事项】）。建议患者在递增剂量给药期内以及递增剂量给药期完成后 48 小时内（见【用法用量】），以及新发任何神经病学症状的情况下，应避免驾驶或操作重型机械或有潜在危险的机械（直至症状消退）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_ca825a99f71299c70e0a41e3",
+      "page": 21,
+      "start": 0,
+      "end": 12,
+      "text": "【孕妇及哺乳期妇女用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_2e1cfa3f3c68bf7195e40054",
+      "page": 21,
+      "start": 0,
+      "end": 6,
+      "text": "【儿童用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_e99fa6190763876e74080d5b",
+      "page": 21,
+      "start": 0,
+      "end": 6,
+      "text": "【老年用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_23ea9e592db447a6e24b9be3",
+      "page": 22,
+      "start": 49,
+      "end": 55,
+      "text": "观察到对安全性或有效性有临床意义的差异。塔奎妥单抗在≥75岁患者中的临床数据有限。无需调整剂量（见【临床药理】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_3d2d0dda23a05adc6a67d2f9",
+      "page": 22,
+      "start": 0,
+      "end": 8,
+      "text": "【药物相互作用】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_01fbedcbbd8caff261308a0a",
+      "page": 22,
+      "start": 115,
+      "end": 121,
+      "text": "塔奎妥单抗可引起细胞因子释放，可能抑制细胞色素 P450（CYP）酶的活性，可能导致 CYP 底物暴露量增加。预计从本品逐步递增剂量给药期开始至首次治疗剂量给药后 9 天以及在 CRS 期间和之后，发生药物间相互作用的风险最高（见【注意事项】）。作为 CYP（如 CYP2C9、CYP2C19、CYP3A4/5）底物的药品，如果极小的浓度变化可能导致严重不良反应时，应监测其毒性或浓度。应在必要时调整合并使用的 CYP（例如，CYP2C9、CYP2C19、CYP3A4/5）底物药物的剂量。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_de1a0304407a031c30f7a4d1",
+      "page": 22,
+      "start": 0,
+      "end": 6,
+      "text": "【药物过量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_c054119d4d2d90df0ac6698a",
+      "page": 22,
+      "start": 0,
+      "end": 6,
+      "text": "【临床药理】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_d9596206f122bbffa42b847d",
+      "page": 22,
+      "start": 2,
+      "end": 8,
+      "text": "参见【药理毒理】相关内容。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_9f57db25a889b60835a8c613",
+      "page": 25,
+      "start": 0,
+      "end": 6,
+      "text": "【临床试验】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_922d77c5fdcfa7b50b6a3aa1",
+      "page": 28,
+      "start": 0,
+      "end": 6,
+      "text": "【药理毒理】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_b0a36304a0b889db24055d0e",
+      "page": 29,
+      "start": 0,
+      "end": 4,
+      "text": "【贮藏】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_2aa504527d9f9919c2348267",
+      "page": 29,
+      "start": 0,
+      "end": 4,
+      "text": "【包装】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_7ec92580136d3bb82a3be134",
+      "page": 29,
+      "start": 0,
+      "end": 5,
+      "text": "【有效期】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_3b50ac3f1aabec9017d893e1",
+      "page": 29,
+      "start": 0,
+      "end": 6,
+      "text": "【执行标准】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_8e22f63e5c4b50541a2f9e5b",
+      "page": 29,
+      "start": 0,
+      "end": 6,
+      "text": "【批准文号】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_cd96d00a5f011ef0a0e160ab",
+      "page": 30,
+      "start": 0,
+      "end": 9,
+      "text": "【上市许可持有人】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_1419ce54df9c948349033ded",
+      "page": 30,
+      "start": 0,
+      "end": 6,
+      "text": "【生产企业】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "block_id": "dblock_a34afe45b64ceeaf7c7000d4",
+      "page": 30,
+      "start": 0,
+      "end": 7,
+      "text": "【境内责任人】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_13e93e61fec846b5a1922ae7",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【药品名称】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_2c4458ca8e48d169685c78b8",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【成份】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_0b80b6c0d1db4a2bf6f386b1",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【性状】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_4d25e249e6b1f0131a12de5f",
+      "page": 1,
+      "start": 0,
+      "end": 5,
+      "text": "【适应症】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_5cf30875de2a2192df9e6d83",
+      "page": 2,
+      "start": 0,
+      "end": 4,
+      "text": "【规格】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_9db7d2948158de0789909a5d",
+      "page": 2,
+      "start": 0,
+      "end": 6,
+      "text": "【用法用量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_deb89e7dbb9e68106be6d360",
+      "page": 2,
+      "start": 129,
+      "end": 135,
+      "text": "本品为细胞毒性药物，只能在具备癌症患者治疗经验的专业医疗人员的监督下给药。必须在专业医疗人员的监督下，采用无菌操作技术复溶和稀释本品。应采用配有无菌、无热原、低蛋白结合力的管内或附加过滤器（0.2 或 0.22 μm 孔径）和导管的专用输液管进行静脉输注（见【用法用量】特殊使用、操作和丢弃说明）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_63d37fefcee7445d3254056a",
+      "page": 2,
+      "start": 97,
+      "end": 103,
+      "text": "本品的推荐剂量为 1.8 mg/kg。静脉输注给药，每 21 天（1 个周期）给药一次，与利妥昔单抗、环磷酰胺、多柔比星和泼尼松（R-CHP）联合给药 6 个周期，至此维泊妥珠单抗的治疗结束（见【临床试验】）。在每个周期的第 1 天，先给予泼尼松，之后可以任意顺序给予本品、利妥昔单抗、环磷酰胺和多柔比星，泼尼松在每个周期的第 1~5 日给予。第 7 和 8 周期进行利妥昔单抗单药治疗。关于利妥昔单抗、环磷酰胺、多柔比星或泼尼松的信息，请参阅其各自的说明书。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_8035ed5d649f0e786391d719",
+      "page": 2,
+      "start": 192,
+      "end": 198,
+      "text": "本品的推荐剂量为 1.8 mg/kg。静脉输注给药，每 21 天（1 个周期）给药一次，与苯达莫司汀和利妥昔单抗联合给药 6 个周期，至此治疗结束。在每个周期的第 1 天，可按任意顺序输注本品、苯达莫司汀和利妥昔单抗。联合方案中，苯达莫司汀的推荐剂量为每个周期的第 1 天和第 2 天 90 mg/m²/天，利妥昔单抗的推荐剂量为每个周期的第 1 天375 \\, mg/m^{2}（见【临床试验】），利妥昔单抗或苯达莫司汀的其他药品信息请参阅各自说明书相关内容。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_b3104f58c137c1c86ecee9d1",
+      "page": 3,
+      "start": 32,
+      "end": 38,
+      "text": "推荐剂量为每个周期的第 1 天375 \\, mg/m^{2}（见【临床试验】），利妥昔单抗或苯达莫司汀的其他药品信息请参阅各自说明书相关内容。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_31d96e040fb0ba1ccb424736",
+      "page": 6,
+      "start": 199,
+      "end": 205,
+      "text": "轻度肝功能损害[总胆红素大于 ULN 且小于或等于 1.5×ULN 或天冬氨酸转氨酶（AST）大于 ULN]患者无需调整本品的剂量。尚未对维泊妥珠单抗在 AST>2.5×ULN、ALT>2.5×ULN 或总胆红素>1.5×ULN 的患者中的安全性和有效性进行专门的研究，这些患者的 MMAE 暴露量很可能增加。中度或重度肝功能损害（总胆红素大于 1.5×正常值上限[ULN]）患者不宜使用本品。（见【临床药理】特殊人群中的药代动力学）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_5523ea494f1a31b5f7b0c20b",
+      "page": 6,
+      "start": 115,
+      "end": 121,
+      "text": "肌酐清除率（CrCL）≥30 mL/min 的患者无需调整本品剂量。尚未对维泊妥珠单抗在 CrCL < 30 mL/min 患者中的安全性和有效性进行专门研究。尚未确定本品在 CrCL < 30 mL/min 患者中的推荐剂量（见【临床药理】特殊人群中的药代动力学）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_e66ba08d000253ddfbd93f17",
+      "page": 6,
+      "start": 14,
+      "end": 20,
+      "text": "老年患者无需进行剂量调整（见【老年用药】和【临床药理】特殊人群中的药代动力学）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_e66ba08d000253ddfbd93f17",
+      "page": 6,
+      "start": 21,
+      "end": 27,
+      "text": "老年患者无需进行剂量调整（见【老年用药】和【临床药理】特殊人群中的药代动力学）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_2e8c4d4f792785b7514d70e7",
+      "page": 9,
+      "start": 0,
+      "end": 6,
+      "text": "【不良反应】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_63db3b54b7f37b0ba0e561d9",
+      "page": 9,
+      "start": 16,
+      "end": 22,
+      "text": "以下不良反应的详细内容请同时参见【注意事项】部分。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_72d97715d23388eb565e51cc",
+      "page": 15,
+      "start": 93,
+      "end": 99,
+      "text": "曾有患者最晚在接受本品给药后 24 小时发生迟发性 IRR。在给予本品之前，应给予抗组胺药和解热药，并且在整个输注过程中密切监测患者。如果发生 IRR，应中断输注，并酌情给予医疗管理（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_8f2248bd76cbdba99e27e2a8",
+      "page": 16,
+      "start": 0,
+      "end": 4,
+      "text": "【禁忌】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_75c37303472ecc08043a9aa3",
+      "page": 17,
+      "start": 0,
+      "end": 6,
+      "text": "【注意事项】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_ecc06cd82a0e695c3882b112",
+      "page": 17,
+      "start": 55,
+      "end": 61,
+      "text": "在接受维泊妥珠单抗治疗的患者中报告了周围神经病，早在第一个治疗周期即可发生，患者面临的风险随后续给药而增加（见【不良反应】）。原患有周围神经病的患者可能病情加重。接受维泊妥珠单抗治疗的患者报告的周围神经病主要是外周感觉神经病，运动和感觉运动周围神经病也有报告。应监测患者的周围神经病症状，例如触觉减退、感觉过敏、感觉异常、感觉迟钝、神经性疼痛、烧灼感、无力或步态障碍。新发周围神经病或周围神经病加重的患者可能需要延迟、减量或停用维泊妥珠单抗（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_ecc06cd82a0e695c3882b112",
+      "page": 17,
+      "start": 222,
+      "end": 228,
+      "text": "在接受维泊妥珠单抗治疗的患者中报告了周围神经病，早在第一个治疗周期即可发生，患者面临的风险随后续给药而增加（见【不良反应】）。原患有周围神经病的患者可能病情加重。接受维泊妥珠单抗治疗的患者报告的周围神经病主要是外周感觉神经病，运动和感觉运动周围神经病也有报告。应监测患者的周围神经病症状，例如触觉减退、感觉过敏、感觉异常、感觉迟钝、神经性疼痛、烧灼感、无力或步态障碍。新发周围神经病或周围神经病加重的患者可能需要延迟、减量或停用维泊妥珠单抗（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_296e3e72f4a063f6e9af68a6",
+      "page": 17,
+      "start": 59,
+      "end": 65,
+      "text": "在接受维泊妥珠单抗治疗的患者中报告了严重和重度中性粒细胞减少症和发热性中性粒细胞减少症，早至第一个治疗周期即可发生（见【不良反应】）。应考虑预防性给予粒细胞集落刺激因子（G-CSF）。使用维泊妥珠单抗治疗也可能发生3级或4级血小板减少症或贫血（见【不良反应】）。每次给予维泊妥珠单抗前，应监测全血细胞计数。如果患者发生3级或4级中性粒细胞减少症和血小板减少症，应考虑提高实验室监测频率和/或延迟或终止维泊妥珠单抗给药（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_296e3e72f4a063f6e9af68a6",
+      "page": 17,
+      "start": 123,
+      "end": 129,
+      "text": "在接受维泊妥珠单抗治疗的患者中报告了严重和重度中性粒细胞减少症和发热性中性粒细胞减少症，早至第一个治疗周期即可发生（见【不良反应】）。应考虑预防性给予粒细胞集落刺激因子（G-CSF）。使用维泊妥珠单抗治疗也可能发生3级或4级血小板减少症或贫血（见【不良反应】）。每次给予维泊妥珠单抗前，应监测全血细胞计数。如果患者发生3级或4级中性粒细胞减少症和血小板减少症，应考虑提高实验室监测频率和/或延迟或终止维泊妥珠单抗给药（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_296e3e72f4a063f6e9af68a6",
+      "page": 17,
+      "start": 210,
+      "end": 216,
+      "text": "在接受维泊妥珠单抗治疗的患者中报告了严重和重度中性粒细胞减少症和发热性中性粒细胞减少症，早至第一个治疗周期即可发生（见【不良反应】）。应考虑预防性给予粒细胞集落刺激因子（G-CSF）。使用维泊妥珠单抗治疗也可能发生3级或4级血小板减少症或贫血（见【不良反应】）。每次给予维泊妥珠单抗前，应监测全血细胞计数。如果患者发生3级或4级中性粒细胞减少症和血小板减少症，应考虑提高实验室监测频率和/或延迟或终止维泊妥珠单抗给药（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_e1ca72dd12930f23017e7dc4",
+      "page": 17,
+      "start": 87,
+      "end": 93,
+      "text": "接受维泊妥珠单抗治疗的患者曾报告严重、危及生命或致死性感染，包括机会性感染，例如感染性肺炎（包括耶氏肺孢子虫和其他真菌性肺炎）、菌血症、脓毒症、疱疹感染和巨细胞病毒感染（参见【不良反应】）。治疗期间应密切监测患者是否出现细菌、真菌或病毒感染的体征。应考虑给予抗感染预防治疗。发生严重感染的患者应停用维泊妥珠单抗和任何合并化疗。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_42afe5c7023cbc34a90fd67b",
+      "page": 18,
+      "start": 27,
+      "end": 33,
+      "text": "曾有接受维泊妥珠单抗治疗的患者报告 1 例 PML（见【不良反应】）。应密切监测患者是否出现提示 PML 的新发神经、认知或行为变化或此类变化加重。如果疑似 PML，应暂停维泊妥珠单抗及任何合并化疗；如果确诊，应永久停药。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_c844283929830a3ef5a57601",
+      "page": 18,
+      "start": 110,
+      "end": 122,
+      "text": "应建议有生育能力的女性在接受维泊妥珠单抗治疗期间和末次给药后至少9个月期间采取有效的避孕措施。如果男性患者的女性伴侣具有生育能力，应建议男性患者在接受维泊妥珠单抗治疗期间以及末次给药后至少6个月期间采取有效的避孕措施（见【孕妇及哺乳期妇女用药】以及【药理毒理】生殖毒性）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_c844283929830a3ef5a57601",
+      "page": 18,
+      "start": 124,
+      "end": 130,
+      "text": "应建议有生育能力的女性在接受维泊妥珠单抗治疗期间和末次给药后至少9个月期间采取有效的避孕措施。如果男性患者的女性伴侣具有生育能力，应建议男性患者在接受维泊妥珠单抗治疗期间以及末次给药后至少6个月期间采取有效的避孕措施（见【孕妇及哺乳期妇女用药】以及【药理毒理】生殖毒性）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_5a48cc385b48a8fba644c478",
+      "page": 18,
+      "start": 84,
+      "end": 90,
+      "text": "曾有维泊妥珠单抗引发符合肝细胞损伤特征的严重肝毒性的报告，包括转氨酶和/或胆红素升高。原患有肝脏疾病、基线肝酶升高和合并用药均可能增加该风险。应监测肝酶和胆红素水平（见【用法用量】特殊用药说明和【临床药理】肝功能损害）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_5a48cc385b48a8fba644c478",
+      "page": 18,
+      "start": 97,
+      "end": 103,
+      "text": "曾有维泊妥珠单抗引发符合肝细胞损伤特征的严重肝毒性的报告，包括转氨酶和/或胆红素升高。原患有肝脏疾病、基线肝酶升高和合并用药均可能增加该风险。应监测肝酶和胆红素水平（见【用法用量】特殊用药说明和【临床药理】肝功能损害）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_ac8fc42572d8aa238c88e24e",
+      "page": 18,
+      "start": 32,
+      "end": 38,
+      "text": "接受本品治疗期间可能发生输液相关反应、周围神经病、疲乏和头晕（见【注意事项】和【不良反应】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_ac8fc42572d8aa238c88e24e",
+      "page": 18,
+      "start": 39,
+      "end": 45,
+      "text": "接受本品治疗期间可能发生输液相关反应、周围神经病、疲乏和头晕（见【注意事项】和【不良反应】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_3030928665127e2c4987593b",
+      "page": 19,
+      "start": 0,
+      "end": 12,
+      "text": "【孕妇及哺乳期妇女用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_f4bdcbb9712e94372a17716d",
+      "page": 19,
+      "start": 65,
+      "end": 71,
+      "text": "应建议具有生育能力的女性患者在开始治疗前进行妊娠试验。在接受维泊妥珠单抗治疗期间以及末次给药后至少9个月期间采取有效的避孕措施（见【药理毒理】遗传毒性和生殖毒性）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_dbb697e0e42772b5b94f892d",
+      "page": 19,
+      "start": 65,
+      "end": 71,
+      "text": "如果男性患者的女性伴侣有生育能力, 应建议男性患者在接受维泊妥珠单抗治疗期间以及末次给药后至少 6 个月期间采取有效的避孕措施（见【药理毒理】遗传毒性和生殖毒性）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_277f8a8fd1392927db95a83d",
+      "page": 19,
+      "start": 84,
+      "end": 90,
+      "text": "尚无妊娠女性使用本品的数据。除非孕妇的潜在获益大于胎儿面临的潜在风险，否则不建议在妊娠期间使用本品。基于动物研究的结果和药物的作用机制，维泊妥珠单抗可能危害胎儿健康（见【药理毒理】遗传毒性和生殖毒性）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_596272dbd9b15dfe5b4a8e49",
+      "page": 19,
+      "start": 38,
+      "end": 44,
+      "text": "在动物研究中，单甲基澳瑞他汀 E（MMAE）引起遗传毒性和胚胎-胎仔毒性（见【药理毒理】遗传毒性和生殖毒性）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_bc2f344f48d807417bacb4f8",
+      "page": 19,
+      "start": 51,
+      "end": 57,
+      "text": "尚无本品对人类生育力影响的相关数据。基于动物研究的结果，维泊妥珠单抗可能会损害男性生殖功能和生育力（见【药理毒理】生殖毒性）",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_87c3d67af65ee4c29959f70a",
+      "page": 20,
+      "start": 0,
+      "end": 6,
+      "text": "【儿童用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_d06c22f35ef394b8368b3d51",
+      "page": 20,
+      "start": 0,
+      "end": 6,
+      "text": "【老年用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_4c4ff530296e5da999e2e5f7",
+      "page": 20,
+      "start": 183,
+      "end": 189,
+      "text": "在 GO39942 研究中有 227 例≥65 岁的既往未经治疗的 DLBCL 患者接受了本品联合 R-CHP 治疗，占所有暴露人数的 52.2%。在 GO29365 临床试验中有 103 例≥65 岁的复发或难治性 DLBCL 患者接受了本品联合 BR 方案治疗，占所有暴露人数的 68.2%。在≥65 岁患者与较年轻患者之间未观察到安全性或有效性存在总体差异（见【用法用量】特殊用药说明和【临床药理】特殊人群中的药代动力学）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_4c4ff530296e5da999e2e5f7",
+      "page": 20,
+      "start": 196,
+      "end": 202,
+      "text": "在 GO39942 研究中有 227 例≥65 岁的既往未经治疗的 DLBCL 患者接受了本品联合 R-CHP 治疗，占所有暴露人数的 52.2%。在 GO29365 临床试验中有 103 例≥65 岁的复发或难治性 DLBCL 患者接受了本品联合 BR 方案治疗，占所有暴露人数的 68.2%。在≥65 岁患者与较年轻患者之间未观察到安全性或有效性存在总体差异（见【用法用量】特殊用药说明和【临床药理】特殊人群中的药代动力学）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_8cb7c612d9b4813a963c9be7",
+      "page": 20,
+      "start": 0,
+      "end": 8,
+      "text": "【药物相互作用】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_494901149bc6025030376326",
+      "page": 21,
+      "start": 0,
+      "end": 6,
+      "text": "【药物过量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_60ea8cfdd5299bf5d415f907",
+      "page": 21,
+      "start": 0,
+      "end": 6,
+      "text": "【临床药理】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_a8a0b4dd5553b7e0a8ebc29c",
+      "page": 23,
+      "start": 211,
+      "end": 217,
+      "text": "基于群体药代动力学分析的结果，在轻度（CrCL 60~89 mL/min，n = 361）或中度（CrCL 30~59 mL/min，n = 163）肾功能损害患者中，acMMAE 和非偶联 MMAE 的暴露量与肾功能正常患者（CrCL ≥ 90 mL/min，n = 356）相似。尚无充分数据评估重度肾功能损害（CrCL 15~29 mL/min，n = 4）对药代动力学的影响。尚无终末期肾病和/或透析患者的数据（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_7ea1f363257948625f3055fb",
+      "page": 24,
+      "start": 93,
+      "end": 99,
+      "text": "尚无充分数据评估中度肝功能损害（总胆红素>1.5 \\sim 3 \\times \\mathrm{ULN}，n = 11）对药代动力学的影响。重度肝功能损害或接受过肝移植的患者的数据有限（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_035296127177b63fef5da7ec",
+      "page": 24,
+      "start": 0,
+      "end": 6,
+      "text": "【临床试验】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_37e454325c2aecc834034223",
+      "page": 27,
+      "start": 246,
+      "end": 252,
+      "text": "采用 FACT/GOG-Ntx 问卷评估患者报告的周围神经病。评分范围为 0-44，得分越高反映周围神经病越轻，HRQoL 越高。两组患者在基线时报告的周围神经病程度均较低。在治疗期间，本品联合 R-CHP 组（基线调整后的平均范围：0.22 至 -2.71）中大多数患者周围神经病加重程度（即评分降低）低于 R-CHOP 组（基线调整后的平均范围：0.01 至 -3.51）。R-CHOP 组（第 4 周期）的患者较本品联合 R-CHP 组（第 6 周期）的患者更早出现周围神经病加重（参见【不良反应】）。治疗完成时，两组周围神经病水平均恢复至接近基线水平。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_1215cf9acc560398e8aae96f",
+      "page": 32,
+      "start": 0,
+      "end": 6,
+      "text": "【药理毒理】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_074db4397eab1f0b939c182f",
+      "page": 32,
+      "start": 0,
+      "end": 4,
+      "text": "【贮藏】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_747c415020f95038fe17b3d1",
+      "page": 33,
+      "start": 32,
+      "end": 38,
+      "text": "复溶后溶液和稀释后制备的输注溶液不得冷冻或直接暴露于阳光下，详见【用法用量】。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_33f664ea739e0dfbdc8a758e",
+      "page": 33,
+      "start": 0,
+      "end": 4,
+      "text": "【包装】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_0a4d442235bc3e653a9deb0a",
+      "page": 33,
+      "start": 0,
+      "end": 5,
+      "text": "【有效期】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_4763b4c713c846d8ba23c550",
+      "page": 33,
+      "start": 31,
+      "end": 37,
+      "text": "30 个月。\n有关复溶后溶液和稀释后制备的输注液的有效期，请见【用法用量】。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_d718cdfae8a43214c58f2720",
+      "page": 33,
+      "start": 0,
+      "end": 6,
+      "text": "【执行标准】\nJS20220043",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_4c8f0b797d4d24495750a516",
+      "page": 33,
+      "start": 0,
+      "end": 6,
+      "text": "【批准文号】30mg：国药准字 SJ20230004 140mg：国药准字 SJ20230003",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_c42983569124e3fa4c20cd83",
+      "page": 33,
+      "start": 0,
+      "end": 9,
+      "text": "【上市许可持有人】\n名称：Roche Pharma (Schweiz) AG\n注册地址：Grenzacherstrasse 124, 4058 Basel, Switzerland",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_fd7416f5ae75dae1aec8ef2d",
+      "page": 33,
+      "start": 0,
+      "end": 6,
+      "text": "【生产企业】\n企业名称（30mg）：F. Hoffmann-La Roche AG\n生产地址（30mg）：Wurmisweg, Kaiseraugst, 4303, Switzerland\n企业名称（140mg）：BSP Pharmaceuticals S.p.A.\n生产地址（140mg）：Via Appia Km 65.561, 04013 Latina Scalo (LT), Italy",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_eebc44311b0b58368741c7ca",
+      "page": 33,
+      "start": 0,
+      "end": 5,
+      "text": "【包装厂】\n名称：F. Hoffmann-La Roche AG\n包装厂地址：Wurmisweg, Kaiseraugst, 4303, Switzerland",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_0db0a30e42dc33f640681afb",
+      "page": 33,
+      "start": 0,
+      "end": 7,
+      "text": "【境内责任人】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "block_id": "dblock_d4c27c041e7fed44a87c470d",
+      "page": 33,
+      "start": 0,
+      "end": 8,
+      "text": "【境内联系机构】名称：上海罗氏制药有限公司注册地址：中国（上海）自由贸易试验区龙东大道1100号",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_88999ddfc7a63917602df4d6",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【药品名称】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_ddf38dc1004196ee69dcbdab",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【成份】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_f6f7abc9c9c37af6649579c6",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【性状】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_a2ee876aa40b68c9025889eb",
+      "page": 1,
+      "start": 0,
+      "end": 5,
+      "text": "【适应症】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_1678e0f1f86aa20a8bdfa095",
+      "page": 2,
+      "start": 0,
+      "end": 4,
+      "text": "【规格】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_d6f283cfa419dd030a736ece",
+      "page": 2,
+      "start": 0,
+      "end": 6,
+      "text": "【用法用量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_171e245be24da39a9a3c23ff",
+      "page": 3,
+      "start": 20,
+      "end": 26,
+      "text": "有关本品延迟给药后重新开始治疗的指南，见【用法用量】。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_bc89d8c25f845b2862620e5c",
+      "page": 5,
+      "start": 13,
+      "end": 19,
+      "text": "根据临床表现确定CRS(见【注意事项】)。评估并治疗其他原因导致的发热、缺氧和低血压。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_6a31f4eca02d3fc605fdcb0d",
+      "page": 6,
+      "start": 80,
+      "end": 86,
+      "text": "一旦出现包括ICANS在内的神经毒性体征，应考虑进行神经病学评估。应排除其他导致神经系统症状的原因。针对重度或危及生命的神经毒性，应提供重症监护和支持性治疗（见【注意事项】）。应按表3所示暂停本品治疗。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_e5d250aae5f6e25c35714873",
+      "page": 9,
+      "start": 32,
+      "end": 38,
+      "text": "基于群体药代动力学分析,轻度或中度肾功能损伤患者无需调整剂量(见【临床药理】)。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_1423bb8087f68839ea84ba3a",
+      "page": 9,
+      "start": 12,
+      "end": 18,
+      "text": "老年患者无需调整剂量（见【老年用药】及【临床药理】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_1423bb8087f68839ea84ba3a",
+      "page": 9,
+      "start": 19,
+      "end": 25,
+      "text": "老年患者无需调整剂量（见【老年用药】及【临床药理】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_0abcf731f09ccca61626348d",
+      "page": 9,
+      "start": 51,
+      "end": 57,
+      "text": "本品应由接受过充分培训的医务人员进行给药，并具备适当的医疗设备管理重度反应，包括细胞因子释放综合征（见【注意事项】）。30 mg（3.0ml）/瓶和153 mg（1.7ml）/瓶的本品以即用型注射液的形式提供，给药前无需稀释。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_b1ebf8a1489b8d41c7ba2023",
+      "page": 11,
+      "start": 0,
+      "end": 6,
+      "text": "【不良反应】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_79bb77db8e97f7db88f66420",
+      "page": 14,
+      "start": 0,
+      "end": 4,
+      "text": "【禁忌】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_49c9533bd619c13cbb4cf34d",
+      "page": 15,
+      "start": 0,
+      "end": 6,
+      "text": "【注意事项】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_2d6b408db22d098db421374e",
+      "page": 15,
+      "start": 0,
+      "end": 6,
+      "text": "【注意事项】中所示数据反映了191例在MajesTEC-1全球关键队列和中国队列中接受本品推荐皮下给药方案单药治疗（除非另有说明）的复发或难治性多发性骨髓瘤患者中的安全性特征。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_e8d9c28e42b375f1a62d370d",
+      "page": 15,
+      "start": 65,
+      "end": 71,
+      "text": "接受本品治疗的患者可能发生细胞因子释放综合征（CRS），包括危及生命或致死性反应。本品给药后观察到的CRS事件大多为1级和2级（见【不良反应】）。至发生CRS的中位时间为最近一次给药后2天（范围：1天-6天），中位持续时间为2天（范围：1天-9天）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_fd60f79a334f3e50a96c11fb",
+      "page": 15,
+      "start": 160,
+      "end": 166,
+      "text": "应根据本品递增剂量给药方案启动治疗，以降低CRS风险（见表1）。初始治疗或在延迟给药后重新开始治疗时，未遵循推荐剂量或给药方案可能导致与作用机制相关的不良事件的发生率和严重程度增加。应在本品递增剂量给药方案的每次给药前给予治疗前用药（皮质类固醇、抗组胺药和退热剂），以降低CRS发生风险，并在给药后对患者进行相应监测（见【用法用量】）。对于在上一次给药后发生CRS的患者，应在下一次本品给药前给予治疗前用药。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_f1d2a847abdebaf3870043e2",
+      "page": 15,
+      "start": 235,
+      "end": 241,
+      "text": "如果患者出现CRS的体征或症状，应建议患者立即就医。患者一旦出现CRS体征，应立即评估患者是否需要住院治疗，并按照表4中所示，根据其严重程度开始相应的支持性治疗、托珠单抗治疗和/或皮质类固醇治疗。在MajesTEC-1全球队列和中国队列中，托珠单抗、皮质类固醇以及托珠单抗联合皮质类固醇分别被用于治疗33%、10%和2.1%的CRS事件。CRS期间应避免使用骨髓生长因子，特别是粒细胞-巨噬细胞集落刺激因子（GM-CSF）。在CRS消退前，应按表3中所述暂停本品治疗（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_9881c861c25302954c683e78",
+      "page": 15,
+      "start": 71,
+      "end": 77,
+      "text": "接受本品治疗后可能会出现严重，危及生命或致死性的神经毒性，包括免疫效应细胞相关性神经毒性综合征（ICANS）。神经毒性事件大多为1级和2级（见【不良反应】）。ICANS可能与CRS同时发生、在CRS消退后发生或未发生CRS的情况下发生。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_48757daedba4ab32f6494baf",
+      "page": 15,
+      "start": 85,
+      "end": 91,
+      "text": "如果患者出现神经毒性的体征或症状，应建议患者立即就医。患者一旦出现神经毒性体征（包括ICANS），应立即对患者进行评估，并按照表5中所示，根据其严重程度开始相应的治疗（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_1f14a17fa53b5d7b90c01d4b",
+      "page": 16,
+      "start": 15,
+      "end": 21,
+      "text": "应按表3中所述暂停本品治疗（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_90bfa2ca7537b3d292c95c7e",
+      "page": 16,
+      "start": 39,
+      "end": 45,
+      "text": "接受本品治疗的患者也报告了进行性多灶性白质脑病（PML），该风险可能致死（参见【不良反应】）。应监测任何新发神经病学体征或症状或者既存神经病学体征或症状的变化。如果怀疑PML，则暂停本品治疗并开始适当的诊断性检查。如果确诊PML，则终止本品治疗。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_adb6561a4f4e3b7a61ea5a2f",
+      "page": 16,
+      "start": 50,
+      "end": 56,
+      "text": "对于在本品治疗期间出现HBV再激活的患者，应按表3中所述暂停本品治疗，并按照当地机构指南进行管理（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_7659f77257040f11a3b4b322",
+      "page": 16,
+      "start": 23,
+      "end": 29,
+      "text": "已有接受本品治疗的患者报告低丙种球蛋白血症（见【不良反应】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_75d4413905615457ef1772b7",
+      "page": 16,
+      "start": 35,
+      "end": 41,
+      "text": "已有接受本品治疗的患者报告中性粒细胞减少症和发热性中性粒细胞减少症（见【不良反应】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_bd85a43386d9b3e28ddd4942",
+      "page": 16,
+      "start": 21,
+      "end": 27,
+      "text": "应按表3中所述根据严重程度暂停本品治疗（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_9a86ae7d2fbfa18cd702db00",
+      "page": 16,
+      "start": 104,
+      "end": 110,
+      "text": "由于可能出现ICANS，接受本品治疗的患者存在意识水平下降的风险。患者应在本品递增剂量给药方案治疗期间、治疗完成后48小时内以及在新发任何神经学症状的情况下避免驾驶或操作重型机器或有潜在危险的机器（表1）（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_0900432d8b8fed6c56c479da",
+      "page": 16,
+      "start": 0,
+      "end": 12,
+      "text": "【孕妇及哺乳期妇女用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_3c9689bfe39271d8e56c0ee6",
+      "page": 17,
+      "start": 0,
+      "end": 6,
+      "text": "【儿童用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_0b4bb32f4028ee5a4d2854ec",
+      "page": 17,
+      "start": 0,
+      "end": 6,
+      "text": "【老年用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_ef2d81364290bd0f8cde8ea0",
+      "page": 17,
+      "start": 0,
+      "end": 8,
+      "text": "【药物相互作用】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_b25c6221430b3435674108bd",
+      "page": 17,
+      "start": 0,
+      "end": 6,
+      "text": "【药物过量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_3864b1973a5aa0f286d2c7c3",
+      "page": 18,
+      "start": 0,
+      "end": 6,
+      "text": "【临床药理】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_db70e79576d8b3d7cfc860f5",
+      "page": 20,
+      "start": 0,
+      "end": 6,
+      "text": "【临床试验】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_22f6414acb27d3febd35da1f",
+      "page": 20,
+      "start": 91,
+      "end": 97,
+      "text": "患者接受的初始递增剂量为 0.06 mg/kg 和 0.3 mg/kg 本品皮下给药，此后的治疗剂量为 1.5 mg/kg 本品每周一次皮下给药，直至疾病进展或出现不可接受的毒性（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_0d1186e0465da97119cfa818",
+      "page": 20,
+      "start": 71,
+      "end": 77,
+      "text": "达到完全缓解（CR）或更好的缓解至少6个月的患者可以将给药频率降低至1.5 mg/kg每2周一次皮下给药，直至疾病进展或出现不可接受的毒性（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_e798631b729bab3d71077bd1",
+      "page": 21,
+      "start": 0,
+      "end": 6,
+      "text": "【药理毒理】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_2806f91fd30d26ecfa5de498",
+      "page": 22,
+      "start": 0,
+      "end": 4,
+      "text": "【贮藏】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_9e1fce5dc074e9459ca9ffe7",
+      "page": 22,
+      "start": 0,
+      "end": 4,
+      "text": "【包装】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_1afa0a20abbdf2c293409051",
+      "page": 22,
+      "start": 0,
+      "end": 5,
+      "text": "【有效期】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_b6b7f0d89c4aa0b2b2b677b5",
+      "page": 22,
+      "start": 0,
+      "end": 6,
+      "text": "【执行标准】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_e3a18e1505ba2e2f406ce79d",
+      "page": 22,
+      "start": 0,
+      "end": 6,
+      "text": "【批准文号】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_8f648f4df9a2b78458b34870",
+      "page": 22,
+      "start": 0,
+      "end": 9,
+      "text": "【上市许可持有人】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_4b3c26c2aeab6ca37e2e95fc",
+      "page": 23,
+      "start": 0,
+      "end": 6,
+      "text": "【生产企业】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_570cfed01aecf31c12e5c910",
+      "page": 23,
+      "start": 0,
+      "end": 5,
+      "text": "【包装厂】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "block_id": "dblock_ffb6f8d2f6b64af617daf27b",
+      "page": 23,
+      "start": 0,
+      "end": 7,
+      "text": "【境内责任人】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_608af0b3f8e6ced78854706a",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【药品名称】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_fbf595d02dc4d0251aef92ce",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【成份】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_74c600aeae102a9a5387c8ca",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【性状】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_4d918b376163ae05f3692b22",
+      "page": 1,
+      "start": 33,
+      "end": 38,
+      "text": "无菌、无防腐剂、澄清至轻微乳光、无色至淡黄色溶液，基本无可见颗粒。【适应症】",
+      "expected_category": "inline_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_10e825a68ac5e6ceabb989ab",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【规格】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_2244ea1cd7718599d77cbb57",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【用法用量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_4e2eb759984b450bdccfc304",
+      "page": 5,
+      "start": 0,
+      "end": 6,
+      "text": "【不良反应】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_baed2e73c8cfb0187b37ad1c",
+      "page": 11,
+      "start": 0,
+      "end": 4,
+      "text": "【禁忌】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_37688c3eff5a757a6ed86a4c",
+      "page": 11,
+      "start": 0,
+      "end": 6,
+      "text": "【注意事项】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_245761e770c57c66a4d60515",
+      "page": 14,
+      "start": 0,
+      "end": 12,
+      "text": "【孕妇及哺乳期妇女用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_a592274670d5cc3f6e34d621",
+      "page": 15,
+      "start": 0,
+      "end": 6,
+      "text": "【儿童用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_0005474177437b5d6e5a90fd",
+      "page": 15,
+      "start": 0,
+      "end": 6,
+      "text": "【老年用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_65c1fd1cb7dadab8b57d32bd",
+      "page": 15,
+      "start": 0,
+      "end": 8,
+      "text": "【药物相互作用】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_6f4a964ece8c25c41d6815cb",
+      "page": 16,
+      "start": 0,
+      "end": 6,
+      "text": "【药物过量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_642bfe3fed267ff8b5a47dcc",
+      "page": 16,
+      "start": 0,
+      "end": 6,
+      "text": "【临床药理】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_f86523c3371dd5a35bfb247c",
+      "page": 16,
+      "start": 2,
+      "end": 8,
+      "text": "参见【药理毒理】项下相关内容。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_b0da07a02ddc82be9ad5c94a",
+      "page": 19,
+      "start": 0,
+      "end": 6,
+      "text": "【临床试验】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_04c956260084586a5236d9db",
+      "page": 28,
+      "start": 0,
+      "end": 6,
+      "text": "【药理毒理】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_77bb72864675283a08f458e5",
+      "page": 28,
+      "start": 0,
+      "end": 4,
+      "text": "【贮藏】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_deec623c7e8a0ef5ebc4ed76",
+      "page": 28,
+      "start": 0,
+      "end": 4,
+      "text": "【包装】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_2ec0696643d82580f9e497ca",
+      "page": 29,
+      "start": 0,
+      "end": 5,
+      "text": "【有效期】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_c322460589a93a471482383f",
+      "page": 29,
+      "start": 0,
+      "end": 6,
+      "text": "【执行标准】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_4419376feabb1ae0b9be8981",
+      "page": 29,
+      "start": 0,
+      "end": 6,
+      "text": "【批准文号】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_29336816d4727ef9183a00d5",
+      "page": 29,
+      "start": 0,
+      "end": 9,
+      "text": "【上市许可持有人】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_def94043027899064d7d3080",
+      "page": 29,
+      "start": 0,
+      "end": 6,
+      "text": "【生产企业】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_eced56bd1f69c56ff850ac0e",
+      "page": 29,
+      "start": 0,
+      "end": 6,
+      "text": "【分包装厂】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "block_id": "dblock_d58bd39eec9b7bece2dd9bdd",
+      "page": 29,
+      "start": 0,
+      "end": 7,
+      "text": "【境内责任人】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_4f83301434532c8359233016",
+      "page": 1,
+      "start": 0,
+      "end": 6,
+      "text": "【药品名称】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_ae280d2d441b385c14fccf9f",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【成份】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_988c2bd34cb3ad38a154325e",
+      "page": 1,
+      "start": 0,
+      "end": 4,
+      "text": "【性状】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_d508c1f1f576ea258228db34",
+      "page": 1,
+      "start": 0,
+      "end": 5,
+      "text": "【适应症】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_fd2c53122a99a932158e10d8",
+      "page": 2,
+      "start": 91,
+      "end": 97,
+      "text": "该适应症是基于 IMpower110 临床研究中 PD-L1 高表达受试者的分析结果给予的附条件批准。该适应症的完全批准将取决于 ML42606 试验证实本品在中国人群的临床获益（见【临床试验】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_7484fdecc2d69868f50df634",
+      "page": 2,
+      "start": 0,
+      "end": 4,
+      "text": "【规格】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_811ff3ce1ae0fe7dde9f3ea3",
+      "page": 2,
+      "start": 0,
+      "end": 6,
+      "text": "【用法用量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_41c906967ce9bba8c1fb26ec",
+      "page": 3,
+      "start": 13,
+      "end": 19,
+      "text": "针对特定药物不良反应（参见【注意事项】和【不良反应】）的推荐剂量调整方案见表1。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_41c906967ce9bba8c1fb26ec",
+      "page": 3,
+      "start": 20,
+      "end": 26,
+      "text": "针对特定药物不良反应（参见【注意事项】和【不良反应】）的推荐剂量调整方案见表1。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_676c73b79aaf60a666baf87d",
+      "page": 7,
+      "start": 0,
+      "end": 6,
+      "text": "【不良反应】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_3f17f19211803ffd24556292",
+      "page": 8,
+      "start": 19,
+      "end": 25,
+      "text": "有关严重不良反应的更多详细内容，请参阅【注意事项】。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_8ba6daa18bccba6f2daee89d",
+      "page": 11,
+      "start": 94,
+      "end": 100,
+      "text": "以下数据反映了阿替利珠单抗单药治疗的显著不良反应信息。列出了阿替利珠单抗与其他药物联合治疗时，发生率与阿替利珠单抗单药治疗之间存在临床相关差异的显著不良反应。针对以下不良反应的管理指南参见【注意事项】：",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_72b09332b1cdd8f85e070df0",
+      "page": 15,
+      "start": 0,
+      "end": 4,
+      "text": "【禁忌】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_fdf4d39be3c9dfb60f23aa63",
+      "page": 15,
+      "start": 15,
+      "end": 19,
+      "text": "本品禁用于已知对阿替利珠单抗或【成份】项下任何辅料过敏的患者。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_1c17fdc46cd02d25311dae08",
+      "page": 15,
+      "start": 0,
+      "end": 6,
+      "text": "【注意事项】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_ea09ab66d4a64d5da56d79d6",
+      "page": 15,
+      "start": 32,
+      "end": 38,
+      "text": "已在阿替利珠单抗的临床试验中观察到肺炎病例，包括致死性病例（参见【不良反应】）。应根据临床实际情况监测患者的肺炎体征和症状。对疑似肺炎患者进行影像学检查。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_3324f09defbe4ce50dcda5dd",
+      "page": 16,
+      "start": 34,
+      "end": 40,
+      "text": "已在阿替利珠单抗的临床试验中观察到肝炎病例，其中有一些导致死亡（参见【不良反应】）。应根据临床实际情况监测患者的肝炎体征和症状。在阿替利珠单抗治疗之前对天冬氨酸氨基转移酶（AST）、丙氨酸氨基转移酶（ALT）和胆红素进行监测，并在阿替利珠单抗治疗期间进行定期监测。对于基线肝功能检查（LFT）异常的患者，应考虑给予适当的管理。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_cdc2d8cc70dfd6cf14f3a93a",
+      "page": 16,
+      "start": 28,
+      "end": 34,
+      "text": "已在阿替利珠单抗的临床试验中观察到腹泻或结肠炎病例（参见【不良反应】）。应根据临床实际情况监测患者的结肠炎体征和症状。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_75d4bd18ae3a5842f75ab46f",
+      "page": 16,
+      "start": 66,
+      "end": 72,
+      "text": "已在阿替利珠单抗的临床试验中观察到甲状腺功能减退症、甲状腺功能亢进症、肾上腺功能不全、垂体炎和1型糖尿病，包括糖尿病酮症酸中毒（参见【不良反应】）。应根据临床实际情况监测患者的内分泌疾病临床体征和症状。在阿替利珠单抗治疗之前以及治疗期间定期监测甲状腺功能。对于基线甲状腺功能检查异常的患者，应考虑给予适当的管理。无症状的甲状腺功能检查异常患者可接受阿替利珠单抗治疗。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_a72eb6897863f8cdd2f4c91a",
+      "page": 17,
+      "start": 24,
+      "end": 30,
+      "text": "已在阿替利珠单抗的临床试验中观察到脑膜脑炎（参见【不良反应】）。应根据临床实际情况监测患者的脑膜炎或脑炎临床体征和症状。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_5989afaa9242691191179151",
+      "page": 17,
+      "start": 53,
+      "end": 59,
+      "text": "已在接受阿替利珠单抗治疗的患者中观察到可能危及生命的肌无力综合征/重症肌无力或格林-巴利综合征和面瘫（参见【不良反应】）。应根据临床实际情况监测患者的运动和感觉神经病症状。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_64924217bfb17d7a63fc4ef9",
+      "page": 18,
+      "start": 21,
+      "end": 27,
+      "text": "在阿替利珠单抗临床试验中观察到脊髓炎（参见【不良反应】和【临床试验】）。应密切监测提示有脊髓炎体征和症状的患者。对于2至4级脊髓炎，必须永久停用阿替利珠单抗治疗。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_64924217bfb17d7a63fc4ef9",
+      "page": 18,
+      "start": 28,
+      "end": 34,
+      "text": "在阿替利珠单抗临床试验中观察到脊髓炎（参见【不良反应】和【临床试验】）。应密切监测提示有脊髓炎体征和症状的患者。对于2至4级脊髓炎，必须永久停用阿替利珠单抗治疗。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_582495e9a87969f6f7d5c8a3",
+      "page": 18,
+      "start": 39,
+      "end": 45,
+      "text": "已在阿替利珠单抗的临床试验中观察到胰腺炎，包括血清淀粉酶和脂肪酶水平升高（参见【不良反应】）。应根据临床实际情况，密切监测提示急性胰腺炎的体征和症状。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_9c995ce0efad49ba06ad2dd4",
+      "page": 18,
+      "start": 31,
+      "end": 37,
+      "text": "已在阿替利珠单抗的临床试验中观察到心肌炎，包括致死性事件（参见【不良反应】）。应根据临床实际情况监测患者的心肌炎体征和症状。心肌炎也可能是肌炎的临床表现，应进行相应管理。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_c970279b1d582019c7c03ff5",
+      "page": 18,
+      "start": 30,
+      "end": 36,
+      "text": "已在阿替利珠单抗的临床试验中观察到肌炎，包括致死性事件（参见【不良反应】）。应根据临床实际情况监测患者的肌炎体征和症状。对于可能出现肌炎的患者，应监测其心肌炎体征。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_673d428425b8c82005370894",
+      "page": 18,
+      "start": 22,
+      "end": 28,
+      "text": "已在阿替利珠单抗的临床试验中已观察到肾炎（见【不良反应】）。应根据临床实际情况监测患者的肾功能变化。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_233fb0ba638d295832324646",
+      "page": 19,
+      "start": 33,
+      "end": 39,
+      "text": "已在阿替利珠单抗治疗中观察到输液相关反应，包括速发严重过敏反应（见【不良反应】）。出现1级或2级输液相关反应的患者应降低注射速度或暂停注射。出现3级或4级输液相关反应的患者应永久停用阿替利珠单抗。在密切监测的情况下，出现1级或2级输液相关反应的患者可以继续接受阿替利珠单抗治疗；可考虑用解热药和抗组胺药预防。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_c490f4de84efb7a4ff1bece8",
+      "page": 19,
+      "start": 48,
+      "end": 54,
+      "text": "在接受阿替利珠单抗治疗的患者中报告了嗜血细胞性淋巴组织细胞增生症（HLH），包括致死性病例（参见【不良反应】和【临床试验】）。细胞因子释放综合征的表现不典型或延长时，应考虑 HLH。应监测患者的 HLH 临床体征和症状。对于疑似嗜血细胞性淋巴组织细胞增生症，无论严重度如何，必须永久停用阿替利珠单抗治疗。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_c490f4de84efb7a4ff1bece8",
+      "page": 19,
+      "start": 55,
+      "end": 61,
+      "text": "在接受阿替利珠单抗治疗的患者中报告了嗜血细胞性淋巴组织细胞增生症（HLH），包括致死性病例（参见【不良反应】和【临床试验】）。细胞因子释放综合征的表现不典型或延长时，应考虑 HLH。应监测患者的 HLH 临床体征和症状。对于疑似嗜血细胞性淋巴组织细胞增生症，无论严重度如何，必须永久停用阿替利珠单抗治疗。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_5e84eb6df0a8ceb0dd63dd94",
+      "page": 19,
+      "start": 49,
+      "end": 55,
+      "text": "已在阿替利珠单抗的临床试验中观察到心包疾病，包括心包炎、心包积液和心包填塞，其中部分导致死亡（参见【不良反应】）。应监测患者的心包疾病临床体征和症状。剂量调整建议参见【用法用量】。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_5e84eb6df0a8ceb0dd63dd94",
+      "page": 19,
+      "start": 83,
+      "end": 89,
+      "text": "已在阿替利珠单抗的临床试验中观察到心包疾病，包括心包炎、心包积液和心包填塞，其中部分导致死亡（参见【不良反应】）。应监测患者的心包疾病临床体征和症状。剂量调整建议参见【用法用量】。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_49308d24892e3dda6fce2e7f",
+      "page": 20,
+      "start": 119,
+      "end": 125,
+      "text": "对于疑似 2 级免疫相关性不良反应，排除其他原因并根据临床指征给予皮质类固醇治疗。对于重度（3 级或 4 级）不良反应，给予皮质类固醇，泼尼松 1 至 2 mg/kg/天或等效剂量，然后逐渐减量。根据不良反应的严重程度，中断或永久停药（见【用法用量】）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_5861ba162158b054b41a222e",
+      "page": 20,
+      "start": 54,
+      "end": 66,
+      "text": "应告知孕妇对胎儿的潜在风险。育龄期女性应在阿替利珠单抗治疗期间以及末次给药后5个月内采取有效的避孕措施（参见【孕妇及哺乳期妇女用药】以及【药理毒理】生殖毒性）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_5861ba162158b054b41a222e",
+      "page": 20,
+      "start": 68,
+      "end": 74,
+      "text": "应告知孕妇对胎儿的潜在风险。育龄期女性应在阿替利珠单抗治疗期间以及末次给药后5个月内采取有效的避孕措施（参见【孕妇及哺乳期妇女用药】以及【药理毒理】生殖毒性）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_38323396e956447734d37b01",
+      "page": 20,
+      "start": 0,
+      "end": 12,
+      "text": "【孕妇及哺乳期妇女用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_2baad0b5a9d67e222e4b701d",
+      "page": 20,
+      "start": 40,
+      "end": 46,
+      "text": "基于动物研究，接受阿替利珠单抗治疗期间会损伤具有生育能力的女性患者的生育力（参见【药理毒理】生殖毒性）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_092d7e618720a8821d7fdfd3",
+      "page": 20,
+      "start": 50,
+      "end": 56,
+      "text": "育龄期女性患者在接受阿替利珠单抗治疗期间以及末次给药后至少 5 个月内，应当采取有效的避孕措施（参见【注意事项】中的一般事项，以及【药理毒理】生殖毒性）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_092d7e618720a8821d7fdfd3",
+      "page": 20,
+      "start": 65,
+      "end": 71,
+      "text": "育龄期女性患者在接受阿替利珠单抗治疗期间以及末次给药后至少 5 个月内，应当采取有效的避孕措施（参见【注意事项】中的一般事项，以及【药理毒理】生殖毒性）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_cf65265d6aa72f41f4054c3d",
+      "page": 21,
+      "start": 61,
+      "end": 67,
+      "text": "尚未在妊娠女性中进行阿替利珠单抗的临床研究。妊娠期内不建议使用阿替利珠单抗，除非对母体的潜在获益大于对胎儿的潜在风险（参见【药理毒理】生殖毒性）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_ade5b586c09af02fa501181e",
+      "page": 21,
+      "start": 0,
+      "end": 6,
+      "text": "【儿童用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_b9d4006cece4c6a59e8724c2",
+      "page": 21,
+      "start": 50,
+      "end": 56,
+      "text": "本品在该人群中的安全性和有效性尚未确定。在一项临床试验的儿童患者中，阿替利珠单抗未显示临床获益。参见【用法用量】特殊用药说明和【临床药理】特殊人群中的药代动力学。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_b9d4006cece4c6a59e8724c2",
+      "page": 21,
+      "start": 63,
+      "end": 69,
+      "text": "本品在该人群中的安全性和有效性尚未确定。在一项临床试验的儿童患者中，阿替利珠单抗未显示临床获益。参见【用法用量】特殊用药说明和【临床药理】特殊人群中的药代动力学。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_d596b20d091a9dd91591efb2",
+      "page": 21,
+      "start": 0,
+      "end": 6,
+      "text": "【老年用药】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_5ca88a79633b7d63a1a9baeb",
+      "page": 21,
+      "start": 33,
+      "end": 39,
+      "text": "≥65 岁和 65 岁以下患者之间安全性和有效性总体上无差异（参见【用法用量】特殊用药说明和【临床药理】特殊人群中的药代动力学）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_5ca88a79633b7d63a1a9baeb",
+      "page": 21,
+      "start": 46,
+      "end": 52,
+      "text": "≥65 岁和 65 岁以下患者之间安全性和有效性总体上无差异（参见【用法用量】特殊用药说明和【临床药理】特殊人群中的药代动力学）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_1f48490d280c2e81f3bf4c74",
+      "page": 21,
+      "start": 0,
+      "end": 8,
+      "text": "【药物相互作用】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_2a333bb17444dad5a3b260ce",
+      "page": 21,
+      "start": 0,
+      "end": 6,
+      "text": "【药物过量】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_dced34a1780e322e1f7a74cb",
+      "page": 21,
+      "start": 0,
+      "end": 6,
+      "text": "【临床药理】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_d3ab4d40c0679a9f3aa1afbf",
+      "page": 21,
+      "start": 2,
+      "end": 8,
+      "text": "参见【药理毒理】相关内容。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_4b9ca04c00279bcb1aa24014",
+      "page": 23,
+      "start": 197,
+      "end": 203,
+      "text": "未在老年患者中开展专门的阿替利珠单抗研究。在群体药代动力学分析中评估了年龄对阿替利珠单抗药代动力学的影响。根据年龄范围 21~89 岁且中位年龄为 62 岁的患者（n=472）数据，年龄并非影响静脉输注阿替利珠单抗药代动力学的显著协变量。在<65岁患者（n=274）、65~75岁患者（n=152）和>75岁患者（n=46）中，未观察到静脉输注阿替利珠单抗药代动力学出现具有临床意义的差异（参见【用法用量】特殊用药说明）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_45ce9ea1f60982a056beab41",
+      "page": 23,
+      "start": 234,
+      "end": 240,
+      "text": "未在肾功能损伤患者中开展专门的阿替利珠单抗研究。在群体药代动力学分析中，与肾功能正常患者（eGFR≥90 mL/min/1.73m²；n=140）相比，轻度肾功能损伤（eGFR为60~89 mL/min/1.73 m²；n=208）或中度肾功能损伤（eGFR为30~59 mL/min/1.73 m²；n=116）患者的静脉输注阿替利珠单抗清除率未出现具有临床意义的差异。仅少数患者存在重度肾功能损伤（eGFR为15~29 mL/min/1.73 m²；n=8）（参见【用法用量】特殊用药说明）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_43cc43aef161924bbfbf193a",
+      "page": 24,
+      "start": 237,
+      "end": 243,
+      "text": "未在肝功能损伤患者中开展专门的阿替利珠单抗研究。在群体药代动力学分析中，轻度肝功能损伤（胆红素≤ULN 且 AST>ULN，或胆红素>1.0~1.5× ULN，AST 为任意值）或中度肝功能损伤（胆红素>1.5~3.0× ULN，AST 为任意值）患者之间的静脉输注或皮下注射阿替利珠单抗清除率未出现具有临床意义的差异。尚未获得重度（胆红素>3.0× ULN，AST 为任意值）肝功能损伤患者的数据。肝功能损伤的定义依据美国国家癌症研究所（NCI）有关肝功能障碍的标准（参见【用法用量】特殊用药说明）。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_acb66e94ef067415b909d51b",
+      "page": 24,
+      "start": 0,
+      "end": 6,
+      "text": "【临床试验】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_f345d5f928f565725a865593",
+      "page": 46,
+      "start": 46,
+      "end": 52,
+      "text": "研究证实采用阿替利珠单抗皮下给药治疗时阿替利珠单抗的暴露量非劣效于阿替利珠单抗静脉给药（参见【临床药理】）。在主要分析时，阿替利珠单抗皮下给药组的经确认ORR为9%（95% CI：5，13），阿替利珠单抗静脉给药组的经确认ORR为8%（95% CI：4，14）。进一步随访后，阿替利珠单抗皮下给药组患者与阿替利珠单抗静脉给药组患者的PFS和OS无明显差异。",
+      "expected_category": "reference",
+      "expected_heading": false,
+      "actual_heading": false
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_0dc8899b39d19d7611d6dbe4",
+      "page": 46,
+      "start": 0,
+      "end": 6,
+      "text": "【药理毒理】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_5d0400264ef1b56a767513b1",
+      "page": 48,
+      "start": 0,
+      "end": 4,
+      "text": "【贮藏】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_d4168ba13dc16092ba5ef6f4",
+      "page": 48,
+      "start": 0,
+      "end": 4,
+      "text": "【包装】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_2b764055934edb7ca80a54e8",
+      "page": 48,
+      "start": 0,
+      "end": 5,
+      "text": "【有效期】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_f84201c732ed4318cf2f55f1",
+      "page": 48,
+      "start": 0,
+      "end": 6,
+      "text": "【执行标准】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_3b36234eccea59d2e8f9071e",
+      "page": 49,
+      "start": 0,
+      "end": 6,
+      "text": "【批准文号】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_7f5fef857e4f37cd96bf1d52",
+      "page": 49,
+      "start": 0,
+      "end": 9,
+      "text": "【上市许可持有人】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_ed16290ffe2b6b5a2b44fa75",
+      "page": 49,
+      "start": 0,
+      "end": 6,
+      "text": "【生产企业】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_2fb0034dca8a3f064bdf85b8",
+      "page": 49,
+      "start": 0,
+      "end": 5,
+      "text": "【包装厂】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "block_id": "dblock_3a621b06bbbb667cbf4aee1b",
+      "page": 49,
+      "start": 0,
+      "end": 7,
+      "text": "【境内责任人】",
+      "expected_category": "detached_heading",
+      "expected_heading": true,
+      "actual_heading": true
+    }
+  ]
+}

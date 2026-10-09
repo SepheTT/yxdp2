@@ -4451,6 +4451,22 @@ export async function createSkillPlatformDraft(
 /** Saved partial input only. Generation identities and owner are server-owned. */
 export type AuthoringFormAssetRole = "input_sample" | "output_sample" | "template" | "reference" | "script" | "readme";
 export type AuthoringFormState = "editing" | "generated" | "applied" | "published" | "archived";
+export type AuthoringBundleAsset = {
+  asset_ref: string; path: string; size_bytes: number; sha256: string; editable: boolean;
+  source_kind: string; source_file_id?: string;
+};
+export type AuthoringBundleAssets = {
+  schema_version: string; asset_revision: number; files: AuthoringBundleAsset[];
+  prepared_asset_digest?: string; result_digest?: string; deleted_paths?: string[];
+};
+export type FormAssetOperation = {
+  operation_id: string; action: "add" | "replace" | "delete"; file_id?: string | null;
+  target_ref?: string | null; before_sha256?: string | null; confirmed?: boolean;
+};
+export type BundleAssetOperationRequest = FormAssetOperation & { expected_revision: number; role?: AuthoringFormAssetRole };
+export function operateAuthoringBundleAsset(sessionId: string, payload: BundleAssetOperationRequest): Promise<GeneralAuthoringSession> {
+  return requestJson(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/bundle-assets/operations`, { method: "POST", body: JSON.stringify(payload) });
+}
 export type AuthoringFormCommonInput = {
   name: string;
   purpose: string;
@@ -4467,6 +4483,7 @@ export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   mode?: "ability";
   processing?: "material" | "table" | "encounter";
   record_variant?: "general_record_check" | "medication_review";
+  asset_operations?: FormAssetOperation[];
 };
 export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
   mode: "workflow";
@@ -4484,11 +4501,13 @@ export type AuthoringFormSummary = {
   updated_at: string;
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
-  workflow_return_contexts?: Record<string, WorkflowReturnContext> };
+  workflow_return_contexts?: Record<string, WorkflowReturnContext>;
+  last_applied_generation?: AuthoringFormPrepared; recovery_reason?: string };
 export type AuthoringFormApplyResult = {
   skill_id: string; version_id: string; editor_kind?: string; editor_url: string;
 };
 export type AuthoringFormPrepared = {
+  bundle_assets?: AuthoringBundleAssets;
   source_revision: number;
   source_hash?: string;
   assembler_version?: string;
@@ -4728,6 +4747,7 @@ export function confirmSkillBrief(sessionId: string, payload: { expected_revisio
 }
 
 export type GeneralAuthoringSession = {
+  bundle_assets?: AuthoringBundleAssets;
   session_id: string;
   request_id: string;
   object_type: "skill" | "workflow";

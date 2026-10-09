@@ -1,0 +1,2 @@
+{"at": "2026-10-09T17:11:17.281518+00:00", "pg_stat_activity": 50, "wait_required": true}
+{"at": "2026-10-09T17:12:25.354522+00:00", "pg_stat_activity": 45, "wait_required": false}

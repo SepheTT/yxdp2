@@ -6,33 +6,29 @@ No form model writes prose/config, and no new execution/publication path exists.
 from __future__ import annotations
 
 from copy import deepcopy
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
 from app.core.database import fetch_one
-from app.core.storage import resolve_file_reference_path
 from app.schemas.authoring_form import AuthoringFormInput, parse_form
 from app.services import authoring_form_service as forms
 from app.services import general_authoring_session_service as sessions
 from app.services import general_authoring_service as apply_owner
 from app.services.authoring_form_assembler import (
     ASSEMBLER_VERSION, SECTIONS, assemble_body, assemble_form_candidate,
-    form_candidate_hash, form_choices, safe_asset_path, serialize_form_skill_md,
+    form_candidate_hash, form_choices, serialize_form_skill_md,
 )
 from app.services.general_authoring_draft_store import GeneralAuthoringDraftStore, DraftNotFound, DraftConflict
-from app.services.library_file_service import get_file_or_raise
-from app.services.skill_brief import digest, make_brief, route_errors, choice_errors
+from app.services.skill_brief import digest, make_brief, choice_errors
 
 NOTICE = '当前未发现平台硬限制，请核对检查项并试跑。'
-BINARY_SUFFIXES = {'.pdf', '.docx', '.xlsx', '.pptx', '.zip', '.png', '.jpg', '.jpeg', '.gif'}
 RULES = {
     'form_catalog_unavailable': ('暂时无法核对，请稍后重试。', 'runtime_capability_catalog_service.build_runtime_capability_catalog'),
     'form_email_unavailable': ('平台当前没有可用的邮件发送操作；请改成结果下载后人工发送，或由管理员接入后再核对。', 'authoring_form_compile_service.operation_requirements'),
     'form_his_unavailable': ('当前没有可用的所需院内取数操作；请上传所需材料，或由管理员接入后再核对。', 'authoring_form_compile_service.operation_requirements'),
-    'form_binary_directory_dependency': ('文件保存在文件库，尚未进入目录；请改用文本文件或专业编辑。', 'authoring_form_compile_service.read_assets'),
     'form_table_checks_required': ('请先整理并核对逐项检查清单。', 'skill_brief.table_check_declaration'),
     'form_required_field': ('请填写用途、输入、输出，并确认能力名称。', 'authoring_form_compile_service.prepare_form'),
     'form_contract_unavailable': ('当前选择不满足现有输入或结果合同，请调整选择后重新核对。', 'skill_brief.make_brief'),
@@ -70,78 +66,129 @@ def operation_requirements(form, catalog):
 
 
 def read_assets(conn, form, *, user_id, is_admin):
-    bundle, external, errors, seen = [], [], [], set()
-    from app.api.v1.library import _ALLOWED_SCRIPT_EXTENSIONS
-    for asset in form.assets:
-        row = get_file_or_raise(conn, file_id=asset.file_id, user_id=user_id, is_admin=is_admin)
-        name = row['original_name']
-        path = safe_asset_path(name, asset.role)
-        if path.lower() in seen:
-            raise forms.AuthoringFormError('form_duplicate_asset_path')
-        seen.add(path.lower())
-        try:
-            # Read complete bytes, never the truncated/loosely decoded preview.
-            content_bytes = resolve_file_reference_path(row).read_bytes()
-        except (OSError, ValueError) as exc:
-            raise forms.AuthoringFormError('form_asset_unavailable') from exc
-        suffix = PurePosixPath(name).suffix.lower()
-        try:
-            content = content_bytes.decode('utf-8')
-            # UTF-8-decodable container/binary bytes are still not text assets.
-            if '\x00' in content or suffix in BINARY_SUFFIXES:
-                raise UnicodeError()
-        except UnicodeError:
-            external.append(dict(file_id=asset.file_id, role=asset.role, name=name,
-                                 status='library_only', message='保存在文件库，尚未进入目录'))
-            if asset.role in {'script', 'readme'}:
-                errors.append(issue('form_binary_directory_dependency', ['assets'], asset.file_id))
-            # Only a literal bundle path dependency is a hard fact; do not infer it.
-            dependency_fields = [key for key, _ in SECTIONS if any(re.match(
-                r'\s*(?:请|必须|需要)?(?:读取|打开|使用|加载)\s*[`“「\"\']?' + re.escape(path), clause)
-                for clause in re.split(r'[。；\r\n]', getattr(form, key)))]
-            if dependency_fields:
-                errors.append(issue('form_binary_directory_dependency', dependency_fields, asset.file_id))
-            continue
-        if asset.role == 'script' and suffix not in _ALLOWED_SCRIPT_EXTENSIONS:
-            raise forms.AuthoringFormError('form_script_extension_invalid')
-        bundle.append(dict(path=path, content=content))
-    if 'readme.md' not in seen:
-        bundle.append(dict(path='README.md', content='# 使用说明\n\n## 输入\n' + form.input + '\n\n## 输出\n' + form.output))
-    apply_owner._validate_bundle_files(bundle)
-    # The primary file participates in the importer's total budget too.
+    """Text preview only. All six roles freeze/copy bytes through the host owner."""
+    from app.services.authoring_bundle_asset_service import authorized_upload, _load_upload, validate_paths, BundleAssetError
+    # Preserve the existing form prose limit; binary capacity is independent.
     if len(serialize_form_skill_md(form.name, assemble_body(form)).encode('utf-8')) > 262144:
         raise forms.AuthoringFormError('bundle_file_too_large')
-    if sum(len(f['content'].encode('utf-8')) for f in bundle) + len(serialize_form_skill_md(form.name, assemble_body(form)).encode('utf-8')) > 1048576:
-        raise forms.AuthoringFormError('bundle_too_large')
-    return bundle, external, errors
+    bundle, seen = [], []
+    try:
+        for asset in form.assets:
+            upload = authorized_upload(conn, file_id=asset.file_id, role=asset.role, user_id=user_id, is_admin=is_admin)
+            seen.append(upload.path)
+            payload = _load_upload(upload)
+            from app.services.authoring_bundle_asset_service import _editable_text
+            text = _editable_text(upload.path, payload)
+            if text is not None:
+                bundle.append(dict(path=upload.path, content=text))
+        validate_paths(seen)
+    except BundleAssetError as exc:
+        raise forms.AuthoringFormError(exc.code) from exc
+    if 'README.md' not in seen:
+        bundle.append(dict(path='README.md', content='# 使用说明\n\n## 输入\n' + form.input + '\n\n## 输出\n' + form.output))
+    return bundle, [], []
 
 
+def freeze_form_assets(conn, form, generation, candidate, *, previous, user_id, is_admin):
+    from app.services.authoring_bundle_asset_service import (authorized_upload, empty_bundle, restore_bundle,
+        AssetOperation, with_operations, BundleAssetError)
+    from dataclasses import replace
+    try:
+        if generation['base']:
+            projected = sessions.project_baseline_snapshot(conn, **generation['base'], user_id=user_id, is_admin=is_admin)
+            baseline = restore_bundle(projected['bundle_asset_state'])
+        else:
+            baseline = empty_bundle(generation['session_id'])
+        prior_files = (previous or {}).get('bundle_assets', {}).get('files', [])
+        old_assets = (previous or {}).get('source_form', {}).get('assets', [])
+        old_by_id = {a['file_id']: a for a in old_assets}
+        prior_by_ref = {f['asset_ref']: f for f in prior_files}
+        entries = {f.path: f for f in baseline.files}
+        # Preserve trusted form provenance through exact-version freezing. Old
+        # library_only references have no directory entry and are never backfilled.
+        for f in prior_files:
+            if f['path'] in entries and entries[f['path']].sha256 == f['sha256']:
+                entries[f['path']] = replace(entries[f['path']], source_file_id=f.get('source_file_id'))
+        baseline = replace(baseline, files=tuple(entries[f.path] for f in baseline.files))
+        selected = {a.file_id: a for a in form.assets}
+        operations, handled, targets = [], set(), set()
+        # Requests from prior saved revisions are consumed once, not replayed onto a new baseline.
+        consumed = {o['operation_id']: o for o in (previous or {}).get('source_form', {}).get('asset_operations', [])}
+        def append(action, upload=None, target=None, raw=None):
+            if action == 'add' and upload.path in entries:
+                raise BundleAssetError('asset_path_collision', upload.path)
+            operations.append(AssetOperation(raw.operation_id if raw else 'form-' + str(len(operations)) + '-' + generation['session_id'],
+                action, user_id, len(operations) + 1, target.asset_ref if target else None,
+                raw.before_sha256 if raw else None, upload, raw.confirmed if raw else False))
+        for raw in form.asset_operations:
+            if raw.operation_id in consumed:
+                if raw.model_dump() != consumed[raw.operation_id]:
+                    raise BundleAssetError('asset_operation_replay_conflict')
+                continue
+            if raw.action == 'add':
+                asset = selected.get(raw.file_id)
+                if not asset:
+                    raise BundleAssetError('asset_add_invalid')
+                upload = authorized_upload(conn, file_id=asset.file_id, role=asset.role, user_id=user_id, is_admin=is_admin)
+                append('add', upload, raw=raw); handled.add(asset.file_id)
+                continue
+            before = prior_by_ref.get(raw.target_ref)
+            target = entries.get(before['path']) if before else None
+            if (not target or before['sha256'] != raw.before_sha256 or target.sha256 != raw.before_sha256
+                    or target.asset_ref in targets):
+                raise BundleAssetError('asset_operation_target_hash_invalid')
+            targets.add(target.asset_ref)
+            old_id = before.get('source_file_id')
+            if raw.action == 'delete':
+                if old_id in selected and not (selected[old_id].role != old_by_id.get(old_id, {}).get('role')):
+                    raise BundleAssetError('asset_delete_selection_conflict')
+                append('delete', target=target, raw=raw)
+            else:
+                asset = selected.get(raw.file_id)
+                if not asset:
+                    raise BundleAssetError('asset_replace_invalid')
+                upload = authorized_upload(conn, file_id=asset.file_id, role=asset.role, user_id=user_id, is_admin=is_admin)
+                append('replace', upload, target, raw); handled.add(asset.file_id)
+        external = []
+        for asset in form.assets:
+            if asset.file_id in handled:
+                continue
+            upload = authorized_upload(conn, file_id=asset.file_id, role=asset.role, user_id=user_id, is_admin=is_admin)
+            old = old_by_id.get(asset.file_id)
+            target = next((f for f in entries.values() if f.source_file_id == asset.file_id), None)
+            # Compatibility for pre-BIN text files: actual path/hash proves bytes;
+            # absent old external attachments stay external until explicit add.
+            if old and not target:
+                target = entries.get(upload.path)
+            if old:
+                if old['role'] != asset.role:
+                    if target and target.asset_ref in targets and any(op.action == 'delete' and op.target_ref == target.asset_ref for op in operations):
+                        append('add', upload)
+                        continue
+                    raise BundleAssetError('asset_role_change_requires_explicit_operation')
+                if not target:
+                    external.append(dict(file_id=asset.file_id, role=asset.role, name=Path(upload.path).name,
+                        status='library_only', message='历史外部文件；显式添加后才进入新版本'))
+                elif (target.sha256 != upload.sha256 or target.size_bytes != upload.size_bytes):
+                    raise BundleAssetError('asset_replace_required', target.path)
+                continue
+            append('add', upload)
+        for f in prior_files:
+            old_id = f.get('source_file_id')
+            if old_id and old_id not in selected and entries.get(f['path']) and entries[f['path']].asset_ref not in targets:
+                raise BundleAssetError('asset_delete_confirmation_required', f['path'])
+        # Uploads/explicit targets are host-owned, never model text candidates.
+        uploaded_paths = {a.path for a in (op.upload for op in operations) if a}
+        changed_paths = {entries[f['path']].path for f in prior_files if f['path'] in entries and entries[f['path']].asset_ref in targets}
+        candidate['skill_spec']['bundle_files'] = [f for f in candidate['skill_spec']['bundle_files']
+            if f['path'] not in uploaded_paths | changed_paths and (not generation['base'] or f['path'] not in entries)]
+        draft = {**candidate, 'form_source': {'confirmed': True}, 'bundle_asset_state': with_operations(baseline, operations)}
+        _, composed = apply_owner._deep_agent_package_uploads(draft)
+        state = with_operations(baseline, operations, composed)
+        return state, {**composed.summary(), 'files': [f.summary() for f in composed.result_files]}, external
+    except BundleAssetError as exc:
+        raise forms.AuthoringFormError(exc.code, 409 if 'required' in exc.code or 'drift' in exc.code else 422) from exc
 
-def assert_text_baseline(conn, base):
-    """The professional projection skips binary; forms must refuse that loss."""
-    if not base:
-        return
-    from app.services.skill_service import _resolve_version_bundle_root
-    row = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
-                    (base['skill_id'], base['version_id']))
-    if not row:
-        raise forms.AuthoringFormError('base_version_conflict', 409)
-    root = _resolve_version_bundle_root(conn, row)
-    if not root or not Path(root).is_dir():
-        raise forms.AuthoringFormError('form_baseline_unavailable', 409)
-    for path in Path(root).rglob('*'):
-        if path.is_symlink():
-            raise forms.AuthoringFormError('form_binary_inheritance_unavailable', 409)
-        if not path.is_file():
-            continue
-        try:
-            text = path.read_bytes().decode('utf-8')
-            if path.suffix.lower() in BINARY_SUFFIXES or '\x00' in text:
-                raise UnicodeError()
-        except UnicodeError as exc:
-            raise forms.AuthoringFormError('form_binary_inheritance_unavailable', 409) from exc
-        except OSError as exc:
-            raise forms.AuthoringFormError('form_baseline_unavailable', 409) from exc
 
 def _generation(row, revision):
     return next((g for g in (row.get('generation_json') or {}).get('generations', []) if g['source_revision'] == revision), None)
@@ -180,7 +227,7 @@ def project_generation(g):
     return {k: deepcopy(g.get(k)) for k in ('source_revision', 'source_hash', 'assembler_version', 'prepared_hash',
         'catalog_revision', 'checks', 'checks_status', 'checks_error', 'checks_review_hash', 'issues', 'notices',
         'preview', 'external_assets', 'candidate', 'apply_result', 'preview_run_id',
-        'workflow_cards', 'step_node_map', 'projection', 'warnings')}
+        'workflow_cards', 'step_node_map', 'projection', 'warnings', 'bundle_assets')}
 
 
 def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None):
@@ -201,7 +248,8 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
         if form.processing == 'table' and not checks:
             errors.append(issue('form_table_checks_required', ['checks']))
         if not errors:
-            candidate = assemble_form_candidate(form, checks=checks, bundle_files=bundle, resources=resources)
+            candidate_files = [f for f in bundle if f['path'] == 'README.md' and not any(a.role == 'readme' for a in form.assets)]
+            candidate = assemble_form_candidate(form, checks=checks, bundle_files=candidate_files, resources=resources, inherited_bundle=True)
             if form.processing != 'material':
                 brief = make_brief(assemble_body(form), form_choices(form), catalog, resources=resources, table_checks=checks)
                 if choice_errors(brief, candidate):
@@ -232,7 +280,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     generation = _generation(row, expected_revision)
     old = [g for g in (row.get('generation_json') or {}).get('generations', []) if g['source_revision'] < expected_revision and g.get('started')]
-    base = None
+    base, previous = None, None
     if old:
         previous = max(old, key=lambda g: g['source_revision'])
         base = _result(conn, previous, user_id=user_id, is_admin=is_admin)
@@ -241,10 +289,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         previous_form = AuthoringFormInput.model_validate(previous['source_form'])
         if base and previous_form.basis_file_ids != form.basis_file_ids:
             raise forms.AuthoringFormError('resource_change_requires_new_object', 409)
-        if base and previous.get('external_assets'):
-            raise forms.AuthoringFormError('form_binary_inheritance_unavailable', 409)
         base = {k: base[k] for k in ('skill_id', 'version_id')} if base else None
-        assert_text_baseline(conn, base)
     if generation and generation.get('started') and not generation.get('failed'):
         conn.commit()
         return project_generation(generation)
@@ -274,13 +319,16 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
             c['no_concern_basis_roles'] = ['object_original', 'reference_original'] if c['check_id'] in no_concern_reference_check_ids else ['object_original']
     errors, notices, brief, candidate = deterministic_form_checks(form, catalog, resources,
         bundle=bundle, asset_errors=asset_errors, checks=checks)
+    if candidate:
+        state, summary, external = freeze_form_assets(conn, form, generation, candidate, previous=previous, user_id=user_id, is_admin=is_admin)
+        generation.update(bundle_asset_state=state, bundle_assets=summary)
     generation.update(catalog_revision=catalog['catalog_revision'], route=brief['route'], checks=checks,
         checks_status=status, checks_error=checks_error, issues=errors, notices=notices + [NOTICE],
         external_assets=external, candidate=candidate,
         preview=dict(body=assemble_body(form), skill_md=serialize_form_skill_md(form.name, assemble_body(form)), bundle_files=bundle),
         checks_review_hash=digest(dict(raw=form.checks, checks=checks, status=status)))
-    generation['prepared_hash'] = digest({k: generation[k] for k in ('source_hash', 'assembler_version', 'catalog_revision',
-        'checks_review_hash', 'candidate', 'external_assets', 'issues')})
+    generation['prepared_hash'] = digest({k: generation.get(k) for k in ('source_hash', 'assembler_version', 'catalog_revision',
+        'checks_review_hash', 'candidate', 'external_assets', 'issues', 'bundle_assets')})
     # A competing prepare may finish first. Never replace a started generation.
     row = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE form_draft_id=%s AND owner_user_id=%s FOR UPDATE', (form_draft_id, user_id))
     current = _generation(row, expected_revision)
@@ -317,7 +365,16 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         g['apply_result'] = existing
         _persist(conn, form_draft_id=form_draft_id, user_id=user_id, generation=g, state='applied')
         return existing
-    assert_text_baseline(conn, g['base'])
+    if g.get('issues'):
+        raise forms.AuthoringFormError('form_platform_issues', 422, detail=dict(code='form_platform_issues', issues=g['issues']))
+    if not g.get('bundle_asset_state'):
+        raise forms.AuthoringFormError('form_prepare_required', 409)
+    from app.services.authoring_bundle_asset_service import verify_upload_sources, _load_baseline, restore_bundle, BundleAssetError
+    try:
+        verify_upload_sources(conn, g['bundle_asset_state'], user_id=user_id, is_admin=is_admin)
+        _load_baseline(restore_bundle(g['bundle_asset_state']))
+    except BundleAssetError as exc:
+        raise forms.AuthoringFormError('form_file_not_accessible' if exc.code == 'asset_file_not_accessible' else 'form_source_changed', 409) from exc
     form = AuthoringFormInput.model_validate(row['form_json'])
     if digest(form.model_dump()) != g['source_hash']:
         raise forms.AuthoringFormError('form_source_changed', 409)
@@ -338,12 +395,12 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         raise forms.AuthoringFormError('form_table_checks_required')
     if not g.get('candidate'):
         raise forms.AuthoringFormError('form_prepare_required', 409)
-    if form_candidate_hash(candidate) != form_candidate_hash(g['candidate']) or external != g['external_assets']:
-        raise forms.AuthoringFormError('form_source_changed', 409)
+    candidate = deepcopy(g['candidate'])
     source = dict(form_draft_id=form_draft_id, source_revision=expected_revision, source_hash=g['source_hash'],
         assembler_version=ASSEMBLER_VERSION, processing=form.processing, choices=form_choices(form),
         candidate_hash=form_candidate_hash(candidate), checks_source=g['checks_status'] if review_mode != 'raw_only' else 'raw_only',
-        checks_review_hash=checks_review_hash, external_assets=external, route=g['route'],
+        checks_review_hash=checks_review_hash, external_assets=g['external_assets'], route=g['route'],
+        prepared_asset_digest=g['bundle_assets']['prepared_asset_digest'],
         source_text=assemble_body(form), table_checks=g['checks'], confirmed=True)
     # CAS the saved revision before entering the formal session. No model/lease is held in PG.
     row = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE form_draft_id=%s AND owner_user_id=%s FOR UPDATE', (form_draft_id, user_id))
@@ -377,6 +434,9 @@ def _apply_generation(conn, *, form_draft_id, g, source, candidate, resources, u
             request_id=g['request_id'], description='', base=g['base'], resources=[] if g['base'] else resources),
             user_id=user_id, is_admin=is_admin, store=store, form_source=source, form_session_id=g['session_id'])
         session = store.get_session(user_id=user_id, session_id=g['session_id'])
+    if g.get('bundle_asset_state') and session.get('bundle_asset_state') != g['bundle_asset_state']:
+        session = store.set_bundle_assets(user_id=user_id, session_id=g['session_id'], expected_revision=session['revision'],
+            state=g['bundle_asset_state'], candidate=None)
     if source.get('mode') == 'workflow' and g.get('base') and (session.get('base') or {}).get('snapshot_hash') != g['base']['snapshot_hash']:
         raise forms.AuthoringFormError('base_version_conflict', 409)
     if session.get('form_source') != source:

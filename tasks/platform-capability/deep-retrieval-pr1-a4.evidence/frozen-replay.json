@@ -1,0 +1,72 @@
+{
+  "source_head": "61f42ae05c517656388282fa1fa90660913b00eb",
+  "source_sha256": "4ba740d11d1ec3963ebcdc8ef8410cf3c3a31bbf49be873d3eceab4818a8515a",
+  "fixture_sha256": "98f99c1171d83bd172a668df338b95e9a7ca202c35ee395b64ce0a9947550bba",
+  "model_calls": 0,
+  "database_access": "prior read-only metadata extraction; replay uses file only",
+  "cases": [
+    {
+      "case_id": "Q01",
+      "question": "根据知识库资料，奥美拉唑口服制剂的适应证有哪些？请列出对应的依据来源。",
+      "document_count": 43,
+      "before": {
+        "schema_version": "composable-delivery-requirement/v1",
+        "output_operation_policy": "explicit-output-operation/v2",
+        "bounded_status_policy": "host-owned-notice/v2",
+        "mode": "explanation",
+        "target_document_ids": [],
+        "needs_clarification": true
+      },
+      "after": {
+        "schema_version": "composable-delivery-requirement/v1",
+        "output_operation_policy": "explicit-output-operation/v2",
+        "bounded_status_policy": "host-owned-notice/v2",
+        "mode": "explanation",
+        "target_document_ids": [],
+        "needs_clarification": false
+      }
+    },
+    {
+      "case_id": "Q03",
+      "question": "LPRD患者的饮食和生活方式调整有哪些具体建议？请根据知识库资料回答并提供来源。",
+      "document_count": 43,
+      "before": {
+        "schema_version": "composable-delivery-requirement/v1",
+        "output_operation_policy": "explicit-output-operation/v2",
+        "bounded_status_policy": "host-owned-notice/v2",
+        "mode": "explanation",
+        "target_document_ids": [],
+        "needs_clarification": true
+      },
+      "after": {
+        "schema_version": "composable-delivery-requirement/v1",
+        "output_operation_policy": "explicit-output-operation/v2",
+        "bounded_status_policy": "host-owned-notice/v2",
+        "mode": "explanation",
+        "target_document_ids": [],
+        "needs_clarification": false
+      }
+    },
+    {
+      "case_id": "Q12",
+      "question": "请根据胆道外科抗菌药物规范化应用共识，分别说明I级和II级急性胆道感染的经验方案、开始用药时机及疗程；如有特殊菌血症条件请保留。",
+      "document_count": 43,
+      "before": {
+        "schema_version": "composable-delivery-requirement/v1",
+        "output_operation_policy": "explicit-output-operation/v2",
+        "bounded_status_policy": "host-owned-notice/v2",
+        "mode": "explanation",
+        "target_document_ids": [],
+        "needs_clarification": true
+      },
+      "after": {
+        "schema_version": "composable-delivery-requirement/v1",
+        "output_operation_policy": "explicit-output-operation/v2",
+        "bounded_status_policy": "host-owned-notice/v2",
+        "mode": "explanation",
+        "target_document_ids": [],
+        "needs_clarification": true
+      }
+    }
+  ]
+}

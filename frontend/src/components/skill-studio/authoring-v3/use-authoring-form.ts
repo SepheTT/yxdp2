@@ -13,7 +13,7 @@ function same(a: AuthoringFormInput, b: AuthoringFormInput) {
     return form.mode === 'workflow' ? { ...form, cards: { ...form.cards,
       start_fields: form.cards.start_fields.map(f => ({ ...f, options: f.options || [] })),
       steps: form.cards.steps.map(s => ({ ...s, inputs: Object.fromEntries(Object.entries(s.inputs).map(([key, binding]) => [key, { ...binding, transform: binding.transform ?? null }])) })),
-    } } : { ...form, mode: 'ability', processing: form.processing || 'material', record_variant: form.record_variant || 'general_record_check' };
+    } } : { ...form, mode: 'ability', asset_operations: (form.asset_operations || []).map(o => ({...o, file_id: o.file_id ?? null, target_ref: o.target_ref ?? null, before_sha256: o.before_sha256 ?? null, confirmed: o.confirmed ?? false})), processing: form.processing || 'material', record_variant: form.record_variant || 'general_record_check' };
   }
   function ordered(value: unknown): unknown {
     if (Array.isArray(value)) return value.map(ordered);
@@ -48,6 +48,14 @@ export function formError(error: unknown) {
       form_duplicate_asset_path: "文件落点重名，或使用说明超过一份。请调整文件用途或移除重复文件后重试。",
       form_asset_name_invalid: "文件名称不能用于目录，请改用普通文件名后重新上传。",
       form_script_extension_invalid: "这种脚本文件类型暂不支持，请使用平台支持的文字脚本。",
+      asset_delete_confirmation_required: "请在文件清单确认要删除的精确文件，然后重新核对。",
+      asset_replace_required: "同名文件不能自动覆盖，请选择原目录文件并明确替换。",
+      asset_operation_target_hash_invalid: "文件目标或旧内容已变化，请重新核对；本页修改仍保留。",
+      asset_upload_drift: "文件内容已变化，请重新核对和试跑。",
+      asset_file_not_accessible: "所选文件已归档或无权读取，请重新选择。",
+      asset_path_collision: "文件落点重名，请显式替换原文件。",
+      asset_upload_text_required: "脚本和使用说明需要严格 UTF-8 文本。",
+      asset_role_change_requires_explicit_operation: "更改文件用途需要先确认删除原落点，再添加到新落点。",
       form_asset_unavailable: "无法读取随附文件，请检查文件是否仍可用。",
       form_file_not_accessible: "所选文件当前无法访问，请移除或重新选择。",
       resource_not_ready: "所选依据资料尚未准备好，请稍后重试或重新选择。",
@@ -86,7 +94,7 @@ export function useAuthoringForm() {
 
   const change = useCallback((next: AuthoringFormInput) => {
     current.current = next; epoch.current += 1;
-    setForm(next); setGenerationStale(true); setPrepared(null); setReviewed(false); setError(null);
+    setForm(next); setPreviewRunId(null); setGenerationStale(true); setPrepared(null); setReviewed(false); setError(null);
   }, []);
 
   const load = useCallback(async (id: string) => {
@@ -97,9 +105,10 @@ export function useAuthoringForm() {
       current.current = next.form; saved.current = next; epoch.current += 1;
       setForm(next.form); setDraft(next);
       setPrepared(next.generation?.source_revision === next.revision ? next.generation : null);
-      setGenerated(next.generation?.source_revision === next.revision ? next.generation?.apply_result || null : null); setGenerationAttempt(value => value + 1); setGenerationStale(false);
+      setGenerated(next.generation?.source_revision === next.revision ? next.generation?.apply_result || next.last_applied_generation?.apply_result || null : next.last_applied_generation?.apply_result || null); setGenerationAttempt(value => value + 1); setGenerationStale(!!next.recovery_reason || (!!next.last_applied_generation && next.last_applied_generation.source_revision !== next.revision));
       setPreviewRunId(next.generation?.preview_run_id || null);
       setReviewed(false); setConflict(false);
+      if (next.recovery_reason) setError("保存的文件准备已失效，原稿仍保留；请重新核对文件并试跑。");
       const url = new URL(window.location.href); url.searchParams.set("draft_id", id);
       window.history.replaceState(window.history.state, "", url);
       setLoadFailedId(null);

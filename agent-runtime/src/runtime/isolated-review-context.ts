@@ -12,7 +12,67 @@ type JsonRecord = Record<string, unknown>;
 export function projectControlledContinuation(payload: JsonValue, currentToolContractVersion?: string): JsonValue {
   // Both dispatch and input measurement use this exact parent projection.
   const projected = projectControlledGeneratorRequest(compactActiveControlledToolHistory(payload), currentToolContractVersion);
-  return projectComposableParentBoundary(projected, payload);
+  return projectControlledGeneratorResultView(projectComposableParentBoundary(projected, payload));
+}
+
+/** Final generator-only view. Durable results and their Host hashes stay raw.
+ * v3 is frozen at enrollment; v1/v2 runs keep their original representation.
+ * Review/preflight/parent boundaries bypass this view before any fields change.
+ */
+export function projectControlledGeneratorResultView(payload: JsonValue): JsonValue {
+  const request = record(payload, "agent_controlled_gateway_request_invalid");
+  if (lastFrozenReviewResult(request) !== undefined || activeCompletionPreflight(request) !== undefined) return payload;
+  const context = record(request.context, "agent_controlled_gateway_context_invalid");
+  if (!Array.isArray(context.messages) || !Array.isArray(context.tools)) return payload;
+  const messages = context.messages as JsonRecord[];
+  let latestUserIndex = -1;
+  let latestResultIndex = -1;
+  let latest: JsonRecord | undefined;
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index]!;
+    if (message.role === "user" && !isComposableHostContinuation(message)) {
+      latestUserIndex = index; latestResultIndex = -1; latest = undefined;
+    }
+    if (message.role !== "toolResult" || message.toolName !== "document_source_quote") continue;
+    try {
+      latest = record(JSON.parse(messageText(message)), "agent_controlled_gateway_result_invalid");
+      latestResultIndex = index;
+    } catch { latest = undefined; latestResultIndex = -1; }
+  }
+  if (latestUserIndex < 0 || latestResultIndex <= latestUserIndex
+      || latest?.evidence_presentation_version !== "document-evidence-presentation/v3"
+      || latest.parent_boundary !== undefined || latest.parent_decision !== undefined) return payload;
+
+  // Deliberately shallow, named omissions: unknown fields, table cells, joined
+  // reading units, ref mappings and all control/budget/error fields survive.
+  const visible = { ...latest };
+  delete visible.source_availability_projection;
+  if (typeof latest.source_coverage === "object" && latest.source_coverage !== null) {
+    const coverage = { ...record(latest.source_coverage, "agent_controlled_coverage_invalid") };
+    delete coverage.sources;
+    visible.source_coverage = coverage;
+  }
+  if (Array.isArray(latest.units)) visible.units = latest.units.map((value) => {
+    const unit = { ...record(value, "agent_controlled_unit_invalid") };
+    delete unit.document_version;
+    if (typeof unit.evidence_recognition === "object" && unit.evidence_recognition !== null) {
+      const recognition = { ...record(unit.evidence_recognition, "agent_controlled_recognition_invalid") };
+      delete recognition.scope;
+      unit.evidence_recognition = recognition;
+    }
+    return unit;
+  });
+  const message = messages[latestResultIndex]!;
+  const text = JSON.stringify(visible);
+  const projectedMessage = { ...message, content: typeof message.content === "string" ? text
+    : (message.content as JsonRecord[]).map(part => part.type === "text" ? { ...part, text } : part) };
+  const active = latest.terminal !== true && Array.isArray(latest.allowed_actions) && latest.allowed_actions.length > 0;
+  return { ...request, context: { ...context,
+    messages: messages.map((value, index) => index === latestResultIndex ? projectedMessage : value),
+    // Only the active source subtask needs QFO. Parent continue filters the
+    // original authorized directory separately; initial/ordinary Chat stays full.
+    tools: active ? context.tools.filter(value => record(value, "agent_controlled_tool_invalid").name === "document_source_quote") : context.tools,
+  } } as JsonValue;
 }
 
 function projectComposableParentBoundary(payload: JsonValue, original: JsonValue): JsonValue {

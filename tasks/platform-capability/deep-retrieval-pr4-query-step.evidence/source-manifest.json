@@ -1,0 +1,12 @@
+{
+  "baseline_sha": "0d233646acd6fecad07384cd110db8f69a25288a",
+  "observed_origin_main_sha": "a4a89f238dc25ce645fc4f5cc20270d57cd67d45",
+  "files": {
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": "5709f75ba6a82944e0b97eb1ead5c0466da897aa4076813f0be153cf499d41e2",
+    "backend/tests/unit/test_deep_retrieval_query_step.py": "3fb02725bc0e7052aa7600760abb5c9447c7918d78274f9541b482de3776851b",
+    "backend/tests/fixtures/deep_retrieval_query_step.json": "ef209bda788be2cfedf142159c9024912b597169f2c918282738e25a67751371",
+    "scripts/validation/deep_retrieval_query_step_perf.py": "846f5e3df9da2e4aebb4e5f4bf2fb4ee8d26086f970a1864dc4f52dba8319943",
+    "scripts/acceptance/offline_manifest.json": "c320bc594ae156c7195be437e831947d1ddf7a647499647b493a58413601471c",
+    "tasks/platform-capability/deep-retrieval-pr4-query-step.report.md": "113a459bf5f7b37831fba7a14742518301dfc715c22537d0a31c25ec3a19847a"
+  }
+}
