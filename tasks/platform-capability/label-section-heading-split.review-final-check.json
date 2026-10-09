@@ -1,0 +1,10 @@
+{
+  "source_hash_drift": [],
+  "frozen_file_count": 18,
+  "explicit_task_test_databases_remaining": 0,
+  "manifest_original_prefix_preserved": true,
+  "frontend_changed": false,
+  "final_acceptance_passed": true,
+  "final_test_all_passed": true,
+  "real_model_calls": 0
+}

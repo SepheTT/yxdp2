@@ -11,7 +11,7 @@ export function validateJoinedReadingUnits(evidence, view) {
     }
     const originals = evidence.units;
     const presentation = evidence.evidence_presentation_version;
-    if (presentation !== undefined && !["document-evidence-presentation/v1", "document-evidence-presentation/v2"].includes(presentation)) {
+    if (presentation !== undefined && !["document-evidence-presentation/v1", "document-evidence-presentation/v2", "document-evidence-presentation/v3"].includes(presentation)) {
         throw new Error("agent_review_presentation_version_invalid");
     }
     if (presentation !== undefined) {

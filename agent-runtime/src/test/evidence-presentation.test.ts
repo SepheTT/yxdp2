@@ -43,3 +43,15 @@ test("v2 omits unbound organizational text but preserves formally read text and 
   const lossy=structuredClone(view);delete lossy.units[0].reading_unit;
   assert.throws(()=>validateJoinedReadingUnits(evidence,lossy));
 });
+
+
+test("v3 keeps v2 Review source validation, including full coverage and table/reading bindings", () => {
+  const fixture = JSON.parse(readFileSync("src/test/fixtures/joined-reading-v21.json", "utf8")).reviewer_context;
+  const evidence = fixture.evidence, view = fixture.evidence_model_view;
+  evidence.evidence_presentation_version = view.evidence_presentation_version = "document-evidence-presentation/v3";
+  evidence.section_context_policy = view.section_context_policy = "Read verified source text only.";
+  validateJoinedReadingUnits(evidence, view);
+  const lossy = structuredClone(view);
+  delete lossy.units[0].reading_unit;
+  assert.throws(() => validateJoinedReadingUnits(evidence, lossy));
+});

@@ -1,0 +1,17 @@
+{
+  "settings": [
+    {
+      "name": "max_connections",
+      "setting": "100"
+    },
+    {
+      "name": "max_locks_per_transaction",
+      "setting": "64"
+    }
+  ],
+  "counts": {
+    "lock_count": 104,
+    "lock_process_count": 2
+  },
+  "public_relation_count": 783
+}

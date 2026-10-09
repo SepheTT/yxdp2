@@ -373,7 +373,9 @@ def display_result(*, version, turn_id, result, sources, stage=None, terminal=Tr
                 gaps.append({"kind": "table_incomplete", "table_id": read["table_id"],
                     "delivered_rows": read.get("delivered_rows"), "expected_rows": read.get("expected_rows"),
                     "reason": read.get("reason")})
-    retrieval_degraded = any(t.get("retrieval", {}).get("ranking_degraded") is True for t in traces)
+    from app.services.source_qa_progress import retrieval_notice
+    notices = [n for t in traces if (n := retrieval_notice(t.get("retrieval", {})))]
+    notice = next((n for n in notices if n["reason"] == "full_text_timeout"), notices[0] if notices else None)
     operation_notice = None
     # Only this durable read_text owner's terminal result may carry a Host notice.
     # Never derive capability or execution assertions from generated prose/sources.
@@ -389,8 +391,7 @@ def display_result(*, version, turn_id, result, sources, stage=None, terminal=Tr
         "completeness": result.get("completeness"), "semantic_review": "not_performed",
         "display": {"mode": "source_qa", "execution": execution,
             "answer_scope": {"model": result.get("completeness"), "host_gaps": gaps},
-            "verification": "not_performed", **({"retrieval_notice": {"origin": "host",
-                "kind": "ranking_degraded", "text": "检索排序服务降级，本次结果可能不完整"}} if retrieval_degraded else {}), **({"operation_notice": operation_notice} if operation_notice else {})},
+            "verification": "not_performed", **({"retrieval_notice": notice} if notice else {}), **({"operation_notice": operation_notice} if operation_notice else {})},
         **({"failure": result["failure"]} if result.get("failure") else {}),
         **({"technical_details": {"error_code": result["error"]}} if result.get("error") else {}),
         "question": question, "scope": scope,

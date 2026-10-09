@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { canonicalSha256 } from "../contracts.js";
 import { measureControlledNextInput } from "../runtime/controlled-input-measurement.js";
-import { compactActiveControlledToolHistory, projectControlledGeneratorRequest } from "../runtime/isolated-review-context.js";
+import { compactActiveControlledToolHistory, projectControlledGeneratorRequest, projectControlledContinuation } from "../runtime/isolated-review-context.js";
 import { AgentRuntimeService } from "../runtime/agent-runtime.js";
 import { cleanupTestResources, createPostgresTestDatabase, getPostgresTestDsn } from "./postgres-test-utils.js";
 const bytes = (value) => Buffer.byteLength(JSON.stringify(value), "utf8");
@@ -123,6 +124,30 @@ test("Postgres measurement reads a pending call without leases, writes or model 
     }
     finally {
         await cleanupTestResources(() => service.close(), () => db.cleanup());
+    }
+});
+test("v3 captures measure exact serialized dispatch and retain raw Host hashes", () => {
+    const captures = JSON.parse(readFileSync("src/test/fixtures/generator-projection-capture.json", "utf8"));
+    for (const capture of captures) {
+        const f = fixture(), raw = f.raw;
+        const authorizedQuote = structuredClone(raw.context.tools[0]);
+        raw.context = structuredClone(capture.request.context);
+        raw.context.tools = raw.context.tools.map((t) => t.name === "document_source_quote" ? authorizedQuote : t);
+        const result = JSON.parse(raw.context.messages.findLast((m) => m.role === "toolResult").content[0].text);
+        result.evidence_presentation_version = "document-evidence-presentation/v3";
+        const current = projectControlledContinuation(raw), basis = { payload: raw, generatorContractVersion: null };
+        Object.assign(f.snapshot.fact, { payload: current, payload_hash: canonicalSha256(current), input_bytes: bytes(current),
+            measurement_basis: basis, measurement_basis_hash: canonicalSha256(basis) });
+        Object.assign(f.input, { public_result: result, public_result_hash: canonicalSha256(result), current_model_payload_hash: canonicalSha256(current) });
+        const before = structuredClone(f.snapshot), measured = measureControlledNextInput("run", f.input, f.snapshot);
+        const next = structuredClone(raw);
+        next.context.messages.push(f.assistant.message, { role: "toolResult", toolName: "document_source_quote", toolCallId: "read-call",
+            content: [{ type: "text", text: JSON.stringify(result) }], isError: false, timestamp: 9_999_999_999_999 });
+        const dispatch = projectControlledContinuation(next);
+        assert.equal(measured.input_bytes, bytes(dispatch));
+        assert.equal(measured.measured_template_hash, canonicalSha256(dispatch));
+        assert.deepEqual(f.snapshot, before);
+        assert.equal(f.input.public_result_hash, canonicalSha256(result));
     }
 });
 //# sourceMappingURL=controlled-input-measurement.test.js.map
