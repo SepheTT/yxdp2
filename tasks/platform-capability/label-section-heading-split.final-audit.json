@@ -1,0 +1,1479 @@
+{
+  "catalog": {
+    "total_documents": 52,
+    "targeted_documents": 7,
+    "untargeted_documents": 45,
+    "untargeted_changed": 0,
+    "non_label_documents": 40,
+    "non_label_changed": 0,
+    "parse_pointers_changed": 0
+  },
+  "model_calls": {
+    "calls": 80,
+    "kinds": {
+      "embedding": 46,
+      "generation": 34
+    }
+  },
+  "citation_count": 23,
+  "questions": [
+    {
+      "question": "艾沙妥昔单抗的适应症是什么",
+      "session_id": "bbe44bc0-84d8-4370-bb17-14ee2c48a77c",
+      "turn_id": "chat_turn_c7c2af2a5b94661e78e85d39db9efc4f92aeea82e0c3a96f",
+      "completeness": "answered",
+      "native_status": "success",
+      "citations": [
+        {
+          "source_id": "S6",
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "title": "艾沙妥昔单抗注射液说明书.pdf",
+          "page": 1,
+          "chunk_id": "kbc_d71ba12a25b117c5381059506570654834690b59",
+          "section": [
+            "适应症"
+          ],
+          "source_ref": {
+            "bbox": [
+              181.0,
+              567.0,
+              850.0,
+              615.0
+            ],
+            "block_id": "dblock_5d26772329df9b19d470e013",
+            "block_kind": "text_segment",
+            "char_end": 55,
+            "char_start": 0,
+            "locator": "page:1;item:16;bbox:181.0,567.0,850.0,615.0",
+            "page_no": 1,
+            "page_order_index": 17,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                181.0,
+                567.0,
+                850.0,
+                615.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 1,
+              "parser_text_hash": "sha256:2a1994e803089ee2b98d7ae546368718f3a853674be22a9a85daeef7bffcdf01",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "80afb43ce78fbaa3f2c8619fd9b4764f999603bce79fd1baffd2a8065869ed33",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p1:mineru_p1_i17",
+              "source_page_count": 30,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p1:mineru_p1_i17",
+            "source_unit_id": "dsu_c7f1d970dfde627c7b5c71a6f61ce495",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "- 与硼替佐米、来那度胺和地塞米松联合用药治疗不适合自体干细胞移植（ASCT）的新诊断的多发性骨髓瘤成人患者。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        },
+        {
+          "source_id": "S7",
+          "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+          "title": "艾沙妥昔单抗注射液说明书.pdf",
+          "page": 1,
+          "chunk_id": "kbc_e76e586c0e5874a5c1e4101943f6e599febabab8",
+          "section": [
+            "适应症"
+          ],
+          "source_ref": {
+            "bbox": [
+              183.0,
+              623.0,
+              850.0,
+              671.0
+            ],
+            "block_id": "dblock_6aa0f27dbef431a40baf7611",
+            "block_kind": "text_segment",
+            "char_end": 58,
+            "char_start": 0,
+            "locator": "page:1;item:17;bbox:183.0,623.0,850.0,671.0",
+            "page_no": 1,
+            "page_order_index": 18,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                183.0,
+                623.0,
+                850.0,
+                671.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 1,
+              "parser_text_hash": "sha256:348a035397566d57d88af3442cdf6cedeae68a534d8b5d78fe036f7ff2f464c8",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "80afb43ce78fbaa3f2c8619fd9b4764f999603bce79fd1baffd2a8065869ed33",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p1:mineru_p1_i18",
+              "source_page_count": 30,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p1:mineru_p1_i18",
+            "source_unit_id": "dsu_e4f01236a08b02de677c776d5d71e37f",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "- 与泊马度胺和地塞米松联合用药，治疗既往接受过至少一线治疗（包括来那度胺和蛋白酶体抑制剂）的多发性骨髓瘤成人患者。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        }
+      ],
+      "body": "根据《艾沙妥昔单抗注射液说明书》，本品适用于以下情况：\n\n1. 与硼替佐米、来那度胺和地塞米松联合用药，治疗不适合自体干细胞移植（ASCT）的新诊断的多发性骨髓瘤成人患者[S6]。\n2. 与泊马度胺和地塞米松联合用药，治疗既往接受过至少一线治疗（包括来那度胺和蛋白酶体抑制剂）的多发性骨髓瘤成人患者[S7]。\n\n文献依据 · 程序识别；人工核验状态未确认。",
+      "semantic_review": "not_performed"
+    },
+    {
+      "question": "塔奎妥单抗适应症",
+      "session_id": "2d1ad314-cbc2-4f18-a097-67372a9869c6",
+      "turn_id": "chat_turn_d9c4208d7145e93c73e8563e6764de710ca29c4777cbc074",
+      "completeness": "answered",
+      "native_status": "success",
+      "citations": [
+        {
+          "source_id": "S1",
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "title": "塔奎妥单抗注射液说明书.pdf",
+          "page": 1,
+          "chunk_id": "kbc_6066d2d41468e39b8405f6f3e2bd74ffa6e53791",
+          "section": [
+            "适应症"
+          ],
+          "source_ref": {
+            "bbox": [
+              184.0,
+              865.0,
+              850.0,
+              884.0
+            ],
+            "block_id": "dblock_b6cb95c662223160ddcde169",
+            "block_kind": "text_segment",
+            "char_end": 33,
+            "char_start": 0,
+            "locator": "page:1;item:21;bbox:184.0,865.0,850.0,884.0",
+            "page_no": 1,
+            "page_order_index": 22,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                184.0,
+                865.0,
+                850.0,
+                884.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 1,
+              "parser_text_hash": "sha256:a220c33f2d2fb93ca9e14f5e8e4d628fdbf433feaab68f3ce1070bc68f83bb7c",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "95bd27469b763d6a6198de29076c053d336f4ce02c7f627976a69e1a3a04cd8f",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p1:mineru_p1_i22",
+              "source_page_count": 30,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p1:mineru_p1_i22",
+            "source_unit_id": "dsu_c48019d03035d2877186f0663947a16f",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "本品单药适用于既往接受过至少三线治疗（包括一种蛋白酶体抑制剂、一种",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        },
+        {
+          "source_id": "S5",
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "title": "塔奎妥单抗注射液说明书.pdf",
+          "page": 1,
+          "chunk_id": "kbc_2648980310fbba3b3ca5bde4fd874e491c203079",
+          "section": [
+            "塔奎妥单抗注射液说明书"
+          ],
+          "source_ref": {
+            "bbox": [
+              191.0,
+              309.0,
+              833.0,
+              326.0
+            ],
+            "block_id": "dblock_5ef743b4c719bd19113159dc",
+            "block_kind": "text_segment",
+            "char_end": 32,
+            "char_start": 0,
+            "locator": "page:1;item:6;bbox:191.0,309.0,833.0,326.0",
+            "page_no": 1,
+            "page_order_index": 7,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                191.0,
+                309.0,
+                833.0,
+                326.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 1,
+              "parser_text_hash": "sha256:64057fa023dd824f7f5d44f07d8039657dd095ad3cc13d521f2f78c9b1b14892",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "95bd27469b763d6a6198de29076c053d336f4ce02c7f627976a69e1a3a04cd8f",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p1:mineru_p1_i7",
+              "source_page_count": 30,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p1:mineru_p1_i7",
+            "source_unit_id": "dsu_9a9242f5626c1c86e1f048a23fd5269c",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "本品为附条件批准上市。请仔细阅读说明书并在医师或药师指导下使用。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        },
+        {
+          "source_id": "S6",
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "title": "塔奎妥单抗注射液说明书.pdf",
+          "page": 2,
+          "chunk_id": "kbc_31cc128192290aa9b11b7ea31b26777f6fb427e5",
+          "section": [
+            "适应症"
+          ],
+          "source_ref": {
+            "bbox": [
+              146.0,
+              86.0,
+              805.0,
+              105.0
+            ],
+            "block_id": "dblock_d9e25fbf9bf3b2d907cb22c8",
+            "block_kind": "text_segment",
+            "char_end": 36,
+            "char_start": 0,
+            "locator": "page:2;item:0;bbox:146.0,86.0,805.0,105.0",
+            "page_no": 2,
+            "page_order_index": 1,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                146.0,
+                86.0,
+                805.0,
+                105.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 2,
+              "parser_text_hash": "sha256:29f65fe2ded7fb9a86e6d40137db393a533b3c3af7d1989d4960d1dc3d9a7cd4",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "95bd27469b763d6a6198de29076c053d336f4ce02c7f627976a69e1a3a04cd8f",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p2:mineru_p1_i1",
+              "source_page_count": 30,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p2:mineru_p1_i1",
+            "source_unit_id": "dsu_8f60e7770a57954dc5947330859ca475",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "免疫调节剂和一种抗 CD38 抗体）的复发或难治性多发性骨髓瘤成人患者。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        },
+        {
+          "source_id": "S7",
+          "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+          "title": "塔奎妥单抗注射液说明书.pdf",
+          "page": 2,
+          "chunk_id": "kbc_d910bb24f200c1da80cc516fdc64cf220725403e",
+          "section": [
+            "适应症"
+          ],
+          "source_ref": {
+            "bbox": [
+              144.0,
+              121.0,
+              850.0,
+              165.0
+            ],
+            "block_id": "dblock_4c2b29caf9bc445b0139bd4d",
+            "block_kind": "text_segment",
+            "char_end": 66,
+            "char_start": 0,
+            "locator": "page:2;item:1;bbox:144.0,121.0,850.0,165.0",
+            "page_no": 2,
+            "page_order_index": 2,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                144.0,
+                121.0,
+                850.0,
+                165.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 2,
+              "parser_text_hash": "sha256:15d1eec3b43c1218e8d254173c1c8291428778780f60f089f2bbf5ad03acd301",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "95bd27469b763d6a6198de29076c053d336f4ce02c7f627976a69e1a3a04cd8f",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p2:mineru_p1_i2",
+              "source_page_count": 30,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p2:mineru_p1_i2",
+            "source_unit_id": "dsu_2434a7e3feb6088ad4e29de07d99ae1d",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "基于一项单臂临床试验的客观缓解率和缓解持续时间结果附条件批准上述适应症，本适应症的常规批准将取决于后期确证性随机对照临床试验的结果。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        }
+      ],
+      "body": "根据本次读取的《塔奎妥单抗注射液说明书》资料，塔奎妥单抗的适应症为：\n\n**本品单药适用于既往接受过至少三线治疗（包括一种蛋白酶体抑制剂、一种免疫调节剂和一种抗 CD38 抗体）的复发或难治性多发性骨髓瘤成人患者。** [S1][S6]\n\n补充说明：\n*   该适应症是基于单臂临床试验的客观缓解率和缓解持续时间结果获得的**附条件批准**。[S5][S7]\n*   本适应症的常规批准将取决于后期确证性随机对照临床试验的结果。[S7]\n\n文献依据 · 程序识别；人工核验状态未确认。",
+      "semantic_review": "not_performed"
+    },
+    {
+      "question": "《02_地塞米松磷酸钠_新华_说明书.pdf》的【禁忌】章节写了什么？",
+      "session_id": "20590a02-ece1-4e21-8d7d-a70e86f39b62",
+      "turn_id": "chat_turn_a6bcc763c47e15d93d9f42724c77eff57e3000fa57270432",
+      "completeness": "answered",
+      "native_status": "success",
+      "citations": [
+        {
+          "source_id": "S1",
+          "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+          "title": "02_地塞米松磷酸钠_新华_说明书.pdf",
+          "page": 3,
+          "chunk_id": "kbc_0ea808e7a667b9047f406d56576632a2c11bb453",
+          "section": [
+            "禁忌"
+          ],
+          "source_ref": {
+            "bbox": [
+              134.0,
+              789.0,
+              678.0,
+              805.0
+            ],
+            "block_id": "dblock_e9a907acbaf2101f4f4d9e87",
+            "block_kind": "text_segment",
+            "char_end": 33,
+            "char_start": 0,
+            "locator": "page:3;item:15;bbox:134.0,789.0,678.0,805.0",
+            "page_no": 3,
+            "page_order_index": 16,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                134.0,
+                789.0,
+                678.0,
+                805.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 3,
+              "parser_text_hash": "sha256:e0c54e237d891e90baca75dcf5b00b308449b317f76a613788e5ea0cbbbb0f1b",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "f45d7a78258b0d3b598e1c278d4869f7040a1adb63759cdf6475fa3abceed00e",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p3:mineru_p3_i16",
+              "source_page_count": 7,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p3:mineru_p3_i16",
+            "source_unit_id": "dsu_03f78e73caaba0327c44d6fb9df83856",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "1. 对本品过敏者禁用，对肾上腺皮质激素类药物有过敏史的患者慎用。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        },
+        {
+          "source_id": "S6",
+          "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+          "title": "02_地塞米松磷酸钠_新华_说明书.pdf",
+          "page": 3,
+          "chunk_id": "kbc_01c7f86b869dff586373824561c074e271fe0eef",
+          "section": [
+            "禁忌"
+          ],
+          "source_ref": {
+            "bbox": [
+              134.0,
+              834.0,
+              907.0,
+              851.0
+            ],
+            "block_id": "dblock_07f93df673f69be7b6b92b10",
+            "block_kind": "text_segment",
+            "char_end": 45,
+            "char_start": 0,
+            "locator": "page:3;item:16;bbox:134.0,834.0,907.0,851.0",
+            "page_no": 3,
+            "page_order_index": 17,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                134.0,
+                834.0,
+                907.0,
+                851.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 3,
+              "parser_text_hash": "sha256:10f5ba3d9338260716e220f3235057b36a385d7a6875efddf4ad64ebdc7c19d1",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "f45d7a78258b0d3b598e1c278d4869f7040a1adb63759cdf6475fa3abceed00e",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p3:mineru_p3_i17",
+              "source_page_count": 7,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p3:mineru_p3_i17",
+            "source_unit_id": "dsu_b8aac1468bc326f209a2ba7fc85409f1",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "2. 以下疾病患者一般情况下不宜使用，在特殊情况下权衡利弊使用，且应注意病情恶化的可能：高",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        },
+        {
+          "source_id": "S7",
+          "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+          "title": "02_地塞米松磷酸钠_新华_说明书.pdf",
+          "page": 3,
+          "chunk_id": "kbc_119906ac19c621acfdb868250ff09edaef02c270",
+          "section": [
+            "禁忌"
+          ],
+          "source_ref": {
+            "bbox": [
+              134.0,
+              881.0,
+              873.0,
+              897.0
+            ],
+            "block_id": "dblock_c1562f3dfbd4735e12ddc04f",
+            "block_kind": "text_segment",
+            "char_end": 42,
+            "char_start": 0,
+            "locator": "page:3;item:17;bbox:134.0,881.0,873.0,897.0",
+            "page_no": 3,
+            "page_order_index": 18,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                134.0,
+                881.0,
+                873.0,
+                897.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 3,
+              "parser_text_hash": "sha256:6254fd172455a179b7a11811e1700ba9d6a1ae7a1be1d865b9d5895a6f47412d",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "f45d7a78258b0d3b598e1c278d4869f7040a1adb63759cdf6475fa3abceed00e",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p3:mineru_p3_i18",
+              "source_page_count": 7,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p3:mineru_p3_i18",
+            "source_unit_id": "dsu_414c281c99d6d18e954379c8ea8f2f83",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "血压、血栓症、心肌梗塞、胃与十二指肠溃疡、内脏手术、精神病、电解质代谢异常、青光眼。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        }
+      ],
+      "body": "《02_地塞米松磷酸钠_新华_说明书.pdf》的【禁忌】章节内容如下：\n\n1. 对本品过敏者禁用，对肾上腺皮质激素类药物有过敏史的患者慎用[S1]。\n2. 以下疾病患者一般情况下不宜使用，在特殊情况下权衡利弊使用，且应注意病情恶化的可能：高血压、血栓症、心肌梗塞、胃与十二指肠溃疡、内脏手术、精神病、电解质代谢异常、青光眼[S6][S7]。\n\n文献依据 · 程序识别；人工核验状态未确认。",
+      "semantic_review": "not_performed"
+    },
+    {
+      "question": "《04_左乙拉西坦注射用浓溶液_汇宇_说明书.pdf》的【老年用药】章节写了什么？",
+      "session_id": "fdbaaab0-201a-45ac-a0b3-180748e10328",
+      "turn_id": "chat_turn_01f83be38ca6ecf63ccd3aca0ea747111bd4d92ca41f25de",
+      "completeness": "partial",
+      "native_status": "success",
+      "citations": [
+        {
+          "source_id": "S1",
+          "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+          "title": "04_左乙拉西坦注射用浓溶液_汇宇_说明书.pdf",
+          "page": 1,
+          "chunk_id": "kbc_34b9ffa5c53a5c412a5020f3ecd109af253b0545",
+          "section": [
+            "老年用药"
+          ],
+          "source_ref": {
+            "bbox": [
+              535.0,
+              151.0,
+              585.0,
+              158.0
+            ],
+            "block_id": "dblock_392cf305200aa17126ce47fb",
+            "block_kind": "section_heading",
+            "char_end": 9,
+            "char_start": 0,
+            "locator": "page:1;item:89;bbox:535.0,151.0,585.0,158.0",
+            "page_no": 1,
+            "page_order_index": 22,
+            "role_hint": "heading",
+            "source_boundary_receipt": {
+              "bbox": [
+                535.0,
+                151.0,
+                585.0,
+                158.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 1,
+              "parser_text_hash": "sha256:7920a9bc2db03ae0c4c46ebe6ba686ade06ffeab490d6344f32dbe05f2d09b6a",
+              "quality_issues": [
+                "source_pdf_bbox_text_mismatch"
+              ],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "fec1505dd815f8b722ed337dfbbfebbcc5e90e824489e03e52739246c84fa0bd",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p1:mineru_p1_i90",
+              "source_page_count": 1,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p1:mineru_p1_i90",
+            "source_unit_id": "dsu_1e5af7f64dd540b84d5202aaf719f91b",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "见【用法用量】项。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        },
+        {
+          "source_id": "S2",
+          "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+          "title": "04_左乙拉西坦注射用浓溶液_汇宇_说明书.pdf",
+          "page": 1,
+          "chunk_id": "kbc_3dfea5519e64d1e04031328f760595ead0f61077",
+          "section": [
+            "老年用药"
+          ],
+          "source_ref": {
+            "bbox": [
+              535.0,
+              139.0,
+              728.0,
+              153.0
+            ],
+            "block_id": "dblock_ee5ca6631143f74bedaf61ae",
+            "block_kind": "text_segment",
+            "char_end": 46,
+            "char_start": 40,
+            "label_heading_span": {
+              "block_id": "dblock_ee5ca6631143f74bedaf61ae",
+              "char_end": 46,
+              "char_start": 40,
+              "policy": "label-heading-spans/v1"
+            },
+            "locator": "page:1;item:88;bbox:535.0,139.0,728.0,153.0",
+            "page_no": 1,
+            "page_order_index": 21,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                535.0,
+                139.0,
+                728.0,
+                153.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 1,
+              "parser_text_hash": "sha256:2b2b314bcc03054569fb3695b722ab698717e28fb9a1ef2dfcd08c2338e326b4",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "fec1505dd815f8b722ed337dfbbfebbcc5e90e824489e03e52739246c84fa0bd",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p1:mineru_p1_i89",
+              "source_page_count": 1,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p1:mineru_p1_i89",
+            "source_unit_id": "dsu_158f6b0a640a171e0965adae53c1692d",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "【老年用药】",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        }
+      ],
+      "body": "本次已读资料中确认存在【老年用药】章节标题[S2]，但该标题后紧邻的正文内容为“见【用法用量】项。”[S1]。因此，根据当前读取范围，【老年用药】章节的具体内容是指向【用法用量】项，未在该处直接展开独立的老年用药说明文字。由于阅读范围未覆盖完整说明书全文，无法确认【用法用量】项中是否包含针对老年人的具体剂量调整或特殊注意事项。\n\n文献依据 · 程序识别；人工核验状态未确认。\n[S1] PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。",
+      "semantic_review": "not_performed"
+    },
+    {
+      "question": "《06_头孢噻肟钠_东瑞_说明书.pdf》的【禁忌】章节写了什么？",
+      "session_id": "60fe0c08-a5e5-43c7-ab6b-9c77e15d636b",
+      "turn_id": "chat_turn_4ba7bb1e4e8ae993c0695db3a4e75679323a8b719dc67f04",
+      "completeness": "answered",
+      "native_status": "success",
+      "citations": [
+        {
+          "source_id": "S1",
+          "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+          "title": "06_头孢噻肟钠_东瑞_说明书.pdf",
+          "page": 1,
+          "chunk_id": "kbc_85079399a7167ec93a4d7afae65b91c7fec2b9f1",
+          "section": [
+            "禁忌"
+          ],
+          "source_ref": {
+            "bbox": [
+              570.0,
+              562.0,
+              829.0,
+              578.0
+            ],
+            "block_id": "dblock_e98e9a7059ab8b7b7cfcfb86",
+            "block_kind": "text_segment",
+            "char_end": 12,
+            "char_start": 0,
+            "locator": "page:1;item:37;bbox:570.0,562.0,829.0,578.0",
+            "page_no": 1,
+            "page_order_index": 39,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                570.0,
+                562.0,
+                829.0,
+                578.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 1,
+              "parser_text_hash": "sha256:715ccd3cca03864877c3707f89af55937cc6ed0a1b27acf4a5732b2f384b6a2a",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "dd2a7dd7b6df64579a66b1640ba4f38f8f71ba3fa82070f9210a438624e654ec",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p1:mineru_p1_i38",
+              "source_page_count": 2,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p1:mineru_p1_i38",
+            "source_unit_id": "dsu_681edbc1843a83969208ecf1964c83e6",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "对头孢菌素类过敏者禁用。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        },
+        {
+          "source_id": "S2",
+          "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+          "title": "06_头孢噻肟钠_东瑞_说明书.pdf",
+          "page": 1,
+          "chunk_id": "kbc_bfea9076fbeeb1def5c3b84c806f2df26ac22b78",
+          "section": [
+            "禁忌"
+          ],
+          "source_ref": {
+            "bbox": [
+              535.0,
+              546.0,
+              611.0,
+              562.0
+            ],
+            "block_id": "dblock_3f6517e2c89030ac3fdb4811",
+            "block_kind": "section_heading",
+            "char_end": 4,
+            "char_start": 0,
+            "locator": "page:1;item:36;bbox:535.0,546.0,611.0,562.0",
+            "page_no": 1,
+            "page_order_index": 38,
+            "role_hint": "heading",
+            "source_boundary_receipt": {
+              "bbox": [
+                535.0,
+                546.0,
+                611.0,
+                562.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 1,
+              "parser_text_hash": "sha256:159bf60ea54044feffd44eafca7169e1dfcd2010d6669b71d17962fd4ca363af",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "dd2a7dd7b6df64579a66b1640ba4f38f8f71ba3fa82070f9210a438624e654ec",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p1:mineru_p1_i37",
+              "source_page_count": 2,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p1:mineru_p1_i37",
+            "source_unit_id": "dsu_3d29fa8760d796c6b28836afba8c4bf0",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "【禁忌】",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        }
+      ],
+      "body": "《06_头孢噻肟钠_东瑞_说明书.pdf》的【禁忌】章节内容为：对头孢菌素类过敏者禁用[S1]。该章节标题为“【禁忌】”[S2]。\n\n文献依据 · 程序识别；人工核验状态未确认。",
+      "semantic_review": "not_performed"
+    },
+    {
+      "question": "《注射用维泊妥珠单抗说明书.pdf》的【禁忌】章节写了什么？",
+      "session_id": "705639b0-bd9a-4fb9-8c27-46058d5a75e8",
+      "turn_id": "chat_turn_3c1e139a693e2d2670f047956b0d80bc63047a2fd0fd9fa7",
+      "completeness": "answered",
+      "native_status": "success",
+      "citations": [
+        {
+          "source_id": "S1",
+          "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+          "title": "注射用维泊妥珠单抗说明书.pdf",
+          "page": 16,
+          "chunk_id": "kbc_956bad5742f7e37bc6017d520d103b3d78a72ffa",
+          "section": [
+            "禁忌"
+          ],
+          "source_ref": {
+            "bbox": [
+              186.0,
+              822.0,
+              665.0,
+              840.0
+            ],
+            "block_id": "dblock_0dca9d1f85aa51bd617768cd",
+            "block_kind": "text_segment",
+            "char_end": 24,
+            "char_start": 0,
+            "locator": "page:16;item:12;bbox:186.0,822.0,665.0,840.0",
+            "page_no": 16,
+            "page_order_index": 12,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                186.0,
+                822.0,
+                665.0,
+                840.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 16,
+              "parser_text_hash": "sha256:b79da46df5fa67397cc181f7626d9c3ee36459c8de40aa478b046c55e79446fd",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "6a39d8bbd7b74aa5019eb2b08ef5dddb71b8c982f5a618bbe42d3b654bbe795e",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p16:mineru_p4_i13",
+              "source_page_count": 34,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p16:mineru_p4_i13",
+            "source_unit_id": "dsu_017ac1a03ad133a72cf9db5f0e6d671e",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "已知对维泊妥珠单抗或任何辅料过敏的患者禁用本品。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        },
+        {
+          "source_id": "S2",
+          "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+          "title": "注射用维泊妥珠单抗说明书.pdf",
+          "page": 16,
+          "chunk_id": "kbc_cdc456964987f90fbe5dbd931e620c15ddc6d8dd",
+          "section": [
+            "禁忌"
+          ],
+          "source_ref": {
+            "bbox": [
+              154.0,
+              785.0,
+              228.0,
+              804.0
+            ],
+            "block_id": "dblock_8f2248bd76cbdba99e27e2a8",
+            "block_kind": "section_heading",
+            "char_end": 4,
+            "char_start": 0,
+            "locator": "page:16;item:11;bbox:154.0,785.0,228.0,804.0",
+            "page_no": 16,
+            "page_order_index": 11,
+            "role_hint": "heading",
+            "source_boundary_receipt": {
+              "bbox": [
+                154.0,
+                785.0,
+                228.0,
+                804.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 16,
+              "parser_text_hash": "sha256:159bf60ea54044feffd44eafca7169e1dfcd2010d6669b71d17962fd4ca363af",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "6a39d8bbd7b74aa5019eb2b08ef5dddb71b8c982f5a618bbe42d3b654bbe795e",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p16:mineru_p4_i12",
+              "source_page_count": 34,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p16:mineru_p4_i12",
+            "source_unit_id": "dsu_738fd62b3f31a4dc2057778a21aeda51",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "【禁忌】",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        }
+      ],
+      "body": "《注射用维泊妥珠单抗说明书.pdf》的【禁忌】章节内容为：已知对维泊妥珠单抗或任何辅料过敏的患者禁用本品[S1]。该章节标题为“【禁忌】”[S2]。\n\n文献依据 · 程序识别；人工核验状态未确认。",
+      "semantic_review": "not_performed"
+    },
+    {
+      "question": "《特立妥单抗注射液说明书.pdf》的【禁忌】章节写了什么？",
+      "session_id": "79e214fc-1829-4054-a79e-dcfef105a0cd",
+      "turn_id": "chat_turn_f10438cca48cca4575c05ba8e5da1bc86401ca78c02d4341",
+      "completeness": "partial",
+      "native_status": "success",
+      "citations": [
+        {
+          "source_id": "S1",
+          "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+          "title": "特立妥单抗注射液说明书.pdf",
+          "page": 14,
+          "chunk_id": "kbc_b37fc668394d49eedacf6dc1321c816f9cc80662",
+          "section": [
+            "禁忌"
+          ],
+          "source_ref": {
+            "bbox": [
+              154.0,
+              863.0,
+              226.0,
+              881.0
+            ],
+            "block_id": "dblock_79bb77db8e97f7db88f66420",
+            "block_kind": "section_heading",
+            "char_end": 4,
+            "char_start": 0,
+            "locator": "page:14;item:22;bbox:154.0,863.0,226.0,881.0",
+            "page_no": 14,
+            "page_order_index": 23,
+            "role_hint": "heading",
+            "source_boundary_receipt": {
+              "bbox": [
+                154.0,
+                863.0,
+                226.0,
+                881.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 14,
+              "parser_text_hash": "sha256:159bf60ea54044feffd44eafca7169e1dfcd2010d6669b71d17962fd4ca363af",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "9fd8d9ec432ef0df7b74f33893cd061a3a7ddacf5f9449fb8f1ddc8ff1269d3b",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p14:mineru_p1_i23",
+              "source_page_count": 23,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p14:mineru_p1_i23",
+            "source_unit_id": "dsu_c9f8f06f10c800980fe39f07084263d9",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "【禁忌】",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        },
+        {
+          "source_id": "S2",
+          "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+          "title": "特立妥单抗注射液说明书.pdf",
+          "page": 14,
+          "chunk_id": "kbc_da43717b776559c399443246e011bc2b8c324282",
+          "section": [
+            "禁忌"
+          ],
+          "source_ref": {
+            "bbox": [
+              184.0,
+              885.0,
+              584.0,
+              904.0
+            ],
+            "block_id": "dblock_f5627c9a3cb51a677efa88b3",
+            "block_kind": "text_segment",
+            "char_end": 20,
+            "char_start": 0,
+            "locator": "page:14;item:23;bbox:184.0,885.0,584.0,904.0",
+            "page_no": 14,
+            "page_order_index": 24,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                184.0,
+                885.0,
+                584.0,
+                904.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 14,
+              "parser_text_hash": "sha256:c1636a0bfe74d4ed0e086db4960ddc3d8377592e56cb72dedae2bf82ea465d2a",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "9fd8d9ec432ef0df7b74f33893cd061a3a7ddacf5f9449fb8f1ddc8ff1269d3b",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p14:mineru_p1_i24",
+              "source_page_count": 23,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p14:mineru_p1_i24",
+            "source_unit_id": "dsu_8a84409f9fa1dc5f18313e40703bcd5b",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "对活性成份或任何辅料存在超敏反应者禁用。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        }
+      ],
+      "body": "《特立妥单抗注射液说明书.pdf》第14页【禁忌】章节标题下，本次读取到的内容为：“对活性成份或任何辅料存在超敏反应者禁用。”[S1][S2]。当前资料未显示该章节是否还有其他条目；因未证明全文穷尽，不能确认完整名单[S1][S2]。\n\n文献依据 · 程序识别；人工核验状态未确认。",
+      "semantic_review": "not_performed"
+    },
+    {
+      "question": "《阿替利珠单抗注射液皮下注射说明书.pdf》的【禁忌】章节写了什么？",
+      "session_id": "5f9e5851-a9f4-409b-8e43-605830bfdc8e",
+      "turn_id": "chat_turn_0c27dc033a07869e1e571049af896796ae9f30f41e171431",
+      "completeness": "answered",
+      "native_status": "success",
+      "citations": [
+        {
+          "source_id": "S1",
+          "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+          "title": "阿替利珠单抗注射液皮下注射说明书.pdf",
+          "page": 15,
+          "chunk_id": "kbc_1ee078c245eb0cdf5b50e5e9b32484fb0dfb1c86",
+          "section": [
+            "禁忌"
+          ],
+          "source_ref": {
+            "bbox": [
+              157.0,
+              489.0,
+              223.0,
+              507.0
+            ],
+            "block_id": "dblock_72b09332b1cdd8f85e070df0",
+            "block_kind": "section_heading",
+            "char_end": 4,
+            "char_start": 0,
+            "locator": "page:15;item:4;bbox:157.0,489.0,223.0,507.0",
+            "page_no": 15,
+            "page_order_index": 4,
+            "role_hint": "heading",
+            "source_boundary_receipt": {
+              "bbox": [
+                157.0,
+                489.0,
+                223.0,
+                507.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 15,
+              "parser_text_hash": "sha256:159bf60ea54044feffd44eafca7169e1dfcd2010d6669b71d17962fd4ca363af",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "6c2811b2f10c766365d51c18bf3042f0303069dadc3b291cf1b38c64aae66498",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p15:mineru_p3_i5",
+              "source_page_count": 49,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p15:mineru_p3_i5",
+            "source_unit_id": "dsu_7a7c01515701d809feac9dd7c28ba221",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "【禁忌】",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        },
+        {
+          "source_id": "S2",
+          "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+          "title": "阿替利珠单抗注射液皮下注射说明书.pdf",
+          "page": 15,
+          "chunk_id": "kbc_9e48c31124284d81bb64dfcddcbde9f64120951d",
+          "section": [
+            "禁忌"
+          ],
+          "source_ref": {
+            "bbox": [
+              184.0,
+              524.0,
+              756.0,
+              542.0
+            ],
+            "block_id": "dblock_fdf4d39be3c9dfb60f23aa63",
+            "block_kind": "text_segment",
+            "char_end": 31,
+            "char_start": 0,
+            "locator": "page:15;item:5;bbox:184.0,524.0,756.0,542.0",
+            "page_no": 15,
+            "page_order_index": 5,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                184.0,
+                524.0,
+                756.0,
+                542.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 15,
+              "parser_text_hash": "sha256:1eeed4fb9b573228117ec64187bf891487709306caa8e2dda803c4003d17dec6",
+              "quality_issues": [],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "6c2811b2f10c766365d51c18bf3042f0303069dadc3b291cf1b38c64aae66498",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p15:mineru_p3_i6",
+              "source_page_count": 49,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p15:mineru_p3_i6",
+            "source_unit_id": "dsu_10c4bbe9eac9266fe4a0dfbdf157c1f7",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "本品禁用于已知对阿替利珠单抗或【成份】项下任何辅料过敏的患者。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        }
+      ],
+      "body": "《阿替利珠单抗注射液皮下注射说明书.pdf》的【禁忌】章节写明：本品禁用于已知对阿替利珠单抗或【成份】项下任何辅料过敏的患者[S2]。该章节标题为“【禁忌】”[S1]。\n\n文献依据 · 程序识别；人工核验状态未确认。",
+      "semantic_review": "not_performed"
+    },
+    {
+      "question": "轻中度社区获得性肺炎的抗菌治疗疗程一般是多少天？",
+      "session_id": "3245863a-7325-431d-bb64-d1535cc38983",
+      "turn_id": "chat_turn_31befb4e6011ce3b57719c7895b43bfb2cc796f8b37503bc",
+      "completeness": "answered",
+      "native_status": "success",
+      "citations": [
+        {
+          "source_id": "S1",
+          "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+          "title": "中国成人社区获得性肺炎诊断和治疗指南(2016年版).pdf",
+          "page": 9,
+          "chunk_id": "kbc_8483c9fbc273a1675e5b341174be58dc968321e2",
+          "section": [
+            "一、CAP 经验性抗感染治疗"
+          ],
+          "source_ref": {
+            "bbox": [
+              87.0,
+              615.0,
+              485.0,
+              807.0
+            ],
+            "block_id": "dblock_c22636523a1dbd0cf0ba8060",
+            "block_kind": "text_segment",
+            "char_end": 249,
+            "char_start": 0,
+            "locator": "page:9;item:5;bbox:87.0,615.0,485.0,807.0",
+            "page_no": 9,
+            "page_order_index": 7,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                87.0,
+                615.0,
+                485.0,
+                807.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "ocr_accepted_unmappable_text_layer/v1",
+              "page_no": 9,
+              "parser_text_hash": "sha256:9d1084edb266942002bc1367cf3c342660760ab5d1cffd4dccb817eedbe10c1b",
+              "reason": "text_layer_unmappable",
+              "source_file_sha256": "ee053f05ca655fc9bdb87e90b0ca9b4ff1ce7a45c1a866b6dd0a999f42086c0c",
+              "source_fragment_coverage_status": "complete",
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "p9:mineru_p9_i6",
+            "source_unit_id": "dsu_77a05b5b107363fcab2200e7bce3e41b",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "8. 抗感染治疗一般可于热退 2 ~ 3 d 且主要呼吸道症状明显改善后停药，但疗程应视病情严重程度、缓解速度、并发症以及不同病原体而异，不必以肺部阴影吸收程度作为停用抗菌药物的指征。通常轻、中度 CAP 患者疗程 5 ~ 7 d，重症以及伴有肺外并发症患者可适当延长抗感染疗程。非典型病原体治疗反应较慢者疗程延长至 10 ~ 14 d。金黄色葡萄球菌、铜绿假单胞菌、克雷伯菌属或厌氧菌等容易导致肺组织坏死，抗菌药物疗程可延长至 14 ~ 21 d^{[1-2,122,164-167]}（IB）。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        }
+      ],
+      "body": "根据《中国成人社区获得性肺炎诊断和治疗指南(2016年版)》，通常轻、中度社区获得性肺炎（CAP）患者的抗菌治疗疗程为 **5 ~ 7 天** [S1]。\n\n具体停药时机和疗程调整需视病情严重程度、缓解速度、并发症以及不同病原体而异，不必以肺部阴影吸收程度作为停用抗菌药物的指征 [S1]。一般可于热退 2 ~ 3 天且主要呼吸道症状明显改善后停药 [S1]。若为非典型病原体且治疗反应较慢，疗程可能延长至 10 ~ 14 天；若伴有肺外并发症或特定致病菌（如金黄色葡萄球菌等），疗程也可能适当延长 [S1]。\n\n文献依据 · 程序识别；人工核验状态未确认。",
+      "semantic_review": "not_performed"
+    },
+    {
+      "question": "质子泵抑制剂停药后为什么会反酸？",
+      "session_id": "35b708c6-885a-4036-9fc2-c3b65634f05b",
+      "turn_id": "chat_turn_baa62adad5357e53d26aab7f6df44e79e7e61b07947cf9a9",
+      "completeness": "partial",
+      "native_status": "success",
+      "citations": [
+        {
+          "source_id": "S2",
+          "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "title": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page": 7,
+          "chunk_id": "kbc_9f9c83ec3786bf9f0c4834aff3fefeccd61e912e",
+          "section": [
+            "4 各类疾病中质子泵抑制剂的治疗原则",
+            "4.2",
+            "4.2.2 质子泵抑制剂的应用"
+          ],
+          "source_ref": {
+            "bbox": [
+              122.066,
+              86.749,
+              488.385,
+              550.753
+            ],
+            "block_id": "dblock_c94cf5cbcf0d28787c1b1614",
+            "block_kind": "text_segment",
+            "char_end": 386,
+            "char_start": 0,
+            "locator": "page:7;item:8;bbox:122.066,86.749,488.385,550.753",
+            "page_no": 7,
+            "page_order_index": 2,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                122.066,
+                86.749,
+                488.385,
+                550.753
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "pdf_bbox_text_alignment/v3",
+              "fragment_count": 2,
+              "fragment_index": 2,
+              "native_word_span": {
+                "end": [
+                  23,
+                  0,
+                  0
+                ],
+                "start": [
+                  1,
+                  0,
+                  0
+                ]
+              },
+              "normalized_length_ratio": 1.0,
+              "normalized_similarity": 1.0,
+              "page_no": 7,
+              "parser_text_hash": "sha256:8f5de5946b98607aea548094c5997412233a0f4e7076fc514937cf71e7f6c22b",
+              "reading_order_version": "pdf_reading_regions/v6",
+              "reason": null,
+              "repair_contract_version": "source_fragment_repair/v2",
+              "repair_kind": "column_and_page_split",
+              "source_bbox_text_hash": "sha256:8f5de5946b98607aea548094c5997412233a0f4e7076fc514937cf71e7f6c22b",
+              "source_file_sha256": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5",
+              "source_fragment_coverage_ratio": 0.88417,
+              "source_fragment_coverage_status": "complete",
+              "source_heading_label": null,
+              "source_heading_label_kind": null,
+              "source_item_parser_text_hash": "sha256:d8f964df460797a9cb597621c256775c96881b5ffea9323c68d85bde2a68e165",
+              "source_page_text_hash": "sha256:71fa7c7d0a546cd780558fd02fd83c31724532342eb8c4186eb19d4304150ac8",
+              "status": "verified",
+              "verifier_engine": "pymupdf/1.27.2.2"
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "mineru_p2_i9",
+            "source_unit_id": "dsu_dc5d3d572ae6ca15425e66d1066e3bf3",
+            "unit_kind": "block",
+            "window_count": 2,
+            "window_index": 1
+          },
+          "text": "善，则支持治疗与酸相关的GERD。②初始治疗方\n案：标准剂量质子泵抑制剂，疗程至少8周。③维持\n治疗方案：质子泵抑制剂为首选药物，包括按需治\n疗和长期治疗。NERD及轻度食管炎患者(LA-A和\nLA-B级)可采用按需治疗，出现症状时用药，缓解\n后停药；或者间歇治疗，剂量不变，隔日给药。④质\n子泵抑制剂停药后，症状复发或仍然存在症状的\nGERD患者，以及重度糜烂性食管炎和Barrett食管\n的患者需要质子泵抑制剂长期维持治疗，可维持\n原剂量或剂量减半，1次/d。⑤优化质子泵抑制剂\n治疗：单剂量质子泵抑制剂治疗未完全缓解的患\n者，可换用另一种质子泵抑制剂治疗或将原有质\n子泵抑制剂剂量加倍。在使用双倍剂量质子泵抑\n制剂时，应分别在早餐前和晚餐前分两次服用。⑥\n对于合并食管裂孔疝的GERD患者以及重度食管\n炎(LA-C和LA-D级)患者，质子泵抑制剂剂量通常\n需要加倍。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        },
+        {
+          "source_id": "S4",
+          "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "title": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page": 3,
+          "chunk_id": "kbc_d5a1d13827043e77c30de4491f6d5a7f46b9cc48",
+          "section": [
+            "3 常用质子泵抑制剂的适应证和注意事项"
+          ],
+          "source_ref": {
+            "bbox": [
+              519.0,
+              676.0,
+              895.0,
+              755.0
+            ],
+            "block_id": "dblock_ce9654c04579b508ebcaa619",
+            "block_kind": "text_segment",
+            "char_end": 95,
+            "char_start": 0,
+            "locator": "page:3;item:10;bbox:519.0,676.0,895.0,755.0",
+            "page_no": 3,
+            "page_order_index": 12,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                519.0,
+                676.0,
+                895.0,
+                755.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "pdf_bbox_text_alignment/v3",
+              "fragment_count": 1,
+              "fragment_index": 1,
+              "native_word_span": {
+                "end": [
+                  65,
+                  0,
+                  0
+                ],
+                "start": [
+                  60,
+                  0,
+                  0
+                ]
+              },
+              "normalized_length_ratio": 1.0,
+              "normalized_similarity": 1.0,
+              "page_no": 3,
+              "parser_text_hash": "sha256:a19700f41912a9a9fd6d37a43030cdec6d9fdb4f5486f2f293473851068fffb1",
+              "reading_order_version": "pdf_reading_regions/v6",
+              "reason": null,
+              "repair_contract_version": "source_fragment_repair/v2",
+              "repair_kind": null,
+              "source_bbox_text_hash": "sha256:88e2bb96871c749ed76a85af9c7c59976ec793afebe7e78bb07c2d60ad8998f2",
+              "source_file_sha256": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5",
+              "source_fragment_coverage_ratio": 1.0,
+              "source_fragment_coverage_status": "complete",
+              "source_heading_label": null,
+              "source_heading_label_kind": null,
+              "source_page_text_hash": "sha256:c0f5a4767916b27a9cf1748553e584aee48f74d479c436aa1129f72e0bed91ea",
+              "status": "verified",
+              "verifier_engine": "pymupdf/1.27.2.2"
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "mineru_p3_i11",
+            "source_unit_id": "dsu_44f8f4a28aaa807f70d26e426d1b9827",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "质子泵抑制剂通过特异性地作用于胃壁细胞内管泡膜上的H^{+}/K^{+}-ATP酶，与质子泵不可逆地结合使其失去活性，抑制基础胃酸的分泌及组胺、乙酰胆碱、胃泌素、进食等多种刺激引起的酸分泌。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        }
+      ],
+      "body": "本次已读资料未直接解释“质子泵抑制剂停药后为什么会反酸”的具体机制，不能据此给出确切原因。\n\n可确认的相关事实是：\n1. 质子泵抑制剂通过特异性作用于胃壁细胞内管泡膜上的H⁺/K⁺-ATP酶，与质子泵不可逆结合使其失去活性，从而抑制基础胃酸及多种刺激引起的酸分泌[S4]。\n2. 在GERD治疗中，部分患者停药后会出现症状复发或仍有症状；这类患者以及重度糜烂性食管炎、Barrett食管患者需要长期维持治疗[S2]。这说明停药后反酸等症状可能再次出现，但原文未说明其具体生理或药理机制（如反跳性高酸分泌等）。\n\n文献依据 · 程序识别；人工核验状态未确认。",
+      "semantic_review": "not_performed"
+    },
+    {
+      "question": "咽喉反流性疾病的一线治疗包括哪些生活方式干预？",
+      "session_id": "025b7018-3d51-4a66-81f3-da2a1c2d48bd",
+      "turn_id": "chat_turn_bd76f8b49ffd27c7a609c4e743323231cc84f5bad73a2312",
+      "completeness": "partial",
+      "native_status": "success",
+      "citations": [
+        {
+          "source_id": "S13",
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+          "page": 10,
+          "chunk_id": "kbc_4e9c40d49ef594bf61c83b943b957cf43485877b",
+          "section": [
+            "6 治疗",
+            "6.2 共识意见: 调整生活方式和改变饮食习惯应贯穿治疗的始终。[证据等级: 高质量; 推荐级别: 强推荐]"
+          ],
+          "source_ref": {
+            "bbox": [
+              99.0,
+              226.0,
+              478.0,
+              492.0
+            ],
+            "block_id": "dblock_ddc950769bacecc3d7fffc1a",
+            "block_kind": "text_segment",
+            "char_end": 334,
+            "char_start": 0,
+            "locator": "page:10;item:2;bbox:99.0,226.0,478.0,492.0",
+            "page_no": 10,
+            "page_order_index": 3,
+            "role_hint": "body",
+            "source_boundary_receipt": {
+              "bbox": [
+                99.0,
+                226.0,
+                478.0,
+                492.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "pdf_bbox_text_alignment/v3",
+              "fragment_count": 1,
+              "fragment_index": 1,
+              "native_word_span": {
+                "end": [
+                  28,
+                  0,
+                  0
+                ],
+                "start": [
+                  9,
+                  0,
+                  0
+                ]
+              },
+              "normalized_length_ratio": 1.0,
+              "normalized_similarity": 1.0,
+              "page_no": 10,
+              "parser_text_hash": "sha256:37254daeb11a1ec8532c543110dcb961ea69661c5527ecb40149cc9f2bb4e1c1",
+              "reading_order_version": "pdf_reading_regions/v6",
+              "reason": null,
+              "repair_contract_version": "source_fragment_repair/v2",
+              "repair_kind": null,
+              "source_bbox_text_hash": "sha256:a71268872699d5a55ebd7d065675bf9fbebba5bc11729eea43f6145631c20b97",
+              "source_file_sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80",
+              "source_fragment_coverage_ratio": 1.0,
+              "source_fragment_coverage_status": "complete",
+              "source_heading_label": null,
+              "source_heading_label_kind": null,
+              "source_page_text_hash": "sha256:b5d0f75f657b0030be7c376b1bf0b7ab5c585bd53890a2aed2261ba3bdd11230",
+              "status": "verified",
+              "verifier_engine": "pymupdf/1.27.2.2"
+            },
+            "source_fragment_coverage_status": "complete",
+            "source_item_id": "mineru_p10_i3",
+            "source_unit_id": "dsu_bc97dd4fc48b3a118f63521b66444b92",
+            "unit_kind": "block",
+            "window_count": 1,
+            "window_index": 1
+          },
+          "text": "饮食和生活习惯的改变常与药物治疗一起用于LPRD的治疗，日本的研究发现调整生活方式联合药物的综合治疗比单纯药物治疗对于LPRD的症状缓解更有效[174]。体质量指数(body mass index, BMI)增加与GERD症状发生风险呈正相关[175]。虽然有回顾性研究发现无合并GERD的LPRD患者中并无超重现象[176]，但近年一项多中心研究发现在肥胖患者中，合并GERD的LPRD患者症状、体征更严重，咽喉部酸反流事件也显著增加[177]。因此在LPRD的保守治疗中，对于肥胖者仍推荐减重[178]。鉴于LPRD和OSA间的互为因果关系，包括控制体重、侧卧睡眠在内的可改善睡眠质量的生活方式，以及对OSA的手术或持续正压通气治疗有利于LPRD的治疗[179]。",
+          "projection_replay_verified": true,
+          "raw_span_verified": true
+        }
+      ],
+      "body": "根据本次已读资料，咽喉反流性疾病（LPRD）一线治疗中涉及的生活方式干预主要包括：\n\n1. **饮食和生活习惯调整**：常与药物治疗联合使用，综合治疗比单纯药物治疗对症状缓解更有效[S13]。\n2. **减重**：对于肥胖的LPRD患者推荐减重，因为BMI增加与GERD症状风险正相关，且肥胖合并GERD的LPRD患者症状更严重、酸反流事件更多[S13]。\n3. **改善睡眠质量的生活方式**：鉴于LPRD与阻塞性睡眠呼吸暂停（OSA）互为因果，包括控制体重、侧卧睡眠等可改善睡眠质量的生活方式有利于LPRD的治疗[S13]。\n\n注：本次读取的资料未列出完整的一线生活方式干预清单（如具体忌口食物、抬高床头高度等细节），以上为已确认的部分。\n\n文献依据 · 程序识别；人工核验状态未确认。",
+      "semantic_review": "not_performed"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "annotation_hash": "sha256:9b4808f0344cd52f43cfe2d01bb58ab223bf8918aa47dd1156b98d9ea4d501c9",
+  "artifact_hashes": {
+    "retrieval_projection.json": "sha256:629b3506c8820ad07897ecad19273f657fc24c2d46e0492c3a413cc51ade9a67"
+  },
+  "document_ir_hash": "sha256:b2b9a5f38925923efd864e539b1abb93e47e8745d3698a4e1f93eaf22d89933c",
+  "parse_run_id": "prun_f735cc632d20f020c62ea492431d29ba",
+  "projection_hash": "sha256:c14b7543ca73501805e1ecedc4e0c4cba6eae1b745bacd75cedbe91a1a588541",
+  "projection_id": "drp_e05916ba35fda4bf8d9d981c1563121f",
+  "projection_identity_hash": "sha256:e7baa70ec8375c25645cc195c059db15fad39a8476b1ce13a31adb2d6bf9a765",
+  "projection_write_token": "pwt_e397c7ab7bedd7fc8f059b6568aa1371",
+  "schema_version": "document_retrieval_projection_manifest/v1",
+  "source_document_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+  "structure_annotation_id": "dsa_3786a82fea50e1e2e62484dfd32b5d52"
+}

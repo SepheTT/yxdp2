@@ -1,0 +1,418 @@
+[
+  {
+    "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+    "doc_title": "艾沙妥昔单抗注射液说明书.pdf",
+    "active_parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+    "active_retrieval_projection_id": "drp_be4b35ebabae8da46e4d90038ccd090f",
+    "chunks": 427,
+    "chunk_identity_hash": "b3ad422668f3513e946b1fa78f6dd279"
+  },
+  {
+    "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+    "doc_title": "临床常用四环素类药物合理应用多学科专家共识.pdf",
+    "active_parse_run_id": "prun_f7b6c114ed1bec259da6b3b07323da25",
+    "active_retrieval_projection_id": "drp_1a2bb325baf8669835cfd86260db88a4",
+    "chunks": 294,
+    "chunk_identity_hash": "27200265f961def7e54f62f532164f97"
+  },
+  {
+    "doc_id": "07491404-47c4-4251-a88a-64dc93379353",
+    "doc_title": "13_硬化注射治疗血管瘤专家共识_2021.pdf",
+    "active_parse_run_id": "prun_f9e597f51046e6c5109a55d6ba4648b2",
+    "active_retrieval_projection_id": "drp_43dca70fcd84d58019f9b40dd60abdf5",
+    "chunks": 114,
+    "chunk_identity_hash": "29507ab5a0c7188fb7f8d6c28d36c82e"
+  },
+  {
+    "doc_id": "0a3f2fe0-9d4a-4518-9460-7f50de2f8f5a",
+    "doc_title": "14_儿童神经放射学欧洲多学会共识_2022.pdf",
+    "active_parse_run_id": "prun_f978eaa32a9b6f22fff24f693fec644e",
+    "active_retrieval_projection_id": "drp_8fe9894bdb7ec0e9a289622452b38dba",
+    "chunks": 239,
+    "chunk_identity_hash": "9a9597365763fe6cdbcc91650b0c385b"
+  },
+  {
+    "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+    "doc_title": "阿替利珠单抗注射液皮下注射说明书.pdf",
+    "active_parse_run_id": "prun_499984dd858e24fd4e96503ab4c96445",
+    "active_retrieval_projection_id": "drp_b0830ff97ac141d2f0311b9fb8a957d2",
+    "chunks": 768,
+    "chunk_identity_hash": "eb824cbd10f0da34b894b61adf672f86"
+  },
+  {
+    "doc_id": "15307166-f668-4412-81b6-51d82648b233",
+    "doc_title": "多黏菌素临床应用中国专家共识.pdf",
+    "active_parse_run_id": "prun_010f1e0cd0468438870d5358680f88f3",
+    "active_retrieval_projection_id": "drp_1e558c42a4286c3025858638478537c5",
+    "chunks": 150,
+    "chunk_identity_hash": "245567920077998fd349e7ece032b96a"
+  },
+  {
+    "doc_id": "24c888ee-4406-4298-9b1a-6dae9ae2f73c",
+    "doc_title": "中国成人社区获得性肺炎诊断和治疗指南(2016年版).pdf",
+    "active_parse_run_id": "prun_fd655b6fe55196d3bc733ff7a8146498",
+    "active_retrieval_projection_id": "drp_75a44ac53e558892df521bcc27591bd6",
+    "chunks": 679,
+    "chunk_identity_hash": "1d4c53174c9e894fec876b322894eb99"
+  },
+  {
+    "doc_id": "26725c22-5e95-4d79-b1ec-5b071ecf6d58",
+    "doc_title": "09_新生儿儿童腹部手术抗菌预防共识_2022.pdf",
+    "active_parse_run_id": "prun_d8b5407609325756623d5d12c0da49c3",
+    "active_retrieval_projection_id": "drp_3ad06f4b8970c34ab6b2ed014cb1741b",
+    "chunks": 294,
+    "chunk_identity_hash": "8365a8ab30825b96e926c24e3ed1158e"
+  },
+  {
+    "doc_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+    "doc_title": "部门规章-处方管理办法.pdf",
+    "active_parse_run_id": "prun_215bdc33169a4c51f9d281e2d38cff7a",
+    "active_retrieval_projection_id": "drp_58c8f3b6a4b578cb561eb03659e316e4",
+    "chunks": 132,
+    "chunk_identity_hash": "65a555cf4b3fe07d157ef366d9604cb9"
+  },
+  {
+    "doc_id": "2d90336e-b5b5-43a7-b923-6b95c51b3812",
+    "doc_title": "16_儿童癫痫持续状态诊疗共识_2022.pdf",
+    "active_parse_run_id": "prun_dc4a6201ac1a5d97611b33175b0949d4",
+    "active_retrieval_projection_id": "drp_5e9738f96e6108168528f1fe4b279e8f",
+    "chunks": 177,
+    "chunk_identity_hash": "1890200f152236dba909c26c4d194c99"
+  },
+  {
+    "doc_id": "33c8c07c-0064-4b55-9a4b-c542d7c44c1c",
+    "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+    "active_parse_run_id": null,
+    "active_retrieval_projection_id": null,
+    "chunks": 0,
+    "chunk_identity_hash": null
+  },
+  {
+    "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+    "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+    "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+    "active_retrieval_projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+    "chunks": 479,
+    "chunk_identity_hash": "622e4a83c91c4243982aabf87df9ec66"
+  },
+  {
+    "doc_id": "353b285b-d8b6-4f10-87b5-ef88755065ba",
+    "doc_title": "抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+    "active_parse_run_id": "prun_378e8070c8a39ae1c6326838bec36051",
+    "active_retrieval_projection_id": "drp_aa47f523ccfaaa375240b4c464992c6c",
+    "chunks": 180,
+    "chunk_identity_hash": "cc73a194f11538a095b2770a23bcb013"
+  },
+  {
+    "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+    "doc_title": "慢性阻塞性肺疾病伴肺曲霉病诊治和管理专家共识.pdf",
+    "active_parse_run_id": "prun_e0859b1e2fc1e17a3d12278959ef651c",
+    "active_retrieval_projection_id": "drp_569ad3a83fbab384d59a9cb7a6a461b0",
+    "chunks": 366,
+    "chunk_identity_hash": "eaa5cfa89310d1ba97912aedd56d6fc4"
+  },
+  {
+    "doc_id": "37be1617-9815-4dfd-8b19-fe73d75b3e90",
+    "doc_title": "中国成人社区获得性肺炎诊断和治疗指南(2016年版).pdf",
+    "active_parse_run_id": "prun_6cac9a73c43636f7f7b83d24b1fb0ecf",
+    "active_retrieval_projection_id": "drp_2ea23aaeaf5449a88a467dcbe6db3a82",
+    "chunks": 92,
+    "chunk_identity_hash": "b67e8e1b05bc8a996d23d3866967ff7c"
+  },
+  {
+    "doc_id": "3c202a3d-2ba6-4c43-87c2-fe84110ae803",
+    "doc_title": "国家基本药物目录（2026年版） - 副本_加水印(1).pdf",
+    "active_parse_run_id": "prun_376bda7a26d1ff337551b9faa07636e1",
+    "active_retrieval_projection_id": "drp_9934e2485888f7db0737541fd1924730",
+    "chunks": 950,
+    "chunk_identity_hash": "3e2b255b4e137d7cc2496974364ed537"
+  },
+  {
+    "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+    "doc_title": "抗菌药物临床应用指导原则（2015年版）.pdf",
+    "active_parse_run_id": "prun_469baac92429afe31041d6c103b39302",
+    "active_retrieval_projection_id": "drp_76a7cded412309e92975904078c88f5a",
+    "chunks": 283,
+    "chunk_identity_hash": "6e20c83a78c84adc024aacdc1a95a471"
+  },
+  {
+    "doc_id": "415429c4-efa9-47ea-94bc-6c2d9ec038eb",
+    "doc_title": "11_儿童社区获得性肺炎诊疗规范_2019.pdf",
+    "active_parse_run_id": "prun_032004670be43869a266588b125a7e32",
+    "active_retrieval_projection_id": "drp_b49dd847e4e9ebc93efe68c44c28e7c7",
+    "chunks": 258,
+    "chunk_identity_hash": "106b8701c6115549e3a7ec1ac8832e68"
+  },
+  {
+    "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+    "doc_title": "特立妥单抗注射液说明书.pdf",
+    "active_parse_run_id": "prun_9d672d234f15dfa9c92bce2db29e055d",
+    "active_retrieval_projection_id": "drp_a64277c4342f13781df1b3132f995be5",
+    "chunks": 471,
+    "chunk_identity_hash": "8c3c98cdc2c3b8641a8ab34413df43da"
+  },
+  {
+    "doc_id": "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+    "doc_title": "12_血管瘤与脉管畸形诊疗指南_2024.pdf",
+    "active_parse_run_id": "prun_c1537ccfb2363be223574e5a73ced68c",
+    "active_retrieval_projection_id": "drp_af5273264f599654bd081625ffda5740",
+    "chunks": 1047,
+    "chunk_identity_hash": "1b267eec250baa37c7df8ac530d17d2c"
+  },
+  {
+    "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+    "doc_title": "02_地塞米松磷酸钠_新华_说明书.pdf",
+    "active_parse_run_id": "prun_b414d73217454ae94ede05946db0b24f",
+    "active_retrieval_projection_id": "drp_3bd1b883c1b22968aa00fb1c0cc95268",
+    "chunks": 103,
+    "chunk_identity_hash": "13b613f93c0bfb573f35ed47f543e816"
+  },
+  {
+    "doc_id": "4925d0cf-b06c-4091-a35a-c1273ee2f9b1",
+    "doc_title": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+    "active_parse_run_id": "prun_778f7745f7d1f477f08af9bff86e5ad6",
+    "active_retrieval_projection_id": "drp_38410383176de64bf37d29f8c61c4c7e",
+    "chunks": 122,
+    "chunk_identity_hash": "b4702fd34cccc51c45333652632cf12c"
+  },
+  {
+    "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+    "doc_title": "注射用维泊妥珠单抗说明书.pdf",
+    "active_parse_run_id": "prun_eab7c6c22e6bbce0d1ed833e7f7f8236",
+    "active_retrieval_projection_id": "drp_41360878b7e3392e0506ea507e52aa22",
+    "chunks": 420,
+    "chunk_identity_hash": "a3d72e1753555f3838260b5204abaef7"
+  },
+  {
+    "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+    "doc_title": "质子泵抑制剂优化应用专家共识.pdf",
+    "active_parse_run_id": "prun_2dc18def3bb4700ec2481cb427dc616c",
+    "active_retrieval_projection_id": "drp_7eecfdff69fa84b4698e8fc87b068073",
+    "chunks": 669,
+    "chunk_identity_hash": "43be7ae32f296a2aa8daad5dd48f56cb"
+  },
+  {
+    "doc_id": "65034a8e-383e-4b44-8b63-707f87c60532",
+    "doc_title": "07_儿童急性坏死性脑病诊疗方案_2023.pdf",
+    "active_parse_run_id": "prun_f202e6d857816c6a903af1023af45601",
+    "active_retrieval_projection_id": "drp_db834a7bb0784d276b881da789582010",
+    "chunks": 113,
+    "chunk_identity_hash": "a1a50199c9b45cfa8f5f4f3267525f19"
+  },
+  {
+    "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+    "doc_title": "04_左乙拉西坦注射用浓溶液_汇宇_说明书.pdf",
+    "active_parse_run_id": "prun_f735cc632d20f020c62ea492431d29ba",
+    "active_retrieval_projection_id": "drp_cc5f7899b108abaebfbe2911fae78bd8",
+    "chunks": 192,
+    "chunk_identity_hash": "59226e5d665f6e50f43bb96f9e2b9565"
+  },
+  {
+    "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+    "doc_title": "塔奎妥单抗注射液说明书.pdf",
+    "active_parse_run_id": "prun_7e47307b60969ea459b2bfef7df742d5",
+    "active_retrieval_projection_id": "drp_781fbb897ac27c66175e15f36173a0fa",
+    "chunks": 555,
+    "chunk_identity_hash": "ed6de0bf54e584a1a411971726c12b98"
+  },
+  {
+    "doc_id": "83051b82-ad55-46db-a43b-34b5de804ff9",
+    "doc_title": "sample-input.csv",
+    "active_parse_run_id": "prun_49564ee5047f70260525b71ada6d91c3",
+    "active_retrieval_projection_id": "drp_183c941f35d1257ae91c2d9dce0cc050",
+    "chunks": 1,
+    "chunk_identity_hash": "1c6b832ec3bda824e8304b445716c9e8"
+  },
+  {
+    "doc_id": "8582627a-bcc4-4788-b545-0d3afecf6b99",
+    "doc_title": "Lipitor_阿托伐他汀钙片_FDA说明书_2022.pdf",
+    "active_parse_run_id": "prun_b65f329f7df48adee3d2893a166971c4",
+    "active_retrieval_projection_id": "drp_abdb83cdc276195e250c420bc7a1c2e7",
+    "chunks": 564,
+    "chunk_identity_hash": "c60f87eaae6eb8464df2cc1be1009812"
+  },
+  {
+    "doc_id": "87045b86-2ba0-4017-bb1a-c193ccc14532",
+    "doc_title": "抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+    "active_parse_run_id": "prun_d94d16a7fb0db60eb1dc5e7804053193",
+    "active_retrieval_projection_id": "drp_0837bdbd66375b02f201f209012bf0f7",
+    "chunks": 180,
+    "chunk_identity_hash": "d751cf9560500f0f68047c0c8f44edcd"
+  },
+  {
+    "doc_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+    "doc_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+    "active_parse_run_id": "prun_b3534d248c77fb08b8aae1a2884da2a3",
+    "active_retrieval_projection_id": "drp_a393fd243902f15c0701308bd8544d76",
+    "chunks": 123,
+    "chunk_identity_hash": "3130a0a8f641bde5d5880de2de3e23dc"
+  },
+  {
+    "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+    "doc_title": "临床重症与药学超说明书用药专家共识·2025版.pdf",
+    "active_parse_run_id": "prun_1c52774db5e722945a274f0c1f618372",
+    "active_retrieval_projection_id": "drp_99cc6672bff5264790aaa572af205266",
+    "chunks": 312,
+    "chunk_identity_hash": "85d028bdf7b560bb8e801e408528114f"
+  },
+  {
+    "doc_id": "a11e5c23-eb2f-416a-8d33-93de39a709e3",
+    "doc_title": "抗流行性感冒病毒药物合理使用专家共识.pdf",
+    "active_parse_run_id": "prun_c14331816422b92bdf3aba7012593e96",
+    "active_retrieval_projection_id": "drp_0ddbd9e9bd2af373c20a79016ca452c8",
+    "chunks": 349,
+    "chunk_identity_hash": "ee2bfc3d8dbf8e221b1696f6d5e9f3d7"
+  },
+  {
+    "doc_id": "a4be786c-9ec0-44e0-9742-2ad62e9b92f6",
+    "doc_title": "05_碘海醇_汉森_官方网页转存.pdf",
+    "active_parse_run_id": "prun_64d001ae816bdc6614476ef78dbabcdb",
+    "active_retrieval_projection_id": "drp_ff5bbdf112202a6c70cb31fbaa02b425",
+    "chunks": 116,
+    "chunk_identity_hash": "4a35df64290cc9950b2beafb93d0a6db"
+  },
+  {
+    "doc_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+    "doc_title": "10_新生儿儿童高风险手术抗菌预防共识_2022.pdf",
+    "active_parse_run_id": "prun_f4374b972e9998a0e7582fd77e9be367",
+    "active_retrieval_projection_id": "drp_bffe39a7c1d82fcf4a6028fb86688730",
+    "chunks": 196,
+    "chunk_identity_hash": "974b717481089d030ec23d0f2064811a"
+  },
+  {
+    "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+    "doc_title": "质子泵抑制剂审方规则专家共识.pdf",
+    "active_parse_run_id": "prun_b07b4e1cbc2cdc76a78b867ed744c375",
+    "active_retrieval_projection_id": "drp_f7c90b3b4ad0eb0831643c085f8883ee",
+    "chunks": 479,
+    "chunk_identity_hash": "aacd80f0e0b5dd858c3c117b52227e8a"
+  },
+  {
+    "doc_id": "b3cad7ed-4724-4306-9033-bc4a66d0a211",
+    "doc_title": "15_左乙拉西坦片及口服溶液_UCB美国_说明书.pdf",
+    "active_parse_run_id": "prun_0694ae692f336febc4d7072979e40836",
+    "active_retrieval_projection_id": "drp_9fc625df5fb8bb424ec53c772472449f",
+    "chunks": 528,
+    "chunk_identity_hash": "0010cc515f4902b0edf174aa5d9a5ce6"
+  },
+  {
+    "doc_id": "b9a39b8d-e8f4-48a1-acb0-8f18e45b05b2",
+    "doc_title": "17_儿童肺炎支原体肺炎诊疗指南_2025.pdf",
+    "active_parse_run_id": "prun_c6fb43c332f6871898732a7b2b3cdaee",
+    "active_retrieval_projection_id": "drp_4756e77386e41d878924f4ecd1aa1e2e",
+    "chunks": 280,
+    "chunk_identity_hash": "a9b1edf70609a72d4bc32d9640e676b1"
+  },
+  {
+    "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+    "doc_title": "06_头孢噻肟钠_东瑞_说明书.pdf",
+    "active_parse_run_id": "prun_6a5db201d4d9541bae2a60a037a18216",
+    "active_retrieval_projection_id": "drp_7fb44f58473c723d5238910f62fdff27",
+    "chunks": 95,
+    "chunk_identity_hash": "5f230f7bdeefb65f3d80d404786220dd"
+  },
+  {
+    "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+    "doc_title": "中国成人社区获得性肺炎诊断和治疗指南(2016年版).pdf",
+    "active_parse_run_id": "prun_605a484ba76396aadf744152b07162df",
+    "active_retrieval_projection_id": "drp_f15ebc02d7ee5438330dd941aac7ca96",
+    "chunks": 670,
+    "chunk_identity_hash": "d1a133dfd91c3c2157d0eb0d87238b90"
+  },
+  {
+    "doc_id": "cb03f393-6d45-4927-b3f7-c7a7d2338149",
+    "doc_title": "口服抗栓药物相关消化道损伤防治专家共识.pdf",
+    "active_parse_run_id": "prun_8de75fa419e6bf3b8191dde1116ac9e1",
+    "active_retrieval_projection_id": "drp_e476e3a848113576c9861ef282445fa1",
+    "chunks": 207,
+    "chunk_identity_hash": "4cc295fe9863db67852ce68ba5e8c6d6"
+  },
+  {
+    "doc_id": "cda8b87e-f69e-4285-9a50-825187d95c7b",
+    "doc_title": "08_幼儿碘对比剂后甲状腺监测_多学会声明_2026.pdf",
+    "active_parse_run_id": "prun_0156eeabd1bdca24bbfd0f39c66da13e",
+    "active_retrieval_projection_id": "drp_771c95b4b2ab762bc4b900503d9bbb23",
+    "chunks": 157,
+    "chunk_identity_hash": "4f2877068d6bf015ba111f545d56a298"
+  },
+  {
+    "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+    "doc_title": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+    "active_parse_run_id": "prun_d81d68e13e534cfee6b21aeb3e69bc30",
+    "active_retrieval_projection_id": "drp_a402b2a10ff47c79cc207dd6dbc523b2",
+    "chunks": 170,
+    "chunk_identity_hash": "1060301f847789c9a71d4a4df909530b"
+  },
+  {
+    "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+    "doc_title": "肺真菌病诊断和治疗专家共识1 (1).pdf",
+    "active_parse_run_id": "prun_2477ac117ae4554fa0f2731f39bf084c",
+    "active_retrieval_projection_id": "drp_ca0cbaeba5ac2bf1ef821bb9f604d124",
+    "chunks": 232,
+    "chunk_identity_hash": "9829df9002d1b81aeb12d188aad26085"
+  },
+  {
+    "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+    "doc_title": "Crestor_瑞舒伐他汀钙片_FDA说明书_2023.pdf",
+    "active_parse_run_id": "prun_e1cda5d7102b1fe0e8b9a542bc7b252c",
+    "active_retrieval_projection_id": "drp_78a51c9ac0c87b4faf959241aac5114c",
+    "chunks": 590,
+    "chunk_identity_hash": "e2668cbdbaeffa32168903e5b68ac284"
+  },
+  {
+    "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+    "doc_title": "连续性肾替代治疗抗菌药物剂量调整专家共识（2024年版）.pdf",
+    "active_parse_run_id": "prun_50513abd1a8d9e1f7d3d06224d1b290c",
+    "active_retrieval_projection_id": "drp_fb78c5683b65040468103b4857c767b4",
+    "chunks": 380,
+    "chunk_identity_hash": "f4df6fde411a185cf03096e26524eb66"
+  },
+  {
+    "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+    "doc_title": "儿童流感诊疗及预防指南(1).pdf",
+    "active_parse_run_id": "prun_c169244f5d467fab5d518022b3f8a57a",
+    "active_retrieval_projection_id": "drp_46dfc42075eb994c1a9f404beb4d6648",
+    "chunks": 376,
+    "chunk_identity_hash": "4a0ee459c1f0a6e3612d8abb2bb554b7"
+  },
+  {
+    "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+    "doc_title": "抗菌药物药代动力学_药效学理论临床应用专家共识.pdf",
+    "active_parse_run_id": "prun_2e87f59ecf481c3c1a88b4a788fa09a0",
+    "active_retrieval_projection_id": "drp_9853eb854874bca7b21ac635ce7e6292",
+    "chunks": 887,
+    "chunk_identity_hash": "705579318a38e61669196c53953f419c"
+  },
+  {
+    "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+    "doc_title": "01_甲泼尼龙琥珀酸钠_辉瑞_说明书.pdf",
+    "active_parse_run_id": "prun_83d4e62724f90a3676b478c849144fe3",
+    "active_retrieval_projection_id": "drp_b4ee76f4f256b3328e6d5040fa2afcb0",
+    "chunks": 359,
+    "chunk_identity_hash": "0ca8629db1d6354bbe629e91c87f2ad8"
+  },
+  {
+    "doc_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+    "doc_title": "口服抗栓药物相关消化道损伤防治专家共识.pdf",
+    "active_parse_run_id": "prun_03e7663e2ce4214e1df256bdb531e17b",
+    "active_retrieval_projection_id": "drp_1da15819abb3e4b7e854d78e01aa701b",
+    "chunks": 150,
+    "chunk_identity_hash": "5b19deaeffdcd5ed4087b4ff1dc1cb0b"
+  },
+  {
+    "doc_id": "seed-case-platform-reference-kb",
+    "doc_title": "Case 平台样板参考依据",
+    "active_parse_run_id": null,
+    "active_retrieval_projection_id": null,
+    "chunks": 0,
+    "chunk_identity_hash": null
+  },
+  {
+    "doc_id": "seed-ppi-prescription-review-reference-kb",
+    "doc_title": "PPI 表格批量规则筛查参考依据",
+    "active_parse_run_id": null,
+    "active_retrieval_projection_id": null,
+    "chunks": 0,
+    "chunk_identity_hash": null
+  }
+]
