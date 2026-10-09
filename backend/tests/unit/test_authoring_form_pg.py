@@ -2,9 +2,10 @@
 from tests.support import test_env  # noqa: F401
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 import os
+import time
 from threading import Barrier
 import unittest
 from unittest.mock import patch
@@ -61,7 +62,7 @@ class AuthoringFormPGTests(unittest.TestCase):
         self.request_id = str(uuid4())
         for uid in (self.owner, self.other):
             with self.connection() as conn:
-                conn.execute("INSERT INTO users(user_id,username,password_hash,role,created_at,updated_at) VALUES(%s,%s,'test','member','fixture','fixture')", (uid, uid))
+                conn.execute("INSERT INTO users(user_id,username,password_hash,role,created_at,updated_at) VALUES(%s,%s,'test','member','2026-10-09T00:00:00Z','2026-10-09T00:00:00Z')", (uid, uid))
         self.guards = ExitStack()
         self.addCleanup(self.guards.close)
         for target in ('app.services.general_authoring_session_service.create_session',
@@ -97,11 +98,11 @@ class AuthoringFormPGTests(unittest.TestCase):
         with self.connection() as conn:
             conn.execute('''INSERT INTO files(file_id,original_name,stored_path,created_at,owner_user_id,
                 visibility_scope,source_channel,lifecycle_status,storage_key,file_sha256,file_size_bytes)
-                VALUES(%s,'sample.bin','/not/read/by/save','fixture',%s,%s,%s,%s,%s,'fixture-sha',3)''',
+                VALUES(%s,'sample.bin','/not/read/by/save','2026-10-09T00:00:00Z',%s,%s,%s,%s,%s,'fixture-sha',3)''',
                 (file_id, owner or self.owner, scope, source, lifecycle, "samples/" + file_id + ".bin"))
             if formal:
                 conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,
-                    owner_user_id,index_status,is_searchable,created_at,upload_status,parse_status) VALUES(%s,%s,'formal','guideline',%s,%s,'pending',false,'fixture','success','pending')''',
+                    owner_user_id,index_status,is_searchable,created_at,upload_status,parse_status) VALUES(%s,%s,'formal','guideline',%s,%s,'pending',false,'2026-10-09T00:00:00Z','success','pending')''',
                     (str(uuid4()), file_id, source, owner or self.owner))
         return file_id
 
@@ -300,7 +301,8 @@ class AuthoringFormPGTests(unittest.TestCase):
             conn.execute(text('DROP TABLE authoring_form_drafts'))
         with self.connection() as conn:
             before = conn.execute('SELECT count(*) AS n FROM users').fetchone()['n']
-        db.ensure_authoring_form_schema(self.engine)
+        with self.startup(self.engine):
+            db.init_pg_tables()
         self.assert_schema_shape(self.engine)
         with self.connection() as conn:
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM users').fetchone()['n'], before)
@@ -312,21 +314,76 @@ class AuthoringFormPGTests(unittest.TestCase):
             conn.execute(text(f'CREATE SCHEMA {schema}'))
         engine = create_engine(self.url, connect_args={'options': f'-csearch_path={schema}'})
         try:
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                list(pool.map(lambda _: db.ensure_authoring_form_schema(engine), range(2)))
+            with self.startup(engine), ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda _: db.init_pg_tables(), range(2)))
             self.assert_schema_shape(engine)
             with engine.connect() as conn:
                 names = conn.execute(text('SELECT tablename FROM pg_tables WHERE schemaname=current_schema()')).scalars().all()
-                self.assertEqual(names, ['authoring_form_drafts'])
+                self.assertIn('authoring_form_drafts', names)
+                self.assertIn('users', names)
             self.assert_repeat_no_ddl(engine)
             with engine.begin() as conn:
                 conn.execute(text('DROP INDEX idx_authoring_form_owner_state_updated'))
-            db.ensure_authoring_form_schema(engine)
+            with self.startup(engine):
+                db.init_pg_tables()
             self.assert_repeat_no_ddl(engine)
         finally:
             engine.dispose()
             with self.admin_engine.begin() as conn:
                 conn.execute(text(f'DROP SCHEMA {schema} CASCADE'))
+
+    @contextmanager
+    def startup(self, engine):
+        with engine.connect() as conn:
+            schema = conn.execute(text('SELECT current_schema()')).scalar_one()
+        with patch.object(db, 'get_engine', return_value=engine), patch.object(
+            db, 'get_settings', return_value=replace(get_settings(), pg_schema=schema)
+        ):
+            yield
+
+    def test_form_missing_index_defers_and_stops_dependent_startup_work(self):
+        with self.engine.begin() as conn:
+            conn.execute(text('DROP INDEX idx_authoring_form_owner_state_updated'))
+        try:
+            with self.engine.begin() as held:
+                held.execute(text('LOCK TABLE authoring_form_drafts IN ACCESS EXCLUSIVE MODE'))
+                with self.startup(self.engine), patch.object(db, '_ensure_terminology_storage') as downstream:
+                    with self.assertLogs(db.logger, level='WARNING') as logs:
+                        started = time.monotonic()
+                        db.init_pg_tables()
+                    self.assertLess(time.monotonic() - started, 2)
+                    downstream.assert_not_called()
+                message = '\n'.join(logs.output)
+                self.assertIn('SCHEMA_MIGRATION_DEFERRED', message)
+                self.assertIn('250ms', message)
+                self.assertIn('idx_authoring_form_owner_state_updated', message)
+                with self.engine.connect() as conn:
+                    self.assertFalse(db._schema_object_exists(conn, 'index', 'authoring_form_drafts',
+                                                             'idx_authoring_form_owner_state_updated'))
+            with self.startup(self.engine):
+                db.init_pg_tables()
+            self.assert_repeat_no_ddl(self.engine)
+        finally:
+            with self.startup(self.engine):
+                db.init_pg_tables()
+
+    def test_form_creation_waits_for_unified_startup_owner(self):
+        with self.engine.begin() as conn:
+            conn.execute(text('DROP TABLE authoring_form_drafts'))
+        try:
+            with db._startup_schema_connection(self.engine) as owner:
+                owner.execute(text('SELECT 1'))
+                with self.startup(self.engine), self.assertLogs(db.logger, level='WARNING') as logs:
+                    db.init_pg_tables()
+                self.assertIn('SCHEMA_MIGRATION_DEFERRED', '\n'.join(logs.output))
+                with self.engine.connect() as conn:
+                    self.assertIsNone(conn.execute(text("SELECT to_regclass('authoring_form_drafts')")).scalar())
+            with self.startup(self.engine):
+                db.init_pg_tables()
+            self.assert_schema_shape(self.engine)
+        finally:
+            with self.startup(self.engine):
+                db.init_pg_tables()
 
     def assert_repeat_no_ddl(self, engine):
         statements = []
@@ -338,12 +395,20 @@ class AuthoringFormPGTests(unittest.TestCase):
             # or a lock wait merely to check its presence.
             with engine.begin() as held:
                 held.execute(text('LOCK TABLE authoring_form_drafts IN ACCESS EXCLUSIVE MODE'))
-                db.ensure_authoring_form_schema(engine)
-                db.ensure_authoring_form_schema(engine)
+                with self.startup(engine):
+                    db.init_pg_tables()
+                    db.init_pg_tables()
         finally:
             event.remove(engine, 'before_cursor_execute', record)
-        self.assertFalse(any(s.startswith(('CREATE ', 'ALTER ', 'DROP ')) for s in statements))
-        self.assertFalse(any('PG_ADVISORY' in s for s in statements))
+        # This PR's zero-DDL contract covers the form table and its indexes.
+        # Unrelated legacy startup migrations remain covered by #805 tests.
+        ddl = [s for s in statements if s.startswith(('CREATE ', 'ALTER ', 'DROP '))
+               and ('AUTHORING_FORM_DRAFTS' in s or 'IDX_AUTHORING_FORM_OWNER_STATE_UPDATED' in s)]
+        self.assertEqual(ddl, [])
+        # Even completed schemas use #805's single session-level owner.
+        owners = [s for s in statements if 'PG_ADVISORY_LOCK(' in s]
+        self.assertEqual(len(owners), 2)
+        self.assertFalse(any('PG_ADVISORY_XACT_LOCK' in s for s in statements))
 
     def assert_schema_shape(self, engine):
         from sqlalchemy import inspect

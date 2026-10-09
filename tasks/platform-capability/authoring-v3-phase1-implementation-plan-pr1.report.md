@@ -1,5 +1,7 @@
 # PR1 feat: persist authoring form drafts 实施报告
 
+> 前文为最初 PR1 的历史冻结记录；当前整合版本、验证和提交边界以末尾“与 #805 整合”一节为准。
+
 状态：READY（仅 PR1 实施与离线验证完成；未 commit/push/rebase/发布）。
 
 日期：2026-10-09
@@ -152,3 +154,93 @@ DSN 全为 `postgresql://postgres:postgres@127.0.0.1:5432/<本轮库名>`。最�
 | [entry](/tmp/authoring-pr1-entry.log) | `801bfa8c1d681434a5d8526435503becb2620e73a3be5e950e97b361825958b7` |
 | [tsc](/tmp/authoring-pr1-tsc.log) | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 | [cleanup](/tmp/authoring-pr1-cleanup.log) | `d7ec964407fe5080007f8f1993193c7716189033c3433d162c6ef9986d858dba` |
+
+## 与 #805 整合
+
+状态：READY（本轮 fetch 快照的整合与验证）。日期：2026-10-09。
+
+整合前 HEAD：`1856c9bdfd62d95d9766b33c8f205b1397e23626`；执行 `git fetch origin && git merge origin/main` 时取得并合入的 main：`b4c834ad6c33a75623a113c12c01cc5eeceaa4e6`。冲突仅在 `database_pg.py` 和 `offline_manifest.json`；前端 API/package 自动合并后验证通过。测试期间共享 `origin/main` 又前进到 `5f9bf7ddab4f97f3d28839fd2ad8881d06ee4253`（#809 AI 批注 PR1），没有工作区源码漂移。本节证据只覆盖本轮最初 fetch 的 b4c834ad6，不覆盖后来新增的 #809；已告知用户并提供追加整合/重跑选项，默认以已验证快照收尾。
+
+### 改动与原因
+
+旧 PR1 的 `ensure_authoring_form_schema` 使用独立 advisory xact lock ID `2026100901`，且在统一启动 owner 之前执行；即使它自身是短事务，也不受 #805 同一 owner 串行化。已删除整个 helper、启动前调用和 metadata 排除逻辑。
+
+草稿表声明直接进入 #805 的 `metadata.create_all(raw)`：先在同一会话取得 advisory lock `2026040501`，SQLAlchemy checkfirst 查目录；新表、索引逐语句 autocommit，随后恢复 READ COMMITTED。由于 create_all 不补建已存在表的缺失索引，增加一条 `_execute_additive_migration` 的 CREATE INDEX IF NOT EXISTS，复用既有目录判断、`_StartupMigrationConnection` 的逐语句提交和统一 owner。必要迁移的 `55P03`/`40P01` 使用原 `SCHEMA_MIGRATION_DEFERRED` 契约并停止本轮后续依赖语句，下一次启动重试；不再引入独立 owner、重试或长事务。
+
+与 main 的 AST 比对确认 `_startup_schema_connection`、`_StartupMigrationConnection`、`_defer_schema_lock_conflicts`、`_schema_object_exists`、`_startup_ddl_satisfied`、`_ensure_schema_ddl` 均完全相同。#805 的锁、250ms timeout、目录判断、事务、非锁错误和恢复语义未修改；机制能覆盖全部 PR1 必要点，无需例外 helper。
+
+PR1 迁移回归改走真实 `init_pg_tables`。已有结构现在也获取统一会话级 owner，所以原“零 advisory lock”断言改为两次启动各使用一个统一 owner、无 xact owner；重复启动的零 DDL 统计明确限定草稿表及其索引。没有要求或宣称整个历史启动器所有 SQL 均为零 DDL：main 中带 schema 的 retrieval_chunks CREATE TABLE IF NOT EXISTS 仍保留原行为，未扩展修复范围。旧测试用 `fixture` 充当时间值，在完整启动回填的 timestamptz cast 中实际失败，已将这几个 fixture 时间改成合法 ISO 时间，未改业务代码或删除断言。
+
+### 最终验证
+
+所有检查均对冻结生产源码重新执行，未沿用原 PR1 的结果。
+
+| 检查 | 结果 |
+| --- | --- |
+| PR1 全部定向 + #805 锁链 | 53 项 = PR1 35 + #805 18；0 失败、0 错误、0 跳过；10.761s；exit 0 |
+| 实际全新空库 | public 初始 0 表；完整启动后 177 表，含草稿表/索引；重复启动草稿 DDL=0；另一连接持草稿排他锁也通过；同一 owner 持有期间，新表锁已提交释放 |
+| 空 schema、已有 schema、并发迁移、缺索引 | 真实统一启动入口通过；已有 users 数量不变，表字段/默认值/约束验证通过；并发 owner 忙按 #805 延后 |
+| 草稿缺索引 + 另一连接排他锁 | 日志含 SCHEMA_MIGRATION_DEFERRED、250ms 和索引名；后续 `_ensure_terminology_storage` 未执行；释放锁后下一次启动补齐，随后重复草稿 DDL=0 |
+| 统一 owner 忙 + 草稿缺表 | 延后并返回，草稿表未提前创建；释放 owner 后启动建表成功 |
+| `scripts/acceptance/run_platform_acceptance.sh` | 1571 项；0 失败、0 错误、0 跳过；369.299s；exit 0 |
+| `scripts/test-all.sh` | 后端 13894 项，13780 通过、114 条件跳过；0 失败、0 错误；1045.966s；proxy 3 项全过，0.13s；脚本 exit 0 |
+| `npm run test:authoring-forms` | 5 项通过、0 跳过；exit 0 |
+| `npm run test:capability-center` | exit 0，含 route-ledger 与 execution-view/DOM 回归 |
+| `npm run test:entry-shell-guard` | exit 0 |
+| `WorkflowV2CallContract.dom.test.tsx` | 5 checks passed；exit 0 |
+| `tsc --noEmit --incremental false` | exit 0，无诊断 |
+| `git diff --check`、代码/JSON 冲突标记扫描 | 通过，未发现标记 |
+| offline_manifest JSON 与两侧条目 | JSON 解析通过；逐组验证 HEAD 与 fetch main 的所有模块均保留，包含草稿与 #805 两组 |
+
+全量 114 条件跳过未改动 skip，且不计作通过；PR1、#805 定向及平台离线验收均零跳过。
+
+实际执行的完整门禁（独立库；两个进程分别使用独立 pycache、storage 与私有 Redis）：
+
+```bash
+TEST_PG_DSN=postgresql://postgres:postgres@127.0.0.1:5432/authv3_merge_acceptance_20261009_test \
+FRONTEND_TEST_NODE_MODULES=/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules \
+TEST_ISOLATION_REPORT_DIR=/tmp/authv3-merge-acceptance-isolation \
+PYTHONPYCACHEPREFIX=/tmp/authv3-merge-acceptance-pycache \
+bash scripts/acceptance/run_platform_acceptance.sh
+
+TEST_PG_DSN=postgresql://postgres:postgres@127.0.0.1:5432/authv3_merge_all_20261009_test \
+FRONTEND_TEST_NODE_MODULES=/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules \
+TEST_ISOLATION_REPORT_DIR=/tmp/authv3-merge-all-isolation \
+PYTHONPYCACHEPREFIX=/tmp/authv3-merge-all-pycache \
+bash scripts/test-all.sh
+```
+
+定向命令：`python -m unittest tests.unit.test_authoring_form_service tests.unit.test_authoring_form_pg tests.unit.test_startup_ddl_lock_pileup tests.integration.test_startup_ddl_lock -v`，显式使用 `authv3_merge_target_20261009_test`，YXDP2_TEST_MODE=1/LLM_MOCK_MODE=true。实际空库探针：[脚本](/tmp/authv3-merge-empty-probe.py)、[日志](/tmp/authv3-merge-empty.log)。
+
+### 清理、提交与边界
+
+四个本轮独立库均已删除，并从 pg_database 确认不存在：`authv3_merge_target_20261009_test`、`authv3_merge_empty_20261009_test`、`authv3_merge_acceptance_20261009_test`、`authv3_merge_all_20261009_test`。DSN 均带 `postgres:postgres`。postgres maintenance 连接只用于本轮库的创建/删除和目录回查。
+
+隔离连接日志：定向只连接 target 库；空库探针只连接 target/empty 两库；平台验收只连接 acceptance 库；全量只连接 all 库。四组 nonlocal-attempts.log 均为空。未连接/写入 pharmacy_review；未重启应用服务、调用真实模型、SSH 或 push；未改模型、预算、证据门。
+
+临时 backend/.venv、frontend/node_modules、agent-runtime/node_modules 均先核对软链目标再 unlink，主仓三个依赖目录仍在；原有 `.codex-out/` 保留。清理证据：[cleanup](/tmp/authv3-merge-cleanup.log)。只暂存本次合并文件与本节报告；本地合并提交使用指定消息 `merge origin/main; integrate form drafts DDL into unified startup migration`，最终提交 hash 与双 parent 以 Git 和交付消息为准，不 push。
+
+当前生产/测试/manifest 冻结 hash（门禁开始和收尾一致；前文的 PR1 原始 hash 仅作历史记录）：
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `backend/app/core/database_pg.py` | `33753fc5c964d5932803fb707ec409b0ba65971a2e69abf7e70398f29376ab9e` |
+| `backend/tests/unit/test_authoring_form_pg.py` | `33e9222a734b4934b490ee88f51ec8fe74134ae87a9f0005b7077c6d60140301` |
+| `scripts/acceptance/offline_manifest.json` | `bf1be4021f4dd0af062651d833b1b854290394c4d64efadfc00c481d20436257` |
+| `frontend/src/lib/api.ts` | `94aa2c9247a602346fc5c522840e70f22ccca8a13aa7fdea839dd7b538400272` |
+| `frontend/package.json` | `cd7c551b93211a7e2a9d7ef1a967bc583b53f5c568c693142eb2f2a8d9b71c50` |
+
+本机最终证据（不提交原始日志）：
+
+| 日志 | SHA-256 |
+| --- | --- |
+| [target-final](/tmp/authv3-merge-target-final.log) | `53ca00c6a9841669b3dff8002a4a759d6a8ae883f71056b1b870272da23aeaab` |
+| [empty](/tmp/authv3-merge-empty.log) | `8f117516e068b3795bf34962b19715b8bbcfa20de357df1dbd799c86e4b4e3f1` |
+| [acceptance](/tmp/authv3-merge-acceptance.log) | `885987ff21b9658d7215040427f7976d744f6176aa6ac2d6fed105e9aa2de8f0` |
+| [all](/tmp/authv3-merge-all.log) | `7c1e7edc7b08018c2f823e9f5b91d29cb7657e3afc2702ab85479481a46c4d10` |
+| [frontend-forms](/tmp/authv3-merge-frontend-forms.log) | `3ebdcd37a07f3de8a7ab97d64e0d5ea1f4447065b12785c06c05b46bfb9be2be` |
+| [frontend-capability](/tmp/authv3-merge-frontend-capability.log) | `7aa7431417722bdbccfb74049dcd6a8f81ec62a4a8c2994150fa5dac6633fcfc` |
+| [frontend-entry](/tmp/authv3-merge-frontend-entry.log) | `801bfa8c1d681434a5d8526435503becb2620e73a3be5e950e97b361825958b7` |
+| [frontend-workflow](/tmp/authv3-merge-frontend-workflow.log) | `bbb25ebeec78add32761006f0ab5a973755e02cacdbc4148e872d3ee5802b6e9` |
+| [tsc](/tmp/authv3-merge-tsc.log) | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| [cleanup](/tmp/authv3-merge-cleanup.log) | `71f9f64f9dffeb9aee4bdd7745235d0945dbad91b7676c67381a5280c4cddae5` |

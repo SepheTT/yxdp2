@@ -82,7 +82,7 @@ REPORT_PATH="$REPORT_DIR/offline-delivery-dir-validate-report-$(date +%Y%m%d-%H%
 # file names, SHA256 values and check results.
 status=0
 VALIDATE_ALLOW_UNPROVABLE_RELEASE="$ALLOW_UNPROVABLE_RELEASE" \
-python3 - "$DELIVERY_DIR" "$REPORT_PATH" <<'PY' || status=$?
+python3 - "$DELIVERY_DIR" "$REPORT_PATH" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" <<'PY' || status=$?
 from __future__ import annotations
 
 import hashlib
@@ -98,6 +98,11 @@ from pathlib import Path, PurePosixPath
 
 delivery = Path(sys.argv[1])
 report_path = Path(sys.argv[2])
+# Load rules beside this validator script, never from --delivery-dir data or the content ZIP.
+validator_script_dir = Path(sys.argv[3])
+validator_sources = [validator_script_dir / "scripts/lib/content-release-validator", validator_script_dir.parent / "backend"]
+shared_validator_root = next((root for root in validator_sources
+    if (root / "app/services/general_skill_release_codec.py").is_file()), None)
 
 checks: list[dict] = []
 warnings: list[str] = []
@@ -206,6 +211,23 @@ def delivery_member_path(raw: str) -> Path:
 
 
 def validate_content_release_package(path: Path) -> dict:
+    if shared_validator_root is not None:
+        sys.path.insert(0, str(shared_validator_root))
+        from app.services.content_release_contract import validate_content_archive
+        validated = validate_content_archive(path)
+        manifest = validated.manifest
+        return {
+            "release_id": manifest["release_id"],
+            "target_environment_key": manifest["target_environment_key"],
+            "desired_state_hash": manifest["desired_state_hash"],
+            "manifest_hash": manifest["manifest_hash"],
+            "target_git_commit_sha": manifest["target_requirements"]["git_commit_sha"],
+            "schema_capabilities": manifest["target_requirements"]["schema_capabilities"],
+            "asset_count": len(manifest["assets"]), "file_count": validated.file_count,
+            "expanded_bytes": validated.expanded_bytes,
+        }
+    # Historical deliveries have no shared validator. Their old families retain
+    # the v1 reader below; general_skill stays unsupported and fails closed.
     if path.stat().st_size <= 0 or path.stat().st_size > 256 * 1024 * 1024:
         raise ValueError("content release archive size is outside the supported range")
     with zipfile.ZipFile(path, "r") as package:

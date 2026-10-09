@@ -120,6 +120,51 @@ def build_workflow_v2_resource_catalog(conn: Any, *, user_id: str, is_admin: boo
         role='admin' if is_admin else 'member')['resources']
 
 
+def read_workflow_v2_call_contract(
+    conn: Any, *, skill_id: str, version_id: str, user_id: str, is_admin: bool,
+) -> dict[str, Any]:
+    """Live discovery first, then exact published pin. Refusals contain no contract."""
+    import hashlib
+    import json
+    from app.services.general_workflow_v2_registry import NODE_SPECS
+    from app.services.general_workflow_v2_service import (
+        DbDependencyResolver, DependencyUnavailable, require_workflow_v2_enabled,
+        workflow_v2_child_input_fields,
+    )
+
+    require_workflow_v2_enabled()
+    identity = {"schema_version": 1, "skill_id": skill_id, "version_id": version_id}
+    def refused(code):
+        return {**identity, "callable": False, "reason_code": code}
+
+    entries = build_workflow_v2_resource_catalog(conn, user_id=user_id, is_admin=is_admin)["capabilities"]
+    entry = next((e for e in entries if e.get("skill_id") == skill_id
+                  and e.get("callable") and e.get("selectable")), None)
+    if entry is None:
+        return refused("workflow_skill_unavailable")
+    try:
+        resolved = DbDependencyResolver(conn, user_id=user_id, is_admin=is_admin,
+            ensure_bindings=False).resolve_skill(node_id="call-contract", skill_id=skill_id, skill_version_id=version_id)
+    except (DependencyUnavailable, ValueError, OSError):
+        return refused("workflow_skill_unavailable")
+    if resolved.get("skill_id") != skill_id or resolved.get("skill_version_id") != version_id:
+        return refused("workflow_skill_pin_invalid")
+    if resolved.get("external_write_capable"):
+        return refused("external_write")
+    if resolved.get("document_section_child"):
+        return refused("workflow_skill_unavailable")
+    output_schema = resolved.get("output_schema") or {}
+    contract = output_schema.get("result_contract")
+    result = {**identity, "version_label": resolved.get("version_label") or "",
+        "display_name": entry.get("display_name") or "", "callable": True, "reason_code": None,
+        "input_fields": workflow_v2_child_input_fields(resolved.get("input_schema")),
+        "output_fields": [f.as_dict() for f in NODE_SPECS["skill"].output_schema],
+        "result_contract": contract if isinstance(contract, dict) else None}
+    result["contract_hash"] = hashlib.sha256(json.dumps(result, ensure_ascii=False,
+        sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return result
+
+
 def read_workflow_v2_draft(
     conn: Any,
     *,

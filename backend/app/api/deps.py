@@ -151,7 +151,7 @@ def _ensure_debug_principal(conn) -> dict:
     return user
 
 
-def get_current_user(
+def _resolve_current_user(
     authorization: Optional[str] = Header(None),
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     conn=Depends(get_db),
@@ -254,6 +254,23 @@ def get_current_user(
 
     # 5. No auth → 401
     raise HTTPException(401, "authentication required")
+
+
+def get_current_user(
+    authorization: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    conn=Depends(get_db),
+) -> CurrentUser:
+    """End the authentication transaction before any business connection waits."""
+    try:
+        user = _resolve_current_user(authorization, x_user_id, conn)
+        if isinstance(conn, psycopg.Connection):
+            conn.commit()  # Also persists API-key last_used/debug/legacy provisioning.
+        return user
+    except BaseException:
+        if isinstance(conn, psycopg.Connection):
+            conn.rollback()
+        raise
 
 
 # ── Role-based access control (PR2) ────────────────────────────────
