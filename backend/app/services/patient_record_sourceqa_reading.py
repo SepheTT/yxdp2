@@ -5,7 +5,7 @@ import time
 from app.core.database import get_conn
 from app.services import patient_record_sourceqa_index as index
 from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope
-from app.services.source_qa_contract import freeze, digest
+from app.services.source_qa_contract import freeze, digest, DEADLINE_SECONDS
 
 
 def warm_reranker():
@@ -47,7 +47,7 @@ def freeze_context(context, question, history):
     result.pop('caption_navigation_policy', None)  # KB v3-only reader policy.
     override=os.getenv('PATIENT_RECORD_SOURCEQA_DEADLINE_SECONDS')
     if override is not None:
-        if not override.isdecimal() or not 60<=int(override)<=300:
+        if not override.isdecimal() or not 60<=int(override)<=DEADLINE_SECONDS:
             raise ValueError('PATIENT_RECORD_SOURCEQA_DEADLINE_SECONDS_INVALID')
         result['deadline_seconds']=int(override)
     result['patient_record_context']=context
@@ -132,7 +132,7 @@ def retrieve(frozen,query,budget,deadline,check,previously_read=(),progress=None
         if meta.get('retrieval_status') not in {'complete','degraded'}:raise ValueError('PATIENT_RECORD_RETRIEVAL_UNAVAILABLE')
         candidates=admit_objects(candidates,frozen['context']['documents'],rank_documents=True,
             ranking_basis=meta.get('ranking_basis'),selection_audit=meta.get('selection_audit'))
-    progress(label='读取本版病历',detail=f'{len(candidates)} 个候选；仅原文读取后可引用')
+    progress(stage='reading',label='读取本版病历',detail=f'{len(candidates)} 个候选；仅原文读取后可引用')
     if time.monotonic()>=deadline:raise ValueError('source_qa_deadline')
     with get_conn() as conn:
         units,trace=read(conn,frozen,candidates,budget,check,pages=pages,previously_read=previously_read)

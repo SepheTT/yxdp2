@@ -36,7 +36,7 @@ SELF_CONTAINED_POLICY = "source-qa-self-contained/v1"
 MODES = {"source_qa", "enhanced"}
 MAX_CALLS = 3
 MAX_BYTES = 24000
-DEADLINE_SECONDS = 180
+DEADLINE_SECONDS = 360
 
 
 def digest(value: Any) -> str:
@@ -391,6 +391,8 @@ def display_result(*, version, turn_id, result, sources, stage=None, terminal=Tr
             "answer_scope": {"model": result.get("completeness"), "host_gaps": gaps},
             "verification": "not_performed", **({"retrieval_notice": {"origin": "host",
                 "kind": "ranking_degraded", "text": "检索排序服务降级，本次结果可能不完整"}} if retrieval_degraded else {}), **({"operation_notice": operation_notice} if operation_notice else {})},
+        **({"failure": result["failure"]} if result.get("failure") else {}),
+        **({"technical_details": {"error_code": result["error"]}} if result.get("error") else {}),
         "question": question, "scope": scope,
         "sources": {k: {"title": v.get("doc_title") or v.get("title"),
                         "page": v.get("page_no") if "page_no" in v else v.get("page"),

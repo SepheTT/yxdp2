@@ -48,7 +48,7 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
   const sources = value.sources || {};
   const display = value.display;
   const execution = display?.execution || (value.status === "success" ? "generated" : value.status === "cancelled" ? "cancelled" : "incomplete");
-  const label: Record<string, string> = {retrieving: "正在检索", supplementing: "正在补充读取", generating: "正在生成", generated: "已生成", cancelled: "已取消", incomplete: "未完成"};
+  const label: Record<string, string> = {retrieving: "正在检索", supplementing: "正在补充读取", reading: "正在阅读资料", generating: "正在生成", verifying: "正在核验引用", generated: "已生成", cancelled: "已取消", incomplete: "未完成"};
   // Display-only compatibility: preserve historical database body/hash verbatim.
   const answer = value.version === "source-qa/v1" ? body.replace(/^\*\*资料问答 · 未独立语义核验\*\*\s*\n\n/, "") : body;
   async function open(id: string) {
@@ -77,6 +77,10 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
         },
       }}>{answer}</ReactMarkdown>
     </div>
+    {value.technical_details?.error_code && <details className="mt-3 text-xs text-muted-foreground">
+      <summary className="cursor-pointer">技术详情</summary>
+      <pre className="mt-2 whitespace-pre-wrap break-words">{value.technical_details.error_code}</pre>
+    </details>}
     {display?.operation_notice?.origin === "host" && display.operation_notice.turn_id === value.turn_id &&
       <aside className="mt-3 border-l-2 pl-3 text-xs text-muted-foreground" aria-label="本次操作状态">
         <span className="font-medium">操作状态 · </span>{display.operation_notice.text}
