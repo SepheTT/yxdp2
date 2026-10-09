@@ -328,5 +328,8 @@
   ],
   "深度检索解释后隔离复核出站契约回归": [
     "tests.unit.test_deep_retrieval_post_explain_failure"
+  ],
+  "内部轮询日志降噪与生产日志保留": [
+    "tests.unit.test_polling_log_noise"
   ]
 }
