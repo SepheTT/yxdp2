@@ -129,6 +129,29 @@ class PartialTasksTests(unittest.TestCase):
                 row['result_json']['parent_decision']['host_limit_reason'] = reason
                 self.assertTrue(self.verify()['qualified'])
 
+    def test_parent_deliver_without_unfinished_notice_is_host_closeout(self):
+        # Second real Q11 shape: completion_review deliver terminates the turn
+        # with partial (or full) support; no refusal notice is appended.
+        base_tools = copy.deepcopy(self.tools)
+        base_finalizer = copy.deepcopy(self.finalizer)
+        for outcome in ['partial', 'success']:
+            with self.subTest(outcome=outcome):
+                self.tools = copy.deepcopy(base_tools)
+                self.finalizer = copy.deepcopy(base_finalizer)
+                row = self.tools[-1]
+                notice = row['result_json'].pop('parent_unfinished_status')
+                text = self.finalizer['final_text']
+                self.assertTrue(text.endswith('\n\n' + notice))
+                text = text[:-len('\n\n' + notice)]
+                self.finalizer['final_text'] = text
+                self.finalizer['final_text_hash'] = hashlib.sha256(text.encode()).hexdigest()
+                self.message['content'][0]['text'] = text
+                self.finalizer['artifact_projection_json']['composable_response_parts']['answer_outcome'] = outcome
+                receipt = self.verify()
+                self.assertTrue(receipt['qualified'], receipt['failure_codes'])
+                self.assertTrue(any(ref.startswith('host_source_finalization:') for ref in receipt['validation_refs']))
+                self.assertEqual('in_progress', self.tasks['value']['tasks'][0]['status'])
+
     def test_malformed_task_state_is_not_a_host_closeout(self):
         for tasks in [None, {}, [None], [{'status': 'unknown'}]]:
             with self.subTest(tasks=tasks):

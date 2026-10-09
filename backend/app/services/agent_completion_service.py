@@ -191,6 +191,9 @@ def _host_source_closeout_ref(finalizer: dict[str, Any] | None, tools: list[dict
     The persisted finalizer has already validated source publications. Require
     its exact Host-rendered disclosure and the current attempt's authoritative
     terminal tool receipt; an answer_outcome label alone grants no exemption.
+    Any Host terminate (deliver, refused continue, unavailable) leaves the model
+    no turn to update its task list, so the outcome kind does not matter; the
+    partial-support disclosure lives in the rendered publications themselves.
     """
     if finalizer is None or finalizer.get("finalization_kind") not in {
         "default_agent_composable_evidence_v2", "default_agent_composable_evidence_unavailable_v2",
@@ -200,7 +203,7 @@ def _host_source_closeout_ref(finalizer: dict[str, Any] | None, tools: list[dict
     parts = projection.get("composable_response_parts") or {}
     outcome = parts.get("answer_outcome")
     if parts.get("ordinary") is not None or outcome not in {
-        "partial", "execution_failed", "insufficient_evidence",
+        "success", "partial", "execution_failed", "insufficient_evidence",
     }:
         return None
     terminal = tools[-1]
@@ -224,8 +227,6 @@ def _host_source_closeout_ref(finalizer: dict[str, Any] | None, tools: list[dict
     ):
         return None
     notice = str(result.get("parent_unfinished_status") or "").strip()
-    if outcome == "partial" and not notice:
-        return None
     from app.services.agent_default_finalizer_service import render_composable_response_text
     publications = projection.get("composable_evidence_publications") or []
     expected = render_composable_response_text(
