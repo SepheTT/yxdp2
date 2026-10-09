@@ -20,6 +20,7 @@ SUPPORTED_ASSET_FAMILIES = frozenset(
     {
         "clinical_method_bundle",
         "general_workflow_v2",
+        "general_skill",
         "uploaded_knowledge",
         "distilled_knowledge",
     }
@@ -200,6 +201,22 @@ def validate_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(capabilities, list) or not capabilities:
         raise ContentReleaseError("target_schema_capabilities_required")
 
+    # Defined here but deliberately not advertised by the target until PR4.
+    from app.services.general_skill_release_codec import GENERAL_SKILL_CAPABILITY
+    general_keys = {item["asset_key"] for item in assets if item.get("family") == "general_skill"}
+    if general_keys and not {"content_release_v1", GENERAL_SKILL_CAPABILITY}.issubset(capabilities):
+        raise ContentReleaseError("general_skill_target_capability_required")
+    for item in assets:
+        if item.get("family") == "general_skill":
+            prefix = _validate_member_name(str(item.get("payload_prefix") or ""), payload_only=True)
+            if prefix.endswith("/") or item.get("asset_type") != "skill":
+                raise ContentReleaseError("general_skill_asset_identity_invalid")
+            if any(other is not item and str(other.get("payload_prefix") or "").startswith(prefix + "/")
+                   for other in assets):
+                raise ContentReleaseError("general_skill_payload_prefix_overlap")
+            if sum(other.get("payload_prefix") == prefix for other in assets) != 1:
+                raise ContentReleaseError("general_skill_payload_prefix_overlap")
+
     based_on = value.get("based_on")
     if based_on is not None:
         if not isinstance(based_on, dict):
@@ -288,6 +305,8 @@ def build_checksums(files: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
 
 def _validate_member_name(name: str, *, payload_only: bool = False) -> str:
     if not name or "\x00" in name or "\\" in name:
+        raise ContentReleaseError("archive_path_unsafe")
+    if any(part in {"", ".", ".."} for part in name.rstrip("/").split("/")):
         raise ContentReleaseError("archive_path_unsafe")
     path = PurePosixPath(name)
     if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
@@ -396,6 +415,7 @@ def validate_content_archive(
                 raise ContentReleaseError("archive_payload_size_mismatch")
             if sha256_uri(data) != item["sha256"]:
                 raise ContentReleaseError("archive_payload_hash_mismatch")
+        _validate_general_skill_archive_payloads(package, validated_manifest)
 
     return ValidatedArchive(
         archive_sha256=sha256_file(path),
@@ -404,6 +424,33 @@ def validate_content_archive(
         file_count=len(file_infos),
         manifest=validated_manifest,
     )
+
+
+def _validate_general_skill_archive_payloads(package: zipfile.ZipFile, manifest: dict) -> None:
+    from app.services.general_skill_release_codec import validate_general_skill_payload, validate_source_provenance
+
+    paths = {item["path"] for item in manifest["files"]}
+    for asset in manifest["assets"]:
+        if asset.get("family") != "general_skill":
+            continue
+        prefix = asset["payload_prefix"] + "/"
+        asset_path = prefix + "asset.json"
+        provenance_path = prefix + "source-provenance.json"
+        if not {asset_path, provenance_path}.issubset(paths):
+            raise ContentReleaseError("general_skill_payload_files_missing")
+        try:
+            payload = json.loads(package.read(asset_path))
+            provenance = json.loads(package.read(provenance_path))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ContentReleaseError("general_skill_payload_json_invalid") from exc
+        if not isinstance(payload, dict):
+            raise ContentReleaseError("general_skill_payload_json_invalid")
+        validate_source_provenance(provenance)
+        bundle_prefix = prefix + "bundle/"
+        bundle = {path[len(bundle_prefix):]: package.read(path) for path in paths if path.startswith(bundle_prefix)}
+        if {path for path in paths if path.startswith(prefix)} != {asset_path, provenance_path} | {bundle_prefix + key for key in bundle}:
+            raise ContentReleaseError("general_skill_payload_inventory_mismatch")
+        validate_general_skill_payload(payload, asset=asset, manifest_assets=manifest["assets"], bundle_bytes=bundle)
 
 
 def extract_validated_content_archive(archive_path: Path, destination: Path) -> ValidatedArchive:
