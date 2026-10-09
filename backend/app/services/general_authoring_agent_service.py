@@ -1273,6 +1273,7 @@ class SkillCandidateTools:
         allowed_resources: dict[str, dict[str, Any]],
         validate: Callable[[dict[str, Any]], list[str]],
         allowed_operations: dict[tuple[str, str], dict[str, Any]] | None = None,
+        bundle_assets: dict[str, Any] | None = None,
     ) -> None:
         self.candidate = copy.deepcopy(candidate)
         self._operation = operation
@@ -1281,6 +1282,7 @@ class SkillCandidateTools:
         # the host's member-safe catalog. An id outside it is refused here and
         # again at Apply; the model can never describe an operation itself.
         self._allowed_operations = dict(allowed_operations or {})
+        self._bundle_assets = copy.deepcopy(bundle_assets)
         self._validate = validate
         self.summary = ""
 
@@ -1349,6 +1351,10 @@ class SkillCandidateTools:
         files = [dict(item) for item in (spec.get("bundle_files") or [])]
         path = str(args["path"]).strip()
         content = str(args["content"])
+        if self._bundle_assets:
+            from app.services.authoring_bundle_asset_service import validate_text_candidate
+            validate_text_candidate(self._bundle_assets, {"skill_spec": {
+                "runtime_mode": "deep_agent", "bundle_files": [{"path": path, "content": content}]}})
         for item in files:
             if item.get("path") == path:
                 item["content"] = content
@@ -1361,6 +1367,8 @@ class SkillCandidateTools:
     def _tool_delete_bundle_file(self, args: dict[str, Any]) -> dict[str, Any]:
         spec = self._spec()
         path = str(args["path"]).strip()
+        if self._bundle_assets and path in {f['path'] for f in self._bundle_assets['files']}:
+            raise ValueError("asset_delete_requires_user_confirmation")
         files = [dict(item) for item in (spec.get("bundle_files") or []) if item.get("path") != path]
         if len(files) == len(spec.get("bundle_files") or []):
             raise ValueError(f"bundle file not found: {path}")
