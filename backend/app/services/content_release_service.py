@@ -28,13 +28,15 @@ from app.services.portable_method_package_export_service import (
     PortablePackageExportError,
     export_portable_method_package,
 )
+from app.services import general_skill_release_codec as general_codec
+from app.services.skill_snapshot_service import get_version_snapshot
 
 
 _CONTENT_RELEASE_STATUSES = frozenset(
     {"draft", "preflight_failed", "preflight_passed", "exported", "failed"}
 )
 _SELECTION_TYPES = frozenset(
-    {"clinical_method_bundle", "general_workflow_v2", "uploaded_knowledge", "distilled_knowledge"}
+    {"clinical_method_bundle", "general_workflow_v2", "general_skill", "uploaded_knowledge", "distilled_knowledge"}
 )
 _CONTENT_RELEASE_CAPABILITY = "content_release_v1"
 # Executable families are only proven for these two logical pilot assets. New
@@ -259,7 +261,7 @@ def _normalize_selection(raw: Mapping[str, Any]) -> dict[str, Any]:
     if family not in _SELECTION_TYPES:
         raise ContentReleaseError("unsupported_asset_family")
     required = bool(raw.get("required", True))
-    if family in {"clinical_method_bundle", "general_workflow_v2"}:
+    if family in {"clinical_method_bundle", "general_workflow_v2", "general_skill"}:
         skill_id = str(raw.get("skill_id") or "").strip()
         version_id = str(raw.get("skill_version_id") or raw.get("version_id") or "").strip()
         if not skill_id or not version_id:
@@ -347,7 +349,20 @@ def create_content_release(
         "target_schema_capabilities": capabilities,
         "summary": None,
         "blockers": [],
+        "collection_frozen_at": now,
     }
+    if any(item["family"] == "general_skill" for item in normalized):
+        if general_codec.GENERAL_SKILL_CAPABILITY not in capabilities:
+            raise ContentReleaseError("general_skill_target_capability_required")
+        # Resolve once at creation to pin automatic batch versions. KB bindings
+        # are skill-level; preflight explicitly refreshes their current inventory.
+        draft = dict(export_id=release_id, source_env=source_environment_key,
+                     target_environment_key=target_environment_key, created_at=now,
+                     git_commit_sha=target_git_commit_sha, items_json=dumps_json(normalized),
+                     result_json=dumps_json(result))
+        initial = _serialize_release(conn, draft)
+        result["selected_general_batches"] = initial["selected_general_batches"]
+        result["sealed_collection"] = initial["sealed_collection"]
     conn.execute(
         """INSERT INTO skill_asset_exports(
              export_id,export_type,source_env,target_env,status,git_commit_sha,strict,
@@ -532,7 +547,7 @@ def _editable_workflow_definition(value: Any) -> dict[str, Any]:
     if definition.get("format") != "general_workflow_v2":
         raise ContentReleaseError("workflow_v2_definition_required")
     definition["frozen_dependencies"] = None
-    for node in definition.get("nodes") or []:
+    for node in _workflow_nodes(definition):
         if not isinstance(node, dict):
             raise ContentReleaseError("workflow_v2_definition_invalid")
         if node.get("type") == "external_action":
@@ -540,7 +555,220 @@ def _editable_workflow_definition(value: Any) -> dict[str, Any]:
     return definition
 
 
-def _portable_workflow_v2(conn: Any, selection: Mapping[str, Any]) -> ContentAssetPayload:
+def _workflow_nodes(graph: Mapping[str, Any]) -> Iterable[dict[str, Any]]:
+    for node in graph.get("nodes") or []:
+        if not isinstance(node, dict):
+            raise ContentReleaseError("workflow_v2_definition_invalid")
+        yield node
+        body = (node.get("config") or {}).get("body")
+        if body is not None:
+            if not isinstance(body, dict):
+                raise ContentReleaseError("workflow_v2_definition_invalid")
+            yield from _workflow_nodes(body)
+
+
+def _general_rows(conn: Any, selection: Mapping[str, Any]) -> tuple[dict, dict]:
+    row = fetch_one(conn, """SELECT row_to_json(s) AS skill, row_to_json(v) AS version
+        FROM skills s JOIN skill_versions v ON v.skill_id=s.skill_id
+        WHERE s.skill_id=%s AND v.skill_version_id=%s""",
+        (selection["skill_id"], selection["skill_version_id"]))
+    if not row:
+        raise ContentReleaseError("skill_version_not_found")
+    skill, version = row["skill"], row["version"]
+    if not version.get("is_published"):
+        raise ContentReleaseError("skill_version_not_published")
+    return skill, version
+
+
+def _general_configuration(skill: Mapping[str, Any], version: Mapping[str, Any]) -> tuple[dict, dict]:
+    def decoded(row: Mapping[str, Any]) -> dict:
+        result = {}
+        for key, value in row.items():
+            if key.endswith("_json"):
+                try:
+                    value = json.loads(value) if isinstance(value, str) else value
+                except ValueError as exc:
+                    raise ContentReleaseError("general_skill_configuration_json_invalid", detail=key) from exc
+                key = key.removesuffix("_json")
+            result[key] = value
+        return result
+    s, v = decoded(skill), decoded(version)
+    # Known clinical-only fields are not general content. Populated declarations
+    # are rejected rather than silently lost; future DB fields reach the codec.
+    for key in ("section_schema", "facts_contract", "report_template", "rule_templates",
+                "risk_mapping_rules", "method_source_doc_id", "source_doc_ids", "method_version",
+                "method_compile_hash", "facts_contract_id", "catalog_id", "catalog_version",
+                "catalog_hash", "report_template_id", "compiled_dsl"):
+        if v.get(key) not in (None, "", {}, []):
+            raise ContentReleaseError("general_skill_dependency_unsupported", detail=key)
+        v.pop(key, None)
+    # Transport only business configuration; host inventory is audited separately.
+    general_codec._inventory(s, general_codec._SKILL_CONTENT, general_codec._SKILL_HOST, "skill")
+    general_codec._inventory(v, general_codec._VERSION_CONTENT, general_codec._VERSION_HOST, "version")
+    return ({key: value for key, value in s.items() if key in general_codec._SKILL_CONTENT},
+            {key: value for key, value in v.items() if key in general_codec._VERSION_CONTENT})
+
+
+def _read_general_snapshot(skill: Mapping[str, Any], version: Mapping[str, Any]) -> tuple[dict, dict[str, bytes], dict[str, Any]]:
+    skill_id, version_id = skill["skill_id"], version["skill_version_id"]
+    if any("/" in general_codec._path(identity) for identity in (skill_id, version_id)):
+        raise ContentReleaseError("general_skill_snapshot_path_unsafe")
+    root = get_settings().storage_root.resolve() / "skill-snapshots" / skill_id / version_id
+    try:
+        if any(path.is_symlink() for path in (root.parent.parent, root.parent, root, root / "manifest.json")):
+            raise ContentReleaseError("general_skill_snapshot_path_unsafe")
+        manifest = get_version_snapshot(skill_id, version_id)
+        if not manifest:
+            raise ContentReleaseError("general_skill_snapshot_required")
+        if (manifest.get("skill_id") != skill_id or manifest.get("version_id") != version_id
+                or manifest.get("content_digest") != version.get("snapshot_digest")):
+            raise ContentReleaseError("general_skill_snapshot_identity_mismatch")
+        contents: dict[str, Any] = {}
+        bundle: dict[str, bytes] = {}
+        all_hashes = []
+        for group, folder, key in (("source_files", "source", "name"),
+                                   ("compiled_files", "compiled", "name"),
+                                   ("bundle_files", "bundle", "path")):
+            entries = manifest.get(group)
+            if not isinstance(entries, list):
+                raise ContentReleaseError("general_skill_snapshot_inventory_required")
+            declared = set()
+            for entry in entries:
+                rel = general_codec._path(entry.get(key))
+                if rel in declared:
+                    raise ContentReleaseError("general_skill_snapshot_inventory_mismatch")
+                declared.add(rel)
+                path = root / folder / rel
+                if any(p.is_symlink() for p in (path, *path.parents)):
+                    raise ContentReleaseError("general_skill_snapshot_path_unsafe")
+                data = path.read_bytes()
+                if len(data) != entry.get("size") or sha256_uri(data)[7:] != entry.get("sha256"):
+                    raise ContentReleaseError("general_skill_snapshot_hash_mismatch", detail=rel)
+                all_hashes.append(entry["sha256"])
+                if folder == "bundle":
+                    bundle[rel] = data
+                else:
+                    field = rel.rsplit(".", 1)[0]
+                    contents[field] = json.loads(data) if rel.endswith(".json") else data.decode("utf-8")
+            directory = root / folder
+            actual = set()
+            if directory.is_symlink():
+                raise ContentReleaseError("general_skill_snapshot_path_unsafe")
+            if directory.exists():
+                for path in directory.rglob("*"):
+                    if path.is_symlink():
+                        raise ContentReleaseError("general_skill_snapshot_path_unsafe")
+                    if path.is_file():
+                        actual.add(path.relative_to(directory).as_posix())
+            if actual != declared:
+                raise ContentReleaseError("general_skill_snapshot_inventory_mismatch")
+        if sha256_uri("|".join(sorted(all_hashes)).encode()) != manifest["content_digest"]:
+            raise ContentReleaseError("general_skill_snapshot_digest_mismatch")
+        return {key: value for key, value in manifest.items() if key != "bundle_root_path"}, bundle, contents
+    except ContentReleaseError:
+        raise
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ContentReleaseError("general_skill_snapshot_unavailable") from exc
+
+
+def _portable_general_skill(conn: Any, selection: Mapping[str, Any], *, knowledge: list[ContentAssetPayload],
+                            bindings: list[dict], batch: ContentAssetPayload | None = None,
+                            batch_ref: dict | None = None, exported_at: str,
+                            judge_only: bool = False) -> ContentAssetPayload:
+    skill, version = _general_rows(conn, selection)
+    s, v = _general_configuration(skill, version)
+    snapshot, bundle, snapshot_content = _read_general_snapshot(skill, version)
+    if judge_only:
+        for key in ("table_batch_intent", "table_batch_entry"):
+            v.get("authoring_meta", {}).pop(key, None)
+            snapshot_content.get("authoring_meta", {}).pop(key, None)
+    dependencies = [{"asset_key": item.manifest["asset_key"], "family": item.manifest["family"],
+                     "content_hash": item.manifest["content_hash"],
+                     "source_refs": {"doc_id": item.manifest["source_identity"]["doc_id"]}}
+                    for item in knowledge]
+    if batch:
+        dependencies.append({"asset_key": batch.manifest["asset_key"], "family": "general_workflow_v2",
+                             "content_hash": batch.manifest["content_hash"], "source_refs": batch_ref})
+    payload = {"schema_version": general_codec.GENERAL_SKILL_SCHEMA_VERSION,
+               "projection_version": general_codec.GENERAL_SKILL_PROJECTION_VERSION,
+               "skill": s, "version": v, "dependencies": dependencies, "bindings": bindings,
+               "bundle_files": [{"path": path, "size_bytes": len(data), "sha256": sha256_uri(data)}
+                                for path, data in sorted(bundle.items())]}
+    # Snapshot only stores a subset of version configuration. Compare that subset
+    # via the same content projection; supplement the rest from the exact row.
+    current = general_codec.project_general_skill_content(payload)
+    old = copy.deepcopy(payload)
+    old["version"].update(snapshot_content)
+    for key in snapshot_content:
+        if key not in v and snapshot_content[key] not in (None, {}, [], ""):
+            raise ContentReleaseError("general_skill_snapshot_configuration_unsupported", detail=key)
+    old["version"] = {key: value for key, value in old["version"].items() if key in v}
+    # The publish hook adds this backlink after creating the snapshot.
+    for key in ("table_batch_intent", "table_batch_entry"):
+        if key in v.get("authoring_meta", {}):
+            old["version"].setdefault("authoring_meta", {})[key] = v["authoring_meta"][key]
+    if general_codec.project_general_skill_content(old) != current:
+        raise ContentReleaseError("general_skill_snapshot_configuration_drift")
+    payload["content_hash"] = general_codec.general_skill_content_hash(payload)
+    asset_key = normalize_asset_key("skill:" + s["skill_code"])
+    prefix = _asset_prefix(asset_key)
+    manifest = dict(asset_type="skill", asset_key=asset_key, family="general_skill",
+                    content_hash=payload["content_hash"], required=bool(selection.get("required", True)),
+                    dependencies=[item["asset_key"] for item in dependencies], payload_prefix=prefix,
+                    source_identity={"skill_id": skill["skill_id"], "skill_version_id": version["skill_version_id"]})
+    provenance = {"source_identity": manifest["source_identity"], "snapshot_manifest": snapshot,
+                  "configuration_source": "exact_published_version_row",
+                  "snapshot_fields": sorted(snapshot_content), "bindings_frozen_at": exported_at,
+                  "version_label": version.get("version_label"), "package_id": version.get("package_id")}
+    general_codec.validate_source_provenance(provenance)
+    general_codec.validate_source_provenance(payload)
+    general_codec.validate_general_skill_payload(payload, asset=manifest,
+        manifest_assets=[item.manifest for item in knowledge] + ([batch.manifest] if batch else []), bundle_bytes=bundle)
+    files = {prefix + "/asset.json": canonical_json_bytes(payload),
+             prefix + "/source-provenance.json": canonical_json_bytes(provenance)}
+    files.update({prefix + "/bundle/" + path: data for path, data in bundle.items()})
+    return ContentAssetPayload(manifest, files)
+
+
+def _resolve_general_release_closure(conn: Any, selection: Mapping[str, Any], *, exported_at: str,
+                                     pinned_batches: dict | None = None) -> tuple[list[ContentAssetPayload], dict]:
+    skill, version = _general_rows(conn, selection)
+    # Any opaque data-source binding is outside this bounded release.
+    if fetch_one(conn, "SELECT table_id FROM skill_data_tables WHERE skill_id=%s LIMIT 1", (skill["skill_id"],)):
+        raise ContentReleaseError("general_skill_dependency_unsupported", detail="data_source")
+    rows = fetch_all(conn, """SELECT b.*, d.source_file_id FROM skill_kb_bindings b
+        LEFT JOIN kb_documents d ON d.doc_id=b.doc_id WHERE b.skill_id=%s ORDER BY b.doc_id""", (skill["skill_id"],))
+    knowledge, bindings = [], []
+    for row in rows:
+        if (row.get("binding_scope") != "specific_skill" or row.get("binding_role") not in (None, "reference")
+                or type(row.get("enabled")) is not bool or type(row.get("priority")) is not int):
+            raise ContentReleaseError("general_skill_binding_unsupported")
+        item = _portable_uploaded_knowledge(conn, {"doc_id": row["doc_id"], "required": True})
+        knowledge.append(item)
+        bindings.append(dict(asset_key=item.manifest["asset_key"], role="reference", scope="specific_skill",
+                             enabled=row["enabled"], priority=row["priority"]))
+    meta = loads_json(version.get("authoring_meta_json"), {})
+    entry = meta.get("table_batch_entry")
+    if bool(meta.get("table_batch_intent")) != bool(entry):
+        raise ContentReleaseError("general_skill_batch_dependency_incomplete")
+    pin_key = version["skill_version_id"]
+    batch_ref = {key: entry.get(key) for key in ("skill_id", "skill_version_id")} if entry else None
+    if pinned_batches is not None and pinned_batches.get(pin_key) != batch_ref:
+        raise ContentReleaseError("general_skill_selected_batch_changed")
+    batch = None
+    if entry:
+        judge = _portable_general_skill(conn, selection, knowledge=knowledge, bindings=bindings,
+                                        exported_at=exported_at, judge_only=True)
+        batch = _portable_workflow_v2(conn, batch_ref, general_judge=(skill, version),
+                                      judge_content_hash=judge.manifest["content_hash"])
+    general = _portable_general_skill(conn, selection, knowledge=knowledge, bindings=bindings,
+                                      batch=batch, batch_ref=batch_ref, exported_at=exported_at)
+    return [*knowledge, general, *([batch] if batch else [])], {pin_key: batch_ref}
+
+
+def _portable_workflow_v2(conn: Any, selection: Mapping[str, Any], *,
+                          general_judge: tuple[dict, dict] | None = None,
+                          judge_content_hash: str | None = None) -> ContentAssetPayload:
     skill_id = str(selection["skill_id"])
     version_id = str(selection["skill_version_id"])
     row = fetch_one(
@@ -555,14 +783,72 @@ def _portable_workflow_v2(conn: Any, selection: Mapping[str, Any]) -> ContentAss
     )
     if not row:
         raise ContentReleaseError("skill_version_not_found")
-    _require_v1_pilot_executable("general_workflow_v2", row.get("skill_code"))
+    if general_judge is None:
+        _require_v1_pilot_executable("general_workflow_v2", row.get("skill_code"))
     if not bool(row.get("is_published")):
         raise ContentReleaseError("skill_version_not_published")
     if str(row.get("runtime_mode") or "") != "workflow":
         raise ContentReleaseError("workflow_v2_runtime_required")
     definition = _editable_workflow_definition(loads_json(row.get("compiled_dsl_json"), {}))
-    if any(node.get("type") == "skill" for node in definition.get("nodes") or []):
+    children = [node for node in _workflow_nodes(definition) if node.get("type") == "skill"]
+    if general_judge is None and children:
         raise ContentReleaseError("workflow_v2_child_closure_not_implemented")
+    if general_judge is not None:
+        from app.services.user_table_review import qualified_definition
+        from app.services.general_workflow_v2_service import compute_execution_definition_hash
+        skill, version = general_judge
+        frozen = loads_json(row.get("compiled_dsl_json"), {}).get("frozen_dependencies") or {}
+        judge = (frozen.get("skills") or {}).get("judge") or {}
+        if (not qualified_definition(definition) or len(children) != 1 or children[0].get("id") != "judge"
+                or set(frozen.get("skills") or {}) != {"judge"}
+                or frozen.get("knowledge_scopes") or frozen.get("model_routes") or frozen.get("external_operations")
+                or judge.get("external_write_capable")
+                or any(judge.get(key) != version[key] for key in ("skill_id", "skill_version_id"))
+                or any(children[0]["config"].get(key) != version[key] for key in ("skill_id", "skill_version_id"))):
+            raise ContentReleaseError("general_skill_batch_judge_mismatch")
+        batch_skill, batch_version = _general_rows(conn, selection)
+        if (batch_skill.get("execution_profile") != "general_flexible"
+                or batch_skill.get("skill_kind") != "workflow" or batch_skill.get("domain_engine") != "general"):
+            raise ContentReleaseError("general_skill_batch_profile_unsupported")
+        if fetch_one(conn, """SELECT skill_id FROM skill_kb_bindings WHERE skill_id=%s
+            UNION ALL SELECT skill_id FROM skill_data_tables WHERE skill_id=%s LIMIT 1""", (skill_id, skill_id)):
+            raise ContentReleaseError("general_skill_dependency_unsupported", detail="batch_bindings")
+        snapshot, batch_bundle, snapshot_content = _read_general_snapshot(batch_skill, batch_version)
+        if batch_bundle:
+            raise ContentReleaseError("general_skill_batch_bundle_unsupported")
+        old_graph = snapshot_content.get("compiled_dsl")
+        if not old_graph or compute_execution_definition_hash(old_graph) != compute_execution_definition_hash(definition):
+            raise ContentReleaseError("general_skill_snapshot_configuration_drift")
+        config_version = {**batch_version, "compiled_dsl_json": None}
+        portable_skill, portable_version = _general_configuration(batch_skill, config_version)
+        for field, value in snapshot_content.items():
+            if field == "compiled_dsl":
+                continue
+            if field in portable_version and value != portable_version[field]:
+                raise ContentReleaseError("general_skill_snapshot_configuration_drift", detail=field)
+            if field not in portable_version and value not in (None, {}, [], ""):
+                raise ContentReleaseError("general_skill_snapshot_configuration_unsupported", detail=field)
+        child_key = normalize_asset_key("skill:" + skill["skill_code"])
+        projection = general_codec.project_general_batch_content(dict(projection_version="general_batch_content/v1",
+            skill=portable_skill, version=portable_version, editable_definition=definition,
+            judge_dependency=dict(asset_key=child_key, content_hash=judge_content_hash)))
+        general_codec.validate_source_provenance(projection)
+        content_hash = sha256_uri(canonical_json_bytes(projection))
+        key = normalize_asset_key("skill:" + batch_skill["skill_code"])
+        prefix = _asset_prefix(key)
+        # Source frozen authorization is checked above, then discarded. Audit
+        # only the exact source judge identities; never export routes or proof.
+        payload = dict(**{**projection, "schema_version": "yxdp2_workflow_v2_asset/v1",
+                       "content_hash": content_hash, "editable_definition": definition,
+                       "skill": portable_skill, "version": portable_version},
+                       judge_dependency=dict(asset_key=child_key, content_hash=judge_content_hash),
+                       source_identity=dict(skill_id=skill_id, skill_version_id=version_id),
+                       source_provenance=dict(snapshot_manifest=snapshot, source_judge={
+                           key: judge[key] for key in ("skill_id", "skill_version_id", "runtime_mode") if key in judge}))
+        general_codec.validate_source_provenance(payload)
+        return ContentAssetPayload(dict(asset_type="workflow", asset_key=key, family="general_workflow_v2",
+            content_hash=content_hash, required=True, dependencies=[child_key], payload_prefix=prefix,
+            source_identity=payload["source_identity"]), {prefix + "/workflow.json": canonical_json_bytes(payload)})
     asset_key = normalize_asset_key(f"skill:{row['skill_code']}")
     prefix = _asset_prefix(asset_key)
     skill_fields = (
@@ -663,15 +949,18 @@ def _portable_uploaded_knowledge(conn: Any, selection: Mapping[str, Any]) -> Con
         raise ContentReleaseError("uploaded_knowledge_not_ready")
     try:
         source_path = require_local_path(row)
+        source_path = source_path.resolve(strict=True)
     except Exception as exc:
         raise ContentReleaseError("uploaded_knowledge_source_unavailable") from exc
-    source_path = source_path.resolve(strict=True)
     storage_root = get_settings().storage_root.resolve(strict=False)
     try:
         source_path.relative_to(storage_root)
     except ValueError as exc:
         raise ContentReleaseError("uploaded_knowledge_source_outside_storage") from exc
-    source_bytes = source_path.read_bytes()
+    try:
+        source_bytes = source_path.read_bytes()
+    except OSError as exc:
+        raise ContentReleaseError("uploaded_knowledge_source_unavailable") from exc
     expected = str(row.get("file_sha256") or "").removeprefix("sha256:")
     actual = sha256_uri(source_bytes)
     if actual.removeprefix("sha256:") != expected:
@@ -853,10 +1142,34 @@ def _portable_distilled_knowledge(conn: Any, selection: Mapping[str, Any]) -> Co
 
 def _serialize_release(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
     selections = loads_json(row.get("items_json"), []) or []
+    result = loads_json(row.get("result_json"), {}) or {}
     assets: list[dict[str, Any]] = []
     files: dict[str, bytes] = {}
+    selected_batches: dict = {}
+    payloads: dict[str, ContentAssetPayload] = {}
+    for selection in selections:
+        if selection.get("family") != "general_skill":
+            continue
+        closure, pins = _resolve_general_release_closure(conn, selection,
+            exported_at=str(result.get("collection_frozen_at") or row["created_at"]),
+            pinned_batches=result.get("selected_general_batches"))
+        selected_batches.update(pins)
+        for item in closure:
+            key = item.manifest["asset_key"]
+            if key in payloads and payloads[key] != item:
+                raise ContentReleaseError("general_skill_closure_identity_conflict")
+            payloads[key] = item
     for selection in selections:
         family = str(selection.get("family") or "")
+        if family == "general_skill":
+            continue
+        # Explicitly selecting an automatically included dependency must refer
+        # to precisely the same source version, never fall through to latest.
+        identity = ({"doc_id": selection["doc_id"]} if family == "uploaded_knowledge" else
+                    {"skill_id": selection.get("skill_id"), "skill_version_id": selection.get("skill_version_id")})
+        existing = next((item for item in payloads.values() if item.manifest.get("source_identity", {}).items() >= identity.items()), None)
+        if existing:
+            continue
         if family == "clinical_method_bundle":
             payload = _portable_clinical_method(conn, selection, exported_at=str(row["created_at"]))
         elif family == "general_workflow_v2":
@@ -867,6 +1180,11 @@ def _serialize_release(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
             payload = _portable_distilled_knowledge(conn, selection)
         else:
             raise ContentReleaseError("unsupported_asset_family")
+        key = payload.manifest["asset_key"]
+        if key in payloads and payloads[key] != payload:
+            raise ContentReleaseError("general_skill_closure_identity_conflict")
+        payloads[key] = payload
+    for payload in payloads.values():
         overlap = set(files).intersection(payload.files)
         if overlap:
             raise ContentReleaseError("duplicate_payload_path")
@@ -898,7 +1216,6 @@ def _serialize_release(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
         {"path": path, "sha256": sha256_uri(data), "size_bytes": len(data)}
         for path, data in sorted(files.items())
     ]
-    result = loads_json(row.get("result_json"), {}) or {}
     capabilities = result.get("target_schema_capabilities") or []
     based_on = None
     if row.get("based_on_receipt_id"):
@@ -922,21 +1239,32 @@ def _serialize_release(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
         "files": files,
         "file_entries": file_entries,
         "manifest": manifest,
+        "selected_general_batches": selected_batches,
+        "sealed_collection": [{"asset_key": asset["asset_key"], "source_identity": asset.get("source_identity"),
+                               "content_hash": asset["content_hash"], "dependencies": asset["dependencies"]}
+                              for asset in sorted(assets, key=lambda item: item["asset_key"])],
         "summary": {
             "asset_count": len(assets),
             "file_count": len(files) + 2,
             "expanded_bytes": total_size + len(canonical_json_bytes(manifest)),
             "required_asset_count": sum(1 for asset in assets if asset.get("required")),
             "families": sorted({str(asset.get("family")) for asset in assets}),
+            "dependency_closure": [{"asset_key": asset["asset_key"], "source_identity": asset.get("source_identity"),
+                                    "dependencies": asset["dependencies"]} for asset in assets],
         },
     }
 
 
 def preflight_content_release(conn: Any, release_id: str) -> dict[str, Any]:
     row = _load_export(conn, release_id, lock=True)
+    if str(row.get("status") or "") == "exported":
+        return get_content_release(conn, release_id)
     if str(row.get("status") or "") not in _CONTENT_RELEASE_STATUSES:
         raise ContentReleaseError("content_release_state_invalid")
     try:
+        result = loads_json(row.get("result_json"), {}) or {}
+        result["collection_frozen_at"] = utc_now_iso()
+        row = {**row, "result_json": dumps_json(result)}
         payload = _serialize_release(conn, row)
     except ContentReleaseError as exc:
         result = loads_json(row.get("result_json"), {}) or {}
@@ -949,7 +1277,9 @@ def preflight_content_release(conn: Any, release_id: str) -> dict[str, Any]:
         )
         return get_content_release(conn, release_id)
     result = loads_json(row.get("result_json"), {}) or {}
-    result.update({"summary": payload["summary"], "blockers": [], "manifest_preview": payload["manifest"]})
+    result.update({"summary": payload["summary"], "blockers": [], "manifest_preview": payload["manifest"],
+                   "selected_general_batches": payload["selected_general_batches"],
+                   "sealed_collection": payload["sealed_collection"]})
     conn.execute(
         """UPDATE skill_asset_exports
            SET status='preflight_passed',desired_state_hash=%s,manifest_hash=%s,
@@ -1000,7 +1330,8 @@ def export_content_release(conn: Any, release_id: str) -> dict[str, Any]:
             target_step=2,
         )
     payload = _serialize_release(conn, row)
-    if payload["manifest"]["desired_state_hash"] != row.get("desired_state_hash"):
+    if (payload["manifest"]["desired_state_hash"] != row.get("desired_state_hash")
+            or payload["manifest"]["manifest_hash"] != row.get("manifest_hash")):
         raise ContentReleaseError("content_release_changed_after_preflight")
     entries = dict(payload["files"])
     entries["manifest.json"] = canonical_json_bytes(payload["manifest"])

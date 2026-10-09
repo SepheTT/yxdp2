@@ -28,6 +28,8 @@ _SKILL_CONTENT = frozenset("""
 _SKILL_HOST = frozenset("""
     skill_id status owner_user_id updated_by created_at updated_at publish_restricted
     replaced_by_skill_id replaced_at replacement_reason
+    visibility_scope require_approval_before_export department_id archived_at
+    archived_by archived_reason
 """.split())
 _VERSION_CONTENT = frozenset("""
     clinical_intent logic_notes contraindication_notes input_schema output_schema
@@ -289,6 +291,67 @@ def project_general_skill_content(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 def general_skill_content_hash(payload: Mapping[str, Any]) -> str:
     return sha256_uri(canonical_json_bytes(project_general_skill_content(payload)))
+
+
+def general_skill_judge_content_hash(payload: Mapping[str, Any]) -> str:
+    """Hash the executable child without its automatic batch backlink.
+
+    The full general hash still includes the batch. This bounded projection
+    breaks the reciprocal hash reference without dropping executable content.
+    """
+    value = deepcopy(dict(payload))
+    value["dependencies"] = [dep for dep in value["dependencies"] if dep["family"] != "general_workflow_v2"]
+    for key in ("table_batch_intent", "table_batch_entry"):
+        value["version"]["authoring_meta"].pop(key, None)
+    return general_skill_content_hash(value)
+
+
+def project_general_batch_content(payload: Mapping[str, Any]) -> dict:
+    if payload.get("projection_version") != "general_batch_content/v1":
+        _fail("batch_projection_unsupported")
+    graph = deepcopy(_object(payload.get("editable_definition"), "editable_definition"))
+    if graph.get("format") != "general_workflow_v2" or graph.get("frozen_dependencies") is not None:
+        _fail("batch_definition_invalid")
+    def nodes(value):
+        for node in value.get("nodes") or []:
+            node = _object(node, "node")
+            yield node
+            body = node.get("config", {}).get("body")
+            if body is not None:
+                yield from nodes(_object(body, "body"))
+    all_nodes = list(nodes(graph))
+    children = [node for node in all_nodes if node.get("type") == "skill"]
+    if (len(children) != 1 or children[0].get("id") != "judge"
+            or any(node.get("type") not in {"start_input", "table_prepare", "iteration", "output",
+                                           "template_transform", "skill", "table_review_result"} for node in all_nodes)):
+        _fail("batch_judge_mismatch")
+    dependency = _object(payload.get("judge_dependency"), "judge_dependency")
+    if set(dependency) != {"asset_key", "content_hash"}:
+        _fail("batch_judge_mismatch")
+    key = normalize_asset_key(dependency["asset_key"])
+    digest = _hash(dependency["content_hash"])
+    config = children[0]["config"]
+    if not config.get("skill_id") or not config.get("skill_version_id"):
+        _fail("batch_judge_mismatch")
+    config.pop("skill_id")
+    config.pop("skill_version_id")
+    config["release_dependency"] = {"asset_key": key, "judge_content_hash": digest}
+    skill = _inventory(_object(payload.get("skill"), "skill"), _SKILL_CONTENT, _SKILL_HOST, "skill")
+    version = _inventory(_object(payload.get("version"), "version"), _VERSION_CONTENT, _VERSION_HOST, "version")
+    if (skill.get("execution_profile") != "general_flexible" or skill.get("skill_kind") != "workflow"
+            or skill.get("domain_engine") != "general" or version.get("runtime_mode") != "workflow"):
+        _fail("batch_profile_unsupported")
+    version["authoring_meta"] = _project_meta(_object(version.get("authoring_meta"), "authoring_meta"), {})
+    output = _object(version.get("output_schema"), "output_schema")
+    if "skill_meta" in output:
+        output["skill_meta"] = _inventory(_object(output["skill_meta"], "skill_meta"), _SKILL_META_CONTENT,
+                                         _SKILL_META_HOST, "output_schema.skill_meta")
+    if isinstance(version.get("logic_notes"), str):
+        version["logic_notes"] = version["logic_notes"].rstrip("\n")
+    result = dict(projection_version="general_batch_content/v1", skill=skill,
+                  version=version, editable_definition=graph)
+    validate_source_provenance(result)
+    return result
 
 
 def validate_general_skill_payload(payload: Mapping[str, Any], *, asset: Mapping[str, Any],
