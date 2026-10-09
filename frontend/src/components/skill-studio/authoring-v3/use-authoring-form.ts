@@ -30,6 +30,8 @@ export function formError(error: unknown) {
     if (error.status === 403) return "你目前没有执行这项操作的权限。原文仍保留在本页。";
     const code = error.error_code || error.detail || error.message;
     const messages: Record<string, string> = {
+      form_platform_issues: "平台目前做不到的要求还未解决，请重新核对并按提示修改后生成。原文仍保留在本页。",
+      form_platform_check_unavailable: "暂时无法核对平台是否支持这些要求，请稍后重新核对再生成。",
       form_prepare_required: "请先核对当前填写内容，再生成草稿。",
       form_review_required: "检查项核对已失效，请重新核对后生成。",
       form_catalog_changed: "平台可用操作已变化，请重新核对填写内容后生成。",
