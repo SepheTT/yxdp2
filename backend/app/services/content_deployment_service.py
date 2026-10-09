@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
@@ -297,6 +298,17 @@ def _staged_target_refs_exist(
     refs: Mapping[str, Any],
 ) -> bool:
     family = str(item.get("family") or "")
+    if family == "general_skill":
+        try:
+            if refs.get("content_projection_hash") != item.get("content_hash"):
+                return False
+            if refs.get("install_stage") == "version_saved":
+                return bool(fetch_one(conn, "SELECT 1 FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s",
+                                     (refs.get("skill_id"), refs.get("skill_version_id"))))
+            _check_general_target(conn, item, refs)
+            return True
+        except (ContentReleaseError, KeyError, OSError):
+            return False
     if family in {"clinical_method_bundle", "general_workflow_v2"}:
         return bool(
             refs.get("skill_id")
@@ -309,6 +321,11 @@ def _staged_target_refs_exist(
             )
         )
     if family == "uploaded_knowledge":
+        if refs.get("knowledge_metadata"):
+            try:
+                _check_general_knowledge_refs(conn, refs)
+            except (ContentReleaseError, OSError):
+                return False
         return bool(
             refs.get("kb_doc_id")
             and refs.get("file_id")
@@ -344,7 +361,7 @@ def _staged_target_refs_exist(
 def _unmanaged_collision(conn: Any, asset: Mapping[str, Any]) -> str | None:
     asset_key = str(asset.get("asset_key") or "")
     family = str(asset.get("family") or "")
-    if family in {"clinical_method_bundle", "general_workflow_v2"}:
+    if family in {"clinical_method_bundle", "general_workflow_v2", "general_skill"}:
         skill_code = asset_key.removeprefix("skill:")
         if fetch_one(conn, "SELECT 1 FROM skills WHERE skill_code=%s", (skill_code,)):
             return "unmanaged_asset_key_collision"
@@ -406,7 +423,9 @@ def preflight_content_deployment(
     elif live_commit != required_commit:
         block("target_build_mismatch", f"发布包要求 {required_commit[:12]}，本机为 {live_commit[:12]}")
     required_capabilities = set(manifest["target_requirements"]["schema_capabilities"])
-    if not required_capabilities.issubset(CONTENT_RELEASE_SCHEMA_CAPABILITIES):
+    # Internal install support only. Do not advertise full general lifecycle until PR4.
+    from app.services.general_skill_release_codec import GENERAL_SKILL_CAPABILITY
+    if not required_capabilities.issubset(CONTENT_RELEASE_SCHEMA_CAPABILITIES | {GENERAL_SKILL_CAPABILITY}):
         block("target_schema_capability_mismatch", "本机缺少发布包要求的 schema capability")
     if any(
         str(asset.get("family") or "") in {"uploaded_knowledge", "distilled_knowledge"}
@@ -459,6 +478,8 @@ def preflight_content_deployment(
                WHERE target_environment_key=%s AND asset_type=%s AND asset_key=%s""",
             (configured_environment, item["asset_type"], item["asset_key"]),
         )
+        if item["family"] == "general_skill":
+            continue  # Full content/source/collision checks below, including retry refs.
         if managed:
             if not _live_ref_exists(conn, managed):
                 block("managed_asset_drift", f"受管资产 {item['asset_key']} 的目标引用已漂移")
@@ -466,6 +487,11 @@ def preflight_content_deployment(
             collision = _unmanaged_collision(conn, item)
             if collision:
                 block(collision, f"目标已存在同 key 的非受管资产 {item['asset_key']}")
+
+    try:
+        _check_general_install_plan(conn, manifest, archive, str(row.get("created_by") or "system"), deployment_id)
+    except ContentReleaseError as exc:
+        block(exc.code, exc.detail or exc.code)
 
     free_bytes = shutil.disk_usage(get_settings().storage_root).free
     required_free = int(validated.expanded_bytes * 3 + validated.archive_bytes)
@@ -840,6 +866,313 @@ def _materialize_workflow_v2(
     }
 
 
+def _check_general_install_plan(conn: Any, manifest: Mapping[str, Any], archive: Path, created_by: str, deployment_id: str = "") -> None:
+    if not any(a["family"] == "general_skill" for a in manifest["assets"]):
+        return
+    desired = {(a["asset_type"], a["asset_key"]) for a in manifest["assets"]}
+    managed_rows = fetch_all(conn, "SELECT * FROM content_managed_assets WHERE target_environment_key=%s AND lifecycle_state='active'",
+                             (manifest["target_environment_key"],))
+    if any((m["asset_type"], m["asset_key"]) not in desired for m in managed_rows):
+        raise ContentReleaseError("general_skill_implicit_removal_blocked")
+    with zipfile.ZipFile(archive) as package:
+        for asset in manifest["assets"]:
+            if asset["family"] == "general_skill":
+                payload = json.loads(package.read(asset["payload_prefix"] + "/asset.json"))
+                managed = fetch_one(conn, "SELECT * FROM content_managed_assets WHERE target_environment_key=%s AND asset_type=%s AND asset_key=%s",
+                                    (manifest["target_environment_key"], asset["asset_type"], asset["asset_key"]))
+                # Retry's own staged creation is not an unmanaged collision.
+                staged = fetch_one(conn, "SELECT target_refs_json FROM content_deployment_items WHERE import_id=%s AND asset_key=%s",
+                                   (deployment_id, asset["asset_key"]))
+                refs = loads_json((staged or {}).get("target_refs_json"), {}) or {}
+                if refs:
+                    if refs.get("source_identity") != _general_source_identity(manifest, asset):
+                        raise ContentReleaseError("general_skill_source_identity_mismatch")
+                    if not _staged_target_refs_exist(conn, asset, refs):
+                        raise ContentReleaseError("staged_asset_drift")
+                else:
+                    _check_general_upgrade(conn, manifest, asset, payload, managed)
+            elif asset["family"] == "general_workflow_v2":
+                payload = json.loads(package.read(asset["payload_prefix"] + "/workflow.json"))
+                if payload.get("projection_version") == "general_batch_content/v1":
+                    _general_source_identity(manifest, asset)
+                    managed = fetch_one(conn, "SELECT target_refs_json FROM content_managed_assets WHERE target_environment_key=%s AND asset_type=%s AND asset_key=%s",
+                                        (manifest["target_environment_key"], asset["asset_type"], asset["asset_key"]))
+                    if not managed and fetch_one(conn, "SELECT 1 FROM skills WHERE skill_code=%s OR skill_name=%s",
+                                                 (payload["skill"]["skill_code"], payload["skill"]["skill_name"])):
+                        raise ContentReleaseError("unmanaged_asset_key_collision")
+                    if managed and (loads_json(managed["target_refs_json"], {}) or {}).get("source_identity") != _general_source_identity(manifest, asset):
+                        raise ContentReleaseError("general_skill_source_identity_mismatch")
+            elif asset["family"] == "uploaded_knowledge":
+                metadata = json.loads(package.read(asset["payload_prefix"] + "/asset.json"))
+                source_names = [name for name in package.namelist() if name.startswith(asset["payload_prefix"] + "/") and name != asset["payload_prefix"] + "/asset.json"]
+                if len(source_names) != 1:
+                    raise ContentReleaseError("uploaded_knowledge_source_file_invalid")
+                _validate_general_knowledge_bytes(metadata, package.read(source_names[0]), asset)
+                _general_document_candidate(conn, metadata, created_by)
+                managed = fetch_one(conn, "SELECT target_refs_json FROM content_managed_assets WHERE target_environment_key=%s AND asset_type=%s AND asset_key=%s",
+                                    (manifest["target_environment_key"], asset["asset_type"], asset["asset_key"]))
+                if managed:
+                    refs = loads_json(managed["target_refs_json"], {}) or {}
+                    if not refs.get("knowledge_metadata"):
+                        raise ContentReleaseError("general_knowledge_managed_metadata_missing")
+                    _check_general_knowledge_refs(conn, refs)
+                    if refs["source_sha256"] != metadata["source_sha256"]:
+                        raise ContentReleaseError("general_knowledge_target_file_drift")
+
+
+def _validate_general_knowledge_bytes(metadata: Mapping[str, Any], source: bytes, asset: Mapping[str, Any]) -> None:
+    if metadata.get("schema_version") != "yxdp2_uploaded_knowledge_asset/v1" or metadata.get("target_scope") != {"visibility_scope": "system", "kb_tier": "system"}:
+        raise ContentReleaseError("general_knowledge_scope_unsupported")
+    if sha256_uri(source) != metadata.get("source_sha256") or len(source) != metadata.get("source_size_bytes"):
+        raise ContentReleaseError("uploaded_knowledge_source_hash_mismatch")
+    if sha256_uri(canonical_json_bytes(metadata) + b"\n" + source) != asset.get("content_hash"):
+        raise ContentReleaseError("general_knowledge_content_hash_mismatch")
+
+
+def _general_source_identity(manifest: Mapping[str, Any], asset: Mapping[str, Any]) -> dict:
+    source = asset.get("source_identity") or {}
+    if not isinstance(source, dict) or any(not isinstance(source.get(k), str) or not source[k].strip() for k in ("skill_id", "skill_version_id")):
+        raise ContentReleaseError("general_skill_source_identity_required")
+    return {"environment": manifest["source_environment_key"], "skill_id": source["skill_id"]}
+
+
+def _general_payload(staging_root: Path, asset: Mapping[str, Any]) -> dict:
+    return _read_json_file(_safe_staging_path(staging_root, asset["payload_prefix"]) / "asset.json",
+                           "general_skill_payload_invalid")
+
+
+def _general_target_payload(conn: Any, refs: Mapping[str, Any]) -> dict:
+    """Read actual config/bundle/bindings; invert only the named reference slots."""
+    from copy import deepcopy
+    from app.services.content_release_service import _general_configuration
+    payload = deepcopy(refs["source_payload"])
+    row = fetch_one(conn, """SELECT row_to_json(s) AS skill,row_to_json(v) AS version
+        FROM skills s JOIN skill_versions v ON v.skill_id=s.skill_id
+        WHERE s.skill_id=%s AND v.skill_version_id=%s""", (refs["skill_id"], refs["skill_version_id"]))
+    if not row:
+        raise ContentReleaseError("general_skill_target_missing")
+    skill, version = _general_configuration(row["skill"], row["version"])
+    payload["skill"], payload["version"] = skill, version
+    target_docs = refs.get("document_map") or {}
+    for dep in payload["dependencies"]:
+        if dep["family"] == "uploaded_knowledge":
+            dep["source_refs"] = {"doc_id": target_docs[dep["asset_key"]]}
+    # Automatic batch is deliberately pending until PR4's publish/prepare owner.
+    # Its source IDs are audit only, never installed as runtime dependencies.
+    source_meta = refs["source_payload"]["version"]["authoring_meta"]
+    release_meta = version.get("authoring_meta", {}).get("content_release") or {}
+    if release_meta != refs["release_metadata"]:
+        raise ContentReleaseError("general_skill_target_provenance_drift")
+    for key in ("table_batch_intent", "table_batch_entry"):
+        if key in source_meta:
+            if key in version["authoring_meta"]:
+                raise ContentReleaseError("general_skill_pending_batch_drift")
+            version["authoring_meta"][key] = deepcopy(source_meta[key])
+    bindings = fetch_all(conn, "SELECT * FROM skill_kb_bindings WHERE skill_id=%s", (refs["skill_id"],))
+    inverse = {doc: key for key, doc in target_docs.items()}
+    if len(inverse) != len(target_docs) or any(b["doc_id"] not in inverse for b in bindings):
+        raise ContentReleaseError("general_skill_binding_drift")
+    payload["bindings"] = [dict(asset_key=inverse[b["doc_id"]], role=b["binding_role"],
+        scope=b["binding_scope"], enabled=bool(b["enabled"]), priority=b["priority"]) for b in bindings]
+    bundle = row["version"].get("bundle_root_path")
+    payload["bundle_files"] = []
+    if bundle:
+        root = Path(bundle).resolve(strict=True)
+        for path in sorted(root.rglob("*")):
+            if path.is_symlink():
+                raise ContentReleaseError("general_skill_target_bundle_unsafe")
+            if path.is_file():
+                payload["bundle_files"].append(dict(path=path.relative_to(root).as_posix(),
+                    size_bytes=path.stat().st_size, sha256=sha256_file(path)))
+    return payload
+
+
+def _check_general_target(conn: Any, item: Mapping[str, Any], refs: Mapping[str, Any], *, published: bool = False) -> None:
+    from app.services.general_skill_release_codec import general_skill_content_hash
+    if refs.get("content_projection_hash") != item.get("content_hash"):
+        raise ContentReleaseError("general_skill_target_hash_mismatch")
+    if general_skill_content_hash(_general_target_payload(conn, refs)) != item["content_hash"]:
+        raise ContentReleaseError("general_skill_target_content_drift")
+    if published:
+        version = fetch_one(conn, "SELECT is_published,runtime_status FROM skill_versions WHERE skill_version_id=%s",
+                            (refs["skill_version_id"],))
+        if not version or not version["is_published"] or version["runtime_status"] != "ready":
+            raise ContentReleaseError("general_skill_managed_version_not_ready")
+
+
+def _check_general_upgrade(conn: Any, manifest: Mapping[str, Any], asset: Mapping[str, Any], payload: dict,
+                           managed: Mapping[str, Any] | None) -> None:
+    _general_source_identity(manifest, asset)  # Validate even on an empty target.
+    if not managed:
+        collision = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code=%s OR skill_name=%s",
+                              (payload["skill"]["skill_code"], payload["skill"]["skill_name"]))
+        if collision:
+            raise ContentReleaseError("unmanaged_asset_key_collision")
+        # A different code/name must not evade an already recorded source identity.
+        for row in fetch_all(conn, "SELECT target_refs_json FROM content_managed_assets WHERE target_environment_key=%s",
+                             (manifest["target_environment_key"],)):
+            if (loads_json(row["target_refs_json"], {}) or {}).get("source_identity") == _general_source_identity(manifest, asset):
+                raise ContentReleaseError("general_skill_source_collision")
+        for row in fetch_all(conn, "SELECT authoring_meta_json FROM skill_versions WHERE source_type='content_release'"):
+            meta = loads_json(row["authoring_meta_json"], {}) or {}
+            if (meta.get("content_release") or {}).get("source_identity") == _general_source_identity(manifest, asset):
+                raise ContentReleaseError("general_skill_source_collision")
+        return
+    refs = loads_json(managed.get("target_refs_json"), {}) or {}
+    if refs.get("source_identity") != _general_source_identity(manifest, asset):
+        raise ContentReleaseError("general_skill_source_identity_mismatch")
+    _check_general_target(conn, {"content_hash": managed["current_content_hash"]}, refs, published=True)
+    from app.services.general_skill_release_codec import project_general_skill_content
+    old = project_general_skill_content(refs["source_payload"])
+    new = project_general_skill_content(payload)
+    old_docs = [d for d in old["dependencies"] if d["family"] == "uploaded_knowledge"]
+    new_docs = [d for d in new["dependencies"] if d["family"] == "uploaded_knowledge"]
+    if old["bindings"] != new["bindings"] or old_docs != new_docs:
+        raise ContentReleaseError("general_skill_upgrade_bindings_changed")
+    if old["skill"] != new["skill"]:
+        raise ContentReleaseError("general_skill_upgrade_skill_configuration_changed")
+    if fetch_one(conn, "SELECT 1 FROM general_runs WHERE skill_id=%s AND status IN ('queued','running','pending') LIMIT 1",
+                 (refs["skill_id"],)):
+        raise ContentReleaseError("general_skill_active_run")
+
+
+def _check_general_knowledge_refs(conn: Any, refs: Mapping[str, Any]) -> None:
+    row = fetch_one(conn, """SELECT d.*,f.stored_path,f.file_sha256,f.lifecycle_status AS file_lifecycle,
+        f.visibility_scope AS file_scope FROM kb_documents d JOIN files f ON f.file_id=d.source_file_id
+        WHERE d.doc_id=%s AND f.file_id=%s""", (refs.get("kb_doc_id"), refs.get("file_id")))
+    if not row or row["file_lifecycle"] != "active" or row["file_scope"] != "system" or row["visibility_scope"] != "system" or row["kb_tier"] != "system" or row.get("archived_at"):
+        raise ContentReleaseError("general_knowledge_target_permission_drift")
+    metadata = refs["knowledge_metadata"]
+    path = Path(str(row["stored_path"]))
+    if not path.is_file() or path.is_symlink() or sha256_file(path) != refs["source_sha256"] or str(row["file_sha256"]).removeprefix("sha256:") != refs["source_sha256"][7:]:
+        raise ContentReleaseError("general_knowledge_target_file_drift")
+    if any(str(row.get(k) or "") != str(metadata.get(k) or "") for k in ("doc_title", "doc_type", "version_label", "effective_date")):
+        raise ContentReleaseError("general_knowledge_target_metadata_drift")
+
+
+def _general_document_candidate(conn: Any, metadata: Mapping[str, Any], created_by: str) -> dict | None:
+    """Only system-scoped docs can back a system skill; personal files stay private."""
+    candidates = fetch_all(conn, """SELECT d.*,f.file_id,f.file_sha256,f.stored_path,f.original_name,
+        f.visibility_scope AS file_scope,f.owner_user_id AS file_owner,f.lifecycle_status AS file_lifecycle
+        FROM files f LEFT JOIN kb_documents d ON d.source_file_id=f.file_id
+        WHERE f.file_sha256=%s ORDER BY f.file_id,d.doc_id""", (str(metadata["source_sha256"]).removeprefix("sha256:"),))
+    matching = []
+    for row in candidates:
+        if row.get("file_lifecycle") != "active":
+            continue
+        if row.get("file_scope") != "system":
+            # Reusing a personal original would grant it system visibility through
+            # KB. Leave it untouched and register separate system-owned bytes.
+            continue
+        path = Path(str(row.get("stored_path") or ""))
+        if not path.is_file() or path.is_symlink() or sha256_file(path) != metadata["source_sha256"]:
+            raise ContentReleaseError("general_knowledge_file_unreadable")
+        if not row.get("doc_id"):
+            matching.append(row)
+            continue
+        if row.get("visibility_scope") != "system" or row.get("kb_tier") != "system" or row.get("archived_at"):
+            continue
+        if any(str(row.get(k) or "") != str(metadata.get(k) or "") for k in
+               ("doc_title", "doc_type", "version_label", "effective_date")):
+            continue
+        matching.append(row)
+    docs = [r for r in matching if r.get("doc_id")]
+    if len(docs) > 1:
+        raise ContentReleaseError("general_knowledge_reuse_ambiguous", detail=dumps_json({"candidate_doc_ids": [d["doc_id"] for d in docs]}))
+    if docs:
+        if docs[0].get("index_status") == "failed" or docs[0].get("availability_state") == "failed":
+            raise ContentReleaseError("content_kb_index_failed")
+        return docs[0]
+    return matching[0] if matching else None
+
+
+def _materialize_general_skill(conn: Any, *, deployment_id: str, item: Mapping[str, Any], asset: Mapping[str, Any],
+        manifest: Mapping[str, Any], staging_root: Path, created_by: str, managed: Mapping[str, Any] | None,
+        item_refs: list) -> dict:
+    from copy import deepcopy
+    from app.services.general_skill_release_codec import validate_general_skill_payload
+    from app.services.local_skill_package_service import LocalPackageUpload, import_local_skill_package
+    from app.services.skill_service import create_skill, create_skill_version
+    from app.services.skill_package_service import get_skill_package
+    payload = _general_payload(staging_root, asset)
+    root = _safe_staging_path(staging_root, asset["payload_prefix"]) / "bundle"
+    bundle = {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    validate_general_skill_payload(payload, asset=asset, manifest_assets=manifest["assets"], bundle_bytes=bundle)
+    _check_general_upgrade(conn, manifest, asset, payload, managed)
+    docs = {i["asset_key"]: r["kb_doc_id"] for i, r in item_refs if i["family"] == "uploaded_knowledge"}
+    document_map = {d["asset_key"]: docs[d["asset_key"]] for d in payload["dependencies"] if d["family"] == "uploaded_knowledge"}
+    if len(set(document_map.values())) != len(document_map):
+        raise ContentReleaseError("general_skill_binding_duplicate_target")
+    skill = deepcopy(payload["skill"])
+    version = deepcopy(payload["version"])
+    if version["runtime_mode"] == "default" and version["runtime_adapter"] == "prompt":
+        # The formal owner infers the legacy default prompt adapter. It is not a
+        # selectable new adapter in the catalog; do not introduce a new route.
+        version["runtime_adapter"] = None
+    meta = version["authoring_meta"]
+    for key in ("table_batch_intent", "table_batch_entry"):
+        meta.pop(key, None)
+    release_meta = dict(schema_version="content_release_general_install/v1", deployment_id=deployment_id,
+        asset_key=item["asset_key"], source_identity=_general_source_identity(manifest, asset), batch_pending=any(d["family"] == "general_workflow_v2" for d in payload["dependencies"]))
+    meta["content_release"] = release_meta
+    if "kb_scope" in version["skill_config"]:
+        source_map = {d["source_refs"]["doc_id"]: document_map[d["asset_key"]]
+                      for d in payload["dependencies"] if d["family"] == "uploaded_knowledge"}
+        version["skill_config"]["kb_scope"]["doc_ids"] = [source_map[d] for d in version["skill_config"]["kb_scope"]["doc_ids"]]
+    version.update(package_id=None, bundle_root_path=None, version_label="content-" + item["content_hash"][7:23])
+    if bundle:
+        if "skill.pkg.json" in bundle:
+            package_config = json.loads(bundle["skill.pkg.json"])
+            for key, value in package_config.items():
+                if key in payload["version"] and value != payload["version"][key]:
+                    raise ContentReleaseError("general_skill_package_configuration_conflict", detail=key)
+        imported = import_local_skill_package(conn, owner_user_id=created_by,
+            files=[LocalPackageUpload(filename=path, relative_path=path, content=data) for path, data in bundle.items()])
+        package = get_skill_package(conn, imported["package_id"], owner_user_id=created_by, is_admin=True, expose_bundle_root_path=True)
+        version.update(package_id=imported["package_id"], bundle_root_path=package["bundle_root_path"])
+    before = loads_json((managed or {}).get("target_refs_json"), {}) or {}
+    skill_id = before.get("skill_id") or create_skill(conn, dict(skill, updated_by=created_by, owner_user_id=created_by, visibility_scope="system"))
+    try:
+        version_id = create_skill_version(conn, skill_id, version, caller_is_admin=True, caller_user_id=created_by,
+            content_release_metadata={"source_ref": f"content_release:{deployment_id}:{item['asset_key']}"})
+    except Exception as exc:
+        raise ContentReleaseError("general_skill_version_create_failed", detail=dumps_json({
+            "install_stage": "package_materialized", "package_id": version["package_id"],
+            "bundle_root_path": version.get("bundle_root_path"), "cause": str(exc)})) from exc
+    return dict(skill_id=skill_id, skill_version_id=version_id, package_id=version["package_id"],
+        source_identity=_general_source_identity(manifest, asset), source_payload=payload,
+        document_map=document_map, release_metadata=release_meta, content_projection_hash=item["content_hash"],
+        owned_by_deployment=before.get("owned_by_deployment", True), reused=False,
+        source_version_id=(asset.get("source_identity") or {}).get("skill_version_id"),
+        before_refs={k: before[k] for k in ("skill_id", "skill_version_id", "package_id", "content_projection_hash") if k in before},
+        install_stage="version_saved", owner_user_id=created_by)
+
+
+def _rebuild_general_skill_kb_bindings(conn: Any, *, deployment_id: str, generation: int, owner_token: str, item_refs: list) -> None:
+    from app.services.kb_service import bind_existing_doc
+    for item, refs in item_refs:
+        if item["family"] != "general_skill":
+            continue
+        _renew_content_install_lease_or_raise(conn, deployment_id, generation=generation, owner_token=owner_token)
+        expected = []
+        for binding in refs["source_payload"]["bindings"]:
+            doc_id = refs["document_map"][binding["asset_key"]]
+            stored = fetch_one(conn, "SELECT * FROM skill_kb_bindings WHERE skill_id=%s AND doc_id=%s", (refs["skill_id"], doc_id))
+            values = dict(binding_role=binding["role"], binding_scope=binding["scope"], enabled=binding["enabled"], priority=binding["priority"])
+            if stored:
+                if any(stored[k] != v for k, v in values.items()):
+                    raise ContentReleaseError("general_skill_binding_semantics_conflict")
+            else:
+                stored = bind_existing_doc(conn, refs["skill_id"], doc_id, **values)
+            expected.append(stored["binding_id"])
+        _check_general_target(conn, item, refs)
+        refs.update(binding_refs=expected, install_stage="content_verified")
+        conn.execute("""UPDATE content_deployment_items SET target_refs_json=%s
+            WHERE import_id=%s AND asset_key=%s AND job_generation=%s AND job_id=%s""",
+            (dumps_json(refs), deployment_id, item["asset_key"], generation, owner_token))
+        conn.commit()
+
+
 def _materialize_kb_source(
     conn: Any,
     *,
@@ -883,6 +1216,7 @@ def _materialize_uploaded_knowledge(
     asset: Mapping[str, Any],
     staging_root: Path,
     created_by: str,
+    reuse_existing: bool = False,
 ) -> dict[str, Any]:
     prefix = str(asset["payload_prefix"])
     asset_root = _safe_staging_path(staging_root, prefix)
@@ -893,6 +1227,23 @@ def _materialize_uploaded_knowledge(
     source = source_files[0]
     if sha256_file(source) != metadata.get("source_sha256"):
         raise ContentReleaseError("uploaded_knowledge_source_hash_mismatch")
+    if reuse_existing:
+        _validate_general_knowledge_bytes(metadata, source.read_bytes(), asset)
+    candidate = _general_document_candidate(conn, metadata, created_by) if reuse_existing else None
+    if candidate:
+        from app.services.upload_service import create_pending_kb_document
+        doc_id = candidate.get("doc_id")
+        if not doc_id:
+            doc = create_pending_kb_document(conn, file_record={**candidate, "owner_user_id": candidate["file_owner"], "visibility_scope": "system", "source_channel": CONTENT_DEPLOYMENT_SOURCE_CHANNEL},
+                doc_type=metadata.get("doc_type") or "other", version_label=metadata.get("version_label"),
+                effective_date=metadata.get("effective_date"), kb_tier="system")
+            doc_id = doc["doc_id"]
+            conn.execute("UPDATE kb_documents SET doc_title=%s WHERE doc_id=%s", (metadata["doc_title"], doc_id))
+        return dict(file_id=candidate["file_id"], kb_doc_id=doc_id, reused=True, owned_by_deployment=False,
+            source_sha256=metadata["source_sha256"], knowledge_metadata=metadata,
+            install_stage="knowledge_registered", retrieval_probe=metadata.get("retrieval_probe") or {},
+            ingest_required=not (candidate.get("index_status") == "success" and candidate.get("is_searchable")
+                                and candidate.get("availability_state") in {"ready", "ready_with_warnings"}))
     refs = _materialize_kb_source(
         conn,
         source_path=source,
@@ -903,7 +1254,9 @@ def _materialize_uploaded_knowledge(
         effective_date=metadata.get("effective_date"),
         created_by=created_by,
     )
-    refs["retrieval_probe"] = metadata.get("retrieval_probe") or {}
+    refs.update(retrieval_probe=metadata.get("retrieval_probe") or {}, reused=False, owned_by_deployment=True,
+                source_sha256=metadata["source_sha256"], knowledge_metadata=metadata,
+                install_stage="knowledge_registered", ingest_required=True)
     return refs
 
 
@@ -1269,6 +1622,9 @@ def install_content_deployment(
     if current and not isinstance(backup, dict):
         raise ContentReleaseError("verified_backup_receipt_required", category="remediation_required")
 
+    if any(a.get("family") == "general_skill" for a in (result.get("manifest") or {}).get("assets", [])):
+        archive_manifest = validate_content_archive(Path(str(row["archive_path"]))).manifest
+        _check_general_install_plan(conn, archive_manifest, Path(str(row["archive_path"])), str(row.get("created_by") or "system"), deployment_id)
     generation = int(row.get("job_generation") or 0) + 1
     job_id = f"content-install:{deployment_id}:{generation}"
     _acquire_content_write_fence(conn, deployment_id)
@@ -1313,7 +1669,11 @@ def install_content_deployment(
         pending_kb: list[tuple[str, str]] = []
         item_refs: list[tuple[Mapping[str, Any], dict[str, Any]]] = []
         knowledge_items_present = False
-        for item in _items(conn, deployment_id):
+        ordered_items = sorted(_items(conn, deployment_id), key=lambda i: 0 if i["asset_type"] == "knowledge" else 2 if i["family"] == "general_workflow_v2" else 1)
+        general_package = any(i["family"] == "general_skill" for i in ordered_items)
+        result["install_plan"] = {"asset_order": [i["asset_key"] for i in ordered_items], "batch_preparation": "deferred_until_publish" if general_package else None}
+        conn.execute("UPDATE skill_asset_imports SET result_json=%s WHERE import_id=%s AND job_generation=%s", (dumps_json(result), deployment_id, generation))
+        for item in ordered_items:
             # This conditional UPDATE both proves generation/owner and holds the
             # header row lock until the item refs commit. A lease reaper that
             # won the race makes this generation exit without writing.
@@ -1331,6 +1691,13 @@ def install_content_deployment(
                    WHERE target_environment_key=%s AND asset_type=%s AND asset_key=%s""",
                 (row["target_environment_key"], item["asset_type"], item["asset_key"]),
             )
+            if general_package and item["family"] == "general_workflow_v2" and any(a["family"] == "general_skill" and a["asset_key"] in asset.get("dependencies", []) for a in manifest["assets"]):
+                refs = dict(install_stage="awaiting_single_publish", source_identity=_general_source_identity(manifest, asset),
+                            content_projection_hash=item["content_hash"], owned_by_deployment=False)
+                conn.execute("UPDATE content_deployment_items SET status='validation_required',target_refs_json=%s WHERE import_id=%s AND asset_key=%s AND job_generation=%s AND job_id=%s",
+                             (dumps_json(refs), deployment_id, item["asset_key"], generation, job_id))
+                conn.commit()
+                continue
             if staged_refs:
                 if not _staged_target_refs_exist(conn, item, staged_refs):
                     raise ContentReleaseError("staged_asset_drift")
@@ -1341,7 +1708,11 @@ def install_content_deployment(
                 refs = loads_json(managed.get("target_refs_json"), {}) or {}
             else:
                 unchanged = False
-            if not staged_refs and not unchanged and item["family"] == "clinical_method_bundle":
+            if not staged_refs and not unchanged and item["family"] == "general_skill":
+                refs = _materialize_general_skill(conn, deployment_id=deployment_id, item=item, asset=asset,
+                    manifest=manifest, staging_root=staging_root, created_by=str(row.get("created_by") or "system"),
+                    managed=managed, item_refs=item_refs)
+            elif not staged_refs and not unchanged and item["family"] == "clinical_method_bundle":
                 refs = _materialize_clinical_method(
                     conn,
                     deployment_id=deployment_id,
@@ -1366,6 +1737,7 @@ def install_content_deployment(
                     asset=asset,
                     staging_root=staging_root,
                     created_by=str(row.get("created_by") or "system"),
+                    reuse_existing=general_package,
                 )
             elif not staged_refs and not unchanged and item["family"] == "distilled_knowledge":
                 refs = _materialize_distilled_knowledge(
@@ -1407,7 +1779,7 @@ def install_content_deployment(
                     category="retryable",
                     detail="资产安装结果属于已失效的 generation",
                 )
-            if next_item_status == "indexing" and not unchanged:
+            if next_item_status == "indexing" and not unchanged and refs.get("ingest_required", True):
                 pending_kb.append((str(item["asset_key"]), str(refs["kb_doc_id"])))
             item_refs.append((item, refs))
             conn.commit()
@@ -1418,6 +1790,7 @@ def install_content_deployment(
             owner_token=job_id,
             item_refs=item_refs,
         )
+        _rebuild_general_skill_kb_bindings(conn, deployment_id=deployment_id, generation=generation, owner_token=job_id, item_refs=item_refs)
         final_update = conn.execute(
             """UPDATE skill_asset_imports
                SET status=%s,lease_until=NULL,row_version=row_version+1,updated_at=%s
@@ -1540,6 +1913,12 @@ def reconcile_content_deployment(
         if item["family"] not in {"uploaded_knowledge", "distilled_knowledge"}:
             continue
         refs = loads_json(item.get("target_refs_json"), {}) or {}
+        if refs.get("knowledge_metadata"):
+            try:
+                _check_general_knowledge_refs(conn, refs)
+            except (ContentReleaseError, OSError) as exc:
+                failed = exc if isinstance(exc, ContentReleaseError) else ContentReleaseError("general_knowledge_target_file_drift")
+                break
         doc = fetch_one(
             conn,
             """SELECT doc_id,index_status,is_searchable,availability_state,active_parse_run_id
@@ -1839,6 +2218,9 @@ def _removal_blockers(
     blockers: list[dict[str, Any]] = []
     for managed in removals:
         refs = loads_json(managed.get("target_refs_json"), {}) or {}
+        if refs.get("reused") or refs.get("owned_by_deployment") is False:
+            blockers.append({"code": "reused_asset_removal_blocked", "asset_key": managed["asset_key"]})
+            continue
         if managed["asset_type"] == "knowledge":
             inbound = fetch_all(
                 conn,
@@ -1978,6 +2360,8 @@ def _post_activation_smoke(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
 
 def activate_content_deployment(conn: Any, deployment_id: str) -> dict[str, Any]:
     row = _load_deployment(conn, deployment_id, lock=True)
+    if any(item["family"] == "general_skill" for item in _items(conn, deployment_id)):
+        raise ContentReleaseError("general_skill_activation_not_available")
     status = str(row.get("status") or "")
     if status == "activated":
         return get_content_deployment(conn, deployment_id)
@@ -2195,6 +2579,8 @@ def content_deployment_receipt_path(conn: Any, deployment_id: str) -> Path:
 
 def prepare_content_restore_handoff(conn: Any, deployment_id: str) -> Path:
     row = _load_deployment(conn, deployment_id, lock=True)
+    if any(item["family"] == "general_skill" for item in _items(conn, deployment_id)):
+        raise ContentReleaseError("general_skill_restore_not_available")
     if str(row.get("status") or "") not in {"activated_degraded", "restore_required"}:
         raise ContentReleaseError("restore_handoff_state_invalid", current_state=str(row.get("status") or ""), target_step=5)
     result = loads_json(row.get("result_json"), {}) or {}

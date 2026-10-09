@@ -593,6 +593,13 @@ def _general_configuration(skill: Mapping[str, Any], version: Mapping[str, Any])
             result[key] = value
         return result
     s, v = decoded(skill), decoded(version)
+    tools = v.get("tool_runtime_tools")
+    if tools is None:
+        v["tool_runtime_tools"] = []  # Official version owner stores empty tools as NULL.
+    elif isinstance(tools, dict):
+        if set(tools) != {"schema_version", "enabled_tools"} or tools["schema_version"] != "tool_runtime_tools_v1" or not isinstance(tools["enabled_tools"], list):
+            raise ContentReleaseError("general_skill_tool_declaration_invalid")
+        v["tool_runtime_tools"] = tools["enabled_tools"]
     # Known clinical-only fields are not general content. Populated declarations
     # are rejected rather than silently lost; future DB fields reach the codec.
     for key in ("section_schema", "facts_contract", "report_template", "rule_templates",
