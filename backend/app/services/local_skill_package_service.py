@@ -340,21 +340,27 @@ def import_local_skill_package(
         },
         import_status="staged",
     )
-    bundle_root = persist_skill_package_files(package_id, bundle_files)
-    update_skill_package_materialization(
-        conn,
-        package_id,
-        bundle_root_path=str(bundle_root),
-        import_status="staged",
-    )
-    item = get_skill_package(
-        conn,
-        package_id,
-        owner_user_id=owner_user_id,
-        is_admin=True,
-        expose_bundle_root_path=False,
-    )
-    assert item is not None
+    try:
+        bundle_root = persist_skill_package_files(package_id, bundle_files)
+        update_skill_package_materialization(
+            conn,
+            package_id,
+            bundle_root_path=str(bundle_root),
+            import_status="staged",
+        )
+        item = get_skill_package(
+            conn,
+            package_id,
+            owner_user_id=owner_user_id,
+            is_admin=True,
+            expose_bundle_root_path=False,
+        )
+        assert item is not None
+    except Exception:
+        # This id was just allocated by this import. A partial write must not
+        # leave an orphan package after the caller rolls back its transaction.
+        shutil.rmtree(get_settings().uploads_dir / 'skill_packages' / package_id, ignore_errors=True)
+        raise
     return {
         "package_id": package_id,
         "pack_format": pack_format,
