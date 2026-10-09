@@ -1,3 +1,4 @@
+import type { WorkflowCardsDisplaySnapshot } from '@/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection';
 import type { RunProgressState } from "@/lib/run-progress";
 import type { IdentityCandidate, IdentityValue, RecordStatus } from "@/lib/patient-records";
 import { chatReviewFailureMessage } from "./chat-review-failure";
@@ -1345,6 +1346,7 @@ export type SkillRunProgressResponse = {
 };
 
 export type SkillRunDetail = {
+  skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
   run_id: string;
   runner_scope: SkillScope;
   status: RunStatus | string;
@@ -1508,6 +1510,7 @@ export type WorkflowValidationIssue = {
 };
 
 export type SkillVersion = {
+  workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot;
   published_at?: string | null;
   snapshot_digest?: string | null;
   skill_version_id: string;
@@ -5218,6 +5221,9 @@ export async function autosaveWorkflowV2Draft(
 }
 
 export type WorkflowV2PublishReadiness = {
+  test_run_id?: string | null;
+  warnings?: string[];
+  workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot;
   schema_version: number;
   skill_id?: string;
   version_id?: string;
@@ -5346,6 +5352,8 @@ export async function getWorkflowV2ResumePlan(
  * host could not prove it and the page must say so rather than guess.
  */
 export type WorkflowV2PublishResult = {
+  warnings?: string[];
+  workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot;
   schema_version: number;
   skill_id: string;
   version_id: string;
@@ -8182,6 +8190,7 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * polling must use this owner-scoped Studio endpoint instead.
  */
 export type SavedVersionPreviewDetail = {
+  skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
   output_object?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue | null;
   run_id: string;
   skill_id: string;

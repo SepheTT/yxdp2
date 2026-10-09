@@ -604,3 +604,62 @@ def restore_card_node_ids(assembled, actual_map, root_ids):
         mapping['extracts'] = [rename.get(nid, nid) for nid in mapping['extracts']]
     result['execution_definition_hash'] = v2.compute_execution_definition_hash(result['projection'])
     return result
+
+
+def workflow_cards_display_snapshot(version, *, conn=None):
+    """Content-free card display for an exact version/run, never an editor DTO.
+
+    A stale or incomplete sidecar cannot explain a run. Version identity comes
+    from the frozen graph; the display name is read once when freezing a run.
+    """
+    from app.core.database import loads_json
+    from copy import deepcopy
+    try:
+        graph = version.get('compiled_dsl') or loads_json(version.get('compiled_dsl_json'), {})
+        meta = version.get('authoring_meta') or loads_json(version.get('authoring_meta_json'), {})
+        sidecar = meta.get('workflow_cards')
+        if not isinstance(sidecar, dict) or sidecar.get('schema_version') != 'workflow_cards/v1':
+            return None
+        if sidecar.get('execution_definition_hash') != v2.compute_execution_definition_hash(graph):
+            return None
+        value, mapping, roots = _recognizer_seed(graph, sidecar)
+        nodes = {n['id']: n for n in graph['nodes']}
+        all_nodes = dict(nodes)
+        for node in nodes.values():
+            if node['type'] == 'iteration':
+                all_nodes.update({n['id']: n for n in node['config']['body']['nodes']})
+        covered = {roots['start'], roots['output']}
+        frozen = (graph.get('frozen_dependencies') or {}).get('skills') or {}
+        steps = []
+        if not value['steps'] or len(value['steps']) != len(sidecar['cards']['steps']):
+            return None
+        for step in value['steps']:
+            sid = step['step_id']
+            actual = mapping[sid]
+            node_map = {k: deepcopy(actual[k]) for k in ('container', 'skill', 'merge', 'extracts')}
+            if any(node_map[k] != sidecar['step_node_map'][sid].get(k) for k in node_map):
+                return None
+            ids = {actual['container'], actual['skill'], *actual['extracts']}
+            if actual['merge']:
+                ids.add(actual['merge'])
+            if covered & ids:
+                return None
+            covered.update(ids)
+            call = all_nodes[actual['skill']]['config']
+            dependency = frozen.get(actual['skill']) or {}
+            if any(call[k] != dependency.get(k) for k in ('skill_id', 'skill_version_id')):
+                return None
+            name = dependency.get('skill_name')
+            if not name and conn is not None:
+                from app.core.database import fetch_one
+                name = (fetch_one(conn, 'SELECT skill_name FROM skills WHERE skill_id=%s', (call['skill_id'],)) or {}).get('skill_name')
+            steps.append(dict(step_id=sid, node_map=node_map,
+                label=str(nodes[actual['container']].get('label') or '流程步骤')[:4000],
+                skill_name=str(name or '调用能力（名称未记录）')[:4000],
+                version_label=str(dependency.get('version_label') or '')[:200],
+                skill_id=call['skill_id'], skill_version_id=call['skill_version_id']))
+        if covered != set(all_nodes):
+            return None
+        return dict(steps=steps)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None

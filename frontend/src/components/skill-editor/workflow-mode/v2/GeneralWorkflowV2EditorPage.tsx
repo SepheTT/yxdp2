@@ -20,6 +20,7 @@ import {
   getWorkflowV2Draft,
   getWorkflowV2NodeCatalog,
   getWorkflowV2PublishReadiness,
+  getWorkflowV2PublishResult,
   getWorkflowV2ResourceCatalog,
   listSkillVersions,
   publishSkillVersion,
@@ -41,6 +42,7 @@ import WorkflowV2IterationDialog from "./WorkflowV2IterationDialog";
 import WorkflowV2PublishDialog from "./WorkflowV2PublishDialog";
 import WorkflowV2PublishSuccess from "./WorkflowV2PublishSuccess";
 import WorkflowV2TestWorkbench, { type TestScope } from "./WorkflowV2TestWorkbench";
+import { WorkflowReferenceSamples } from '@/components/skill-studio/authoring/workflow-cards/WorkflowReferenceSamples';
 import { LIFECYCLE_COPY, stablePublishCode, workflowV2ReasonMessage } from "./workflow-v2-copy";
 import { buildPublishGate, fixedBatchRunHref } from "./workflow-v2-publish";
 import {
@@ -105,7 +107,7 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [screen, setScreen] = useState<Screen>("edit");
+  const [screen, setScreen] = useState<Screen>(searchParams.get('screen') === 'test' ? 'test' : 'edit');
   const [view, setView] = useState<ViewMode>("business");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -135,6 +137,9 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
   const autosaveTimer = useRef<number | null>(null);
   const saveRef = useRef<AutosaveState<WorkflowV2Definition>>(save);
   saveRef.current = save;
+  const activeVersionRef = useRef('');
+  activeVersionRef.current = `${skillId}:${versionId}`;
+  const readinessRequestRef = useRef(0);
 
   const version = versions.find((item) => item.skill_version_id === versionId) ?? null;
   const fixedView = Boolean(catalog && version && workflowRequiresReadOnlyView(version.compiled_dsl, catalog));
@@ -182,9 +187,9 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
       const v2Versions = nextVersions.filter((item) => isWorkflowV2Definition(item.compiled_dsl));
       setSkill(nextSkill);
       setVersions(v2Versions);
-      const next = v2Versions.find((item) => item.skill_version_id === preferred) ?? v2Versions[0];
+      const next = preferred ? v2Versions.find((item) => item.skill_version_id === preferred) : v2Versions[0];
       if (next) adopt(next);
-      else setError("没有可以编辑的流程版本。");
+      else setError(preferred ? '找不到指定流程版本，请重新选择。' : "没有可以编辑的流程版本。");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "流程加载失败");
     } finally {
@@ -237,13 +242,17 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
    */
   const loadReadiness = useCallback(() => {
     if (!skillId || !versionId) return;
+    const identity = `${skillId}:${versionId}`;
+    const request = ++readinessRequestRef.current;
+    const current = () => activeVersionRef.current === identity && readinessRequestRef.current === request;
+    setReadiness(null);
     setReadinessLoading(true);
     void getWorkflowV2PublishReadiness(skillId, versionId)
-      .then(setReadiness)
+      .then(value => { if (current() && value.skill_id === skillId && value.version_id === versionId) setReadiness(value); })
       // A readiness read that fails leaves `null`, which reads as "not proven"
       // everywhere. Never as "publishable".
-      .catch(() => setReadiness(null))
-      .finally(() => setReadinessLoading(false));
+      .catch(() => { if (current()) setReadiness(null); })
+      .finally(() => { if (current()) setReadinessLoading(false); });
   }, [skillId, versionId]);
 
   useEffect(() => {
@@ -508,9 +517,23 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
 
   async function publish(note: string) {
     if (!skillId || !versionId || (fixedView && (user?.role !== "admin" || !fixedBatchRunHref(version?.compiled_dsl)))) return;
+    const identity = `${skillId}:${versionId}`;
     setPublishing(true);
     try {
+      if (readiness?.workflow_cards_display_snapshot) {
+        const [draft, latest] = await Promise.all([getWorkflowV2Draft(skillId, versionId), getWorkflowV2PublishReadiness(skillId, versionId)]);
+        if (activeVersionRef.current !== identity) return;
+        if (latest.skill_id !== skillId || latest.version_id !== versionId || !latest.publishable || draft.draft_etag_hash !== saveRef.current.etag
+          || JSON.stringify([latest.workflow_cards_display_snapshot, latest.test_run_id, latest.warnings]) !== JSON.stringify([readiness.workflow_cards_display_snapshot, readiness.test_run_id, readiness.warnings])) {
+          setReadiness(latest); setNotice('版本、固定依赖或试跑记录已变化，请重新核对后发布。'); setPublishOpen(false); return;
+        }
+      }
       await publishSkillVersion(skillId, versionId, note || "流程发布");
+      const receipt = await getWorkflowV2PublishResult(skillId, versionId);
+      if (activeVersionRef.current !== identity) return;
+      if (receipt.skill_id !== skillId || receipt.version_id !== versionId || !receipt.is_published) {
+        setNotice('发布请求已处理，但未能确认这个精确版本的发布结果。请重新读取版本状态。'); await reload(versionId); return;
+      }
       setReleaseNote(note || null);
       setPublishOpen(false);
       setScreen("published");
@@ -599,11 +622,14 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
     return (
       <Main className="space-y-3 px-4 py-3">
         <WorkflowV2TestWorkbench
+          key={versionId}
           skillId={skillId}
           versionId={versionId}
           versionLabel={version.version_label}
           definition={definition}
           catalog={catalog}
+          referenceSamples={version.workflow_cards_display_snapshot ? <WorkflowReferenceSamples skillId={skillId} versionId={versionId}
+            formDraftId={(version.authoring_meta?.form_source as { form_draft_id?: string } | undefined)?.form_draft_id} /> : undefined}
           resolveOperation={resolveOperation}
           initialNodeId={selectedNodeId}
           // Both come from the host's readiness for this exact Version, so the

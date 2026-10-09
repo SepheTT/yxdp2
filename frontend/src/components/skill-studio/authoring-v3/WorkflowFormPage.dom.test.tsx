@@ -147,7 +147,7 @@ mock("@/lib/api", { ...api,
     { skill_version_id: 'v1', version_label: '第一版', is_published: true, published_at: '2026-10-01T10:00:00Z' },
     { skill_version_id: 'v2', version_label: '第二版', is_published: true, published_at: '2026-10-08T10:00:00Z' },
     { skill_version_id: 'unpublished', version_label: '未发布版本', is_published: false },
-  ] : versionPublished ? [{ skill_version_id: 'version-one', is_published: true }] : [],
+  ] : id === 'flow' && savedPublished ? [{skill_version_id:'published',is_published:true,workflow_cards_display_snapshot:{steps:[{step_id:'old',label:'已发布旧业务步骤',skill_name:'已固定能力',skill_id:'ability',skill_version_id:'v1',version_label:'第一版',node_map:{container:'call',skill:'call',merge:null,extracts:[]}}]}}] : versionPublished ? [{ skill_version_id: 'version-one', is_published: true }] : [],
   downloadChatArtifact: async (...args: any[]) => { calls.push({ name: "artifact", args }); },
   getSavedVersionPreview: async (...args: any[]) => { calls.push({ name: "preview", args }); if (previewFailure) throw previewFailure; return clone(preview); },
   getLibraryFileTextPreview: async (id: string) => ({ file_id: id, original_name: "样例.md", content: "期望的样例正文", truncated: false }),
@@ -359,6 +359,8 @@ test('saved exact graph cards are authoritative and writes use both host hashes 
   savedProjection.cards.steps[0].description = '画布最新标签';
   render(<FormPage savedVersion={{ skillId: 'flow', versionId: 'precise' }} />); await settle();
   assert.equal((screen.getByLabelText('步骤 1 做什么') as HTMLTextAreaElement).value, '画布最新标签');
+  const testHref=new URL(screen.getByRole('link',{name:'分步试跑与发布'}).getAttribute('href')!, 'http://localhost');
+  assert.equal(testHref.pathname,'/skill-studio/flow/flow');assert.equal(testHref.searchParams.get('version_id'),'precise');assert.equal(testHref.searchParams.get('screen'),'test');
   fireEvent.change(screen.getByLabelText('步骤 1 做什么'), { target: { value: '修改当前版本' } }); await click('保存步骤修改');
   const call = calls.find(c => c.name === 'save-cards')!; assert.deepEqual(call.args.slice(0, 2), ['flow', 'precise']);
   assert.equal(call.args[2].expected_draft_etag_hash, 'etag'); assert.equal(call.args[2].expected_cards_hash, 'cards-hash');
@@ -376,7 +378,9 @@ test('unreversible graph displays all nodes read-only and cannot be simplified o
 });
 test('published exact version is read-only in card editing surface', async () => {
   savedPublished = true; render(<FormPage savedVersion={{ skillId: 'flow', versionId: 'published' }} />); await settle();
-  assert.equal((screen.getByLabelText('步骤 1 做什么') as HTMLTextAreaElement).disabled, true);
+  assert.ok(screen.getByText(/已发布旧业务步骤/));
+  assert.equal(calls.some(c=>c.name==='version-cards'),false,'published version never calls the draft-only card read API');
+  assert.equal(screen.getByRole('link',{name:'版本详情与运行记录'}).getAttribute('href'),'/skills/flow?version_id=published');
   assert.equal(screen.queryByRole('button', { name: '保存步骤修改' }), null); assert.ok(screen.getByText(/这个版本已发布/));
 });
 test('saved graph conflict retains local text and requires reload with current graph', async () => {
