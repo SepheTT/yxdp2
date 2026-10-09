@@ -302,6 +302,9 @@
     "tests.unit.test_authoring_form_trial_pg",
     "tests.unit.test_authoring_form_trial_frontend"
   ],
+  "内容发布普通能力PR5页面接线与验证机验收脚本": [
+    "tests.unit.test_content_release_general_pr5"
+  ],
   "病历合并第4步只读迁移准备与运行版本冻结": [
     "tests.unit.test_record_merge_step4"
   ],
