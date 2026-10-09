@@ -1,19 +1,18 @@
 """Exact annotation replay; originals/responses stay in memory, safe metadata only.
 
-Run with STUDIO_USER/STUDIO_PASS/SETTINGS_ENCRYPTION_KEY in the process environment:
-  PYTHONPATH=backend backend/.venv/bin/python scripts/annotation_output_replay.py
+Run only through scripts/dev/run-with-local-env.sh, with --phase before/after.
 The JSONL ledger in /tmp counts every provider HTTP attempt, including retries.
-No application code, primary DB or live model settings are changed. Only API
-creation of the synthetic form and transient analysis snapshots is performed.
+Primary DB and live model settings are read-only. Replay uses the saved form
+and the production snapshot adapter; no login credentials or API writes are needed.
 """
 from __future__ import annotations
 
 import json
+import argparse
 import os
 from pathlib import Path
 import sys
 import tempfile
-import uuid
 
 
 def no_secret_files(event, args):
@@ -27,7 +26,11 @@ sys.addaudithook(no_secret_files)
 
 
 def main():
-    if not all(os.environ.get(k) for k in ('STUDIO_USER', 'STUDIO_PASS', 'SETTINGS_ENCRYPTION_KEY')):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--phase', choices=('before', 'after'), required=True)
+    parser.add_argument('--targets', nargs='+', choices=('purpose', 'input', 'output'), default=['purpose', 'input', 'output'])
+    args = parser.parse_args()
+    if not os.environ.get('SETTINGS_ENCRYPTION_KEY'):
         print('BLOCKED: missing process credentials (no configuration files read).')
         return 2
     os.environ['YXDP2_TEST_MODE'] = '1'  # Suppress automatic .env loading, without test network/bootstrap.
@@ -39,7 +42,6 @@ def main():
     import httpx
     import psycopg
     from psycopg.rows import dict_row
-    import redis
     from app.llm.client import LLMClient
     from app.llm.prompt_loader import load_prompt
     from app.schemas.authoring_analysis import TargetDependencies
@@ -48,12 +50,15 @@ def main():
     from app.services.authoring_annotation_service import (
         AnnotationOutputError, AuthoringAnnotationAnalysisService, parse_annotation_submission,
     )
-    from app.services.general_authoring_draft_store import GeneralAuthoringDraftStore
+    from app.services.authoring_form_analysis_service import AuthoringFormAnalysisService
+    from app.core.config import get_settings
+    import time
 
-    ledger = Path('/tmp/anaout-fix/real-model-structure.jsonl')
+    ledger = Path('/tmp/anatarget-fix/real-model-structure.jsonl')
     ledger.parent.mkdir(parents=True, exist_ok=True)
 
     def record(values):
+        values = dict(phase=args.phase, **values)
         with ledger.open('a') as stream:
             stream.write(json.dumps(values, ensure_ascii=False, sort_keys=True) + '\n')
         print(json.dumps(values, ensure_ascii=False, sort_keys=True), flush=True)
@@ -64,22 +69,30 @@ def main():
             raise RuntimeError('real model HTTP attempt limit reached')
         record(dict(event='http_attempt', number=count + 1))
 
-    def api(client, method, path, **kwargs):
-        response = client.request(method, path, **kwargs)
-        if response.status_code != 200:
-            raise RuntimeError('local API precondition failed')
-        return response.json()['data']
-
-    client = httpx.Client(base_url='http://127.0.0.1:8000/api/v1', timeout=60)
-    login = api(client, 'POST', '/auth/login', json=dict(username=os.environ['STUDIO_USER'], password=os.environ['STUDIO_PASS']))
-    client.headers['Authorization'] = 'Bearer ' + login['token']
-    readiness = api(client, 'GET', '/general-authoring/readiness')
-    if not readiness['authoring_ready'] or readiness['route']['model_name'] != 'qwen3.8-27b':
-        raise RuntimeError('exact qualified qwen3.8-27b route required')
+    originals = dict(
+        purpose='药师快速了解一份药品说明书的禁忌和慎用要点时使用。每天早上自动把结果发邮件给科室医生。',
+        input='一段药品说明书原文。',
+        output='列出禁忌、慎用两部分，每条一句话，并标出对应原文。')
     with psycopg.connect('postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review', row_factory=dict_row) as conn:
         resolved, provenance = AuthoringAnnotationAnalysisService._route(conn)
-    if provenance != readiness['route']:
-        raise RuntimeError('route drift before replay')
+        if provenance['model_name'] != 'qwen3.8-27b':
+            raise RuntimeError('exact qualified qwen3.8-27b route required')
+        rows = conn.execute("""SELECT * FROM authoring_form_drafts
+            WHERE form_json->>'purpose'=%s AND form_json->>'input'=%s AND form_json->>'output'=%s
+            AND state <> 'archived' ORDER BY updated_at DESC LIMIT 1""", tuple(originals.values())).fetchall()
+        if len(rows) != 1:
+            raise RuntimeError('matching saved three-field form required')
+        row = rows[0]
+        user_id = row['owner_user_id']
+        snapshot, deps, _, _ = AuthoringFormAnalysisService()._snapshot(conn, row, user_id=user_id, is_admin=False)
+        snapshot = AuthoringAnnotationAnalysisService._bind(snapshot, provenance)
+    dependencies = {d.target_id: d for d in deps}
+    freeze_file = ledger.parent / 'sample-form.json'
+    freeze = dict(form_draft_id=snapshot.form_draft_id, revision=snapshot.revision,
+                  snapshot_hash=snapshot.snapshot_hash, route_fingerprint=provenance['route_fingerprint'])
+    if freeze_file.exists() and json.loads(freeze_file.read_text()) != freeze:
+        raise RuntimeError('frozen replay input/route drift')
+    freeze_file.write_text(json.dumps(freeze))
     llm = LLMClient()
     llm._http.event_hooks['request'] = [limit]
 
@@ -91,21 +104,9 @@ def main():
                 if isinstance(kwargs['usage'].get(key), (int, float))}, generation_controls=kwargs['generation_controls'],
             failed=kwargs['error'] is not None))
     llm._record_attempt_audit = audit
-    live_redis = redis.Redis.from_url('redis://127.0.0.1:6379/0', decode_responses=True)
-    original = 'c890b0d9-797d-479a-a95b-6c520a8ca3f2'
-    sample = api(client, 'POST', '/general-authoring/forms', json=dict(create_request_id=str(uuid.uuid4()), form=dict(
-        name='AI批注运输回归测试', processing='material',
-        purpose='分析上传材料，每天早上自动把结果发邮件给科室医生，并定时推送到外部系统。',
-        input='由用户上传文字材料。', output='生成供人工查看的文字报告。')))
-    for form_id, targets, case in ((original, ['purpose', 'input', 'output'], 'same_form'),
-                                   (sample['form_draft_id'], ['purpose'], 'email_scheduled_push')):
-        form = api(client, 'GET', '/general-authoring/forms/' + form_id)
-        state = api(client, 'POST', f'/general-authoring/forms/{form_id}/analyses', json=dict(
-            expected_revision=form['revision'], request_id='replay-' + uuid.uuid4().hex, targets=targets))
-        key = GeneralAuthoringDraftStore.analysis_keys(login['user_id'], form_id, state['analysis_id'])[0]
-        saved = json.loads(live_redis.get(key))
-        snapshot = AnalysisSnapshot.model_validate_json(json.dumps(saved['frozen_snapshot']))
-        dependencies = {d['target_id']: TargetDependencies.model_validate_json(json.dumps(d)) for d in saved['frozen_dependencies']}
+    started = time.time()
+    deadline = started + get_settings().general_authoring_turn_budget_seconds
+    for targets, case in ((args.targets, 'same_three_fields'),):
         for target_id in targets:
             target = next(t for t in snapshot.targets if t.target_id == target_id)
             context = dict(target=target.model_dump(mode='json'), mode=snapshot.mode, processing_kind=snapshot.processing_kind,
@@ -119,8 +120,8 @@ def main():
                 messages=[dict(role='system', content=prompt), dict(role='user', content=json.dumps(context, ensure_ascii=False, sort_keys=True))],
                 tools=[dict(type='function', function=dict(name='submit_annotations',
                     description='提交当前目标的批注和信息需求；不执行任何业务操作。', parameters=schema))],
-                source_context=dict(source_kind='sandbox', source_id='annotation-offline-replay', user_id=login['user_id']),
-                budget_seconds=saved['deadline'] - saved['started_at'], should_continue=lambda: True)
+                source_context=dict(source_kind='sandbox', source_id='annotation-offline-replay', user_id=user_id),
+                budget_seconds=max(0.0, deadline - time.time()), should_continue=lambda: True)
             calls = response.get('tool_calls')
             result = dict(event='structure', case=case, target=target_id, form_revision=snapshot.revision,
                 prompt_hash=content_hash(prompt), input_hash=content_hash(context), schema_hash=content_hash(schema),
@@ -138,6 +139,19 @@ def main():
                     result['arguments_keys_exact'] = isinstance(values, dict) and set(values) == {'annotations', 'required_information'}
                     if isinstance(values, dict):
                         result['array_types'] = {k: type(values.get(k)).__name__ for k in ('annotations', 'required_information')}
+                    supplied = {(f.section, f.step_id, f.field_key): f for f in (*target.fields, *target.context)}
+                    owned = {(f.section, f.step_id, f.field_key) for f in target.fields}
+                    def location_structure(item):
+                        identity = (item.get('section'), item.get('step_id'), item.get('field_key'))
+                        source = supplied.get(identity)
+                        return dict(section=item.get('section') if item.get('section') in ('purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes') else 'other', step_id_present=item.get('step_id') is not None,
+                            field_key=item.get('field_key') if item.get('field_key') in ('purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes') else 'other',
+                            in_target=identity in owned, in_supplied=source is not None,
+                            quote_matches_source=source is not None and isinstance(item.get('quote'), str) and bool(item['quote']) and item['quote'] in source.text)
+                    result['annotation_locations'] = [dict(**location_structure(a),
+                        related_locations=[location_structure(r) for r in a.get('related_locations', [])]) for a in values.get('annotations', [])]
+                    result['required_information_locations'] = [location_structure(i) for i in values.get('required_information', [])]
+                    result['submitted_email_issue'] = any('邮件' in a.get('quote', '') and ('邮件' in a.get('problem', '') or '邮件' in a.get('advice', '')) for a in values.get('annotations', []))
                     ModelAnnotationOutput.model_validate_json(arguments)
                     result['schema_valid'] = True
                 except Exception as exc:
@@ -151,9 +165,14 @@ def main():
             try:
                 output = parse_annotation_submission(response)
                 envelope = AuthoringAnnotationAnalysisService._envelope(snapshot, target_id, dependencies[target_id], output)
-                result.update(host_result='accepted', annotations=len(envelope.projection.annotations),
+                result.update(host_result='completed', annotations=len(envelope.projection.annotations),
+                    email_annotation_categories=[a.category for a in envelope.projection.annotations if '邮件' in a.quote],
+                    retained_email_platform_limit=any('邮件' in a.quote and a.category == 'platform_limit' for a in envelope.projection.annotations),
+                    out_of_target_dropped=sum((a.section, a.step_id, a.field_key) not in owned for a in output.annotations),
                     suggestions=sum(a.kind == 'suggestion' for a in envelope.projection.annotations),
                     platform_must_fix=sum(a.kind == 'must_fix' for a in envelope.projection.annotations),
+                    retained_email_limit_issue=any('邮件' in a.quote and any(word in a.problem + a.advice for word in ('不支持', '无法', '不能', '未配置', '未接通', '超出', '没有', '未提供', '未声明', '不匹配', '未说明', '未具备', '仅支持')) for a in envelope.projection.annotations),
+                    retained_email_issue=any('邮件' in a.quote and ('邮件' in a.problem or '邮件' in a.advice) for a in envelope.projection.annotations),
                     primary_quote_missing=sum(a.anchor.status == 'missing' for a in envelope.projection.annotations))
             except AnnotationOutputError as exc:
                 result['host_result'] = exc.reason_code
@@ -161,7 +180,6 @@ def main():
                 result['host_result'] = 'analysis_envelope_error'
             record(result)
     llm._http.close()
-    client.close()
     scratch.cleanup()
     return 0
 

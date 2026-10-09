@@ -326,7 +326,16 @@
   "AI批注真实模型输出安全分类与失败文案": [
     "tests.unit.test_annotation_output_diagnostics"
   ],
+  "AI批注越栏逐条丢弃与引文校验边界": [
+    "tests.unit.test_annotation_out_of_target"
+  ],
+  "深度检索解释后隔离复核出站契约回归": [
+    "tests.unit.test_deep_retrieval_post_explain_failure"
+  ],
   "内部轮询日志降噪与生产日志保留": [
     "tests.unit.test_polling_log_noise"
+  ],
+  "深度检索生成器投影PR2冻结表示与独立复核保真": [
+    "tests.unit.test_document_evidence_presentation"
   ]
 }

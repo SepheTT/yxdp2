@@ -1,0 +1,39 @@
+{
+  "platform_acceptance": {
+    "tests": 2117,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "test_all": {
+    "exit_code": 0,
+    "reported_backend_tests": 14443,
+    "executed_backend_tests": 14329,
+    "skipped": 114,
+    "proxy_passed": 3
+  },
+  "node": {
+    "first": {
+      "tests": 275,
+      "passed": 274,
+      "failed": 1,
+      "skipped": 0,
+      "failure": "postgresql_53200_out_of_shared_memory"
+    },
+    "retry": {
+      "tests": 275,
+      "passed": 275,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "target_gateway_tests": {
+    "tests": 35,
+    "passed": 35
+  },
+  "real_supplier_calls": 0,
+  "real_supplier_call_limit": 80,
+  "live_four_cases": "not_run_missing_worktree_startup_configuration",
+  "test_databases_deleted": true,
+  "head": "f3e9b73c6b06083223620bce28fb25f434c2cae0"
+}

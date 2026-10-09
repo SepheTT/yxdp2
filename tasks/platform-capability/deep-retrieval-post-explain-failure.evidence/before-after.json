@@ -1,0 +1,62 @@
+[
+  {
+    "id": "Q05",
+    "before": {
+      "error_code": "assistant_error",
+      "turn_seconds": 121.062256,
+      "answer": null
+    },
+    "after_live": null,
+    "after_live_status": "not_run_missing_worktree_startup_configuration",
+    "after_offline": {
+      "raw_rejected": true,
+      "existing_review_projection_valid": true,
+      "mocked_dispatches": 1
+    }
+  },
+  {
+    "id": "Q06",
+    "before": {
+      "error_code": "assistant_error",
+      "turn_seconds": 28.838029,
+      "answer": null
+    },
+    "after_live": null,
+    "after_live_status": "not_run_missing_worktree_startup_configuration",
+    "after_offline": {
+      "raw_rejected": true,
+      "existing_review_projection_valid": true,
+      "mocked_dispatches": 1
+    }
+  },
+  {
+    "id": "Q07",
+    "before": {
+      "error_code": "assistant_error",
+      "turn_seconds": 26.985845,
+      "answer": null
+    },
+    "after_live": null,
+    "after_live_status": "not_run_missing_worktree_startup_configuration",
+    "after_offline": {
+      "raw_rejected": true,
+      "existing_review_projection_valid": true,
+      "mocked_dispatches": 1
+    }
+  },
+  {
+    "id": "Q10",
+    "before": {
+      "error_code": "assistant_error",
+      "turn_seconds": 77.765218,
+      "answer": null
+    },
+    "after_live": null,
+    "after_live_status": "not_run_missing_worktree_startup_configuration",
+    "after_offline": {
+      "raw_rejected": true,
+      "existing_review_projection_valid": true,
+      "mocked_dispatches": 1
+    }
+  }
+]

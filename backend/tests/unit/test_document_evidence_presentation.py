@@ -128,3 +128,41 @@ class VerifiedTextPresentationTests(EvidencePresentationTests):
         self.assertEqual(heading['text'],projected['units'][0]['text'])
         self.assertEqual(table['structural_ref']['table_context_binding']['display'],projected['units'][1]['table_semantics']['display'])
         self.assertNotIn('Unread parent claim',str(projected))
+
+
+class GeneratorProjectionVersionTests(unittest.TestCase):
+    def test_v2_and_v3_have_identical_python_full_payload_except_version(self):
+        original = {'source_coverage': {'sources': [{'doc_id': 'one', 'instruction': 'Retain conditions.'}]},
+                    'units': [{'unit_ref': 'unit:first', 'text': 'Full text with exception.',
+                               'document_version': {'parse_run_id': 'p', 'projection_id': 'v'},
+                               'section_context': {'path': ['Host organization']},
+                               'evidence_recognition': {'scope': {'content_hash': 'bound'}, 'issue_codes': []}}],
+                    'read_refs': [{'read_ref': 'read:first', 'read_required': True}],
+                    'allowed_actions': ['read', 'explain'], 'budget': {'remaining': 1}}
+        before = copy.deepcopy(original)
+        v2 = presentation.generator_view(original, presentation.VERIFIED_TEXT_VERSION)
+        v3 = presentation.generator_view(original, presentation.CURRENT_VERSION)
+        self.assertEqual('document-evidence-presentation/v3', presentation.CURRENT_VERSION)
+        for version in (presentation.VERSION, presentation.VERIFIED_TEXT_VERSION, presentation.CURRENT_VERSION):
+            self.assertTrue(presentation.enabled({presentation.CONTEXT_KEY: version}))
+        v2.pop(presentation.CONTEXT_KEY); v3.pop(presentation.CONTEXT_KEY)
+        self.assertEqual(v2, v3)
+        self.assertEqual(original, before)
+        self.assertEqual(original['source_coverage'], v3['source_coverage'])
+        self.assertEqual(original['units'][0]['evidence_recognition'], v3['units'][0]['evidence_recognition'])
+
+    def test_v2_and_v3_keep_same_review_policy_and_authority_validation(self):
+        for version in (presentation.VERIFIED_TEXT_VERSION, presentation.CURRENT_VERSION):
+            f = VerifiedTextPresentationTests().v2_fixture()
+            f.contract['document_context'][presentation.CONTEXT_KEY] = version
+            f.invocation['frozen_target_json']['composable_qfo_contract_hash'] = canonical_sha256(f.contract)
+            draft = f.step({'action': 'explain', 'explanation_segments': [
+                {'text': f.first['text'], 'evidence_refs': ['unit:first']}]})
+            review = draft['reviewer_context']
+            wire = explanation.project_isolated_review_model_request(review)
+            self.assertIn(presentation.SEGMENT_REVIEW_POLICY, wire['messages'][0]['content'])
+            self.assertEqual(version, review['evidence'][presentation.CONTEXT_KEY])
+            changed = copy.deepcopy(review)
+            changed['evidence']['units'][0]['text'] += 'unverified'
+            with self.assertRaises(ValueError):
+                explanation.project_isolated_review_model_request(changed)
