@@ -1,0 +1,126 @@
+[
+  {
+    "case": "Q05",
+    "has_final_answer": true,
+    "citations": [
+      {
+        "document_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page": 6,
+        "chunk_id": "kbc_edecd585222fde0a338773f309c470b2a3522214",
+        "text": "胆道感染一旦确诊或高度怀疑,首先需要依据患者的全身情况、实验室检查和辅助检查结果等评估其严重程度分级。依据分级不同选用不同的抗菌药物治疗方案,同时进行细菌学检查及药物敏感试验。重症患者需要转入ICU进行专门治疗。",
+        "checks": {
+          "document": true,
+          "parse": true,
+          "projection": true,
+          "page": true,
+          "text": true,
+          "hash": true
+        }
+      },
+      {
+        "document_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page": 3,
+        "chunk_id": "kbc_78462a8ed2690cf9bc926b6492f925fa44e4e806",
+        "text": "I 级和 II 级急性胆道感染应在诊断明确后 6 h内使用抗菌药物^{[5]}。Ⅲ级急性胆道感染，通常合并感染性休克的表现，需在诊断明确1 h内使用抗菌药物^{[5-6]}，便于及时控制局部及全身炎症反应。",
+        "checks": {
+          "document": true,
+          "parse": true,
+          "projection": true,
+          "page": true,
+          "text": true,
+          "hash": true
+        }
+      },
+      {
+        "document_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page": 6,
+        "chunk_id": "kbc_ec76c681c9c4270e0466804e0f839916efd797c5",
+        "text": "根据细菌培养及药物敏感试验结果选用敏感药物。必须警惕多重耐药菌感染，依据临床进展、治疗效果及药物敏感试验结果及时调整抗菌药物。对于老年人、肝肾功能不全、妊娠或免疫功能不全患者合并胆道感染时，需依据患者不同的情况选择抗菌药物。在治疗过程中，及时观察病情变化，根据治疗反应和停药指征决定抗菌药物使用疗程及停药时机。在胆道感染得到控制后，部分患者仍需再行确定性的外科手术以清除病灶，避免感染再发。具体策略及实施方式建议由多学科医师共同评估。",
+        "checks": {
+          "document": true,
+          "parse": true,
+          "projection": true,
+          "page": true,
+          "text": true,
+          "hash": true
+        }
+      }
+    ],
+    "all_exact": true
+  },
+  {
+    "case": "Q06",
+    "has_final_answer": true,
+    "citations": [
+      {
+        "document_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page": 2,
+        "chunk_id": "kbc_e95078909f7f487e52fe3cfc67403059ec8ff5df",
+        "text": "推荐意见: 推荐按照 TG18 分级标准对急性胆道感染严重程度进行分级(表 1,2)。(推荐强度: 强,证据等级:低)",
+        "checks": {
+          "document": true,
+          "parse": true,
+          "projection": true,
+          "page": true,
+          "text": true,
+          "hash": true
+        }
+      },
+      {
+        "document_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page": 2,
+        "chunk_id": "kbc_7febaa776938ad151a3e80ffccc0610f6479d590",
+        "text": "胆道感染严重程度以是否影响机体重要器官功能、血流动力学是否稳定，同时结合重要实验室检测指标为判断标准。2018年发布的《急性胆道感染东京指南（2018）》(Tokyo guidelines 2018, TG18)为国际上最新指南，得到国内外同行广泛认可，所以本共识推荐胆道感染严重程度分级参考TG18的分级^{[2-3]}。",
+        "checks": {
+          "document": true,
+          "parse": true,
+          "projection": true,
+          "page": true,
+          "text": true,
+          "hash": true
+        }
+      }
+    ],
+    "all_exact": true
+  },
+  {
+    "case": "Q07",
+    "has_final_answer": false,
+    "citations": [],
+    "all_exact": false
+  },
+  {
+    "case": "Q09",
+    "has_final_answer": true,
+    "citations": [
+      {
+        "document_id": "3c202a3d-2ba6-4c43-87c2-fe84110ae803",
+        "document_title": "国家基本药物目录（2026年版） - 副本_加水印(1).pdf",
+        "page": 46,
+        "chunk_id": "kbc_90ef77e3edc2ab8ff63fddc7e165d779dc005212",
+        "text": "目标表格行：276；维生素 $B_{12}$ Vitamin $B_{12}$；注射液:1ml:0.25mg、1ml:0.5mg",
+        "checks": {
+          "document": true,
+          "parse": true,
+          "projection": true,
+          "page": true,
+          "text": true,
+          "hash": true,
+          "table_context": true,
+          "structure": true
+        }
+      }
+    ],
+    "all_exact": true
+  },
+  {
+    "isolated_schema": "agent_runtime_drfind_20261010",
+    "session_count": 4,
+    "exported_session_count": 4
+  }
+]

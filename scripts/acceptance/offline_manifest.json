@@ -394,5 +394,8 @@
   ],
   "深度检索父级继续补证据收尾": [
     "tests.unit.test_deep_retrieval_completion_continue"
+  ],
+  "深度检索 Find 文档相关性前置与续查推进": [
+    "tests.unit.test_deep_retrieval_find_relevance"
   ]
 }

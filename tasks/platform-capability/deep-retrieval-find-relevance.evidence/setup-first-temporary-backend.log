@@ -1,0 +1,20 @@
+[10/10/26 05:11:11] INFO     MCP endpoint mounted at /mcp            main.py:169
+INFO:     Started server process [99780]
+INFO:     Uvicorn running on http://127.0.0.1:8016 (Press CTRL+C to quit)
+INFO:     127.0.0.1:60218 - "GET /health HTTP/1.1" 200 OK
+[10/10/26 05:11:13] INFO     PG connection pool initialized       database.py:51
+                             (min=2, max=10)                                    
+INFO:     127.0.0.1:60223 - "GET /internal/agent-runtime/v1/recovery-ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60232 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+[10/10/26 05:11:14] INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8116/internal/v1/s                
+                             essions "HTTP/1.1 401 Unauthorized"                
+                    WARNING  agent_runtime_reque agent_runtime_node_client.py:53
+                             st_failed                                          
+                             method=POST                                        
+                             route=/internal/v1/                                
+                             sessions status=401                                
+                             error_type=None                                    
+INFO:     127.0.0.1:60232 - "POST /api/v1/chat/sessions HTTP/1.1" 503 Service Unavailable
+INFO:     Shutting down
+INFO:     Finished server process [99780]

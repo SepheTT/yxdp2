@@ -1,0 +1,8 @@
+Q05 started
+Q05 error None seconds 154.375587 calls 17 input_tokens 510164
+Q06 started
+Q06 error None seconds 32.398018 calls 4 input_tokens 65499
+Q07 started
+Q07 error agent_controlled_action_not_offered seconds 46.672683 calls 3 input_tokens 44625
+Q09 started
+Q09 error None seconds 28.693885 calls 4 input_tokens 66257

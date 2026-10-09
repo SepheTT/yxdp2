@@ -1,0 +1,51 @@
+test_43_eligible_25_matches_late_id_enters_scan_and_candidate (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_43_eligible_25_matches_late_id_enters_scan_and_candidate) ... ok
+test_default_literal_order_and_untrusted_scope_unchanged (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_default_literal_order_and_untrusted_scope_unchanged) ... ok
+test_progress_and_query_preference_survive_intervening_read (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_progress_and_query_preference_survive_intervening_read) ... ok
+test_relevance_without_query_preference_and_id_permutation (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_relevance_without_query_preference_and_id_permutation) ... ok
+test_wrong_query_preference_retains_full_scope_and_forward_continuation (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_wrong_query_preference_retains_full_scope_and_forward_continuation) ... ok
+test_real_postgres_discovery_timeout_preserves_outer_transaction (backend.tests.unit.test_document_keyword_discovery.DiscoveryGatewayTests.test_real_postgres_discovery_timeout_preserves_outer_transaction) ... ok
+test_real_postgres_literal_discovery_filters_exact_versions_and_bounds_results (backend.tests.unit.test_document_keyword_discovery.DiscoveryGatewayTests.test_real_postgres_literal_discovery_filters_exact_versions_and_bounds_results) ... ok
+test_real_postgres_ranks_question_qualifiers_before_page_and_paginates_exact_scope (backend.tests.unit.test_document_keyword_discovery.DiscoveryGatewayTests.test_real_postgres_ranks_question_qualifiers_before_page_and_paginates_exact_scope) ... ok
+test_unsealed_or_out_of_scope_triples_never_reach_sql (backend.tests.unit.test_document_keyword_discovery.DiscoveryGatewayTests.test_unsealed_or_out_of_scope_triples_never_reach_sql) ... ok
+test_discovery_cannot_inject_a_document_outside_the_frozen_scope (backend.tests.unit.test_document_keyword_discovery.KeywordDiscoveryTests.test_discovery_cannot_inject_a_document_outside_the_frozen_scope) ... ok
+test_elapsed_invocation_deadline_stops_before_acl_or_sql (backend.tests.unit.test_document_keyword_discovery.KeywordDiscoveryTests.test_elapsed_invocation_deadline_stops_before_acl_or_sql) ... ok
+test_global_document_unit_and_preview_limits_are_not_multiplied (backend.tests.unit.test_document_keyword_discovery.KeywordDiscoveryTests.test_global_document_unit_and_preview_limits_are_not_multiplied) ... ok
+test_host_progress_survives_intervening_reads_and_stops_exhausted_find (backend.tests.unit.test_document_keyword_discovery.KeywordDiscoveryTests.test_host_progress_survives_intervening_reads_and_stops_exhausted_find) ... ok
+test_new_document_uses_real_find_descriptor_and_revalidated_read (backend.tests.unit.test_document_keyword_discovery.KeywordDiscoveryTests.test_new_document_uses_real_find_descriptor_and_revalidated_read) ... ok
+test_pages_recover_hits_beyond_per_document_and_document_quotas (backend.tests.unit.test_document_keyword_discovery.KeywordDiscoveryTests.test_pages_recover_hits_beyond_per_document_and_document_quotas) ... ok
+test_preview_timeout_is_not_reported_as_complete_no_match (backend.tests.unit.test_document_keyword_discovery.KeywordDiscoveryTests.test_preview_timeout_is_not_reported_as_complete_no_match) ... ok
+test_revoked_and_changed_versions_are_excluded_without_expanding_scope (backend.tests.unit.test_document_keyword_discovery.KeywordDiscoveryTests.test_revoked_and_changed_versions_are_excluded_without_expanding_scope) ... ok
+test_v22_find_after_empty_or_partial_query_adds_new_document_and_read_handle (backend.tests.unit.test_document_keyword_discovery.KeywordDiscoveryTests.test_v22_find_after_empty_or_partial_query_adds_new_document_and_read_handle) ... ok
+test_zero_matches_has_no_preview_and_keeps_the_inspected_scope_explicit (backend.tests.unit.test_document_keyword_discovery.KeywordDiscoveryTests.test_zero_matches_has_no_preview_and_keeps_the_inspected_scope_explicit) ... ok
+test_direct_retrieval_tables_have_only_exact_nonquery_owners (backend.tests.unit.test_document_retrieval_boundary.DocumentRetrievalBoundaryTests.test_direct_retrieval_tables_have_only_exact_nonquery_owners) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/app/services/_table_supply_days_legacy.py:62: DeprecationWarning: invalid escape sequence '\*'
+  pack = re.fullmatch(f"({NUMBER}[a-zμ\u4e00-\u9fff]+)\*({NUMBER})([片粒支袋丸瓶枚])?(?:/([盒瓶袋板]))?", spec)
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/app/services/table_supply_days.py:89: DeprecationWarning: invalid escape sequence '\*'
+  pack = re.fullmatch(f"({NUMBER}[a-zμ\u4e00-\u9fff]+)\*({NUMBER})([片粒支袋丸瓶枚])?(?:/([盒瓶袋板]))?", spec)
+ok
+test_import_and_module_alias_calls_resolve_to_original_surface (backend.tests.unit.test_document_retrieval_boundary.DocumentRetrievalBoundaryTests.test_import_and_module_alias_calls_resolve_to_original_surface) ... ok
+test_low_level_retrieval_has_only_exact_internal_owners (backend.tests.unit.test_document_retrieval_boundary.DocumentRetrievalBoundaryTests.test_low_level_retrieval_has_only_exact_internal_owners) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/app/services/_table_supply_days_legacy.py:62: DeprecationWarning: invalid escape sequence '\*'
+  pack = re.fullmatch(f"({NUMBER}[a-zμ\u4e00-\u9fff]+)\*({NUMBER})([片粒支袋丸瓶枚])?(?:/([盒瓶袋板]))?", spec)
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/app/services/table_supply_days.py:89: DeprecationWarning: invalid escape sequence '\*'
+  pack = re.fullmatch(f"({NUMBER}[a-zμ\u4e00-\u9fff]+)\*({NUMBER})([片粒支袋丸瓶枚])?(?:/([盒瓶袋板]))?", spec)
+ok
+test_public_wrapper_discovery_follows_one_module_call_graph (backend.tests.unit.test_document_retrieval_boundary.DocumentRetrievalBoundaryTests.test_public_wrapper_discovery_follows_one_module_call_graph) ... ok
+test_sqlalchemy_alias_and_composed_literal_are_observed (backend.tests.unit.test_document_retrieval_boundary.DocumentRetrievalBoundaryTests.test_sqlalchemy_alias_and_composed_literal_are_observed) ... ok
+test_user_entries_are_classified_and_exact_browses_stay_identity_bound (backend.tests.unit.test_document_retrieval_boundary.DocumentRetrievalBoundaryTests.test_user_entries_are_classified_and_exact_browses_stay_identity_bound) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/app/services/_table_supply_days_legacy.py:62: DeprecationWarning: invalid escape sequence '\*'
+  pack = re.fullmatch(f"({NUMBER}[a-zμ\u4e00-\u9fff]+)\*({NUMBER})([片粒支袋丸瓶枚])?(?:/([盒瓶袋板]))?", spec)
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/app/services/table_supply_days.py:89: DeprecationWarning: invalid escape sequence '\*'
+  pack = re.fullmatch(f"({NUMBER}[a-zμ\u4e00-\u9fff]+)\*({NUMBER})([片粒支袋丸瓶枚])?(?:/([盒瓶袋板]))?", spec)
+ok
+test_all_eight_frozen_full_results_and_every_shape_equal (backend.tests.unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_all_eight_frozen_full_results_and_every_shape_equal) ... ok
+test_empty_workset_and_invalid_source_fail_closed (backend.tests.unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_empty_workset_and_invalid_source_fail_closed) ... ok
+test_frozen_oracle_source (backend.tests.unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_frozen_oracle_source) ... ok
+test_full_scope_built_and_projected_once (backend.tests.unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_full_scope_built_and_projected_once) ... ok
+test_historical_wire_falls_back_to_full_builders (backend.tests.unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_historical_wire_falls_back_to_full_builders) ... ok
+test_randomized_candidate_shapes_exact_size_and_no_mutation (backend.tests.unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_randomized_candidate_shapes_exact_size_and_no_mutation) ... ok
+test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies (backend.tests.unit.test_deep_retrieval_completion_continue.CompletionContinueTests.test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies) ... ok
+test_independent_evidence_still_enters_next_task_for_both_dependency_shapes (backend.tests.unit.test_deep_retrieval_completion_continue.CompletionContinueTests.test_independent_evidence_still_enters_next_task_for_both_dependency_shapes) ... ok
+test_malformed_request_binding_remains_an_execution_error (backend.tests.unit.test_deep_retrieval_completion_continue.CompletionContinueTests.test_malformed_request_binding_remains_an_execution_error) ... ok
+
+----------------------------------------------------------------------
+Ran 34 tests in 18.107s
+
+OK

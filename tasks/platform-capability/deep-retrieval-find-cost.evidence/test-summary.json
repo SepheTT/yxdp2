@@ -1,0 +1,53 @@
+{
+  "focused": {
+    "exit_code": 0,
+    "seconds": 20.180499792099
+  },
+  "platform": {
+    "exit_code": 0,
+    "seconds": 600.7004680633545
+  },
+  "test_database": {
+    "database": "drfind_cost_20261010_test",
+    "exists": false
+  },
+  "runtime_cleanup": [
+    {
+      "name": "private-redis",
+      "pid": 3852,
+      "exit_code": 0
+    },
+    {
+      "name": "temporary-worker",
+      "pid": 3853,
+      "exit_code": 0
+    },
+    {
+      "name": "temporary-backend",
+      "pid": 3854,
+      "exit_code": -15
+    },
+    {
+      "name": "temporary-runtime",
+      "pid": 3863,
+      "exit_code": 0
+    },
+    {
+      "name": "live-cases",
+      "pid": 3888,
+      "exit_code": 0
+    }
+  ],
+  "verification": {
+    "source_hashes_unchanged": true,
+    "head_unchanged": true,
+    "manifest_only_tail_append": true,
+    "primary_listeners_unchanged": false,
+    "temporary_ports_closed": {
+      "8016": true,
+      "8116": true,
+      "6416": true
+    },
+    "test_database_absent": true
+  }
+}
