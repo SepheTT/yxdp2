@@ -1,0 +1,7 @@
+{
+  "removed_own_symlinks": [
+    "frontend/node_modules",
+    "agent-runtime/node_modules"
+  ],
+  "main_dependencies_untouched": true
+}

@@ -1,0 +1,75 @@
+test_full_query_result_bytes_equal_frozen_preoptimization_baseline (tests.unit.test_deep_retrieval_query_step.DeepRetrievalQueryStepTests.test_full_query_result_bytes_equal_frozen_preoptimization_baseline) ... ok
+test_reuse_does_not_survive_a_new_query (tests.unit.test_deep_retrieval_query_step.DeepRetrievalQueryStepTests.test_reuse_does_not_survive_a_new_query) ... FAIL
+test_same_workset_reserve_computed_once_when_read_actions_are_removed (tests.unit.test_deep_retrieval_query_step.DeepRetrievalQueryStepTests.test_same_workset_reserve_computed_once_when_read_actions_are_removed) ... FAIL
+test_advertised_and_enforced_actions_share_measured_terminal_budget_state (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_advertised_and_enforced_actions_share_measured_terminal_budget_state) ... ok
+test_current_contract_uses_typed_refs_and_requires_full_candidate_review (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_current_contract_uses_typed_refs_and_requires_full_candidate_review) ... ok
+test_doctor_policy_keeps_terminal_actions_when_only_run_total_exceeds_old_limit (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_doctor_policy_keeps_terminal_actions_when_only_run_total_exceeds_old_limit) ... ok
+test_empty_find_still_rejects_old_or_empty_refs_but_allows_second_find (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_empty_find_still_rejects_old_or_empty_refs_but_allows_second_find) ... ok
+test_existing_kb_strategy_without_external_authorization_stays_local (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_existing_kb_strategy_without_external_authorization_stays_local) ... ok
+test_explain_is_not_advertised_without_review_action_space (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_explain_is_not_advertised_without_review_action_space) ... ok
+test_find_marks_same_authoritative_unit_as_already_read_across_new_locator (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_find_marks_same_authoritative_unit_as_already_read_across_new_locator) ... ok
+test_find_with_issued_ref_still_advertises_and_accepts_open (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_find_with_issued_ref_still_advertises_and_accepts_open) ... ok
+test_find_without_issued_refs_keeps_bounded_retry_and_browse_actions (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_find_without_issued_refs_keeps_bounded_retry_and_browse_actions) ... ok
+test_initial_stop_or_forged_select_cannot_bypass_query (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_initial_stop_or_forged_select_cannot_bypass_query) ... ok
+test_invalid_last_round_uses_controlled_terminal_instead_of_false_retry (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_invalid_last_round_uses_controlled_terminal_instead_of_false_retry) ... ok
+test_kb_scope_query_exposes_only_hits_but_empty_query_keeps_find_available (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_kb_scope_query_exposes_only_hits_but_empty_query_keeps_find_available) ... ok
+test_legacy_contract_keeps_empty_find_terminal_only (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_legacy_contract_keeps_empty_find_terminal_only) ... ok
+test_measured_terminal_input_counterexample_fails_closed_before_round_eight (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_measured_terminal_input_counterexample_fails_closed_before_round_eight) ... ok
+test_model_facing_unit_ref_is_short_but_still_run_bound (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_model_facing_unit_ref_is_short_but_still_run_bound) ... ok
+test_multi_document_query_visibility_limit_is_turn_wide (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_multi_document_query_visibility_limit_is_turn_wide) ... ok
+test_new_and_legacy_contracts_are_explicit_not_silently_reinterpreted (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_new_and_legacy_contracts_are_explicit_not_silently_reinterpreted) ... ok
+test_no_tool_protocol_failure_is_publicly_specific_without_becoming_success (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_no_tool_protocol_failure_is_publicly_specific_without_becoming_success) ... ok
+test_no_tool_recovery_uses_host_transition_set_and_round_budget (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_no_tool_recovery_uses_host_transition_set_and_round_budget) ... ok
+test_no_tool_rounds_prevent_false_retry_when_tool_count_is_lower (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_no_tool_rounds_prevent_false_retry_when_tool_count_is_lower) ... ok
+test_open_reuses_first_delivered_ref_for_same_authoritative_unit (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_open_reuses_first_delivered_ref_for_same_authoritative_unit) ... ok
+test_opened_full_unit_reaches_next_model_state_then_stop_publishes_nothing (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_opened_full_unit_reaches_next_model_state_then_stop_publishes_nothing) ... ok
+test_persisted_receipt_restores_cursor_read_set_and_budget (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_persisted_receipt_restores_cursor_read_set_and_budget) ... ok
+test_public_allowed_actions_cannot_override_host_state_or_budget (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_public_allowed_actions_cannot_override_host_state_or_budget) ... ok
+test_public_result_is_normalized_before_exact_terminal_budget_measurement (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_public_result_is_normalized_before_exact_terminal_budget_measurement) ... ok
+test_query_is_required_and_direct_query_units_can_be_selected (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_query_is_required_and_direct_query_units_can_be_selected) ... ok
+test_terminal_space_and_duplicate_read_are_host_derived (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_terminal_space_and_duplicate_read_are_host_derived) ... ok
+test_two_browse_windows_preserve_earlier_read_refs_for_final_select (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_two_browse_windows_preserve_earlier_read_refs_for_final_select) ... ok
+test_unenrolled_default_agent_keeps_original_tools (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_unenrolled_default_agent_keeps_original_tools) ... ok
+test_v10_compact_workset_keeps_unconsumed_multi_document_read_refs (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_v10_compact_workset_keeps_unconsumed_multi_document_read_refs) ... ok
+test_v10_delivery_mode_exposes_only_the_requested_publication_form (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_v10_delivery_mode_exposes_only_the_requested_publication_form) ... ok
+test_v10_reviewer_reserve_bounds_all_supported_json_text_encodings (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_v10_reviewer_reserve_bounds_all_supported_json_text_encodings) ... ok
+test_v10_reviewer_reserve_covers_repeated_refs_when_fewer_than_24_units_exist (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_v10_reviewer_reserve_covers_repeated_refs_when_fewer_than_24_units_exist) ... ok
+test_v10_short_two_document_explanation_keeps_explain_available (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_v10_short_two_document_explanation_keeps_explain_available) ... ok
+test_v10_withholds_explain_when_the_real_reviewer_chain_will_not_fit (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_v10_withholds_explain_when_the_real_reviewer_chain_will_not_fit) ... ok
+test_v14_read_requires_concrete_gap_and_structured_revision_preserves_supported_segment (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_v14_read_requires_concrete_gap_and_structured_revision_preserves_supported_segment) ... ok
+test_v14_repeated_locator_reuses_unit_without_advertising_read (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_v14_repeated_locator_reuses_unit_without_advertising_read) ... ok
+test_v14_revise_rejects_seven_patches_with_structured_field_details (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_v14_revise_rejects_seven_patches_with_structured_field_details) ... ok
+test_v14_workset_progress_distinguishes_reuse_and_structure_augmentation (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_v14_workset_progress_distinguishes_reuse_and_structure_augmentation) ... ok
+test_v7_executor_schema_has_one_read_handle_and_no_legacy_dual_locator (tests.unit.test_agent_controlled_excerpt_native_service.NativeControlledExcerptFixedEvidenceTests.test_v7_executor_schema_has_one_read_handle_and_no_legacy_dual_locator) ... ok
+
+======================================================================
+FAIL: test_reuse_does_not_survive_a_new_query (tests.unit.test_deep_retrieval_query_step.DeepRetrievalQueryStepTests.test_reuse_does_not_survive_a_new_query)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery/backend/tests/unit/test_deep_retrieval_query_step.py", line 120, in test_reuse_does_not_survive_a_new_query
+    self.assertEqual([1, 1], [count.call_count for count in counts])
+AssertionError: Lists differ: [1, 1] != [1, 2]
+
+First differing element 1:
+1
+2
+
+- [1, 1]
+?     ^
+
++ [1, 2]
+?     ^
+
+
+======================================================================
+FAIL: test_same_workset_reserve_computed_once_when_read_actions_are_removed (tests.unit.test_deep_retrieval_query_step.DeepRetrievalQueryStepTests.test_same_workset_reserve_computed_once_when_read_actions_are_removed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery/backend/tests/unit/test_deep_retrieval_query_step.py", line 112, in test_same_workset_reserve_computed_once_when_read_actions_are_removed
+    self.assertEqual(1, counts[0].call_count)
+AssertionError: 1 != 2
+
+----------------------------------------------------------------------
+Ran 43 tests in 13.631s
+
+FAILED (failures=2)
