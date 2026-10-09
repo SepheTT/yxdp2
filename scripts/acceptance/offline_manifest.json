@@ -235,5 +235,10 @@
   "启动DDL与鉴权事务锁链": [
     "tests.unit.test_startup_ddl_lock_pileup",
     "tests.integration.test_startup_ddl_lock"
+  ],
+  "流程卡片DTO与确定性编译及平台问题映射": [
+    "tests.unit.test_workflow_cards",
+    "tests.unit.test_workflow_cards_pg",
+    "tests.unit.test_workflow_cards_frontend"
   ]
 }
