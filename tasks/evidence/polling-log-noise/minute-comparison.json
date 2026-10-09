@@ -1,0 +1,20 @@
+{
+  "kind": "isolated_loopback_HTTP_poll_session_same_requests_shadow_before_after",
+  "duration_seconds": 60.65,
+  "requests": 2094,
+  "backend": {
+    "before_lines": 6282,
+    "after_lines": 0,
+    "before_bytes": 508842,
+    "after_bytes": 0
+  },
+  "agent_runtime": {
+    "before_lines": 2094,
+    "after_lines": 0,
+    "before_bytes": 362200,
+    "after_bytes": 0
+  },
+  "max_request_duration_ms": 13.92,
+  "existing_services_restarted": false,
+  "production_traffic_measurement": false
+}

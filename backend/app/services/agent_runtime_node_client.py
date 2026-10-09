@@ -3,12 +3,55 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
 from typing import Any, Literal
 from urllib.parse import quote, urlencode
 
 import httpx
 
 from app.core.config import get_settings
+
+
+logger = logging.getLogger(__name__)
+
+
+class SuccessfulPollingFilter(logging.Filter):
+    """Suppress only httpx's successful polling receipts for this runtime URL."""
+
+    def __init__(self, base_url: str) -> None:
+        super().__init__()
+        self.base_url = base_url
+        self.route = re.compile(
+            re.escape(base_url) + r"/internal/v1/runs/[^/?]+(?:/(?:events|live))?$"
+        )
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # Leave unfamiliar formats and all warnings/errors visible (fail open).
+        if (record.levelno != logging.INFO
+                or record.msg != 'HTTP Request: %s %s "%s %d %s"'
+                or not isinstance(record.args, tuple) or len(record.args) != 5):
+            return True
+        method, url, _, status, _ = record.args
+        return not (
+            method == "GET" and isinstance(status, int) and 200 <= status < 300
+            and self.route.fullmatch(str(url).split("?", 1)[0]) is not None
+        )
+
+
+def _install_polling_filter(base_url: str) -> None:
+    http_logger = logging.getLogger("httpx")
+    if not any(isinstance(item, SuccessfulPollingFilter) and item.base_url == base_url
+               for item in http_logger.filters):
+        http_logger.addFilter(SuccessfulPollingFilter(base_url))
+
+
+def _log_request_failure(method: str, path: str, *, status: int | None = None,
+                         error: BaseException | None = None) -> None:
+    # Do not include URL, query, credentials, response body or exception text.
+    route = re.sub(r"(/(?:runs|sessions)/)[^/]+", r"\1:id", path.split("?", 1)[0])
+    logger.warning("agent_runtime_request_failed method=%s route=%s status=%s error_type=%s",
+                   method, route, status, type(error).__name__ if error else None)
 
 
 class AgentRuntimeNodeError(RuntimeError):
@@ -30,6 +73,7 @@ class AgentRuntimeNodeClient:
     ) -> None:
         settings = get_settings()
         self.base_url = (base_url or settings.agent_runtime_node_url).rstrip("/")
+        _install_polling_filter(self.base_url)
         self.service_token = service_token or settings.agent_runtime_node_service_token
         if len(self.service_token) < 32:
             raise AgentRuntimeNodeError("agent_runtime_node_service_token_invalid")
@@ -50,8 +94,13 @@ class AgentRuntimeNodeClient:
                 headers={"Authorization": f"Bearer {self.service_token}", **(transport_headers or {})},
                 json=json_body,
             )
-        except (httpx.TimeoutException, httpx.NetworkError) as exc:
-            raise AgentRuntimeNodeError("agent_runtime_node_unreachable") from exc
+        except Exception as exc:
+            _log_request_failure(method, path, error=exc)
+            if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError)):
+                raise AgentRuntimeNodeError("agent_runtime_node_unreachable") from exc
+            raise
+        if not 200 <= response.status_code < 300:
+            _log_request_failure(method, path, status=response.status_code)
         if response.status_code == 404:
             raise AgentRuntimeNodeError("agent_runtime_node_not_found", status_code=404, reachable=True)
         if response.status_code >= 500:
@@ -66,8 +115,10 @@ class AgentRuntimeNodeClient:
         try:
             payload = response.json()
         except ValueError as exc:
+            _log_request_failure(method, path, error=exc)
             raise AgentRuntimeNodeError("agent_runtime_node_invalid_response", reachable=True) from exc
         if not isinstance(payload, dict):
+            _log_request_failure(method, path, error=TypeError())
             raise AgentRuntimeNodeError("agent_runtime_node_invalid_response", reachable=True)
         return payload
 
@@ -111,6 +162,8 @@ class AgentRuntimeNodeClient:
                 f"{self.base_url}{path}",
                 headers={"Authorization": f"Bearer {self.service_token}"},
             ) as response:
+                if not 200 <= response.status_code < 300:
+                    _log_request_failure("GET", path, status=response.status_code)
                 if response.status_code >= 400:
                     raise AgentRuntimeNodeError(
                         "agent_runtime_node_request_rejected",
@@ -129,10 +182,15 @@ class AgentRuntimeNodeClient:
                         raise AgentRuntimeNodeError("agent_runtime_node_invalid_response", reachable=True)
                     result.append(payload)
                 return result
-        except AgentRuntimeNodeError:
+        except AgentRuntimeNodeError as exc:
+            if exc.status_code is None:
+                _log_request_failure("GET", path, error=exc)
             raise
-        except (httpx.TimeoutException, httpx.NetworkError) as exc:
-            raise AgentRuntimeNodeError("agent_runtime_node_unreachable") from exc
+        except Exception as exc:
+            _log_request_failure("GET", path, error=exc)
+            if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError)):
+                raise AgentRuntimeNodeError("agent_runtime_node_unreachable") from exc
+            raise
 
     def delete_session(
         self,
