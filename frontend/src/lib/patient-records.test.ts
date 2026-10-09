@@ -89,6 +89,13 @@ test("list filters round trip without putting search text in the URL", () => {
   assert.equal(identifierExcerpt("123456789012345678", "national_id"), "123…5678");
 });
 
+test("HIS return URLs preserve tab and pagination without source filter values", () => {
+  const url = "/patient-records?tab=his&hisPage=2";
+  assert.equal(safeListReturn(url), url);
+  assert.equal(recordFilterUrl(parseRecordFilters("tab=his&hisPage=2&mc_code=synthetic")), url);
+  assert.equal(safeListReturn("/patient-records?tab=unknown&hisPage=-1"), "/patient-records");
+});
+
 test("both navigation branches expose records to standard users only", () => {
   const flags = {
     chatEnabled: true,

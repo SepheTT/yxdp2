@@ -6,6 +6,7 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
   TableBody,
@@ -93,7 +94,7 @@ export default function PatientRecordsPage() {
   const filters = useMemo(() => parseRecordFilters(search), [search]);
   const { user } = useAuth();
   const canWrite = canWritePatientRecords(user);
-  const [showHis,setShowHis]=useState(false);
+  const tab = canWrite && filters.tab === "his" ? "his" : "mine";
   const isAdmin = user?.role === "admin";
   const [query, setQuery] = useState("");
   const [uploaderDraft, setUploaderDraft] = useState(filters.uploader);
@@ -127,7 +128,7 @@ export default function PatientRecordsPage() {
     return () => window.clearTimeout(timer);
   }, [filters.uploader, isAdmin, update, uploaderDraft]);
   useEffect(() => {
-    if (!user) return;
+    if (!user || tab !== "mine") return;
     let active = true;
     setLoading(true);
     setError("");
@@ -175,7 +176,7 @@ export default function PatientRecordsPage() {
     return () => {
       active = false;
     };
-  }, [filters.status, filters.uploader, isAdmin, revision, user]);
+  }, [filters.status, filters.uploader, isAdmin, revision, user, tab]);
   const visible = rows.filter((row) => {
     const pending = row.kind === "version" && !row.version.encounter_id;
     if (filters.processing === "pending" && !pending) return false;
@@ -229,8 +230,7 @@ export default function PatientRecordsPage() {
               查看自己上传的病历；管理员可以查看全部。
             </p>
           </div>
-          {canWrite ? <div className="flex gap-2"><Button variant="outline" onClick={()=>setShowHis(v=>!v)}>院内病案</Button></div> : null}
-          {canWrite ? (
+          {canWrite && tab === "mine" ? (
             <Button
               onClick={() =>
                 router.push(
@@ -242,7 +242,18 @@ export default function PatientRecordsPage() {
             </Button>
           ) : null}
         </div>
-        {canWrite && showHis ? <HisSourceList /> : null}
+        <Tabs value={tab} onValueChange={(value) => router.push(recordFilterUrl({
+          ...filters, tab: value === "his" ? "his" : undefined,
+        }))} className="space-y-5">
+          <TabsList className="self-start">
+            <TabsTrigger value="mine">我的病历</TabsTrigger>
+            {canWrite ? <TabsTrigger value="his">院内病案</TabsTrigger> : null}
+          </TabsList>
+          {tab === "his" ? <TabsContent value="his">
+            <HisSourceList from={recordFilterUrl(filters)} page={filters.hisPage ?? 1}
+              onPageChange={(hisPage) => update({ hisPage })} />
+          </TabsContent> : null}
+          <TabsContent value="mine" className="space-y-5">
         {canWrite ? <BatchRecordLaunch resources={batchResources} /> : null}
         <div className="flex flex-wrap gap-3 rounded-lg border border-border bg-card p-4">
           <label className="min-w-56 flex-1 text-sm">
@@ -435,6 +446,8 @@ export default function PatientRecordsPage() {
             </div>
           </>
         ) : null}
+          </TabsContent>
+        </Tabs>
       </Main>
       {target ? (
         <RecordActionDialog
