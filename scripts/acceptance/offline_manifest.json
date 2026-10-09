@@ -258,5 +258,10 @@
   "创建能力样例表头、三类输入合同与依赖分层": [
     "tests.unit.test_authoring_dependencies",
     "tests.unit.test_authoring_dependencies_pg"
+  ],
+  "流程模式PR3共用持久表单Apply元数据可逆投影与精确版本往返": [
+    "tests.unit.test_workflow_form",
+    "tests.unit.test_workflow_form_pg",
+    "tests.unit.test_workflow_form_frontend"
   ]
 }

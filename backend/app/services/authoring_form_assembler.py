@@ -74,7 +74,10 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
 
 def form_candidate_hash(candidate: dict) -> str:
     # Exclude only live resource projections; every prose/config/file byte is bound.
-    return digest({k: candidate.get(k) for k in ('display_name', 'description', 'skill_spec', 'environment_requirements')})
+    keys = ('display_name', 'description', 'skill_spec', 'environment_requirements')
+    if candidate.get('workflow_spec') is not None:
+        keys += ('workflow_spec',)
+    return digest({k: candidate.get(k) for k in keys})
 
 
 def validate_form_source(session: dict, candidate: dict) -> list[str]:

@@ -65,9 +65,10 @@ from app.services.general_workflow_v2_service import (
 )
 from app.services.managed_external_connection_service import build_operation_catalog
 from app.schemas.authoring_form import (CreateAuthoringFormRequest, UpdateAuthoringFormRequest,
-    PrepareAuthoringFormRequest, GenerateAuthoringFormRequest)
+    PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest)
 from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_service as forms
+from app.services import workflow_form_service as workflow_forms
 
 router = APIRouter(prefix="/general-authoring", tags=["general-authoring"])
 
@@ -79,7 +80,7 @@ def _form_call(fn, conn, current_user, **kwargs):
     try:
         return ok(fn(conn, user_id=current_user.user_id, **kwargs))
     except forms.AuthoringFormError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.code) from exc
+        raise HTTPException(status_code=exc.status_code, detail=getattr(exc, 'detail', exc.code)) from exc
     except Exception as exc:
         _raise_session_error(exc)
 
@@ -131,6 +132,20 @@ def generate_form_endpoint(form_draft_id: UUID, payload: GenerateAuthoringFormRe
                            current_user: CurrentUser = Depends(require_role('member'))):
     return _form_call(form_compile.generate_form, conn, current_user, form_draft_id=str(form_draft_id),
                       is_admin=current_user.role == 'admin', **payload.model_dump())
+
+
+@router.post('/forms/{form_draft_id}/workflow-return-context')
+def workflow_return_context_endpoint(form_draft_id: UUID, payload: WorkflowReturnContextRequest,
+    conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(workflow_forms.create_return_context, conn, current_user, form_draft_id=str(form_draft_id),
+        is_admin=current_user.role == 'admin', **payload.model_dump())
+
+
+@router.post('/forms/{form_draft_id}/workflow-return-context/{context_id}/complete')
+def complete_workflow_return_endpoint(form_draft_id: UUID, context_id: UUID, payload: CompleteWorkflowReturnRequest,
+    conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(workflow_forms.complete_return_context, conn, current_user,
+        form_draft_id=str(form_draft_id), context_id=str(context_id), is_admin=current_user.role == 'admin', **payload.model_dump())
 
 
 _PRIVATE_AUTHORING_FIELDS = frozenset({
