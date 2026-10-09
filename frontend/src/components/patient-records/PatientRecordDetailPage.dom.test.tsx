@@ -83,7 +83,8 @@ require.cache[apiPath] = {
   },
 } as never;
 const navPath = require.resolve("next/navigation");
-const router = { push() {}, replace() {} };
+const routes: string[] = [];
+const router = { push(url: string) { routes.push(url); }, replace(url: string) { routes.push(url); } };
 const searchParams = new URLSearchParams();
 require.cache[navPath] = {
   id: navPath,
@@ -168,10 +169,12 @@ test("missing records render a clean state and version guidance needs multiple v
 
 
 test("confirmed HIS version uses snapshot workspace with no skill entry",async()=>{
-  const {render,screen,waitFor,cleanup}=await import("@testing-library/react");
+  const {render,screen,waitFor,fireEvent,cleanup}=await import("@testing-library/react");
   const {default:Page}=await import("../../app/(reviewer)/patient-records/[encounterId]/page");
   const old={...version};scenario="single";user.role="member";
   version.source_kind="mda_medcase";version.page_count=null;
+  searchParams.set('version','version-1');
+  searchParams.set('from','/patient-records?tab=his&hisPage=2');
   try {
     const before=workspaceRenders;
     render(<Page />);
@@ -179,5 +182,7 @@ test("confirmed HIS version uses snapshot workspace with no skill entry",async()
     assert.ok(workspaceRenders>before);
     assert.equal(document.querySelectorAll("img").length,0);
     assert.equal(screen.queryByRole("button",{name:"运行能力"}),null);
-  } finally {cleanup();Object.assign(version,old);delete version.source_kind;user.role="viewer";}
+    fireEvent.click(screen.getByRole('button',{name:/返回病历中心/}));
+    assert.equal(routes.at(-1),'/patient-records?tab=his&hisPage=2');
+  } finally {cleanup();Object.assign(version,old);delete version.source_kind;user.role="viewer";searchParams.delete('version');searchParams.delete('from');}
 });

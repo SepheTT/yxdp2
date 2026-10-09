@@ -13565,6 +13565,7 @@ export function mutateDocumentSourceVersion(fileId: string, revision: number, bo
 export type HisSourceRecord = {
   source_record_id: string; mc_code: string | null; visit_type: number; visit_date: string | null;
   detail_count: number; last_read_at: string | null;
+  last_version_id: string | null; last_encounter_id: string | null;
 };
 export function listHisSourceRecords(mcCode = "", visitDate = "", offset = 0) {
   return requestJson<{items:HisSourceRecord[];total:number}>(patientRecordPath("his-records/query"), {

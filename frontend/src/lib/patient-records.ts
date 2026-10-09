@@ -276,6 +276,8 @@ export function modificationBasis(choice: BasisChoice, other: string): string | 
 }
 
 export type RecordFilters = {
+  tab?: "his";
+  hisPage?: number;
   status: RecordStatus;
   processing: "all" | "pending" | "received";
   page: number;
@@ -285,7 +287,10 @@ export type RecordFilters = {
 export function parseRecordFilters(search: string): RecordFilters {
   const params = new URLSearchParams(search);
   const page = Number(params.get("page"));
+  const hisPage = Number(params.get("hisPage"));
   return {
+    ...(params.get("tab") === "his" ? { tab: "his" as const } : {}),
+    ...(Number.isSafeInteger(hisPage) && hisPage > 1 ? { hisPage } : {}),
     status: params.get("status") === "voided" ? "voided" : "active",
     processing:
       params.get("processing") === "pending"
@@ -300,6 +305,8 @@ export function parseRecordFilters(search: string): RecordFilters {
 }
 export function recordFilterUrl(filters: RecordFilters): string {
   const params = new URLSearchParams();
+  if (filters.tab === "his") params.set("tab", "his");
+  if (filters.hisPage && filters.hisPage > 1) params.set("hisPage", String(filters.hisPage));
   if (filters.status !== "active") params.set("status", filters.status);
   if (filters.processing !== "all") params.set("processing", filters.processing);
   if (filters.page > 1) params.set("page", String(filters.page));

@@ -70,9 +70,25 @@ def list_source_records(conn, actor_id, *, mc_code=None, visit_date=None, limit=
         (SELECT count(*) FROM mda_medcase_data d WHERE d.mcid=i.id) AS detail_count,
         (SELECT max(s.source_identity_json->>'read_completed_at') FROM patient_record_snapshot_imports s
          WHERE s.actor_id=%s AND s.version_id IS NOT NULL AND s.source_identity_json->>'source_record_key'=i.id
-           AND s.source_identity_json->>'inst_id'=i.instid) AS last_read_at
-        FROM mda_medcase_info i WHERE {predicate}
-        ORDER BY i.visit_date DESC NULLS LAST,i.id LIMIT %s OFFSET %s""", (actor_id,*params,limit,offset))
+           AND s.source_identity_json->>'inst_id'=i.instid) AS last_read_at,
+        latest.version_id AS last_version_id,latest.encounter_id AS last_encounter_id
+        FROM mda_medcase_info i
+        LEFT JOIN LATERAL (
+            SELECT v.version_id,v.encounter_id FROM patient_record_snapshot_imports s
+            JOIN encounter_versions v ON v.version_id=s.version_id
+            JOIN documents doc ON doc.document_id=v.document_id AND doc.owner_kind='encounter'
+            JOIN files f ON f.file_id=v.file_id AND f.source_channel='patient_record_snapshot'
+            LEFT JOIN encounters e ON e.encounter_id=v.encounter_id
+            WHERE s.actor_id=%s AND v.uploaded_by=s.actor_id AND v.status='active'
+              AND v.source_kind='mda_medcase'
+              AND s.source_identity_json->>'source_record_key'=i.id
+              AND s.source_identity_json->>'inst_id'=i.instid
+              AND (v.encounter_id IS NULL OR e.uploaded_by=s.actor_id)
+            ORDER BY s.source_identity_json->>'read_completed_at' DESC NULLS LAST,
+                     s.started_at DESC,s.operation_id DESC LIMIT 1
+        ) latest ON TRUE
+        WHERE {predicate}
+        ORDER BY i.visit_date DESC NULLS LAST,i.id LIMIT %s OFFSET %s""", (actor_id,actor_id,*params,limit,offset))
     return {'items':json_rows(rows),'total':total}
 
 
