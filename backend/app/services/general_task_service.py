@@ -402,7 +402,7 @@ def _sanitize_text(text: str, max_len: int) -> str:
     return cleaned
 
 
-def build_skill_version_snapshot(version: dict[str, Any], *, conn=None) -> dict[str, Any]:
+def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_snapshot=None) -> dict[str, Any]:
     """Snapshot the skill_version row at run-creation time.
 
     Frozen so detail views and reruns can render even if the underlying
@@ -442,7 +442,27 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None) -> dict[
             "record_reading_contract": config.get("record_reading_contract"),
             "input_schema": version.get("input_schema") or loads_json(version.get("input_schema_json"), {}),
         }
+    if packet_snapshot is not None:
+        from app.services.per_check_packet_contract import public_packet_snapshot
+        snapshot['packet_execution'] = public_packet_snapshot(packet_snapshot)
     return {key: value for key, value in snapshot.items() if value is not None}
+
+
+def freeze_packet_run_options(version, run_id, options):
+    """Shared by both launch APIs; never refresh an existing run from a live draft."""
+    from app.services.per_check_packet_contract import packet_enabled, freeze_packet_version, INTERNAL_KEY, object_value, validate_packet_declaration
+    if not packet_enabled(version):
+        return
+    from app.services.patient_record_publish_service import version_fingerprint
+    schema = object_value(version, 'input_schema')
+    catalog = {'context': [f['key'] for f in schema.get('fields', []) if f.get('key')]}
+    contract = validate_packet_declaration(version)
+    if contract['object_collection'] == 'medication_entries':
+        from app.services.patient_record_medication_tool import ENTRY_FIELDS
+        catalog.update(object=ENTRY_FIELDS, related_objects=ENTRY_FIELDS)
+    options[INTERNAL_KEY] = freeze_packet_version(version, run_id=run_id,
+        references=[{'doc_id': d} for d in (options.get('kb_scope') or {}).get('doc_ids', [])],
+        field_catalog=catalog, content_hash=version_fingerprint(version))
 
 
 def build_inputs_snapshot(
@@ -461,7 +481,7 @@ def build_inputs_snapshot(
     snapshot: dict[str, Any] = {
         "input_text": input_text or "",
         "input_files": list(input_files) if isinstance(input_files, (list, tuple)) else [],
-        "options": dict(options) if isinstance(options, dict) else {},
+        "options": {k: v for k, v in options.items() if k != '_packet_execution'} if isinstance(options, dict) else {},
     }
     if extras:
         snapshot.update(extras)
@@ -797,6 +817,8 @@ def _create_general_task_internal(
     8. bound files check (deep_agent must have bound files)
     """
     _ensure_skill_runs_create_accept()
+    from app.services.per_check_packet_contract import reject_external_packet_options
+    reject_external_packet_options(payload.get('options'))
     skill_id = payload.get("skill_id")
     skill_match_method = "explicit"
     safe_mode = payload.get("safe_mode", False)
@@ -1042,7 +1064,8 @@ def _create_general_task_internal(
         if _u:
             _dept_id = _u.get("department") or None
 
-    version_snapshot = build_skill_version_snapshot(version, conn=conn)
+    freeze_packet_run_options(version, run_id, task_options)
+    version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=task_options.get('_packet_execution'))
     version_snapshot["_runtime_limits_enabled"] = True
     if not resource_workflow and runtime_mode in ("default", "deep_agent"):
         from app.services.runtime_limits import freeze_version
@@ -1150,6 +1173,8 @@ def _create_general_task_internal(
 
 
 def _sanitize_external_general_file_options(options: dict[str, Any] | None) -> dict[str, Any]:
+    from app.services.per_check_packet_contract import reject_external_packet_options
+    reject_external_packet_options(options)
     if not isinstance(options, dict):
         return {}
     return {
@@ -1500,6 +1525,15 @@ def run_skill_sync(
     """
     _ensure_skill_runs_create_accept()
     frozen_row = None
+    from app.services.per_check_packet_contract import reject_external_packet_options
+    if not frozen_encounter_run_id and not frozen_record_object_run_id:
+        # Existing queued runs carry host-owned options from the launch API.
+        persisted = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s', (run_id_override,)) if run_id_override and '_packet_execution' in (options_override or {}) else None
+        trusted_packet = (loads_json(persisted.get('options_json'), {}).get('_packet_execution') if persisted else None)
+        checked_options = dict(options_override or {})
+        if trusted_packet is not None and trusted_packet == checked_options.get('_packet_execution'):
+            checked_options.pop('_packet_execution')
+        reject_external_packet_options(checked_options)
     if frozen_encounter_run_id or frozen_record_object_run_id:
         if frozen_record_object_run_id:
             from app.services.record_per_object_fanout import load_child
@@ -1724,9 +1758,17 @@ def run_skill_sync(
             for key in ('_runtime_input_pool','_workflow_runtime_limits'):
                 options_override.pop(key,None)
         prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
+        existing = fetch_one(conn, "SELECT run_id, options_json FROM general_runs WHERE run_id = %s", (run_id,))
+        saved_packet = (loads_json(existing.get('options_json'), {}) or {}).get('_packet_execution') if existing else None
+        if saved_packet is not None:
+            from app.services.per_check_packet_contract import validate_packet_snapshot
+            validate_packet_snapshot(saved_packet, run_id=run_id, version_id=version.get('skill_version_id'))
+            options_override['_packet_execution'] = saved_packet
+        elif not existing:
+            freeze_packet_run_options(version, run_id, options_override)
         options_json = dumps_json(options_override) if options_override else None
 
-        version_snapshot = build_skill_version_snapshot(version, conn=conn)
+        version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=(options_override or {}).get('_packet_execution'))
         if not frozen_row:
             version_snapshot["_runtime_limits_enabled"] = True
             from app.services.runtime_limits import freeze_version
@@ -1751,7 +1793,6 @@ def run_skill_sync(
             if _u_dept:
                 _run_dept_id = _u_dept.get("department") or None
 
-        existing = fetch_one(conn, "SELECT run_id FROM general_runs WHERE run_id = %s", (run_id,))
         parent_agent_invocation_id = str(
             (options_override or {}).get("parent_agent_invocation_id") or ""
         ).strip()
@@ -2490,6 +2531,8 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         # Internal declarations remain hidden, like the live skill config.
         skill_version_snapshot.pop("_material_plan_snapshot", None)
     inputs_snapshot = loads_json(row.get("inputs_json"), None)
+    if isinstance(inputs_snapshot, dict) and isinstance(inputs_snapshot.get('options'), dict):
+        inputs_snapshot['options'].pop('_packet_execution', None)
     if isinstance(inputs_snapshot, dict) and inputs_snapshot.get("supplementary_files"):
         inputs_snapshot["supplementary_files"] = [{k:f[k] for k in ("file_id", "role", "file_sha256", "association_confirmed") if k in f} for f in inputs_snapshot["supplementary_files"]]
     output_object = loads_json(row.get("output_object_json"), None)
@@ -5182,6 +5225,8 @@ def _execute_deep_agent(
             original_progress_callback(event)
 
     progress_callback = heartbeat_progress
+    from app.services.per_check_packet_contract import require_packet_executor
+    require_packet_executor(runtime_options)
     original_run_input = input_text
     import json as json_mod
     from app.services.general_agent_runtime_service import run_deep_agent
@@ -5467,7 +5512,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 conn,
                 """SELECT gr.bound_files_snapshot_json, gr.input_files_json, gr.inputs_json, gr.user_id,
                           gr.caller_is_admin, gr.department_id, gr.file_role_context_snapshot,
-                          gr.run_purpose, gr.external_run_id, gr.runtime_origin,
+                           gr.run_purpose, gr.external_run_id, gr.runtime_origin, gr.options_json,
                           s.status AS skill_status, s.archived_at AS skill_archived_at
                    FROM general_runs gr
                    LEFT JOIN skills s ON s.skill_id = gr.skill_id
@@ -5475,6 +5520,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 (run_id,),
             )
             task_user = run_row.get("user_id", "system") if run_row else "system"
+            from app.services.per_check_packet_contract import require_packet_executor
+            require_packet_executor(loads_json((run_row or {}).get('options_json'), {}))
             task_is_admin = bool(run_row.get("caller_is_admin")) if run_row else False
             task_department_id = run_row.get("department_id") if run_row else None
             run_purpose = str((run_row or {}).get("run_purpose") or "production_review")

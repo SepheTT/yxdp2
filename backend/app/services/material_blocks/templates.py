@@ -111,6 +111,16 @@ def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent'
     """Both package and Studio persist this exact declaration via skill_service."""
     from app.services.material_blocks.contracts import validate_plan
     result = deepcopy(config or {})
+    from app.services.per_check_packet_contract import PacketExecution, LocalRule
+    if 'packet_execution' in result:
+        PacketExecution.model_validate(result['packet_execution'])
+    if 'shared_instructions' in result and not isinstance(result['shared_instructions'], str):
+        raise ValueError('packet_shared_instructions_invalid')
+    if 'local_rules' in result:
+        if not isinstance(result['local_rules'], list):
+            raise ValueError('packet_local_rules_invalid')
+        for rule in result['local_rules']:
+            LocalRule.model_validate(rule)
     reference = result.get('template')
     template = resolve_template(reference) if reference is not None else None
     if template:
