@@ -1355,6 +1355,10 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         except NodeFailure:
             raise
         except Exception as exc:  # noqa: BLE001 - provider errors are transient by policy
+            from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+            if isinstance(exc, ToolLoopBudgetExceeded):
+                from app.services.runtime_limits import stop_label
+                raise NodeFailure(exc.reason, stop_label(exc.reason), retryable=False) from exc
             if find_quota_error(exc): raise find_quota_error(exc)
             logger.warning("workflow_v2 llm call failed on %s: %s", node.get("id"), exc)
             raise NodeFailure("workflow_llm_failed", "模型调用失败", retryable=True) from exc
@@ -1994,6 +1998,9 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
     # ceiling: the Coordinator schedules them through a future it abandons at
     # ``NODE_TIMEOUT_SECONDS['skill']``.
     ctx.check_budget()
+    user_limits = getattr(ctx, 'user_table_limits', {})
+    skill_limits = getattr(ctx, 'skill_runtime_limits', {})
+    frozen_limits = (user_limits.get(node_id) if isinstance(user_limits,dict) else None) or (skill_limits.get(node_id) if isinstance(skill_limits,dict) else None)
 
     child_run_id = str(uuid.uuid4())
     if ctx.user_table_item is not None:
@@ -2009,6 +2016,12 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         )
         if not child_version:
             raise NodeFailure("workflow_skill_unavailable", "该能力当前不可用或无权调用")
+        if frozen_limits is not None:
+            from datetime import datetime, timezone, timedelta
+            parent_deadline = min(ctx.deadline, getattr(ctx,'table_item_deadline',0) or ctx.deadline)
+            deadline = datetime.now(timezone.utc) + timedelta(seconds=max(0, parent_deadline-time.monotonic()))
+            child_version = {**dict(child_version), '_runtime_limits': {**frozen_limits,
+                'parent_deadline_at': deadline.isoformat()}}
 
         _, _, child_types = _child_schema_fields(loads_json(child_version.get("input_schema_json"), {}))
         encoded = {}
@@ -2029,6 +2042,13 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                     safe_mode=ctx.safe_mode, options={'_source': 'workflow_v2',
                         'workflow_parent_run_id': ctx.parent_run_id, 'workflow_node_id': node_id})
                 child_run_id = created['run_id']
+                if frozen_limits is not None:
+                    saved_child=fetch_one(conn,'SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',(child_run_id,))
+                    snapshot=loads_json(saved_child['skill_version_snapshot_json'],{})
+                    snapshot['_runtime_limits']=child_version['_runtime_limits']
+                    execute(conn,'UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
+                        (dumps_json(snapshot),child_run_id))
+                    conn.commit()
             except Exception as exc:
                 raise NodeFailure('workflow_skill_unavailable', '该就诊或冻结能力当前不可用') from exc
         else:

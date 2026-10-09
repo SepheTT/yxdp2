@@ -1,0 +1,239 @@
+temporary settings encryption key active; provider secrets written in this process are volatile
+test_any_identity_or_policy_drift_fails_closed (tests.unit.test_agent_default_policy.AgentDefaultPolicyTests.test_any_identity_or_policy_drift_fails_closed) ... ok
+test_executor_rejects_frozen_policy_drift_before_dispatch_context (tests.unit.test_agent_default_policy.AgentDefaultPolicyTests.test_executor_rejects_frozen_policy_drift_before_dispatch_context) ... ok
+test_executor_restores_structured_target_without_hidden_skill_row (tests.unit.test_agent_default_policy.AgentDefaultPolicyTests.test_executor_restores_structured_target_without_hidden_skill_row) ... ok
+test_packaged_assets_and_required_tool_families_exist (tests.unit.test_agent_default_policy.AgentDefaultPolicyTests.test_packaged_assets_and_required_tool_families_exist) ... ok
+test_prompt_clarifies_unfocused_requests_without_ungrounded_discovery (tests.unit.test_agent_default_policy.AgentDefaultPolicyTests.test_prompt_clarifies_unfocused_requests_without_ungrounded_discovery) ... ok
+test_prompt_discovers_explicit_deliverables_before_optional_details (tests.unit.test_agent_default_policy.AgentDefaultPolicyTests.test_prompt_discovers_explicit_deliverables_before_optional_details) ... ok
+test_prompt_keeps_pure_capability_consultation_tool_free (tests.unit.test_agent_default_policy.AgentDefaultPolicyTests.test_prompt_keeps_pure_capability_consultation_tool_free) ... ok
+test_selected_skill_must_run_before_a_new_qfo_subtask (tests.unit.test_agent_default_policy.AgentDefaultPolicyTests.test_selected_skill_must_run_before_a_new_qfo_subtask) ... ok
+test_synthetic_metadata_is_exact_and_database_independent (tests.unit.test_agent_default_policy.AgentDefaultPolicyTests.test_synthetic_metadata_is_exact_and_database_independent) ... ok
+test_default_agent_uses_full_synthetic_output_budget_when_unspecified (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_default_agent_uses_full_synthetic_output_budget_when_unspecified) ... ok
+test_deferred_handle_is_stable_for_the_same_generation_identity (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_deferred_handle_is_stable_for_the_same_generation_identity) ... ok
+test_full_route_fingerprint_is_rechecked_before_provider_dispatch (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_full_route_fingerprint_is_rechecked_before_provider_dispatch) ... ok
+test_host_rejected_empty_assistant_is_not_a_provider_message (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_host_rejected_empty_assistant_is_not_a_provider_message) ... ok
+test_json_review_carrier_requires_its_exact_host_result (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_json_review_carrier_requires_its_exact_host_result) ... ok
+test_json_review_carrier_returns_only_host_receipt_to_generator (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_json_review_carrier_returns_only_host_receipt_to_generator) ... ok
+test_legacy_review_tool_call_keeps_provider_pair (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_legacy_review_tool_call_keeps_provider_pair) ... ok
+test_malformed_or_mixed_json_review_carrier_fails_closed (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_malformed_or_mixed_json_review_carrier_fails_closed) ... ok
+test_mock_mode_fails_before_contract_or_database_access (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_mock_mode_fails_before_contract_or_database_access) ... ok
+test_projection_preserves_tool_pairs_and_real_assistant_text (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_projection_preserves_tool_pairs_and_real_assistant_text) ... ok
+test_transport_shape_stays_in_opt_in_capture_not_public_stream (tests.unit.test_agent_model_gateway.AgentModelGatewayTests.test_transport_shape_stays_in_opt_in_capture_not_public_stream) ... ok
+test_binding_failure_rolls_back_child_even_if_caller_commits (tests.unit.test_batch_check_pg.BatchLaunchPG.test_binding_failure_rolls_back_child_even_if_caller_commits) ... ok
+test_changed_bundle_bytes_and_material_plan_between_check_and_insert_are_rejected (tests.unit.test_batch_check_pg.BatchLaunchPG.test_changed_bundle_bytes_and_material_plan_between_check_and_insert_are_rejected) ... ok
+test_child_a_receipt_cannot_be_used_by_child_b (tests.unit.test_batch_check_pg.BatchLaunchPG.test_child_a_receipt_cannot_be_used_by_child_b) ... ok
+test_compiler_pins_old_published_version_and_rejects_wrong_or_ineligible_child (tests.unit.test_batch_check_pg.BatchLaunchPG.test_compiler_pins_old_published_version_and_rejects_wrong_or_ineligible_child) ... ok
+test_execute_uses_saved_input_and_never_resets_a_terminal_child (tests.unit.test_batch_check_pg.BatchLaunchPG.test_execute_uses_saved_input_and_never_resets_a_terminal_child) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_fixed_wrapper_uses_existing_studio_proof_publish_gate (tests.unit.test_batch_check_pg.BatchLaunchPG.test_fixed_wrapper_uses_existing_studio_proof_publish_gate) ... ok
+test_forged_admin_flag_at_v2_step_does_not_authorize_record (tests.unit.test_batch_check_pg.BatchLaunchPG.test_forged_admin_flag_at_v2_step_does_not_authorize_record) ... ok
+test_live_revocation_and_frozen_content_changes_fail_before_runtime (tests.unit.test_batch_check_pg.BatchLaunchPG.test_live_revocation_and_frozen_content_changes_fail_before_runtime) ... ok
+test_new_publish_clears_old_flag_but_queued_child_keeps_exact_version (tests.unit.test_batch_check_pg.BatchLaunchPG.test_new_publish_clears_old_flag_but_queued_child_keeps_exact_version) ... ok
+test_single_and_two_children_share_inputs_and_material_freeze_with_independent_bindings (tests.unit.test_batch_check_pg.BatchLaunchPG.test_single_and_two_children_share_inputs_and_material_freeze_with_independent_bindings) ... ok
+test_unauthorized_item_never_launches_runtime (tests.unit.test_batch_check_pg.BatchLaunchPG.test_unauthorized_item_never_launches_runtime) ... ok
+test_v2_executes_typed_input_through_shared_launch_and_saves_child_report (tests.unit.test_batch_check_pg.BatchLaunchPG.test_v2_executes_typed_input_through_shared_launch_and_saves_child_report) ... ok
+test_janitor_uses_new_frozen_formula (tests.unit.test_batch_child_budget.ChildBudgetTests.test_janitor_uses_new_frozen_formula) ... ok
+test_material_default_explicit_and_template_limits (tests.unit.test_batch_child_budget.ChildBudgetTests.test_material_default_explicit_and_template_limits) ... ok
+test_non_material_default_and_invalid_plan_does_not_silently_fallback (tests.unit.test_batch_child_budget.ChildBudgetTests.test_non_material_default_and_invalid_plan_does_not_silently_fallback) ... ok
+test_parent_uses_whole_scheduling_waves_and_frozen_child_wait (tests.unit.test_batch_child_budget.ChildBudgetTests.test_parent_uses_whole_scheduling_waves_and_frozen_child_wait) ... ok
+test_waiter_accepts_material_child_finishing_after_300_seconds (tests.unit.test_batch_child_budget.ChildBudgetTests.test_waiter_accepts_material_child_finishing_after_300_seconds) ... ok
+test_freeze_persists_budget_and_concurrency_reconfiguration_cannot_shorten_it (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_freeze_persists_budget_and_concurrency_reconfiguration_cannot_shorten_it) ... ok
+test_late_saved_success_is_reconciled_without_rerun_or_unknown_reason (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_late_saved_success_is_reconciled_without_rerun_or_unknown_reason) ... ok
+test_legacy_parent_can_upgrade_budget_without_recreating_frozen_children (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_legacy_parent_can_upgrade_budget_without_recreating_frozen_children) ... ok
+test_terminal_child_with_live_lock_is_unfinished_without_aborting_other_items (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_terminal_child_with_live_lock_is_unfinished_without_aborting_other_items) ... ok
+test_timeout_confirmed_cancel_is_still_not_completed_and_other_report_survives (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_timeout_confirmed_cancel_is_still_not_completed_and_other_report_survives) ... ok
+test_timeout_partial_parent_summary_and_continue_only_unfinished (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_timeout_partial_parent_summary_and_continue_only_unfinished) ... ok
+test_clinical_event_round_trip_create_publish_and_run (tests.unit.test_clinical_event_smoke.ClinicalEventSmokeTests.test_clinical_event_round_trip_create_publish_and_run) ... ok
+test_build_system_prompt_fallback (tests.unit.test_general_engine.TestBuildSystemPrompt.test_build_system_prompt_fallback)
+T-G10: no clinical_intent, no skill_md_path -> fallback. ... ok
+test_build_system_prompt_from_clinical_intent (tests.unit.test_general_engine.TestBuildSystemPrompt.test_build_system_prompt_from_clinical_intent)
+T-G9: version has clinical_intent -> uses it. ... ok
+test_build_system_prompt_prefers_skill_md_file_id (tests.unit.test_general_engine.TestBuildSystemPrompt.test_build_system_prompt_prefers_skill_md_file_id)
+Storage-backed markdown should beat clinical_intent fallback. ... ok
+test_call_llm_raw_mock_mode (tests.unit.test_general_engine.TestCallLlmRaw.test_call_llm_raw_mock_mode)
+T-G11: mock mode returns deterministic response. ... ok
+test_strip_internal_tool_markup_preserves_ordinary_chinese_and_code (tests.unit.test_general_engine.TestCallLlmRaw.test_strip_internal_tool_markup_preserves_ordinary_chinese_and_code) ... ok
+test_strip_internal_tool_markup_removes_fullwidth_dsml_blocks (tests.unit.test_general_engine.TestCallLlmRaw.test_strip_internal_tool_markup_removes_fullwidth_dsml_blocks) ... ok
+test_call_llm_raw_url_construction (tests.unit.test_general_engine.TestCallLlmRawUrlConstruction.test_call_llm_raw_url_construction)
+T-G15: URL normalization + current registry-runtime delegation. ... ok
+test_clinical_event_runtime_adapter_is_accepted_by_general_engine (tests.unit.test_general_engine.TestCommitBeforeThread.test_clinical_event_runtime_adapter_is_accepted_by_general_engine) ... ok
+test_commit_before_thread (tests.unit.test_general_engine.TestCommitBeforeThread.test_commit_before_thread)
+T-G14: run row + queued event commits both happen before _EXECUTOR.submit(). ... ok
+test_create_task_returns_503_during_maintenance (tests.unit.test_general_engine.TestCreateTaskSuccess.test_create_task_returns_503_during_maintenance) ... ok
+test_create_task_success (tests.unit.test_general_engine.TestCreateTaskSuccess.test_create_task_success) ... ok
+test_create_task_no_published_version (tests.unit.test_general_engine.TestCreateTaskValidation.test_create_task_no_published_version)
+T-G5: installed but no published version -> 422. ... ok
+test_create_task_not_installed (tests.unit.test_general_engine.TestCreateTaskValidation.test_create_task_not_installed)
+T-G4: skill correct but not installed -> 422. ... ok
+test_create_task_skill_not_found (tests.unit.test_general_engine.TestCreateTaskValidation.test_create_task_skill_not_found)
+T-G2: skill_id not found -> 404. ... ok
+test_create_task_wrong_profile (tests.unit.test_general_engine.TestCreateTaskValidation.test_create_task_wrong_profile)
+T-G3: skill exists but not general_flexible -> 422. ... ok
+test_build_skill_runtime_tools_exposes_sql_and_kb_tools (tests.unit.test_general_engine.TestDefaultToolLoop.test_build_skill_runtime_tools_exposes_sql_and_kb_tools) ... ok
+test_execute_default_canonicalizes_empty_zero_arg_call_in_history (tests.unit.test_general_engine.TestDefaultToolLoop.test_execute_default_canonicalizes_empty_zero_arg_call_in_history) ... ok
+test_execute_default_protocol_exhaustion_is_typed_and_has_no_tool_side_effect (tests.unit.test_general_engine.TestDefaultToolLoop.test_execute_default_protocol_exhaustion_is_typed_and_has_no_tool_side_effect) ... ok
+test_execute_default_recovers_without_replaying_bad_tool_json (tests.unit.test_general_engine.TestDefaultToolLoop.test_execute_default_recovers_without_replaying_bad_tool_json) ... ok
+test_execute_default_rejects_entire_batch_when_one_call_is_invalid (tests.unit.test_general_engine.TestDefaultToolLoop.test_execute_default_rejects_entire_batch_when_one_call_is_invalid) ... ok
+test_execute_default_tool_loop_preserves_tool_results_for_final_answer (tests.unit.test_general_engine.TestDefaultToolLoop.test_execute_default_tool_loop_preserves_tool_results_for_final_answer) ... GENERAL_RUN_PROGRESS_STORAGE_FAILED run_id=run-1
+GENERAL_RUN_PROGRESS_STORAGE_FAILED run_id=run-1
+GENERAL_RUN_PROGRESS_STORAGE_FAILED run_id=run-1
+ok
+test_read_uploaded_file_degraded_never_falls_back_to_raw_pdf (tests.unit.test_general_engine.TestDefaultToolLoop.test_read_uploaded_file_degraded_never_falls_back_to_raw_pdf) ... ok
+test_read_uploaded_file_returns_structured_error_when_non_pdf_is_strict_incompatible (tests.unit.test_general_engine.TestDefaultToolLoop.test_read_uploaded_file_returns_structured_error_when_non_pdf_is_strict_incompatible) ... ok
+test_read_uploaded_file_treats_storage_key_pdf_as_pdf (tests.unit.test_general_engine.TestDefaultToolLoop.test_read_uploaded_file_treats_storage_key_pdf_as_pdf) ... ok
+test_feature_flag_off_returns_404 (tests.unit.test_general_engine.TestFeatureFlagOff.test_feature_flag_off_returns_404) ... ok
+test_system_owned_data_tables_are_visible_to_authorized_skill_runs (tests.unit.test_general_engine.TestFileRoleContext.test_system_owned_data_tables_are_visible_to_authorized_skill_runs) ... ok
+test_degraded_sample_uses_safe_projection_and_persists_warning (tests.unit.test_general_engine.TestFileRoleSafety.test_degraded_sample_uses_safe_projection_and_persists_warning) ... ok
+test_general_blocked_via_reviews (tests.unit.test_general_engine.TestGeneralBlockedViaReviews.test_general_blocked_via_reviews)
+T-G13: general skills via /reviews -> ValueError mentioning /general-tasks. ... ok
+test_get_task_not_found (tests.unit.test_general_engine.TestGetTask.test_get_task_not_found)
+T-G7: nonexistent run_id -> 404. ... ok
+test_get_task_success (tests.unit.test_general_engine.TestGetTask.test_get_task_success)
+T-G8: existing run_id -> full detail response. ... ok
+test_create_general_task_rejects_when_maintenance_disabled (tests.unit.test_general_engine.TestMaintenanceGate.test_create_general_task_rejects_when_maintenance_disabled) ... ok
+test_run_skill_sync_rejects_when_maintenance_disabled (tests.unit.test_general_engine.TestMaintenanceGate.test_run_skill_sync_rejects_when_maintenance_disabled) ... ok
+test_medical_review_batch_returns_410 (tests.unit.test_general_engine.TestMedicalReviewUnchanged.test_medical_review_batch_returns_410)
+T-G12: POST /reviews/batch now returns an explicit deprecation response. ... ok
+test_medical_review_create_returns_410 (tests.unit.test_general_engine.TestMedicalReviewUnchanged.test_medical_review_create_returns_410)
+T-G12: POST /reviews now returns an explicit deprecation response. ... ok
+test_multiple_published_versions_takes_latest (tests.unit.test_general_engine.TestMultiplePublishedVersions.test_multiple_published_versions_takes_latest)
+T-G17: Version query includes ORDER BY created_at DESC, skill_version_id DESC. ... ok
+test_post_does_not_query_uninitialized_write_fence (tests.unit.test_general_engine.TestPreLifespanWriteFence.test_post_does_not_query_uninitialized_write_fence) ... ok
+test_create_general_task_validates_launch_contract_before_queueing (tests.unit.test_general_engine.TestRuntimeFileLaunchContractGate.test_create_general_task_validates_launch_contract_before_queueing) ... ok
+test_run_skill_sync_validates_launch_contract_before_execution (tests.unit.test_general_engine.TestRuntimeFileLaunchContractGate.test_run_skill_sync_validates_launch_contract_before_execution) ... ok
+test_deep_agent_failed_result_is_not_mapped_to_success (tests.unit.test_general_engine.TestRuntimeResultStatusConvergence.test_deep_agent_failed_result_is_not_mapped_to_success) ... ok
+test_sync_deep_agent_failed_result_persists_failed_not_success (tests.unit.test_general_engine.TestRuntimeResultStatusConvergence.test_sync_deep_agent_failed_result_persists_failed_not_success) ... ok
+test_sync_unresolved_execution_error_exception_persists_failed (tests.unit.test_general_engine.TestRuntimeResultStatusConvergence.test_sync_unresolved_execution_error_exception_persists_failed) ... ok
+test_call_llm_raw_messages_strips_internal_tool_markup_even_without_reasoning_split (tests.unit.test_general_engine.TestSkillMdPathTraversal.test_call_llm_raw_messages_strips_internal_tool_markup_even_without_reasoning_split) ... ok
+test_skill_md_path_traversal_blocked (tests.unit.test_general_engine.TestSkillMdPathTraversal.test_skill_md_path_traversal_blocked)
+T-G16: ../../etc/passwd -> blocked, returns None. ... skill_md_path traversal blocked: ../../etc/passwd
+skill_md_path traversal blocked: /etc/passwd
+ok
+test_submit_failure_returns_queued_then_failed (tests.unit.test_general_engine.TestSubmitFailureReturnsQueued.test_submit_failure_returns_queued_then_failed)
+T-G18: _EXECUTOR.submit() raises -> POST returns queued, DB updated to failed. ... Failed to submit general task run-fail to executor
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/general_task_service.py", line 1124, in _create_general_task_internal
+    _EXECUTOR.submit(_run_task, run_id, payload, version)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: executor shut down
+ok
+test_system_visible_skill_without_install_uses_latest_published_version (tests.unit.test_general_engine.TestSystemVisibleSkillWithoutInstall.test_system_visible_skill_without_install_uses_latest_published_version) ... ok
+test_async_protocol_exhaustion_persists_failed_terminal_state (tests.unit.test_general_engine.TestToolCallProtocolFailurePropagation.test_async_protocol_exhaustion_persists_failed_terminal_state) ... General task run-protocol failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/general_task_service.py", line 5704, in _run_task
+    result = _execute_default(
+             ^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+app.services.tool_call_protocol.ToolCallProtocolExhaustedError: tool_call_protocol_exhausted
+ok
+test_async_runtime_failed_result_persists_failed_not_success (tests.unit.test_general_engine.TestToolCallProtocolFailurePropagation.test_async_runtime_failed_result_persists_failed_not_success) ... ok
+test_sync_protocol_exhaustion_persists_failed_terminal_state (tests.unit.test_general_engine.TestToolCallProtocolFailurePropagation.test_sync_protocol_exhaustion_persists_failed_terminal_state) ... ok
+test_deep_agent_invalid_output_fails (tests.unit.test_skill_run_service.TestAuthoringResultContractInStream.test_deep_agent_invalid_output_fails) ... Streamed deep_agent execution failed for run_id=run-auth-4
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/skill_run_service.py", line 80, in _assert_authoring_result_contract
+    _validate_general_authoring_result_contract(version, result)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/general_task_service.py", line 2841, in _validate_general_authoring_result_contract
+    raise ValueError("authoring_result_json_missing_keys:" + ",".join(missing))
+ValueError: authoring_result_json_missing_keys:summary,decisions,action_items
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    _assert_authoring_result_contract(version, result)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/skill_run_service.py", line 82, in _assert_authoring_result_contract
+    raise AuthoringResultContractError(str(exc)) from exc
+app.services.skill_run_service.AuthoringResultContractError: authoring_result_json_missing_keys:summary,decisions,action_items
+ok
+test_no_tools_invalid_output_fails_and_streams_nothing (tests.unit.test_skill_run_service.TestAuthoringResultContractInStream.test_no_tools_invalid_output_fails_and_streams_nothing) ... ok
+test_no_tools_valid_output_streams_after_validation (tests.unit.test_skill_run_service.TestAuthoringResultContractInStream.test_no_tools_valid_output_streams_after_validation) ... ok
+test_requires_contract_only_for_authoring_non_workflow_versions (tests.unit.test_skill_run_service.TestAuthoringResultContractInStream.test_requires_contract_only_for_authoring_non_workflow_versions) ... ok
+test_with_tools_invalid_output_fails (tests.unit.test_skill_run_service.TestAuthoringResultContractInStream.test_with_tools_invalid_output_fails) ... ok
+test_batch_run_summary_marks_clinical_event_as_runnable (tests.unit.test_skill_run_service.TestBatchRunSummary.test_batch_run_summary_marks_clinical_event_as_runnable) ... ok
+test_batch_run_summary_marks_drift_skill_not_runnable (tests.unit.test_skill_run_service.TestBatchRunSummary.test_batch_run_summary_marks_drift_skill_not_runnable) ... ok
+test_missing_pinned_version_blocks_even_if_newer_release_exists (tests.unit.test_skill_run_service.TestBatchRunSummary.test_missing_pinned_version_blocks_even_if_newer_release_exists) ... ok
+test_pinned_system_install_uses_pinned_version (tests.unit.test_skill_run_service.TestBatchRunSummary.test_pinned_system_install_uses_pinned_version) ... ok
+test_system_visible_skill_is_runnable_without_install (tests.unit.test_skill_run_service.TestBatchRunSummary.test_system_visible_skill_is_runnable_without_install) ... ok
+test_drift_skill_blocks_public_run_target (tests.unit.test_skill_run_service.TestResolvePublicRunTarget.test_drift_skill_blocks_public_run_target) ... ok
+test_medical_strict_clinical_event_can_run_via_public_target (tests.unit.test_skill_run_service.TestResolvePublicRunTarget.test_medical_strict_clinical_event_can_run_via_public_target) ... ok
+test_private_skill_hidden_from_non_owner (tests.unit.test_skill_run_service.TestResolvePublicRunTarget.test_private_skill_hidden_from_non_owner) ... ok
+test_system_skill_can_run_without_install (tests.unit.test_skill_run_service.TestResolvePublicRunTarget.test_system_skill_can_run_without_install) ... ok
+test_run_config_v2_includes_package_summary (tests.unit.test_skill_run_service.TestRunConfigV2.test_run_config_v2_includes_package_summary) ... ok
+test_run_config_v2_returns_normalized_case_config (tests.unit.test_skill_run_service.TestRunConfigV2.test_run_config_v2_returns_normalized_case_config) ... ok
+test_a_code_block_version_is_audited_as_code_block_and_still_gets_the_host_wiring (tests.unit.test_skill_run_service.TestSavedVersionDeepAgentPreviewHostWiring.test_a_code_block_version_is_audited_as_code_block_and_still_gets_the_host_wiring) ... ok
+test_a_non_deep_agent_version_is_audited_as_code_block_and_never_calls_the_agent (tests.unit.test_skill_run_service.TestSavedVersionDeepAgentPreviewHostWiring.test_a_non_deep_agent_version_is_audited_as_code_block_and_never_calls_the_agent) ... public run-stream error for run_id=run-preview-1
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/skill_run_service.py", line 904, in generate
+    registry = _new_prompt_runtime_receipt_registry(run_id)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/general_task_service.py", line 226, in _new_prompt_runtime_receipt_registry
+    return HostReceiptRegistry(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitfix/backend/app/services/knowledge_source_projection_service.py", line 524, in __init__
+    self.registry_token = _text(registry_token, max_chars=32) or uuid.uuid4().hex[:12]
+                                                                 ^^^^^^^^^^^^^^^^
+AttributeError: 'str' object has no attribute 'hex'
+ok
+test_an_unbound_version_gets_the_wiring_but_no_external_tools (tests.unit.test_skill_run_service.TestSavedVersionDeepAgentPreviewHostWiring.test_an_unbound_version_gets_the_wiring_but_no_external_tools) ... ok
+test_the_preview_persists_the_protocol_the_version_really_runs_under (tests.unit.test_skill_run_service.TestSavedVersionDeepAgentPreviewHostWiring.test_the_preview_persists_the_protocol_the_version_really_runs_under) ... ok
+test_tool_runtime_reaches_the_agent_with_a_host_connection_and_the_caller (tests.unit.test_skill_run_service.TestSavedVersionDeepAgentPreviewHostWiring.test_tool_runtime_reaches_the_agent_with_a_host_connection_and_the_caller) ... ok
+test_missing_run_is_404 (tests.unit.test_skill_run_service.TestSavedVersionPreviewProjection.test_missing_run_is_404) ... ok
+test_projects_fields_test_runner_needs (tests.unit.test_skill_run_service.TestSavedVersionPreviewProjection.test_projects_fields_test_runner_needs) ... ok
+test_rejects_other_users_but_allows_admin (tests.unit.test_skill_run_service.TestSavedVersionPreviewProjection.test_rejects_other_users_but_allows_admin) ... ok
+test_rejects_production_review_runs (tests.unit.test_skill_run_service.TestSavedVersionPreviewProjection.test_rejects_production_review_runs) ... ok
+test_unverified_grounding_is_dropped_and_internals_are_not_leaked (tests.unit.test_skill_run_service.TestSavedVersionPreviewProjection.test_unverified_grounding_is_dropped_and_internals_are_not_leaked) ... ok
+test_run_config_private_skill_returns_404 (tests.unit.test_skill_run_service.TestSkillRunApiVisibility.test_run_config_private_skill_returns_404) ... ok
+test_run_config_v2_prefers_explicit_entry_shell_policy_over_legacy_launch_mode (tests.unit.test_skill_run_service.TestSkillRunApiVisibility.test_run_config_v2_prefers_explicit_entry_shell_policy_over_legacy_launch_mode) ... Skill sk-general-chat has invalid explicit launch_contract, falling back to inference
+ok
+test_run_config_v2_private_skill_returns_404 (tests.unit.test_skill_run_service.TestSkillRunApiVisibility.test_run_config_v2_private_skill_returns_404) ... ok
+test_run_config_v2_returns_selected_version_config (tests.unit.test_skill_run_service.TestSkillRunApiVisibility.test_run_config_v2_returns_selected_version_config) ... ok
+test_stream_skill_run_freezes_kb_scope_for_gateway_authorization (tests.unit.test_skill_run_service.TestStreamSkillRun.test_stream_skill_run_freezes_kb_scope_for_gateway_authorization) ... ok
+test_stream_skill_run_validates_launch_contract_before_audit (tests.unit.test_skill_run_service.TestStreamSkillRun.test_stream_skill_run_validates_launch_contract_before_audit) ... ok
+test_stream_skill_run_workflow_marks_run_success (tests.unit.test_skill_run_service.TestStreamSkillRun.test_stream_skill_run_workflow_marks_run_success) ... ok
+test_stream_skill_run_workflow_preserves_lifecycle_error (tests.unit.test_skill_run_service.TestStreamSkillRun.test_stream_skill_run_workflow_preserves_lifecycle_error) ... ok
+test_q1_foreign_fact_and_dependent_issue_removed_and_no_difference_does_not_invent_issue (tests.unit.test_patient_record_templates.Q1.test_q1_foreign_fact_and_dependent_issue_removed_and_no_difference_does_not_invent_issue) ... ok
+test_q1_same_prefetch_s3_na_preserves_plan_and_suspected (tests.unit.test_patient_record_templates.Q1.test_q1_same_prefetch_s3_na_preserves_plan_and_suspected) ... ok
+test_catalog_generated_visibility_and_single_trial_switch (tests.unit.test_patient_record_templates.Templates.test_catalog_generated_visibility_and_single_trial_switch) ... ok
+test_independent_order_saves_but_required_basics_have_keep_priority (tests.unit.test_patient_record_templates.Templates.test_independent_order_saves_but_required_basics_have_keep_priority) ... ok
+test_over_limit_mode_id_swap_unknown_and_input_are_rejected (tests.unit.test_patient_record_templates.Templates.test_over_limit_mode_id_swap_unknown_and_input_are_rejected) ... ok
+test_positive_default_skeleton_and_lower_limits (tests.unit.test_patient_record_templates.Templates.test_positive_default_skeleton_and_lower_limits) ... ok
+test_old_schema_seed_idempotence_and_no_reader_lock_pileup (tests.unit.test_runtime_limits_derived.CapacityMigrationTests.test_old_schema_seed_idempotence_and_no_reader_lock_pileup) ... ok
+test_capacity_validation (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_capacity_validation) ... ok
+test_check_object_scale_bounds_and_concurrency (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_check_object_scale_bounds_and_concurrency) ... ok
+test_complete_request_input_below_equal_above (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_complete_request_input_below_equal_above) ... ok
+test_cumulative_boundary_is_independent_of_single_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_cumulative_boundary_is_independent_of_single_capacity) ... ok
+test_missing_unknown_and_known_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_missing_unknown_and_known_capacity) ... ok
+test_old_freeze_remains_and_record_input_follows_model (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_old_freeze_remains_and_record_input_follows_model) ... ok
+test_output_below_equal_above_model_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_output_below_equal_above_model_capacity) ... ok
+test_parent_deadline_is_shared_with_child_loop (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_parent_deadline_is_shared_with_child_loop) ... ok
+test_pi_new_capacity_and_old_contract_are_independent (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_pi_new_capacity_and_old_contract_are_independent) ... ok
+test_pi_whole_workflow_uses_the_same_graph_budget_and_existing_grant (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_pi_whole_workflow_uses_the_same_graph_budget_and_existing_grant) ... ok
+test_ppi_saved_not_applicable_is_done_but_unstarted_skip_is_missing (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_ppi_saved_not_applicable_is_done_but_unstarted_skip_is_missing) ... ok
+test_table_ledger_success_does_not_hide_missing_checks (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_table_ledger_success_does_not_hide_missing_checks) ... ok
+test_text_completion_preserves_the_evidence_floor_and_omissions (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_text_completion_preserves_the_evidence_floor_and_omissions) ... ok
+test_text_omission_does_not_claim_clinical_completion (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_text_omission_does_not_claim_clinical_completion) ... ok
+test_three_stops_preserve_qualified_item_and_export_denominator (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_three_stops_preserve_qualified_item_and_export_denominator) ... ok
+test_unknown_new_pi_freeze_keeps_sixty_thousand_input_guard (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unknown_new_pi_freeze_keeps_sixty_thousand_input_guard) ... ok
+test_workflow_cost_counts_iterations_and_parallel_work (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_workflow_cost_counts_iterations_and_parallel_work) ... ok
+test_workflow_uses_critical_path_not_sum_of_parallel_nodes (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_workflow_uses_critical_path_not_sum_of_parallel_nodes) ... ok
+test_concurrent_children_share_atomic_cumulative_limit_and_usage (tests.unit.test_runtime_limits_derived.SharedInputPoolTests.test_concurrent_children_share_atomic_cumulative_limit_and_usage) ... ok
+
+----------------------------------------------------------------------
+Ran 152 tests in 5.962s
+
+OK

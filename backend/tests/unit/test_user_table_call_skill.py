@@ -480,7 +480,7 @@ class CallSkillPG(TestCase):
             if '第 2 行' in kw['input_text']: time.sleep(.8)
             return original(conn,**kw)
         self.fake_child=slow
-        with patch.object(runtime,'_node_timeout',side_effect=lambda state,kind:.10 if kind=='skill' else real_timeout(state,kind)):
+        with patch.object(runtime,'_node_timeout',side_effect=lambda state,kind,node_id=None:.10 if kind=='skill' else real_timeout(state,kind,node_id)):
             result,_=self.coordinator(self.graph())
         self.assertIsNone(result['error'],result)
         items=result['output_object']['reports']; self.assertEqual(items[0]['status'],'failed'); self.assertEqual(items[1]['status'],'success')

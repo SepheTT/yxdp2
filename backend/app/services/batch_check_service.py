@@ -52,6 +52,9 @@ def child_wait_budget(version):
     A missing material plan uses the existing 300s execution default. Invalid
     material declarations fail validation rather than silently shrinking to it.
     """
+    frozen = version.get('_runtime_limits')
+    if frozen:
+        return frozen['item_seconds'] + CANCEL_GRACE_SECONDS
     from app.services.material_blocks.templates import normalize_material_config
     config = normalize_material_config(
         version.get('skill_config') or loads_json(version.get('skill_config_json'), {}),
@@ -59,7 +62,8 @@ def child_wait_budget(version):
         runtime_mode=version.get('runtime_mode', 'deep_agent'),
         execution_protocol=version.get('execution_protocol', 'tool_runtime_v1'))
     plan = config.get('material_plan')
-    seconds = plan['limits']['max_run_seconds'] if plan else CHILD_SECONDS
+    from app.services.material_blocks.run_budget import LIMITS
+    seconds = min(plan['limits']['max_run_seconds'], LIMITS['max_run_seconds']) if plan else CHILD_SECONDS
     return seconds + CANCEL_GRACE_SECONDS
 
 

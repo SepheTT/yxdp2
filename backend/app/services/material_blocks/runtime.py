@@ -378,6 +378,10 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     plan = config.get('material_plan')
     per_medication = bool(plan and plan.get('medication_kb_lookup'))
     budget = RunBudget(plan['limits'] if plan else None, started=started_at, **({'clock':clock} if clock else {}))
+    frozen_limits = version_meta.get('_runtime_limits')
+    if frozen_limits:
+        budget.limits.update(max_prompt_tokens=frozen_limits['S'], max_total_prompt_tokens=frozen_limits['C'],
+            max_run_seconds=frozen_limits['item_seconds'], stop_supplement_seconds=max(0,frozen_limits['item_seconds']-120))
     # Initialise BEFORE prefetch. The delivery set is never reset after assembly.
     delivery = DeliverySet(context)
     delivery.ledger_mode = plan['ledger_mode'] if plan else None

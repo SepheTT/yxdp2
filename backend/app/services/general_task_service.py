@@ -1012,6 +1012,8 @@ def _create_general_task_internal(
     }
 
     task_options = dict(payload.get("options") or {})
+    for key in ('_runtime_input_pool','_workflow_runtime_limits'):
+        task_options.pop(key,None)
     task_options.pop("label_catalog_scope", None)
     task_options["_match_method"] = skill_match_method
     from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
@@ -1036,7 +1038,12 @@ def _create_general_task_internal(
         if _u:
             _dept_id = _u.get("department") or None
 
-    skill_version_snapshot_json = dumps_json(build_skill_version_snapshot(version))
+    version_snapshot = build_skill_version_snapshot(version)
+    version_snapshot["_runtime_limits_enabled"] = True
+    if not resource_workflow and runtime_mode in ("default", "deep_agent"):
+        from app.services.runtime_limits import freeze_version
+        version_snapshot["_runtime_limits"] = freeze_version(conn, version, record=bool(encounter_input))
+    skill_version_snapshot_json = dumps_json(version_snapshot)
     inputs_snapshot = build_inputs_snapshot(
         input_text=payload.get("input_text", ""),
         input_files=payload.get("input_files", []),
@@ -1709,10 +1716,21 @@ def run_skill_sync(
         }
 
         # Extract carry-over artifact dir before serializing options
+        if not frozen_row and options_override:
+            for key in ('_runtime_input_pool','_workflow_runtime_limits'):
+                options_override.pop(key,None)
         prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
         options_json = dumps_json(options_override) if options_override else None
 
         version_snapshot = build_skill_version_snapshot(version)
+        if not frozen_row:
+            version_snapshot["_runtime_limits_enabled"] = True
+            from app.services.runtime_limits import freeze_version
+            version_snapshot["_runtime_limits"] = version.get("_runtime_limits") or freeze_version(conn, version, record=any(f.get("type") == "encounter" for f in (loads_json(version.get("input_schema_json"), {}) or version.get("input_schema") or {}).get("fields", [])))
+        else:
+            old_limits = loads_json(frozen_row.get("skill_version_snapshot_json"), {}).get("_runtime_limits")
+            if old_limits is not None:
+                version_snapshot["_runtime_limits"] = old_limits
         inputs_snapshot = build_inputs_snapshot(input_text=input_text, input_files=runtime_file_ids, options=options_override)
         from app.services.content_deployment_service import capture_content_release_run_proof
         release_proof = capture_content_release_run_proof(conn, version, inputs_snapshot)
@@ -1742,6 +1760,12 @@ def run_skill_sync(
             )
 
             lock_agent_tool_child_cancel_binding(conn, parent_agent_invocation_id)
+            if version_snapshot.get('_runtime_limits'):
+                deadline_row = fetch_one(conn, 'SELECT deadline_at FROM domain_tool_invocations WHERE invocation_id=%s', (parent_agent_invocation_id,))
+                if deadline_row:
+                    version_snapshot['_runtime_limits']['parent_deadline_at'] = str(deadline_row['deadline_at'])
+                    skill_version_snapshot_json = dumps_json(version_snapshot)
+
         if existing:
             execute(
                 conn,
@@ -4463,7 +4487,10 @@ def _call_llm_with_tools(
         reasoning_split=settings.llm_reasoning_split,
         legacy_enable_thinking=getattr(settings, "llm_enable_thinking", False),
     )
+    from app.services.runtime_limits import admit_target_payload
+    capacity = admit_target_payload(target, payload)
     generation_params = {
+        "runtime_capacity": capacity,
         "temperature": payload.get("temperature"),
         "top_p": payload.get("top_p"),
         "max_tokens": payload.get("max_tokens"),
@@ -4486,6 +4513,8 @@ def _call_llm_with_tools(
     from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudgetExceeded
     loop_budget = ACTIVE_TOOL_LOOP_BUDGET.get()
     if loop_budget:
+        if loop_budget.max_output:
+            payload["max_tokens"] = loop_budget.output_limit(payload["max_tokens"])
         loop_budget.admit(payload)
         if loop_budget.finalizing:
             attempts = 1
@@ -4495,6 +4524,8 @@ def _call_llm_with_tools(
         for attempt in range(attempts):
             if loop_budget:
                 loop_budget.reserve_attempt(payload)
+            from app.services.runtime_limits import reserve_pool, record_pool_usage
+            pool_reservation = reserve_pool(target, payload)
             reserved = material_budget.reserve(payload, outer=True) if material_budget else None
             request_options = {}
             if loop_budget:
@@ -4581,6 +4612,7 @@ def _call_llm_with_tools(
                 )
                 if material_budget:
                     material_budget.reconcile(reserved, parsed_response.get("usage"))
+                record_pool_usage(pool_reservation, parsed_response.get("usage"))
                 return parsed_response
             except (
                 httpx.TimeoutException,
@@ -4684,27 +4716,44 @@ def _execute_default(
     temperature = temperature_override if temperature_override is not None else mc.get("temperature")
     max_tokens = mc.get("max_tokens")
 
+    from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
+    loop_budget = ToolLoopBudget(get_settings())
+    from app.services.runtime_limits import apply_budget
+    if run_id:
+        with get_conn() as budget_conn:
+            budget_row = fetch_one(budget_conn, "SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
+            frozen_budget = loads_json((budget_row or {}).get("skill_version_snapshot_json"), {}).get("_runtime_limits")
+            if frozen_budget:
+                from app.services.runtime_limits import freeze_pool
+                freeze_pool(budget_conn,run_id,frozen_budget)
+                budget_conn.commit()
+    else:
+        frozen_budget = (version or {}).get("_runtime_limits")
+    apply_budget(loop_budget, frozen_budget)
     if not tools:
-        output = _call_llm_raw(
-            system_prompt,
-            input_text,
-            model=model,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            source_context={
-                "source_kind": "general_run",
-                "source_id": run_id or "unknown",
-                "general_run_id": run_id,
-            },
-        )
+        reason = None
+        try:
+            from contextlib import nullcontext
+            with loop_budget.activate() if frozen_budget else nullcontext():
+                output = _call_llm_raw(system_prompt, input_text, model=model, temperature=temperature,
+                    max_tokens=max_tokens, source_context={'source_kind':'general_run',
+                    'source_id':run_id or 'unknown','general_run_id':run_id})
+        except ToolLoopBudgetExceeded as exc:
+            from app.services.runtime_limits import stop_label
+            reason = exc.reason
+            output = stop_label(reason) + '；该任务尚未交付结论，请缩小输入或人工复核。'
         check_general_run_control(run_id)
         if execution_check is not None: execution_check()
-        return _finalize_default_result(
-            output,
-            linearrag_trace=linearrag_trace,
-            receipt_registry=receipt_registry,
-            evidence_version=version, evidence_input=evidence_input,
-        )
+        result = _finalize_default_result(output, linearrag_trace=linearrag_trace,
+            receipt_registry=receipt_registry, evidence_version=version, evidence_input=evidence_input)
+        from app.services.runtime_limits import expose_text_completion
+        result = expose_text_completion(result, frozen_budget, reason=reason)
+        if reason:
+            result['status'] = 'failed'
+        if result.get('trace', {}).get('result_submission'):
+            from app.services.common_result_exit_service import seal_submission
+            seal_submission(result, run_id=run_id, version=version, original_input=evidence_input)
+        return result
 
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt},
@@ -4715,8 +4764,6 @@ def _execute_default(
     protocol_trace: list[dict[str, Any]] = []
     runtime_warnings: list[str] = []
     protocol_errors = 0
-    from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
-    loop_budget = ToolLoopBudget(get_settings())
     llm_kwargs = dict(model=model, temperature=temperature, max_tokens=max_tokens,
                       source_context={"source_kind": "general_run", "source_id": run_id or "unknown",
                                       "general_run_id": run_id})
@@ -4874,7 +4921,10 @@ def _execute_default(
             )
             if protocol_trace:
                 result.setdefault("trace", {})["tool_call_protocol"] = protocol_trace
-            return result
+            from app.services.runtime_limits import expose_text_completion
+            result = expose_text_completion(result, frozen_budget)
+            from app.services.common_result_exit_service import seal_submission
+            return seal_submission(result, run_id=getattr(receipt_registry, 'run_id', ''), version=version, original_input=evidence_input)
 
         messages.append(
             {
@@ -4969,7 +5019,10 @@ def _execute_default(
     result.setdefault("trace", {})["tool_loop_budget"] = closing["audit"]
     if protocol_trace:
         result.setdefault("trace", {})["tool_call_protocol"] = protocol_trace
-    return result
+    from app.services.runtime_limits import expose_text_completion
+    result = expose_text_completion(result, frozen_budget, reason=stop_reason)
+    from app.services.common_result_exit_service import seal_submission
+    return seal_submission(result, run_id=getattr(receipt_registry, 'run_id', ''), version=version, original_input=evidence_input)
 
 
 def _extract_explicit_rule_scope(runtime_options: dict[str, Any] | None) -> dict[str, list[str]]:
@@ -5240,6 +5293,9 @@ def _execute_deep_agent(
         "evidence_convergence_json": version.get("evidence_convergence_json"),
         "completion_contract": completion_resolution.to_public_dict(),
     }
+    if conn is not None:
+        frozen_limits_row = fetch_one(conn, "SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
+        version_meta["_runtime_limits"] = loads_json((frozen_limits_row or {}).get("skill_version_snapshot_json"), {}).get("_runtime_limits")
     if isinstance(runtime_options, dict):
         chat_tool_call_id = str(runtime_options.get("chat_tool_call_id") or "").strip()
         if chat_tool_call_id:

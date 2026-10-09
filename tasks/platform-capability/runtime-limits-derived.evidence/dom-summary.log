@@ -1,0 +1,13 @@
+PASS result-page Chinese warnings and historical report status with closed technical details
+PASS partial Excel download and retry error: execution_view_v1=false
+PASS partial Excel download and retry error: execution_view_v1=true
+PASS PPI page: execution_view_v1=false, counts/items/groups/export
+PASS PPI page: execution_view_v1=true, counts/items/groups/export
+PASS batch page: execution_view_v1=false, rows/counts/links/export/revoked access
+PASS batch page: execution_view_v1=true, rows/counts/links/export/revoked access
+PASS batch page: execution_view_v1=missing, rows/counts/links/export/revoked access
+PASS queued batch: summary visible before child reports/output exist
+PASS ordinary workflow: execution_view_v1=false, existing view retained
+PASS ordinary workflow: execution_view_v1=true, existing view retained
+PASS case run: existing case detail retained
+SkillRunDetailPage summary DOM: 12 scenarios passed

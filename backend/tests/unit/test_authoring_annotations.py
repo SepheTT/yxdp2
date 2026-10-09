@@ -159,10 +159,10 @@ class ModelContractTests(TestCase):
             project(None, *[model() for _ in range(13)])
         self.assertEqual(len(project(None, *[model() for _ in range(12)]).annotations), 1)
 
-    def test_foreign_field_step_or_section_rejected(self):
+    def test_foreign_field_step_or_section_dropped(self):
         for l in [loc('output'), loc(field_key='invented'), loc(step_id='invented')]:
-            with self.subTest(location=l), self.assertRaises(ValueError):
-                project(None, model(location=l))
+            with self.subTest(location=l):
+                self.assertEqual(project(None, model(location=l)).annotations, ())
 
     def test_unknown_target_rejected(self):
         with self.assertRaises(ValueError):
@@ -400,12 +400,11 @@ class SnapshotTests(TestCase):
         with self.assertRaises(ValidationError):
             snapshot(targets=(t, AnalysisTarget(target_id='t2', fields=t.fields)))
 
-    def test_workflow_stable_step_identity_rejects_another_step(self):
+    def test_workflow_stable_step_identity_drops_another_step(self):
         l = loc('steps', 'description', 'stable_step_1')
         s = snapshot(location=l, mode='workflow')
         self.assertEqual(project(s, model(location=l)).annotations[0].step_id, 'stable_step_1')
-        with self.assertRaises(ValueError):
-            project(s, model(location=loc('steps', 'description', 'stable_step_2')))
+        self.assertEqual(project(s, model(location=loc('steps', 'description', 'stable_step_2'))).annotations, ())
         with self.assertRaises(ValidationError):
             snapshot(location=l)
 
@@ -536,8 +535,8 @@ class ProjectionBoundaryRegressionTests(TestCase):
                 r = project_annotations(s, section, output(model(section, loc(section, section))))
                 self.assertEqual(r.target_id, section)
                 self.assertEqual(r.annotations[0].section, section)
-                with self.assertRaises(ValueError):
-                    project_annotations(s, section, output(model('elsewhere', loc('input' if section != 'input' else 'output'))))
+                self.assertEqual(project_annotations(s, section,
+                    output(model('elsewhere', loc('input' if section != 'input' else 'output')))).annotations, ())
 
     def test_field_only_proven_issue_not_lost_when_model_quote_missing(self):
         c = check('AR_INPUT_CONTRACT', span=None, proof='validator', requirement_ref=None,

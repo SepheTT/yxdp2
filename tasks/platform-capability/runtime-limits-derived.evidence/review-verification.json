@@ -1,0 +1,34 @@
+{
+  "date": "2026-10-10",
+  "status": "READY",
+  "source_files": 45,
+  "hashes_match": true,
+  "manifest_append_only": true,
+  "index_empty": true,
+  "head": "101b2a0239cce4036b241c57d016a4090ff06bc2",
+  "platform": {
+    "tests": 2164,
+    "seconds": 620.899,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "exit": 0,
+    "preflight_activity": 55
+  },
+  "test_all": {
+    "tests": 14463,
+    "seconds": 1102.149,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 114,
+    "proxy_tests": 3,
+    "proxy_seconds": 0.12,
+    "exit": 0,
+    "preflight_activity": 43
+  },
+  "frontend_tsc": {
+    "exit": 0,
+    "command": "node node_modules/typescript/bin/tsc --noEmit --incremental false"
+  },
+  "test_database_remaining": 0
+}

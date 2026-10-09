@@ -41,6 +41,7 @@ const batchDetail = batchDetailFixture as SkillRunDetail;
 const batchSummary = batchDetail.analysis_result!.batch_check_summary as BatchSummary;
 const tableSummary: TableSummary = {
   kind: "ppi_table_review/v1", run_id: "table-fixture", status: "success", unfinished: false,
+  completion: {notice: "完成 0/2 项，未完成原因：本次检查时间已用完"},
   counts: { total: 1, ppi_prescriptions: 1, non_ppi_prescriptions: 0, ppi_technical_failures: 0,
     drug_lines: 1, ppi_lines: 1, skipped: 0, 合理: 0, 不合理: 0, 需人工: 1, technical_failures: 0, pending: 0 },
   by_department: [], by_doctor: [], by_issue_type: [],
@@ -122,6 +123,7 @@ async function tableCase(enabled: boolean) {
   await waitFor(() => assert.ok(view.queryByTestId("table-review-summary")));
   await waitFor(() => assert.match(view.container.textContent || "", /处方总数 1/));
   assert.match(view.container.textContent || "", /处方 synthetic-prescription · 需人工/);
+  assert.match(view.container.textContent || "", /完成 0\/2 项，未完成原因：本次检查时间已用完/);
   assert.ok(view.getByRole("heading", { name: "按科室" }));
   assert.ok(view.getByRole("heading", { name: "按医生工号（原表值）" }));
   assert.equal(view.queryByTestId("batch-check-summary"), null);

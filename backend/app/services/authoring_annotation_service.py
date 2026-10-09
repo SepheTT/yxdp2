@@ -109,7 +109,7 @@ def _validate_model_locations(target: AnalysisTarget, output: ModelAnnotationOut
     related = {location_of(f): f for f in (*target.fields, *target.context)}
     for annotation in output.annotations:
         if location_of(annotation) not in fields:
-            raise AnnotationOutputError('envelope_location_mismatch')
+            continue  # discarded in projection; its references never reach the user
         for ref in annotation.related_locations:
             field = related.get(location_of(ref))
             if field is None or ref.quote not in field.text:
@@ -150,8 +150,8 @@ def project_annotations(snapshot: AnalysisSnapshot, target_id: str,
                         model_output: str | ModelAnnotationOutput | None = None) -> AnnotationProjection:
     """Validate the whole target, project independent issues, then downgrade AI.
 
-    JSON violations/foreign fields fail the target rather than returning a
-    silently truncated success. Missing primary quotes stay visible suggestions.
+    Schema and reference quote violations fail the target. Foreign primary
+    locations are discarded; missing primary quotes stay visible suggestions.
     No result claims analysis success, lifecycle freshness or generation authority.
     """
     target = next((t for t in snapshot.targets if t.target_id == target_id), None)
@@ -167,6 +167,8 @@ def project_annotations(snapshot: AnalysisSnapshot, target_id: str,
     annotations = [_platform_annotation(snapshot, item, fields[item.scope]) for item in items]
     rule_ids = [item.id for item in items]
     for model in output.annotations:
+        if location_of(model) not in fields:
+            continue
         field = fields[location_of(model)]
         associated = next((item for item in items if _associated(item, model, field)), None)
         if associated:
@@ -357,6 +359,7 @@ class AuthoringAnnotationAnalysisService:
         target = next(t for t in snapshot.targets if t.target_id == target_id)
         source_id = f'general_authoring_analysis:{analysis_id}:{target_id}:{attempt_id}'
         status, reason, envelope, usage = 'failed', 'analysis_failed', None, None
+        out_of_target_dropped = 0
 
         def continuing():
             if should_continue is not None and not should_continue():
@@ -408,6 +411,8 @@ class AuthoringAnnotationAnalysisService:
                 raise LLMCallCancelled('analysis_not_active')
             exact_route()
             output = parse_annotation_submission(response)
+            fields = {location_of(f) for f in target.fields}
+            out_of_target_dropped = sum(location_of(a) not in fields for a in output.annotations)
             try:
                 envelope = self._envelope(snapshot, target_id, dependency_map[target_id], output, usage)
             except AnnotationOutputError:
@@ -435,5 +440,6 @@ class AuthoringAnnotationAnalysisService:
             analysis_id=analysis_id, target_id=target_id, attempt_id=attempt_id, status=status, reason_code=reason,
             envelope=envelope.model_dump(mode='json') if envelope else None,
             usage=usage.model_dump(mode='json') if usage else None,
+            out_of_target_dropped=out_of_target_dropped,
             model_analyzed=status == 'completed', now=self.clock())
         return self._state(value)

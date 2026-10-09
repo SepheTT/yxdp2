@@ -30,6 +30,10 @@ def estimate_tokens(payload):
 class RunBudget:
     def __init__(self, limits=None, clock=time.monotonic, started=None):
         self.limits = {**LIMITS, **(limits or {})}
+        # Expanded declaration ceilings cannot enlarge a legacy run. New runs
+        # override these four fields only from host-frozen runtime limits.
+        for key in ('max_prompt_tokens', 'max_total_prompt_tokens', 'max_run_seconds', 'stop_supplement_seconds'):
+            self.limits[key] = min(self.limits[key], LIMITS[key])
         self.clock = clock
         self.started = clock() if started is None else started
         self.prefetch_started = clock()

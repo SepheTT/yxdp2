@@ -235,9 +235,13 @@ async def stream_chat_completion_to_target(
         parallel_tool_calls=parallel_tool_calls,
         tool_choice=tool_choice,
     )
+    from app.services.runtime_limits import admit_target_payload
+    generation_params["runtime_capacity"] = admit_target_payload(target, payload)
     from app.services.material_blocks.run_budget import ACTIVE
     material_budget = ACTIVE.get()
     reserved = material_budget.reserve(payload, outer=False) if material_budget else None
+    from app.services.runtime_limits import reserve_pool, record_pool_usage
+    pool_reservation = reserve_pool(target, payload)
     headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     call_id = logical_call_id or new_logical_call_id()
     req_hash = request_hash(payload)
@@ -505,6 +509,7 @@ async def stream_chat_completion_to_target(
         terminal_error = StreamProtocolError("agent_model_output_truncated")
     if material_budget:
         material_budget.reconcile(reserved, usage)
+    record_pool_usage(pool_reservation, usage)
     audit_call_id = record_chat_completion_attempt(
         target,
         logical_call_id=call_id,
