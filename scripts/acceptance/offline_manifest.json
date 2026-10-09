@@ -331,5 +331,8 @@
   ],
   "内部轮询日志降噪与生产日志保留": [
     "tests.unit.test_polling_log_noise"
+  ],
+  "深度检索Query复核预留执行复用与字节等价": [
+    "tests.unit.test_deep_retrieval_query_step"
   ]
 }
