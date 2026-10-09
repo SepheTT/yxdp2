@@ -1,0 +1,27 @@
+{
+  "head": "3b0a5e2dc8e186abe98e8f35dc06528292c46a20",
+  "head_unchanged": true,
+  "manifest_append_only": true,
+  "original_hashes_unchanged": true,
+  "diff_check": true,
+  "test_database_removed": true,
+  "task_dependency_links_removed": [
+    "backend/.venv",
+    "agent-runtime/node_modules",
+    "frontend/node_modules"
+  ],
+  "files": {
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": "bd86e23d3d08fd568d3eb399f16b07edeac0ae90fed3a2bf7a36677dbeafcd65",
+    "backend/app/services/agent_default_finalizer_service.py": "52c843f62d82653cefd6112bebcf7c6e0377aa098f86257c4962f604bc482ae7",
+    "agent-runtime/src/runtime/manual-drive-adapter.ts": "252dbc3cdf2bfb0b61433bb8e643be2dfc6aa8e40e64d698fd10da5911d68913",
+    "agent-runtime/dist/runtime/manual-drive-adapter.js": "1e2e6738f0ac6f0b19808034ba48cf86c93ca6b76169dfbf9bbbe6cac0a9a87a",
+    "backend/tests/unit/test_deep_retrieval_tool_deadline_closeout.py": "0231ea124a3bf8aaeb59fe8fc1ad362276a097bd92f1f78c8dded69a1c839311",
+    "agent-runtime/src/test/deep-retrieval-deadline-closeout.test.ts": "7644800a6e31aa02ca734352d0de35b29e99ebd46f96b74c588573b29c32d9b0",
+    "agent-runtime/dist/test/deep-retrieval-deadline-closeout.test.js": "a62f920614e4eb9a0cee5bd870252d2b8a8f2125e760bfc1586b3ed5ceb74d0d",
+    "scripts/acceptance/offline_manifest.json": "7b830793f41504b1aa235b8c2fd2b7bb9a7920da3c25ae0f6c871127f3d58811",
+    "agent-runtime/dist/runtime/manual-drive-adapter.d.ts": "fc190c67d54fbac275a6eeea7d7af46aa8f441a066ec657d86f722d35a873667",
+    "agent-runtime/dist/runtime/manual-drive-adapter.js.map": "1f68496e70ac11f21cae1b509046d4ef4c220dc7ad9ed2ff0aeb134cda2e560d",
+    "agent-runtime/dist/test/deep-retrieval-deadline-closeout.test.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+    "agent-runtime/dist/test/deep-retrieval-deadline-closeout.test.js.map": "0e94a4a1c1d0d681154b6ba2568c3546eb959c392e1fe028cf264c796cc4502a"
+  }
+}

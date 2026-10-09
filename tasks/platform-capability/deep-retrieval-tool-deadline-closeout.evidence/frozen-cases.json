@@ -1,0 +1,16 @@
+[
+  {
+    "id": "Q07",
+    "name": "经验方案",
+    "question": "对于I级和II级急性胆道感染，本共识推荐的经验性抗菌药物方案是什么？",
+    "origin": "tasks/source-qa-read-allocation-20260929/remaining-results.jsonl:Q17",
+    "adaptation": "原题",
+    "category": "跨页/表格",
+    "doc_ids": [
+      "8c4b806d-c7d6-475c-980a-fa3ef428ed4d"
+    ],
+    "criteria": [
+      "二、三代头孢+硝基咪唑，或头孢哌酮/舒巴坦、哌拉西林/他唑巴坦；保留给药时机，不能拿III级方案代替"
+    ]
+  }
+]

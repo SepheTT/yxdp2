@@ -1,0 +1,670 @@
+TAP version 13
+# Subtest: only identity-bound discarded deadline failure can reach Host closeout
+ok 1 - only identity-bound discarded deadline failure can reach Host closeout
+  ---
+  duration_ms: 1.871667
+  type: 'test'
+  ...
+# Subtest: Q07 discarded Explain reaches final assistant and qualified completion without another model
+ok 2 - Q07 discarded Explain reaches final assistant and qualified completion without another model
+  ---
+  duration_ms: 51.750875
+  type: 'test'
+  ...
+# Subtest: bounded parent request rejects ordinary tools before any executor sees a call
+ok 3 - bounded parent request rejects ordinary tools before any executor sees a call
+  ---
+  duration_ms: 20.808291
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from closed task
+ok 4 - controlled dispatch leaves action validation to Host when tool is offered: query from closed task
+  ---
+  duration_ms: 1.522083
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from read/explain/stop
+ok 5 - controlled dispatch leaves action validation to Host when tool is offered: query from read/explain/stop
+  ---
+  duration_ms: 1.556792
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: find from read/explain/stop
+ok 6 - controlled dispatch leaves action validation to Host when tool is offered: find from read/explain/stop
+  ---
+  duration_ms: 0.665375
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from query
+ok 7 - controlled dispatch leaves action validation to Host when tool is offered: query from query
+  ---
+  duration_ms: 0.910084
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: review from review/stop
+ok 8 - controlled dispatch leaves action validation to Host when tool is offered: review from review/stop
+  ---
+  duration_ms: 4.086459
+  type: 'test'
+  ...
+# Subtest: offered controlled action violation preserves the call for Host feedback and the next ordinary round
+ok 9 - offered controlled action violation preserves the call for Host feedback and the next ordinary round
+  ---
+  duration_ms: 3.193834
+  type: 'test'
+  ...
+# Subtest: parent decision still rejects an unoffered action even when the controlled tool exists
+ok 10 - parent decision still rejects an unoffered action even when the controlled tool exists
+  ---
+  duration_ms: 35.746791
+  type: 'test'
+  ...
+# Subtest: v23 reasoning-only-length is an incomplete review; no partial tools or transport retries
+ok 11 - v23 reasoning-only-length is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 2.097625
+  type: 'test'
+  ...
+# Subtest: v23 tool-length is an incomplete review; no partial tools or transport retries
+ok 12 - v23 tool-length is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 1.357167
+  type: 'test'
+  ...
+# Subtest: v23 drop is an incomplete review; no partial tools or transport retries
+ok 13 - v23 drop is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 1.073625
+  type: 'test'
+  ...
+# Subtest: v23 error is an incomplete review; no partial tools or transport retries
+ok 14 - v23 error is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.645583
+  type: 'test'
+  ...
+# Subtest: v23 http is an incomplete review; no partial tools or transport retries
+ok 15 - v23 http is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.463375
+  type: 'test'
+  ...
+# Subtest: v23 network is an incomplete review; no partial tools or transport retries
+ok 16 - v23 network is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.382917
+  type: 'test'
+  ...
+# Subtest: v23 malformed-tool is an incomplete review; no partial tools or transport retries
+ok 17 - v23 malformed-tool is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.492667
+  type: 'test'
+  ...
+# Subtest: v23 missing-verdict is an incomplete review; no partial tools or transport retries
+ok 18 - v23 missing-verdict is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 20.07425
+  type: 'test'
+  ...
+# Subtest: v23 complete main decision survives omitted optional feedback
+ok 19 - v23 complete main decision survives omitted optional feedback
+  ---
+  duration_ms: 8.498041
+  type: 'test'
+  ...
+# Subtest: v23 complete main decision survives valid optional feedback
+ok 20 - v23 complete main decision survives valid optional feedback
+  ---
+  duration_ms: 9.244333
+  type: 'test'
+  ...
+# Subtest: v23 complete main decision survives malformed optional feedback
+ok 21 - v23 complete main decision survives malformed optional feedback
+  ---
+  duration_ms: 7.089792
+  type: 'test'
+  ...
+# Subtest: custom provider exposes one synthetic identity and maps audit receipt to responseId
+ok 22 - custom provider exposes one synthetic identity and maps audit receipt to responseId
+  ---
+  duration_ms: 0.67275
+  type: 'test'
+  ...
+# Subtest: default-agent requests carry the synthetic model output budget
+ok 23 - default-agent requests carry the synthetic model output budget
+  ---
+  duration_ms: 0.343417
+  type: 'test'
+  ...
+# Subtest: controlled default-agent request can disable parallel tool calls
+ok 24 - controlled default-agent request can disable parallel tool calls
+  ---
+  duration_ms: 0.195375
+  type: 'test'
+  ...
+# Subtest: isolated completion review can require a tool call
+ok 25 - isolated completion review can require a tool call
+  ---
+  duration_ms: 0.171875
+  type: 'test'
+  ...
+# Subtest: beforeRequest receives the exact validated payload and can stop network dispatch
+ok 26 - beforeRequest receives the exact validated payload and can stop network dispatch
+  ---
+  duration_ms: 0.129709
+  type: 'test'
+  ...
+# Subtest: beforeRequest returned payload is the exact validated network dispatch
+ok 27 - beforeRequest returned payload is the exact validated network dispatch
+  ---
+  duration_ms: 0.165541
+  type: 'test'
+  ...
+# Subtest: deferred handle remains stable until one fetch and cancel use the same request identity
+ok 28 - deferred handle remains stable until one fetch and cancel use the same request identity
+  ---
+  duration_ms: 0.657833
+  type: 'test'
+  ...
+# Subtest: malformed or unknown Python SSE fails closed without a fabricated audit receipt
+ok 29 - malformed or unknown Python SSE fails closed without a fabricated audit receipt
+  ---
+  duration_ms: 0.187459
+  type: 'test'
+  ...
+# Subtest: v2 parent decision accepts native semantic choice
+ok 30 - v2 parent decision accepts native semantic choice
+  ---
+  duration_ms: 5.394625
+  type: 'test'
+  ...
+# Subtest: v2 parent decision fails malformed choice without a recovery call
+ok 31 - v2 parent decision fails malformed choice without a recovery call
+  ---
+  duration_ms: 5.588625
+  type: 'test'
+  ...
+# Subtest: parent decision preserves upstream error and audit identity
+ok 32 - parent decision preserves upstream error and audit identity
+  ---
+  duration_ms: 0.372083
+  type: 'test'
+  ...
+# Subtest: parent decision preserves upstream aborted and audit identity
+ok 33 - parent decision preserves upstream aborted and audit identity
+  ---
+  duration_ms: 0.142375
+  type: 'test'
+  ...
+# Subtest: oversized local tool carrier reaches Host projection before transport validation
+ok 34 - oversized local tool carrier reaches Host projection before transport validation
+  ---
+  duration_ms: 1.577167
+  type: 'test'
+  ...
+# Subtest: transport text limit remains enforced after Host projection=false
+ok 35 - transport text limit remains enforced after Host projection=false
+  ---
+  duration_ms: 1.285291
+  type: 'test'
+  ...
+# Subtest: transport text limit remains enforced after Host projection=[redacted]
+ok 36 - transport text limit remains enforced after Host projection=[redacted]
+  ---
+  duration_ms: 2.5495
+  type: 'test'
+  ...
+# Subtest: oversized frozen carrier dispatches the unchanged isolated review and preserves rejection
+ok 37 - oversized frozen carrier dispatches the unchanged isolated review and preserves rejection
+  ---
+  duration_ms: 10.249875
+  type: 'test'
+  ...
+# Subtest: local result immediately projects a bounded parent decision and later zero-tool writing
+ok 38 - local result immediately projects a bounded parent decision and later zero-tool writing
+  ---
+  duration_ms: 2.976042
+  type: 'test'
+  ...
+# Subtest: a parent boundary tool failure cannot trigger a review loop
+ok 39 - a parent boundary tool failure cannot trigger a review loop
+  ---
+  duration_ms: 0.36275
+  type: 'test'
+  ...
+# Subtest: composable completion preflight sees exact candidate and only the verdict tool
+ok 40 - composable completion preflight sees exact candidate and only the verdict tool
+  ---
+  duration_ms: 0.61825
+  type: 'test'
+  ...
+# Subtest: legacy completion preflight does not expose the v4-only publication verdict
+ok 41 - legacy completion preflight does not expose the v4-only publication verdict
+  ---
+  duration_ms: 0.141083
+  type: 'test'
+  ...
+# Subtest: v24 completion review requires whole-request coverage without changing call options
+ok 42 - v24 completion review requires whole-request coverage without changing call options
+  ---
+  duration_ms: 0.378
+  type: 'test'
+  ...
+# Subtest: v24 keeps a bound new-task entry after local exhaustion; older contracts cannot use it
+ok 43 - v24 keeps a bound new-task entry after local exhaustion; older contracts cannot use it
+  ---
+  duration_ms: 0.59025
+  type: 'test'
+  ...
+# Subtest: Host/schema completion-review failure is fatal before another provider request
+ok 44 - Host/schema completion-review failure is fatal before another provider request
+  ---
+  duration_ms: 0.245333
+  type: 'test'
+  ...
+# Subtest: completion-review model format error gets one correction and then fails closed
+ok 45 - completion-review model format error gets one correction and then fails closed
+  ---
+  duration_ms: 0.299917
+  type: 'test'
+  ...
+# Subtest: late completion-review failure cannot reactivate a completed check
+ok 46 - late completion-review failure cannot reactivate a completed check
+  ---
+  duration_ms: 0.373042
+  type: 'test'
+  ...
+# Subtest: isolated review request excludes generator history and preserves outer identity
+ok 47 - isolated review request excludes generator history and preserves outer identity
+  ---
+  duration_ms: 1.327916
+  type: 'test'
+  ...
+# Subtest: tampered reviewer context fails closed
+ok 48 - tampered reviewer context fails closed
+  ---
+  duration_ms: 0.516125
+  type: 'test'
+  ...
+# Subtest: v2 reviewer receives attributed cited and uncited full units
+ok 49 - v2 reviewer receives attributed cited and uncited full units
+  ---
+  duration_ms: 0.649666
+  type: 'test'
+  ...
+# Subtest: review truncation recovery preserves the full frozen object and ignores stale recovery hashes
+ok 50 - review truncation recovery preserves the full frozen object and ignores stale recovery hashes
+  ---
+  duration_ms: 1.377458
+  type: 'test'
+  ...
+# Subtest: current reviewer uses Host-signed output budget and request projection
+ok 51 - current reviewer uses Host-signed output budget and request projection
+  ---
+  duration_ms: 0.642667
+  type: 'test'
+  ...
+# Subtest: medical reviewer receives the same canonical answer contract as the Host projection
+ok 52 - medical reviewer receives the same canonical answer contract as the Host projection
+  ---
+  duration_ms: 0.91325
+  type: 'test'
+  ...
+# Subtest: v12 medical reviewer accepts the Host-bound structured evidence contract
+ok 53 - v12 medical reviewer accepts the Host-bound structured evidence contract
+  ---
+  duration_ms: 1.728
+  type: 'test'
+  ...
+# Subtest: current reviewer rejects execution budget drift even when outer hash is recomputed
+ok 54 - current reviewer rejects execution budget drift even when outer hash is recomputed
+  ---
+  duration_ms: 0.672416
+  type: 'test'
+  ...
+# Subtest: v21 Python fixture reaches native review with exact joined spans and rejects rehashed corruption
+ok 55 - v21 Python fixture reaches native review with exact joined spans and rejects rehashed corruption
+  ---
+  duration_ms: 13.328583
+  type: 'test'
+  ...
+# Subtest: v19 isolates the complete Host model view without changing authority
+ok 56 - v19 isolates the complete Host model view without changing authority
+  ---
+  duration_ms: 2.220125
+  type: 'test'
+  ...
+# Subtest: v20 isolates the complete Host model view without changing authority
+ok 57 - v20 isolates the complete Host model view without changing authority
+  ---
+  duration_ms: 1.705792
+  type: 'test'
+  ...
+# Subtest: deduplicated table_row review binds the single global policy without losing recognition status
+ok 58 - deduplicated table_row review binds the single global policy without losing recognition status
+  ---
+  duration_ms: 6.897
+  type: 'test'
+  ...
+# Subtest: deduplicated paragraph review binds the single global policy without losing recognition status
+ok 59 - deduplicated paragraph review binds the single global policy without losing recognition status
+  ---
+  duration_ms: 8.675416
+  type: 'test'
+  ...
+# Subtest: deduplicated heading review binds the single global policy without losing recognition status
+ok 60 - deduplicated heading review binds the single global policy without losing recognition status
+  ---
+  duration_ms: 8.355
+  type: 'test'
+  ...
+# Subtest: v2 reviewer rejects a unit/document or cited-usage mismatch
+ok 61 - v2 reviewer rejects a unit/document or cited-usage mismatch
+  ---
+  duration_ms: 0.807083
+  type: 'test'
+  ...
+# Subtest: executor-only review fields are removed from generator requests
+ok 62 - executor-only review fields are removed from generator requests
+  ---
+  duration_ms: 0.223958
+  type: 'test'
+  ...
+# Subtest: v14 generator sees only Host-current actions and action fields
+ok 63 - v14 generator sees only Host-current actions and action fields
+  ---
+  duration_ms: 0.614875
+  type: 'test'
+  ...
+# Subtest: completed controlled tool history is removed while public conversation remains
+ok 64 - completed controlled tool history is removed while public conversation remains
+  ---
+  duration_ms: 0.135166
+  type: 'test'
+  ...
+# Subtest: v15 actual receipt upgrades shared Query startup to whole-candidate revision only
+ok 65 - v15 actual receipt upgrades shared Query startup to whole-candidate revision only
+  ---
+  duration_ms: 0.124541
+  type: 'test'
+  ...
+# Subtest: closed v15 QFO removes only its tool for this turn and cannot reactivate Query
+ok 66 - closed v15 QFO removes only its tool for this turn and cannot reactivate Query
+  ---
+  duration_ms: 0.411041
+  type: 'test'
+  ...
+# Subtest: v15 full review uses the same isolated workset and bounded recovery as v14
+ok 67 - v15 full review uses the same isolated workset and bounded recovery as v14
+  ---
+  duration_ms: 0.484292
+  type: 'test'
+  ...
+# Subtest: v16 preserves typed anchor and previous refs, full delivered workset and native tools
+ok 68 - v16 preserves typed anchor and previous refs, full delivered workset and native tools
+  ---
+  duration_ms: 0.160625
+  type: 'test'
+  ...
+# Subtest: v16 keeps the v15 whole-candidate isolated reviewer contract
+ok 69 - v16 keeps the v15 whole-candidate isolated reviewer contract
+  ---
+  duration_ms: 0.415875
+  type: 'test'
+  ...
+# Subtest: single controlled turn is unchanged
+ok 70 - single controlled turn is unchanged
+  ---
+  duration_ms: 0.036041
+  type: 'test'
+  ...
+# Subtest: v17 Explain and full Revise refs use only delivered units; v16 shape stays unchanged
+ok 71 - v17 Explain and full Revise refs use only delivered units; v16 shape stays unchanged
+  ---
+  duration_ms: 0.167167
+  type: 'test'
+  ...
+# Subtest: v19 citation rejection reaches the generator unchanged and cannot expose Review or Select
+ok 72 - v19 citation rejection reaches the generator unchanged and cannot expose Review or Select
+  ---
+  duration_ms: 0.157917
+  type: 'test'
+  ...
+# Subtest: persisted Host continuation stays in the same turn while an identical user message does not
+ok 73 - persisted Host continuation stays in the same turn while an identical user message does not
+  ---
+  duration_ms: 0.050542
+  type: 'test'
+  ...
+# Subtest: v10 active turn keeps one complete workset and hash-bound superseded receipts
+ok 74 - v10 active turn keeps one complete workset and hash-bound superseded receipts
+  ---
+  duration_ms: 0.087625
+  type: 'test'
+  ...
+# Subtest: Host correction does not restart active-turn compaction or lose full evidence
+ok 75 - Host correction does not restart active-turn compaction or lose full evidence
+  ---
+  duration_ms: 9.000666
+  type: 'test'
+  ...
+# Subtest: composable QFO compaction preserves interleaved Skill results and tools
+ok 76 - composable QFO compaction preserves interleaved Skill results and tools
+  ---
+  duration_ms: 0.268958
+  type: 'test'
+  ...
+# Subtest: new ordinary Chat turn removes only completed QFO traffic and keeps Skill history
+ok 77 - new ordinary Chat turn removes only completed QFO traffic and keeps Skill history
+  ---
+  duration_ms: 0.227833
+  type: 'test'
+  ...
+# Subtest: new ordinary Chat turn removes stale Host completion authority
+ok 78 - new ordinary Chat turn removes stale Host completion authority
+  ---
+  duration_ms: 0.092083
+  type: 'test'
+  ...
+# Subtest: v11 medical active turn keeps the complete Host workset without reinterpreting source text
+ok 79 - v11 medical active turn keeps the complete Host workset without reinterpreting source text
+  ---
+  duration_ms: 0.099125
+  type: 'test'
+  ...
+# Subtest: v12 medical active turn keeps heading clauses and Host table contexts
+ok 80 - v12 medical active turn keeps heading clauses and Host table contexts
+  ---
+  duration_ms: 0.084125
+  type: 'test'
+  ...
+# Subtest: v9 active turn remains byte-for-byte unchanged
+ok 81 - v9 active turn remains byte-for-byte unchanged
+  ---
+  duration_ms: 0.053
+  type: 'test'
+  ...
+# Subtest: v2 parent asks only semantic fields and structured failed receipts cannot hide 47 identical failures
+ok 82 - v2 parent asks only semantic fields and structured failed receipts cannot hide 47 identical failures
+  ---
+  duration_ms: 1.482042
+  type: 'test'
+  ...
+# Subtest: Host status alternative is exact and version scoped in shared dispatch projection
+ok 83 - Host status alternative is exact and version scoped in shared dispatch projection
+  ---
+  duration_ms: 0.25675
+  type: 'test'
+  ...
+# Subtest: table filtering is a new frozen Explain variant, never a legacy or Revise argument
+ok 84 - table filtering is a new frozen Explain variant, never a legacy or Revise argument
+  ---
+  duration_ms: 0.151666
+  type: 'test'
+  ...
+# Subtest: pending table route excludes free body and preserves real exit plus exact selection
+ok 85 - pending table route excludes free body and preserves real exit plus exact selection
+  ---
+  duration_ms: 0.106959
+  type: 'test'
+  ...
+# Subtest: exited controlled route resumes free body without reopening planning; legacy unchanged
+ok 86 - exited controlled route resumes free body without reopening planning; legacy unchanged
+  ---
+  duration_ms: 0.108458
+  type: 'test'
+  ...
+# Subtest: v3 capture shapes retain all source bytes, table/reading contexts, refs and controls
+ok 87 - v3 capture shapes retain all source bytes, table/reading contexts, refs and controls
+  ---
+  duration_ms: 18.349666
+  type: 'test'
+  ...
+# Subtest: old presentations, new user turns and initial compound tasks keep their tools and results
+ok 88 - old presentations, new user turns and initial compound tasks keep their tools and results
+  ---
+  duration_ms: 14.129292
+  type: 'test'
+  ...
+# Subtest: v3 isolated Review whole request hash equals raw request with proofs retained
+ok 89 - v3 isolated Review whole request hash equals raw request with proofs retained
+  ---
+  duration_ms: 3.606
+  type: 'test'
+  ...
+# Subtest: v3 terminal failures retain errors, budget, has_more and bounded gaps
+ok 90 - v3 terminal failures retain errors, budget, has_more and bounded gaps
+  ---
+  duration_ms: 2.92225
+  type: 'test'
+  ...
+# Subtest: v3 compound QFO ends at parent boundary; continue restores the original authorized tools
+ok 91 - v3 compound QFO ends at parent boundary; continue restores the original authorized tools
+  ---
+  duration_ms: 6.969958
+  type: 'test'
+  ...
+# Subtest: new Python v3 sealed Review request has identical full hash before generator projection
+ok 92 - new Python v3 sealed Review request has identical full hash before generator projection
+  ---
+  duration_ms: 4.945292
+  type: 'test'
+  ...
+# Subtest: manual-drive adapter persists run/grant carriers before any synthetic model effect
+ok 93 - manual-drive adapter persists run/grant carriers before any synthetic model effect
+  ---
+  duration_ms: 49.598417
+  type: 'test'
+  ...
+# Subtest: unknown web_search fails explicitly without finalizing a waiting run as completed
+ok 94 - unknown web_search fails explicitly without finalizing a waiting run as completed
+  ---
+  duration_ms: 13.443083
+  type: 'test'
+  ...
+# Subtest: deferred drive remains resumable without a terminal entry
+ok 95 - deferred drive remains resumable without a terminal entry
+  ---
+  duration_ms: 8.410666
+  type: 'test'
+  ...
+# Subtest: critical finalizer failure never commits the raw assistant candidate
+ok 96 - critical finalizer failure never commits the raw assistant candidate
+  ---
+  duration_ms: 3.428084
+  type: 'test'
+  ...
+# Subtest: isolated review truncation retries once without accepting partial tool arguments: repeated=false
+ok 97 - isolated review truncation retries once without accepting partial tool arguments: repeated=false
+  ---
+  duration_ms: 10.921625
+  type: 'test'
+  ...
+# Subtest: isolated review truncation retries once without accepting partial tool arguments: repeated=[redacted]
+ok 98 - isolated review truncation retries once without accepting partial tool arguments: repeated=[redacted]
+  ---
+  duration_ms: 5.417958
+  type: 'test'
+  ...
+# Subtest: classified review failure closes one failed turn without recovery or completion: agent_review_output_truncated
+ok 99 - classified review failure closes one failed turn without recovery or completion: agent_review_output_truncated
+  ---
+  duration_ms: 3.44125
+  type: 'test'
+  ...
+# Subtest: classified review failure closes one failed turn without recovery or completion: agent_review_incomplete:invalid_main_response
+ok 100 - classified review failure closes one failed turn without recovery or completion: agent_review_incomplete:invalid_main_response
+  ---
+  duration_ms: 2.845208
+  type: 'test'
+  ...
+# Subtest: length-truncated assistant output fails before host finalization or commit
+ok 101 - length-truncated assistant output fails before host finalization or commit
+  ---
+  duration_ms: 4.143334
+  type: 'test'
+  ...
+# Subtest: rehydrating a faulted harness preserves the session and admits the next turn
+ok 102 - rehydrating a faulted harness preserves the session and admits the next turn
+  ---
+  duration_ms: 4.28325
+  type: 'test'
+  ...
+# Subtest: controlled no-tool terminal gets one durable recovery prompt then fails without a fabricated stop
+ok 103 - controlled no-tool terminal gets one durable recovery prompt then fails without a fabricated stop
+  ---
+  duration_ms: 7.462583
+  type: 'test'
+  ...
+# Subtest: stateful QFO multi-action response is rejected once before either action executes
+ok 104 - stateful QFO multi-action response is rejected once before either action executes
+  ---
+  duration_ms: 1.982583
+  type: 'test'
+  ...
+# Subtest: composable completion preflight can recover more than once without committing either draft
+ok 105 - composable completion preflight can recover more than once without committing either draft
+  ---
+  duration_ms: 2.082583
+  type: 'test'
+  ...
+# Subtest: post-Harness finalization failures persist one failed terminal and clear durable ownership
+ok 106 - post-Harness finalization failures persist one failed terminal and clear durable ownership
+  ---
+  duration_ms: 2.65225
+  type: 'test'
+  ...
+# Subtest: manual-drive adapter rejects an empty prepare before parking a Harness operation
+ok 107 - manual-drive adapter rejects an empty prepare before parking a Harness operation
+  ---
+  duration_ms: 0.178
+  type: 'test'
+  ...
+# Subtest: manual-drive adapter claims the prepare lane before its first await
+ok 108 - manual-drive adapter claims the prepare lane before its first await
+  ---
+  duration_ms: 0.536083
+  type: 'test'
+  ...
+# Subtest: product reconciliation maps an unknown replay-never effect to suspended_manual
+ok 109 - product reconciliation maps an unknown replay-never effect to suspended_manual
+  ---
+  duration_ms: 1.828125
+  type: 'test'
+  ...
+# Subtest: expired accepted read obtains Python failed receipt before parent/recovery continuation
+ok 110 - expired accepted read obtains Python failed receipt before parent/recovery continuation
+  ---
+  duration_ms: 24.970583
+  type: 'test'
+  ...
+1..110
+# tests 110
+# suites 0
+# pass 110
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 594.71325

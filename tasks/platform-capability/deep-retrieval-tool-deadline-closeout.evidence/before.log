@@ -1,0 +1,25 @@
+test_other_failure_and_legacy_parent_remain_local (backend.tests.unit.test_deep_retrieval_tool_deadline_closeout.DeadlineCloseoutTests.test_other_failure_and_legacy_parent_remain_local) ... ok
+test_q07_cancel_settlement_and_worker_late_return_both_close (backend.tests.unit.test_deep_retrieval_tool_deadline_closeout.DeadlineCloseoutTests.test_q07_cancel_settlement_and_worker_late_return_both_close) ... 
+  test_q07_cancel_settlement_and_worker_late_return_both_close (backend.tests.unit.test_deep_retrieval_tool_deadline_closeout.DeadlineCloseoutTests.test_q07_cancel_settlement_and_worker_late_return_both_close) (error='agent_tool_deadline_expired') ... FAIL
+  test_q07_cancel_settlement_and_worker_late_return_both_close (backend.tests.unit.test_deep_retrieval_tool_deadline_closeout.DeadlineCloseoutTests.test_q07_cancel_settlement_and_worker_late_return_both_close) (error='agent_tool_deadline_expired_after_dispatch') ... FAIL
+
+======================================================================
+FAIL: test_q07_cancel_settlement_and_worker_late_return_both_close (backend.tests.unit.test_deep_retrieval_tool_deadline_closeout.DeadlineCloseoutTests.test_q07_cancel_settlement_and_worker_late_return_both_close) (error='agent_tool_deadline_expired')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drdeadline/backend/tests/unit/test_deep_retrieval_tool_deadline_closeout.py", line 45, in test_q07_cancel_settlement_and_worker_late_return_both_close
+    self.assertTrue(result['terminal'])
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_q07_cancel_settlement_and_worker_late_return_both_close (backend.tests.unit.test_deep_retrieval_tool_deadline_closeout.DeadlineCloseoutTests.test_q07_cancel_settlement_and_worker_late_return_both_close) (error='agent_tool_deadline_expired_after_dispatch')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drdeadline/backend/tests/unit/test_deep_retrieval_tool_deadline_closeout.py", line 45, in test_q07_cancel_settlement_and_worker_late_return_both_close
+    self.assertTrue(result['terminal'])
+AssertionError: False is not [redacted]
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.008s
+
+FAILED (failures=2)

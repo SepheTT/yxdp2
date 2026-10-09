@@ -1,0 +1,21 @@
+05:15:15:   0.11s → agent-tool:01a12285-2b1b-7587-9fd3-9ac04fc64b46:run_agent_runtime_tool_job('01a12285-2b1b-7587-9fd3-9ac04fc64b46')
+05:15:15:   0.02s ! agent-tool:01a12285-2b1b-7587-9fd3-9ac04fc64b46:run_agent_runtime_tool_job failed, AgentControlledExcerptToolError: agent_tool_causal_order_invalid
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/agent_controlled_excerpt_tool_service.py", line 773, in _prior_results
+    rows = causally_ordered_tool_rows(
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/agent_tool_causal_order_service.py", line 88, in causally_ordered_tool_rows
+    raise AgentToolCausalOrderError("agent_tool_causal_order_invalid")
+app.services.agent_tool_causal_order_service.AgentToolCausalOrderError: agent_tool_causal_order_invalid
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/arq/worker.py", line 595, in run_job
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/tasks.py", line 489, in wait_for
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/worker.py", line 926, in run_agent_runtime_tool_job
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/agent_default_tool_executor_service.py", line 748, in execute_agent_runtime_tool_job
+    return execute_agent_runtime_tool_job_sync(invocation_id, worker_id=worker_id)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/agent_default_tool_executor_service.py", line 667, in execute_agent_runtime_tool_job_sync
+    local_failure = _controlled_failure(conn, current, str(result.get("error") or "agent_tool_failed"))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/agent_default_tool_executor_service.py", line 155, in _controlled_failure
+    return controlled_execution_failure_result(conn, row, error_code)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/agent_controlled_excerpt_tool_service.py", line 981, in controlled_execution_failure_result
+    prior = _prior_results(conn, invocation, policy)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/services/agent_controlled_excerpt_tool_service.py", line 784, in _prior_results
+    raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
+app.services.agent_controlled_excerpt_tool_service.AgentControlledExcerptToolError: agent_tool_causal_order_invalid

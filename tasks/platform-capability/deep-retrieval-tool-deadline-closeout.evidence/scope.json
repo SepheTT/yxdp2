@@ -1,0 +1,30 @@
+{
+  "goal": "深度检索截止后如实中文收尾并由原verifier签发合格完成收据",
+  "completion_conditions": [
+    "Q07-shaped discarded deadline closes without another model action",
+    "failed tool remains noncommitted and carries no late evidence",
+    "qualified earlier publications retained",
+    "technical answer_outcome is execution_failed or partial",
+    "node/Python/platform-zero-skips/test-all",
+    "isolated Q07 verification"
+  ],
+  "base": "3b0a5e2dc8e186abe98e8f35dc06528292c46a20",
+  "initial_dirty": [
+    ".codex-out/"
+  ],
+  "now": [
+    "deadline closeout control",
+    "Node failed receipt finalizer entry",
+    "technical completion classification"
+  ],
+  "later": [
+    "global reconciler runtime-instance isolation"
+  ],
+  "not_needed": [
+    "budget change",
+    "new retries",
+    "retrieval/reranker changes",
+    "model changes",
+    "UI changes"
+  ]
+}

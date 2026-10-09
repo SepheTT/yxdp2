@@ -1,0 +1,11 @@
+{"at": 1791582746.236671, "mode": "before", "pg_stat_activity": 29}
+{"at": 1791582748.599424, "mode": "before", "pg_stat_activity": 28}
+{"at": 1791583386.2915032, "mode": "focused", "pg_stat_activity": 30}
+{"at": 1791583587.985357, "mode": "focused", "pg_stat_activity": 41}
+{"at": 1791583655.207577, "mode": "node", "pg_stat_activity": 40}
+{"at": 1791583662.388844, "mode": "live-injected", "pg_stat_activity": 39}
+{"at": 1791583746.207477, "mode": "live-normal", "pg_stat_activity": 34}
+{"at": 1791583840.6624582, "mode": "platform", "pg_stat_activity": 45}
+{"at": 1791583900.676651, "mode": "platform", "pg_stat_activity": 37}
+{"at": 1791584694.0135832, "mode": "platform", "pg_stat_activity": 34}
+{"at": 1791585278.5758002, "mode": "all", "pg_stat_activity": 30}

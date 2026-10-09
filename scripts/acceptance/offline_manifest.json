@@ -395,6 +395,9 @@
   "深度检索父级继续补证据收尾": [
     "tests.unit.test_deep_retrieval_completion_continue"
   ],
+  "深度检索工具截止后的技术收尾与完成收据": [
+    "tests.unit.test_deep_retrieval_tool_deadline_closeout"
+  ],
   "PACK-PR2a 范围合同、有界原文批判、旧fanout与恢复": [
     "tests.unit.test_per_object_scope_contract",
     "tests.unit.test_per_object_scope_service",

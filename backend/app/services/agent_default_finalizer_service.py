@@ -1105,8 +1105,23 @@ def finalize_default_agent_assistant(
             )
             unfinished_status = next((str((r.get("result_json") or {}).get("parent_unfinished_status"))
                 for r in reversed(composable_qfo_rows) if (r.get("result_json") or {}).get("parent_unfinished_status")), "")
+            deadline_publication_hashes = {
+                (r["result_json"].get("publication_result") or {}).get("publication", {}).get("publication_hash")
+                for r in composable_qfo_rows if r.get("status") == "failed"
+                and r.get("error_code") in {"agent_tool_deadline_expired", "agent_tool_deadline_expired_after_dispatch"}
+            }
+            if unfinished_status and deadline_publication_hashes:
+                # Keep the original failure publication for audit, but its generic
+                # "retrieval unfinished" copy is inaccurate when Query succeeded
+                # and Explain timed out. Render the Host's precise technical notice.
+                visible_publications = [p for p in guarded_publications
+                                        if p.get("publication_hash") not in deadline_publication_hashes]
+                final_text = render_composable_response_text(
+                    ordinary_text=str((ordinary_response or {}).get("text") or ""),
+                    publications=visible_publications,
+                ) if visible_publications or ordinary_response is not None else ""
             if unfinished_status:
-                final_text += "\n\n" + unfinished_status
+                final_text = "\n\n".join(part for part in (final_text, unfinished_status) if part)
             artifact_projection["controlled_excerpt_publication"] = dict(
                 guarded_publications[-1]
             )
@@ -1131,7 +1146,7 @@ def finalize_default_agent_assistant(
                     publications_hash=canonical_sha256(current_publications_snapshot), candidate_hash=candidate_hash)
                 artifact_projection["composable_response_parts"]["answer_outcome"] = combined_outcome(
                     guarded_publications, requirement, failed_local_qfo_count, coverage)
-                if unfinished_status:
+                if unfinished_status and any(p.get("status") == "published" for p in guarded_publications):
                     artifact_projection["composable_response_parts"]["answer_outcome"] = "partial"
             evidence_refs = sorted({
                 str(source.get("source_ref") or "")

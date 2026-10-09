@@ -1,0 +1,22 @@
+[
+  {
+    "name": "private-redis",
+    "pid": 8498,
+    "exit_code": 0
+  },
+  {
+    "name": "temporary-backend",
+    "pid": 8499,
+    "exit_code": -15
+  },
+  {
+    "name": "temporary-runtime",
+    "pid": 8634,
+    "exit_code": 0
+  },
+  {
+    "name": "live-cases",
+    "pid": 8685,
+    "exit_code": 0
+  }
+]
