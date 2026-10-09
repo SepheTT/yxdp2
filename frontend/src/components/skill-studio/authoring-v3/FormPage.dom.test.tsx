@@ -453,6 +453,14 @@ test("result sources and artifacts reuse their owners with the persisted preview
   assert.deepEqual(sourceProps.owner, { runtime: "general_run", runId: "preview-one" }); assert.ok(screen.getByText("已保存来源"));
   await click("下载文件"); assert.deepEqual(calls.find(c => c.name === "artifact")!.args, ["preview-one", "/outputs/result.md", "result.md"]);
 });
+test("material trial with an evidence object renders as normal output and stays publishable", async () => {
+  await generate();
+  preview = trial({ output: "禁忌：对本品过敏者禁用", output_object: { schema_version: "evidence_floor/v1", findings: [{ conclusion: "过敏者禁用", basis: [] }] } });
+  await click("开始试跑");
+  assert.ok(screen.getByTestId("run-result-renderer"));
+  assert.ok(screen.getAllByText(/禁忌：对本品过敏者禁用/).length);
+  assert.ok(button("发布能力"));
+});
 test("encounter trial sends the fixed record version and keeps the existing patient report renderer", async () => {
   await generate({ processing: "encounter" }); await click("选择固定病历");
   preview = trial({ output: null, output_object: { encounter_ref: { encounter_id: "record-one", version_id: "record-v1" },
