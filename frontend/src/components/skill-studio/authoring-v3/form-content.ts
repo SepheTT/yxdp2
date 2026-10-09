@@ -1,7 +1,7 @@
 import type { AuthoringFormAssetRole, AbilityAuthoringFormInput } from "@/lib/api";
 
 export const emptyForm: AbilityAuthoringFormInput = {
-  processing: "material", record_variant: "general_record_check", name: "未命名能力",
+  mode: "ability", processing: "material", record_variant: "general_record_check", name: "未命名能力",
   purpose: "", input: "", checks: "", steps: "", output: "", basis: "", notes: "",
   assets: [], basis_file_ids: [],
 };
