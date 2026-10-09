@@ -32,6 +32,7 @@ import {
 import { nodeVisual } from "./workflow-v2-node-visuals";
 import { RENDERER_COVERAGE_BLOCKED_MESSAGE, nodeIsRenderable } from "./workflow-v2-renderers";
 import { callTableReviewer, tableReviewer, tableReviewerInput, defaultTableResultFormat } from './table-review-call-skill';
+import { WorkflowV2CallContract } from "./WorkflowV2CallContract";
 
 export type InspectorContext = {
   definition: WorkflowV2Definition;
@@ -741,6 +742,7 @@ function NodeForm(props: Props) {
                 const next=capabilities.find(c=>c.skill_id===event.target.value);
                 const key=next && tableBody ? tableReviewerInput(next) : null;
                 set({ skill_id:event.target.value, skill_version_id:tableBody ? next?.version_id : undefined,
+                  input_encoding: undefined,
                   input_mapping:key ? {[key]:{scope:'node',node_id:'render',output_key:'text',path:[]}} : {} });
               }}
             >
@@ -758,7 +760,17 @@ function NodeForm(props: Props) {
             ) : null}
             {selected ? <p className="text-xs text-muted-foreground">测试和发布时会锁定它当时的发布版本。</p> : null}
           </div>
-          {selected ? (
+          {selectedId && typeof node.config.skill_version_id === "string" ? (
+            <WorkflowV2CallContract skillId={selectedId} versionId={node.config.skill_version_id}>
+              {(contract) => <SkillInputMapping
+                capability={{ skill_id: selectedId, display_name: contract.display_name || "", callable: true,
+                  input_fields: contract.input_fields ?? [] }}
+                definition={definition} catalog={catalog} nodeId={node.id} iterationScope={iterationScope}
+                value={config<Record<string, WorkflowV2ValueRef>>(node, "input_mapping", {})}
+                onChange={(next) => set({ input_mapping: next })}
+              />}
+            </WorkflowV2CallContract>
+          ) : selected ? (
             <SkillInputMapping
               capability={selected}
               definition={definition}
@@ -1351,7 +1363,7 @@ function SkillInputMapping({
       {capability.input_fields.map((field) => (
         <ValueRefField
           key={field.key}
-          label={`${field.key}${field.required ? "（必填）" : ""}`}
+          label={`${field.label || field.key}${field.required ? "（必填）" : ""}`}
           definition={definition}
           catalog={catalog}
           nodeId={nodeId}

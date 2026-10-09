@@ -148,7 +148,7 @@ CONTRACT_SNAPSHOT: dict[str, dict] = {
     "skill": {
         "user_label": "调用能力",
         "category": "capability",
-        "config_keys": ["skill_id", "skill_version_id", "input_mapping"],
+        "config_keys": ["skill_id", "skill_version_id", "input_mapping", "input_encoding"],
         "required_config_keys": ["skill_id", "input_mapping"],
         "input_ports": ["control"],
         "output_ports": ["default"],

@@ -1,4 +1,8 @@
 {
+  "流程精确调用合同与显式JSON文本交接": [
+    "tests.unit.test_workflow_v2_call_contract",
+    "tests.unit.test_workflow_v2_call_contract_pg"
+  ],
   "创建助手资格题现行平台合法性与六项门禁": [
     "tests.unit.test_authoring_qualification_current_platform"
   ],

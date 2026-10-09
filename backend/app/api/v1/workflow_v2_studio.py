@@ -52,6 +52,7 @@ from app.services.general_workflow_v2_studio_projection import (
     build_workflow_v2_resume_plan,
     list_workflow_v2_test_runs,
     read_workflow_v2_draft,
+    read_workflow_v2_call_contract,
     read_workflow_v2_run_events,
 )
 
@@ -83,6 +84,18 @@ def api_workflow_v2_resource_catalog(
             is_admin=current_user.role == "admin",
         )
     )
+
+
+@router.get("/skills/{skill_id}/versions/{version_id}/call-contract")
+def api_workflow_v2_call_contract(
+    skill_id: str,
+    version_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _require_enabled()
+    return ok(read_workflow_v2_call_contract(conn, skill_id=skill_id, version_id=version_id,
+        user_id=current_user.user_id, is_admin=current_user.role == "admin"))
 
 
 @router.get("/skills/{skill_id}/versions/{version_id}/draft")

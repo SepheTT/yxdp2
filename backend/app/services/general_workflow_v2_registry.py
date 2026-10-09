@@ -544,6 +544,7 @@ _NODE_SPECS: tuple[NodeSpec, ...] = (
             skill_id={"kind": "opaque_ref", "required": True},
             skill_version_id={"kind": "opaque_ref", "required": False},
             input_mapping={"kind": "value_ref_map", "required": True, "min_items": 0, "max_items": 30},
+            input_encoding={"kind": "encoding_map", "required": False, "max_items": 30, "options": ["json_text"]},
         ),
         input_ports=(CONTROL_PORT,),
         output_ports=(DEFAULT_OUTPUT_PORT,),

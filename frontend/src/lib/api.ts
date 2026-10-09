@@ -4995,11 +4995,30 @@ export type WorkflowV2KnowledgeCollection = WorkflowV2KnowledgeDocument & {
 export type WorkflowV2CapabilityEntry = CatalogSliceMetadata & {
   skill_id: string;
   version_id?: string | null;
+  version_label?: string | null;
   display_name: string;
   callable: boolean;
   not_callable_reason?: string | null;
-  input_fields: Array<{ key: string; required: boolean; type?: string | null }>;
+  input_fields: WorkflowV2CallInputField[];
 };
+
+export type WorkflowV2CallInputField = {
+  key: string; label?: string; required: boolean; type?: string | null; raw_type?: string | null;
+};
+
+export type WorkflowV2CallContract = {
+  schema_version: 1; skill_id: string; version_id: string; callable: boolean;
+  reason_code: string | null; version_label?: string; display_name?: string;
+  input_fields?: WorkflowV2CallInputField[];
+  output_fields?: Array<{ key: string; type: string; nullable: boolean; user_label: string }>;
+  result_contract?: Record<string, unknown> | null; contract_hash?: string;
+};
+
+export async function getWorkflowV2CallContract(skillId: string, versionId: string): Promise<WorkflowV2CallContract> {
+  return requestJson<WorkflowV2CallContract>(
+    `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/call-contract`,
+  );
+}
 
 export type WorkflowV2ResourceCatalog = {
   schema_version: number;
