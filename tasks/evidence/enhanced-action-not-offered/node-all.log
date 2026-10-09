@@ -1,0 +1,1639 @@
+TAP version 13
+# Subtest: Phase 4 hard-crash prefixes preserve one effect and receipt-qualified terminal semantics
+    # Subtest: position 2
+    ok 1 - position 2
+      ---
+      duration_ms: 1691.698666
+      type: 'test'
+      ...
+    # Subtest: position 3
+    ok 2 - position 3
+      ---
+      duration_ms: 1749.557333
+      type: 'test'
+      ...
+    # Subtest: position 4
+    ok 3 - position 4
+      ---
+      duration_ms: 1603.626709
+      type: 'test'
+      ...
+    # Subtest: position 5
+    ok 4 - position 5
+      ---
+      duration_ms: 1501.720417
+      type: 'test'
+      ...
+    # Subtest: position 6
+    ok 5 - position 6
+      ---
+      duration_ms: 1603.868042
+      type: 'test'
+      ...
+    # Subtest: position 7
+    ok 6 - position 7
+      ---
+      duration_ms: 1585.769542
+      type: 'test'
+      ...
+    # Subtest: position 8
+    ok 7 - position 8
+      ---
+      duration_ms: 1701.929041
+      type: 'test'
+      ...
+    # Subtest: position 9A
+    ok 8 - position 9A
+      ---
+      duration_ms: 1554.552375
+      type: 'test'
+      ...
+    # Subtest: position 9B
+    ok 9 - position 9B
+      ---
+      duration_ms: 1712.519792
+      type: 'test'
+      ...
+    # Subtest: position 10A
+    ok 10 - position 10A
+      ---
+      duration_ms: 3773.961833
+      type: 'test'
+      ...
+    # Subtest: position 10B
+    ok 11 - position 10B
+      ---
+      duration_ms: 2428.834625
+      type: 'test'
+      ...
+    # Subtest: position 11
+    ok 12 - position 11
+      ---
+      duration_ms: 1554.502167
+      type: 'test'
+      ...
+    # Subtest: position 12
+    ok 13 - position 12
+      ---
+      duration_ms: 1657.7425
+      type: 'test'
+      ...
+    1..13
+ok 1 - Phase 4 hard-crash prefixes preserve one effect and receipt-qualified terminal semantics
+  ---
+  duration_ms: 24124.442833
+  type: 'test'
+  ...
+# Subtest: Phase 4 service reaches product success only through tool and qualified completion receipts
+ok 2 - Phase 4 service reaches product success only through tool and qualified completion receipts
+  ---
+  duration_ms: 259.058
+  type: 'test'
+  ...
+# Subtest: Phase 5 authoring profile reads then commits one host-qualified immutable revision
+ok 3 - Phase 5 authoring profile reads then commits one host-qualified immutable revision
+  ---
+  duration_ms: 390.871
+  type: 'test'
+  ...
+# Subtest: Phase 5 position 12 reconciles one committed revision after grant expiry without a new effect
+ok 4 - Phase 5 position 12 reconciles one committed revision after grant expiry without a new effect
+  ---
+  duration_ms: 1716.7505
+  type: 'test'
+  ...
+# Subtest: twenty concurrent default-agent turns commit only host-finalized text
+ok 5 - twenty concurrent default-agent turns commit only host-finalized text
+  ---
+  duration_ms: 2021.480667
+  type: 'test'
+  ...
+# PHASE6_CAPACITY_RESULT={"read_turns":20,"safe_read_tool_calls":20,"lifecycle_operations":{"cancelled":8,"rebuilt":7,"deleted":7},"governed_writes":5,"governed_write_receipts":5,"governed_write_crash_effect_after_commit":1,"governed_write_crash_effect_at_reconcile":1,"governed_write_crash_reconcile_effect_delta":0,"python_pending_jobs":0,"python_active_hosts":0,"node_cleanup":{"sessions":0,"nonterminal_operations":0,"pending_registers":0,"writer_leases":0},"production_node_cleanup":{"sessions":0,"nonterminal_operations":0,"pending_registers":0,"writer_leases":0},"durable_events":10000,"incremental_rebuild_projection_hash_equal":true,"pool_total_max":10,"pool_waiting_p95_ms":44.27379199999996,"pool_waiting_end":0,"cursor_page_p95_ms":28.67487500000061,"rebuild_ms":7473.602208,"event_loop_lag_p95_ms":2.082542000000103,"rss_wave_growth_bytes":1114112,"elapsed_ms":27891.044459,"cleanup_verified":true}
+# Subtest: Phase 6 isolated capacity gate stays bounded and leaves no durable owner active
+ok 6 - Phase 6 isolated capacity gate stays bounded and leaves no durable owner active
+  ---
+  duration_ms: 28659.191792
+  type: 'test'
+  ...
+# Subtest: default agent finalization and terminal reason: qualified
+ok 7 - default agent finalization and terminal reason: qualified
+  ---
+  duration_ms: 268.390167
+  type: 'test'
+  ...
+# Subtest: default agent finalization and terminal reason: tasks_open
+ok 8 - default agent finalization and terminal reason: tasks_open
+  ---
+  duration_ms: 196.216416
+  type: 'test'
+  ...
+# Subtest: default agent finalization and terminal reason: assistant_error
+ok 9 - default agent finalization and terminal reason: assistant_error
+  ---
+  duration_ms: 151.875541
+  type: 'test'
+  ...
+# Subtest: default agent finalization and terminal reason: execution_failed
+ok 10 - default agent finalization and terminal reason: execution_failed
+  ---
+  duration_ms: 242.77575
+  type: 'test'
+  ...
+# Subtest: default agent finalization and terminal reason: insufficient_evidence
+ok 11 - default agent finalization and terminal reason: insufficient_evidence
+  ---
+  duration_ms: 147.67875
+  type: 'test'
+  ...
+# Subtest: Phase 6 delete cursor fence maps to the frozen HTTP 412 contract
+ok 12 - Phase 6 delete cursor fence maps to the frozen HTTP 412 contract
+  ---
+  duration_ms: 0.477
+  type: 'test'
+  ...
+# Subtest: Phase 6 foundation projects committed messages and deletes a session idempotently
+ok 13 - Phase 6 foundation projects committed messages and deletes a session idempotently
+  ---
+  duration_ms: 78.842292
+  type: 'test'
+  ...
+# Subtest: service drives prepare/start through the Python gateway and finalizes without false success
+ok 14 - service drives prepare/start through the Python gateway and finalizes without false success
+  ---
+  duration_ms: 222.900125
+  type: 'test'
+  ...
+# Subtest: real Python preflight -> Node model schema -> installed Pi executor accepts every exposed verdict
+ok 15 - real Python preflight -> Node model schema -> installed Pi executor accepts every exposed verdict
+  ---
+  duration_ms: 21.048791
+  type: 'test'
+  ...
+# Subtest: runtime is disabled and loopback-only by default
+ok 16 - runtime is disabled and loopback-only by default
+  ---
+  duration_ms: 0.59025
+  type: 'test'
+  ...
+# Subtest: enabled runtime requires a strong internal service token
+ok 17 - enabled runtime requires a strong internal service token
+  ---
+  duration_ms: 0.215708
+  type: 'test'
+  ...
+# Subtest: enabled runtime pins loopback Python gateway and bounded PostgreSQL pool
+ok 18 - enabled runtime pins loopback Python gateway and bounded PostgreSQL pool
+  ---
+  duration_ms: 0.127042
+  type: 'test'
+  ...
+# Subtest: production accepts only the exact secret file and exact container environment
+ok 19 - production accepts only the exact secret file and exact container environment
+  ---
+  duration_ms: 0.188625
+  type: 'test'
+  ...
+# Subtest: production DSN secret rejects symlinks, ownership, mode, and identity drift
+ok 20 - production DSN secret rejects symlinks, ownership, mode, and identity drift
+  ---
+  duration_ms: 0.283875
+  type: 'test'
+  ...
+# Subtest: non-loopback binding is rejected
+ok 21 - non-loopback binding is rejected
+  ---
+  duration_ms: 0.043208
+  type: 'test'
+  ...
+# Subtest: forbidden provider environment is rejected when present, including empty values
+ok 22 - forbidden provider environment is rejected when present, including empty values
+  ---
+  duration_ms: 0.105375
+  type: 'test'
+  ...
+# Subtest: Python-owned keys and provider credentials are rejected even when empty
+ok 23 - Python-owned keys and provider credentials are rejected even when empty
+  ---
+  duration_ms: 0.348542
+  type: 'test'
+  ...
+# Subtest: direct provider and model identity environment is never accepted
+ok 24 - direct provider and model identity environment is never accepted
+  ---
+  duration_ms: 0.283
+  type: 'test'
+  ...
+# Subtest: test-only probe gate cannot open outside NODE_ENV=test
+ok 25 - test-only probe gate cannot open outside NODE_ENV=test
+  ---
+  duration_ms: 0.263375
+  type: 'test'
+  ...
+# Subtest: all golden schema cases match their expected verdict
+ok 26 - all golden schema cases match their expected verdict
+  ---
+  duration_ms: 9.049208
+  type: 'test'
+  ...
+# Subtest: JCS bytes and SHA-256 match the language-neutral corpus
+ok 27 - JCS bytes and SHA-256 match the language-neutral corpus
+  ---
+  duration_ms: 0.530541
+  type: 'test'
+  ...
+# Subtest: business hash preimages, canonical bytes, and SHA-256 match the shared manifest
+ok 28 - business hash preimages, canonical bytes, and SHA-256 match the shared manifest
+  ---
+  duration_ms: 0.8565
+  type: 'test'
+  ...
+# Subtest: exact request hash surfaces reject transport or unknown fields
+ok 29 - exact request hash surfaces reject transport or unknown fields
+  ---
+  duration_ms: 0.336875
+  type: 'test'
+  ...
+# Subtest: resume request UUIDv5 matches the language-neutral corpus
+ok 30 - resume request UUIDv5 matches the language-neutral corpus
+  ---
+  duration_ms: 2.067458
+  type: 'test'
+  ...
+# Subtest: default agent system prompt is packaged and hash-locked
+ok 31 - default agent system prompt is packaged and hash-locked
+  ---
+  duration_ms: 0.343958
+  type: 'test'
+  ...
+# Subtest: candidate arrays remain typed at wire and Pi execution boundaries
+ok 32 - candidate arrays remain typed at wire and Pi execution boundaries
+  ---
+  duration_ms: 37.977875
+  type: 'test'
+  ...
+# Subtest: Explain rejects the evidence_gap field shared with Find/Read in the same request
+ok 33 - Explain rejects the evidence_gap field shared with Find/Read in the same request
+  ---
+  duration_ms: 8.30075
+  type: 'test'
+  ...
+# Subtest: action field combinations agree with Python execution for v14/v15/v22/v23
+ok 34 - action field combinations agree with Python execution for v14/v15/v22/v23
+  ---
+  duration_ms: 555.952458
+  type: 'test'
+  ...
+# Subtest: action constraints preserve Host permissions, reference enums and the installed executor
+ok 35 - action constraints preserve Host permissions, reference enums and the installed executor
+  ---
+  duration_ms: 11.91325
+  type: 'test'
+  ...
+# Subtest: new full result uses shared compaction and dynamic schema for every action candidate
+ok 36 - new full result uses shared compaction and dynamic schema for every action candidate
+  ---
+  duration_ms: 39.831458
+  type: 'test'
+  ...
+# Subtest: large latest evidence remains over the existing limit even when old evidence compacts
+ok 37 - large latest evidence remains over the existing limit even when old evidence compacts
+  ---
+  duration_ms: 15.316958
+  type: 'test'
+  ...
+# Subtest: wrong identity, stale model, result tampering, completed call and corrupt basis fail closed
+ok 38 - wrong identity, stale model, result tampering, completed call and corrupt basis fail closed
+  ---
+  duration_ms: 49.691959
+  type: 'test'
+  ...
+# Subtest: Postgres measurement reads a pending call without leases, writes or model dispatch
+ok 39 - Postgres measurement reads a pending call without leases, writes or model dispatch
+  ---
+  duration_ms: 112.768375
+  type: 'test'
+  ...
+# Subtest: source terminal closes open tasks with the true failure outcome and keeps completed tasks
+ok 40 - source terminal closes open tasks with the true failure outcome and keeps completed tasks
+  ---
+  duration_ms: 2.594625
+  type: 'test'
+  ...
+# Subtest: a successful or partial answer never auto-closes tasks
+ok 41 - a successful or partial answer never auto-closes tasks
+  ---
+  duration_ms: 0.158375
+  type: 'test'
+  ...
+# Subtest: versioned section paths and exact repeated coverage survive cross-language replay
+ok 42 - versioned section paths and exact repeated coverage survive cross-language replay
+  ---
+  duration_ms: 3.868375
+  type: 'test'
+  ...
+# Subtest: v2 omits unbound organizational text but preserves formally read text and rejects reinjection
+ok 43 - v2 omits unbound organizational text but preserves formally read text and rejects reinjection
+  ---
+  duration_ms: 1.711375
+  type: 'test'
+  ...
+# Subtest: bounded parent request rejects ordinary tools before any executor sees a call
+ok 44 - bounded parent request rejects ordinary tools before any executor sees a call
+  ---
+  duration_ms: 21.324916
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from closed task
+ok 45 - controlled dispatch leaves action validation to Host when tool is offered: query from closed task
+  ---
+  duration_ms: 1.834708
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from read/explain/stop
+ok 46 - controlled dispatch leaves action validation to Host when tool is offered: query from read/explain/stop
+  ---
+  duration_ms: 1.605916
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: find from read/explain/stop
+ok 47 - controlled dispatch leaves action validation to Host when tool is offered: find from read/explain/stop
+  ---
+  duration_ms: 1.279208
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from query
+ok 48 - controlled dispatch leaves action validation to Host when tool is offered: query from query
+  ---
+  duration_ms: 1.508291
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: review from review/stop
+ok 49 - controlled dispatch leaves action validation to Host when tool is offered: review from review/stop
+  ---
+  duration_ms: 0.545583
+  type: 'test'
+  ...
+# Subtest: offered controlled action violation preserves the call for Host feedback and the next ordinary round
+ok 50 - offered controlled action violation preserves the call for Host feedback and the next ordinary round
+  ---
+  duration_ms: 1.59425
+  type: 'test'
+  ...
+# Subtest: parent decision still rejects an unoffered action even when the controlled tool exists
+ok 51 - parent decision still rejects an unoffered action even when the controlled tool exists
+  ---
+  duration_ms: 16.940166
+  type: 'test'
+  ...
+# Subtest: v23 reasoning-only-length is an incomplete review; no partial tools or transport retries
+ok 52 - v23 reasoning-only-length is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 1.684
+  type: 'test'
+  ...
+# Subtest: v23 tool-length is an incomplete review; no partial tools or transport retries
+ok 53 - v23 tool-length is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 2.520292
+  type: 'test'
+  ...
+# Subtest: v23 drop is an incomplete review; no partial tools or transport retries
+ok 54 - v23 drop is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 1.457291
+  type: 'test'
+  ...
+# Subtest: v23 error is an incomplete review; no partial tools or transport retries
+ok 55 - v23 error is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.888083
+  type: 'test'
+  ...
+# Subtest: v23 http is an incomplete review; no partial tools or transport retries
+ok 56 - v23 http is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.775958
+  type: 'test'
+  ...
+# Subtest: v23 network is an incomplete review; no partial tools or transport retries
+ok 57 - v23 network is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.666125
+  type: 'test'
+  ...
+# Subtest: v23 malformed-tool is an incomplete review; no partial tools or transport retries
+ok 58 - v23 malformed-tool is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.750542
+  type: 'test'
+  ...
+# Subtest: v23 missing-verdict is an incomplete review; no partial tools or transport retries
+ok 59 - v23 missing-verdict is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 20.638916
+  type: 'test'
+  ...
+# Subtest: v23 complete main decision survives omitted optional feedback
+ok 60 - v23 complete main decision survives omitted optional feedback
+  ---
+  duration_ms: 9.459583
+  type: 'test'
+  ...
+# Subtest: v23 complete main decision survives valid optional feedback
+ok 61 - v23 complete main decision survives valid optional feedback
+  ---
+  duration_ms: 19.337041
+  type: 'test'
+  ...
+# Subtest: v23 complete main decision survives malformed optional feedback
+ok 62 - v23 complete main decision survives malformed optional feedback
+  ---
+  duration_ms: 11.988334
+  type: 'test'
+  ...
+# Subtest: custom provider exposes one synthetic identity and maps audit receipt to responseId
+ok 63 - custom provider exposes one synthetic identity and maps audit receipt to responseId
+  ---
+  duration_ms: 0.79175
+  type: 'test'
+  ...
+# Subtest: default-agent requests carry the synthetic model output budget
+ok 64 - default-agent requests carry the synthetic model output budget
+  ---
+  duration_ms: 0.349
+  type: 'test'
+  ...
+# Subtest: controlled default-agent request can disable parallel tool calls
+ok 65 - controlled default-agent request can disable parallel tool calls
+  ---
+  duration_ms: 0.357792
+  type: 'test'
+  ...
+# Subtest: isolated completion review can require a tool call
+ok 66 - isolated completion review can require a tool call
+  ---
+  duration_ms: 0.298666
+  type: 'test'
+  ...
+# Subtest: beforeRequest receives the exact validated payload and can stop network dispatch
+ok 67 - beforeRequest receives the exact validated payload and can stop network dispatch
+  ---
+  duration_ms: 0.165375
+  type: 'test'
+  ...
+# Subtest: beforeRequest returned payload is the exact validated network dispatch
+ok 68 - beforeRequest returned payload is the exact validated network dispatch
+  ---
+  duration_ms: 0.233042
+  type: 'test'
+  ...
+# Subtest: deferred handle remains stable until one fetch and cancel use the same request identity
+ok 69 - deferred handle remains stable until one fetch and cancel use the same request identity
+  ---
+  duration_ms: 0.737167
+  type: 'test'
+  ...
+# Subtest: malformed or unknown Python SSE fails closed without a fabricated audit receipt
+ok 70 - malformed or unknown Python SSE fails closed without a fabricated audit receipt
+  ---
+  duration_ms: 0.193667
+  type: 'test'
+  ...
+# Subtest: v2 parent decision accepts native semantic choice
+ok 71 - v2 parent decision accepts native semantic choice
+  ---
+  duration_ms: 9.193125
+  type: 'test'
+  ...
+# Subtest: v2 parent decision fails malformed choice without a recovery call
+ok 72 - v2 parent decision fails malformed choice without a recovery call
+  ---
+  duration_ms: 9.791708
+  type: 'test'
+  ...
+# Subtest: parent decision preserves upstream error and audit identity
+ok 73 - parent decision preserves upstream error and audit identity
+  ---
+  duration_ms: 1.297083
+  type: 'test'
+  ...
+# Subtest: parent decision preserves upstream aborted and audit identity
+ok 74 - parent decision preserves upstream aborted and audit identity
+  ---
+  duration_ms: 0.423167
+  type: 'test'
+  ...
+# Subtest: v22 native request equals Python including complete reading and source contract
+ok 75 - v22 native request equals Python including complete reading and source contract
+  ---
+  duration_ms: 5.826416
+  type: 'test'
+  ...
+# Subtest: v23 native projection matches Python and binds feedback to the dispatched workset
+ok 76 - v23 native projection matches Python and binds feedback to the dispatched workset
+  ---
+  duration_ms: 9.655792
+  type: 'test'
+  ...
+# Subtest: dispatch binding comes only from the exact request, not model arguments or parent
+ok 77 - dispatch binding comes only from the exact request, not model arguments or parent
+  ---
+  duration_ms: 2.638375
+  type: 'test'
+  ...
+# Subtest: both runtimes' shared invocation schema requires v2 dispatch and rejects v1 smuggling
+ok 78 - both runtimes' shared invocation schema requires v2 dispatch and rejects v1 smuggling
+  ---
+  duration_ms: 10.781959
+  type: 'test'
+  ...
+# Subtest: local result immediately projects a bounded parent decision and later zero-tool writing
+ok 79 - local result immediately projects a bounded parent decision and later zero-tool writing
+  ---
+  duration_ms: 2.381208
+  type: 'test'
+  ...
+# Subtest: a parent boundary tool failure cannot trigger a review loop
+ok 80 - a parent boundary tool failure cannot trigger a review loop
+  ---
+  duration_ms: 0.243916
+  type: 'test'
+  ...
+# Subtest: composable completion preflight sees exact candidate and only the verdict tool
+ok 81 - composable completion preflight sees exact candidate and only the verdict tool
+  ---
+  duration_ms: 0.369709
+  type: 'test'
+  ...
+# Subtest: legacy completion preflight does not expose the v4-only publication verdict
+ok 82 - legacy completion preflight does not expose the v4-only publication verdict
+  ---
+  duration_ms: 0.26325
+  type: 'test'
+  ...
+# Subtest: v24 completion review requires whole-request coverage without changing call options
+ok 83 - v24 completion review requires whole-request coverage without changing call options
+  ---
+  duration_ms: 2.449917
+  type: 'test'
+  ...
+# Subtest: v24 keeps a bound new-task entry after local exhaustion; older contracts cannot use it
+ok 84 - v24 keeps a bound new-task entry after local exhaustion; older contracts cannot use it
+  ---
+  duration_ms: 0.780708
+  type: 'test'
+  ...
+# Subtest: Host/schema completion-review failure is fatal before another provider request
+ok 85 - Host/schema completion-review failure is fatal before another provider request
+  ---
+  duration_ms: 0.313791
+  type: 'test'
+  ...
+# Subtest: completion-review model format error gets one correction and then fails closed
+ok 86 - completion-review model format error gets one correction and then fails closed
+  ---
+  duration_ms: 1.010041
+  type: 'test'
+  ...
+# Subtest: late completion-review failure cannot reactivate a completed check
+ok 87 - late completion-review failure cannot reactivate a completed check
+  ---
+  duration_ms: 0.29225
+  type: 'test'
+  ...
+# Subtest: isolated review request excludes generator history and preserves outer identity
+ok 88 - isolated review request excludes generator history and preserves outer identity
+  ---
+  duration_ms: 4.432583
+  type: 'test'
+  ...
+# Subtest: tampered reviewer context fails closed
+ok 89 - tampered reviewer context fails closed
+  ---
+  duration_ms: 1.910167
+  type: 'test'
+  ...
+# Subtest: v2 reviewer receives attributed cited and uncited full units
+ok 90 - v2 reviewer receives attributed cited and uncited full units
+  ---
+  duration_ms: 0.619833
+  type: 'test'
+  ...
+# Subtest: review truncation recovery preserves the full frozen object and ignores stale recovery hashes
+ok 91 - review truncation recovery preserves the full frozen object and ignores stale recovery hashes
+  ---
+  duration_ms: 3.719459
+  type: 'test'
+  ...
+# Subtest: current reviewer uses Host-signed output budget and request projection
+ok 92 - current reviewer uses Host-signed output budget and request projection
+  ---
+  duration_ms: 0.453625
+  type: 'test'
+  ...
+# Subtest: medical reviewer receives the same canonical answer contract as the Host projection
+ok 93 - medical reviewer receives the same canonical answer contract as the Host projection
+  ---
+  duration_ms: 0.62525
+  type: 'test'
+  ...
+# Subtest: v12 medical reviewer accepts the Host-bound structured evidence contract
+ok 94 - v12 medical reviewer accepts the Host-bound structured evidence contract
+  ---
+  duration_ms: 2.087666
+  type: 'test'
+  ...
+# Subtest: current reviewer rejects execution budget drift even when outer hash is recomputed
+ok 95 - current reviewer rejects execution budget drift even when outer hash is recomputed
+  ---
+  duration_ms: 0.6965
+  type: 'test'
+  ...
+# Subtest: v21 Python fixture reaches native review with exact joined spans and rejects rehashed corruption
+ok 96 - v21 Python fixture reaches native review with exact joined spans and rejects rehashed corruption
+  ---
+  duration_ms: 16.96125
+  type: 'test'
+  ...
+# Subtest: v19 isolates the complete Host model view without changing authority
+ok 97 - v19 isolates the complete Host model view without changing authority
+  ---
+  duration_ms: 3.21425
+  type: 'test'
+  ...
+# Subtest: v20 isolates the complete Host model view without changing authority
+ok 98 - v20 isolates the complete Host model view without changing authority
+  ---
+  duration_ms: 3.43075
+  type: 'test'
+  ...
+# Subtest: deduplicated table_row review binds the single global policy without losing recognition status
+ok 99 - deduplicated table_row review binds the single global policy without losing recognition status
+  ---
+  duration_ms: 11.335292
+  type: 'test'
+  ...
+# Subtest: deduplicated paragraph review binds the single global policy without losing recognition status
+ok 100 - deduplicated paragraph review binds the single global policy without losing recognition status
+  ---
+  duration_ms: 10.682042
+  type: 'test'
+  ...
+# Subtest: deduplicated heading review binds the single global policy without losing recognition status
+ok 101 - deduplicated heading review binds the single global policy without losing recognition status
+  ---
+  duration_ms: 9.124459
+  type: 'test'
+  ...
+# Subtest: v2 reviewer rejects a unit/document or cited-usage mismatch
+ok 102 - v2 reviewer rejects a unit/document or cited-usage mismatch
+  ---
+  duration_ms: 0.9735
+  type: 'test'
+  ...
+# Subtest: executor-only review fields are removed from generator requests
+ok 103 - executor-only review fields are removed from generator requests
+  ---
+  duration_ms: 1.093458
+  type: 'test'
+  ...
+# Subtest: v14 generator sees only Host-current actions and action fields
+ok 104 - v14 generator sees only Host-current actions and action fields
+  ---
+  duration_ms: 0.7585
+  type: 'test'
+  ...
+# Subtest: completed controlled tool history is removed while public conversation remains
+ok 105 - completed controlled tool history is removed while public conversation remains
+  ---
+  duration_ms: 0.155083
+  type: 'test'
+  ...
+# Subtest: v15 actual receipt upgrades shared Query startup to whole-candidate revision only
+ok 106 - v15 actual receipt upgrades shared Query startup to whole-candidate revision only
+  ---
+  duration_ms: 0.128208
+  type: 'test'
+  ...
+# Subtest: closed v15 QFO removes only its tool for this turn and cannot reactivate Query
+ok 107 - closed v15 QFO removes only its tool for this turn and cannot reactivate Query
+  ---
+  duration_ms: 0.139375
+  type: 'test'
+  ...
+# Subtest: v15 full review uses the same isolated workset and bounded recovery as v14
+ok 108 - v15 full review uses the same isolated workset and bounded recovery as v14
+  ---
+  duration_ms: 0.529333
+  type: 'test'
+  ...
+# Subtest: v16 preserves typed anchor and previous refs, full delivered workset and native tools
+ok 109 - v16 preserves typed anchor and previous refs, full delivered workset and native tools
+  ---
+  duration_ms: 0.341125
+  type: 'test'
+  ...
+# Subtest: v16 keeps the v15 whole-candidate isolated reviewer contract
+ok 110 - v16 keeps the v15 whole-candidate isolated reviewer contract
+  ---
+  duration_ms: 0.590042
+  type: 'test'
+  ...
+# Subtest: single controlled turn is unchanged
+ok 111 - single controlled turn is unchanged
+  ---
+  duration_ms: 0.049916
+  type: 'test'
+  ...
+# Subtest: v17 Explain and full Revise refs use only delivered units; v16 shape stays unchanged
+ok 112 - v17 Explain and full Revise refs use only delivered units; v16 shape stays unchanged
+  ---
+  duration_ms: 0.180833
+  type: 'test'
+  ...
+# Subtest: v19 citation rejection reaches the generator unchanged and cannot expose Review or Select
+ok 113 - v19 citation rejection reaches the generator unchanged and cannot expose Review or Select
+  ---
+  duration_ms: 0.180667
+  type: 'test'
+  ...
+# Subtest: persisted Host continuation stays in the same turn while an identical user message does not
+ok 114 - persisted Host continuation stays in the same turn while an identical user message does not
+  ---
+  duration_ms: 0.076292
+  type: 'test'
+  ...
+# Subtest: v10 active turn keeps one complete workset and hash-bound superseded receipts
+ok 115 - v10 active turn keeps one complete workset and hash-bound superseded receipts
+  ---
+  duration_ms: 0.118625
+  type: 'test'
+  ...
+# Subtest: Host correction does not restart active-turn compaction or lose full evidence
+ok 116 - Host correction does not restart active-turn compaction or lose full evidence
+  ---
+  duration_ms: 12.655667
+  type: 'test'
+  ...
+# Subtest: composable QFO compaction preserves interleaved Skill results and tools
+ok 117 - composable QFO compaction preserves interleaved Skill results and tools
+  ---
+  duration_ms: 0.818375
+  type: 'test'
+  ...
+# Subtest: new ordinary Chat turn removes only completed QFO traffic and keeps Skill history
+ok 118 - new ordinary Chat turn removes only completed QFO traffic and keeps Skill history
+  ---
+  duration_ms: 0.226166
+  type: 'test'
+  ...
+# Subtest: new ordinary Chat turn removes stale Host completion authority
+ok 119 - new ordinary Chat turn removes stale Host completion authority
+  ---
+  duration_ms: 0.099417
+  type: 'test'
+  ...
+# Subtest: v11 medical active turn keeps the complete Host workset without reinterpreting source text
+ok 120 - v11 medical active turn keeps the complete Host workset without reinterpreting source text
+  ---
+  duration_ms: 0.101333
+  type: 'test'
+  ...
+# Subtest: v12 medical active turn keeps heading clauses and Host table contexts
+ok 121 - v12 medical active turn keeps heading clauses and Host table contexts
+  ---
+  duration_ms: 0.071833
+  type: 'test'
+  ...
+# Subtest: v9 active turn remains byte-for-byte unchanged
+ok 122 - v9 active turn remains byte-for-byte unchanged
+  ---
+  duration_ms: 0.040792
+  type: 'test'
+  ...
+# Subtest: v2 parent asks only semantic fields and structured failed receipts cannot hide 47 identical failures
+ok 123 - v2 parent asks only semantic fields and structured failed receipts cannot hide 47 identical failures
+  ---
+  duration_ms: 2.292
+  type: 'test'
+  ...
+# Subtest: Host status alternative is exact and version scoped in shared dispatch projection
+ok 124 - Host status alternative is exact and version scoped in shared dispatch projection
+  ---
+  duration_ms: 0.206667
+  type: 'test'
+  ...
+# Subtest: table filtering is a new frozen Explain variant, never a legacy or Revise argument
+ok 125 - table filtering is a new frozen Explain variant, never a legacy or Revise argument
+  ---
+  duration_ms: 0.124583
+  type: 'test'
+  ...
+# Subtest: pending table route excludes free body and preserves real exit plus exact selection
+ok 126 - pending table route excludes free body and preserves real exit plus exact selection
+  ---
+  duration_ms: 0.144875
+  type: 'test'
+  ...
+# Subtest: exited controlled route resumes free body without reopening planning; legacy unchanged
+ok 127 - exited controlled route resumes free body without reopening planning; legacy unchanged
+  ---
+  duration_ms: 0.080792
+  type: 'test'
+  ...
+# Subtest: JSON projection equals Python and preserves cross-page source bytes and Host dispatch binding
+ok 128 - JSON projection equals Python and preserves cross-page source bytes and Host dispatch binding
+  ---
+  duration_ms: 14.51275
+  type: 'test'
+  ...
+# Subtest: a rehashed display cannot add or lose source text
+ok 129 - a rehashed display cannot add or lose source text
+  ---
+  duration_ms: 3.994833
+  type: 'test'
+  ...
+# Subtest: JSON streaming pass: complete audited data only, no partial text or fallback
+ok 130 - JSON streaming pass: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 81.76975
+  type: 'test'
+  ...
+# Subtest: JSON streaming stop: complete audited data only, no partial text or fallback
+ok 131 - JSON streaming stop: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 60.469041
+  type: 'test'
+  ...
+# Subtest: JSON streaming reject: complete audited data only, no partial text or fallback
+ok 132 - JSON streaming reject: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 37.100833
+  type: 'test'
+  ...
+# Subtest: JSON streaming length: complete audited data only, no partial text or fallback
+ok 133 - JSON streaming length: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 8.092959
+  type: 'test'
+  ...
+# Subtest: JSON streaming complete-length: complete audited data only, no partial text or fallback
+ok 134 - JSON streaming complete-length: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 2.121666
+  type: 'test'
+  ...
+# Subtest: JSON streaming fence: complete audited data only, no partial text or fallback
+ok 135 - JSON streaming fence: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 36.743666
+  type: 'test'
+  ...
+# Subtest: JSON streaming fence-with-id: complete audited data only, no partial text or fallback
+ok 136 - JSON streaming fence-with-id: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 25.018
+  type: 'test'
+  ...
+# Subtest: JSON streaming mixed-prose: complete audited data only, no partial text or fallback
+ok 137 - JSON streaming mixed-prose: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 3.475875
+  type: 'test'
+  ...
+# Subtest: JSON streaming unfinished-fence: complete audited data only, no partial text or fallback
+ok 138 - JSON streaming unfinished-fence: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 21.063042
+  type: 'test'
+  ...
+# Subtest: JSON streaming missing: complete audited data only, no partial text or fallback
+ok 139 - JSON streaming missing: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 18.737792
+  type: 'test'
+  ...
+# Subtest: JSON streaming unknown-span: complete audited data only, no partial text or fallback
+ok 140 - JSON streaming unknown-span: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 64.154959
+  type: 'test'
+  ...
+# Subtest: JSON streaming tool: complete audited data only, no partial text or fallback
+ok 141 - JSON streaming tool: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 45.588958
+  type: 'test'
+  ...
+# Subtest: JSON streaming eof: complete audited data only, no partial text or fallback
+ok 142 - JSON streaming eof: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 12.913833
+  type: 'test'
+  ...
+# Subtest: JSON streaming failed-receipt: complete audited data only, no partial text or fallback
+ok 143 - JSON streaming failed-receipt: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 1.443125
+  type: 'test'
+  ...
+# Subtest: JSON streaming aborted: complete audited data only, no partial text or fallback
+ok 144 - JSON streaming aborted: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 1.165666
+  type: 'test'
+  ...
+# Subtest: JSON streaming open-eof: complete audited data only, no partial text or fallback
+ok 145 - JSON streaming open-eof: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 2.217708
+  type: 'test'
+  ...
+# Subtest: JSON streaming open-aborted: complete audited data only, no partial text or fallback
+ok 146 - JSON streaming open-aborted: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 1.831292
+  type: 'test'
+  ...
+# Subtest: JSON streaming open-length: complete audited data only, no partial text or fallback
+ok 147 - JSON streaming open-length: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 2.319833
+  type: 'test'
+  ...
+# Subtest: JSON streaming open-failed-receipt: complete audited data only, no partial text or fallback
+ok 148 - JSON streaming open-failed-receipt: complete audited data only, no partial text or fallback
+  ---
+  duration_ms: 1.084375
+  type: 'test'
+  ...
+# Subtest: optional segment IDs validate frozen order; extra fields and multiple JSON envelopes are not repaired
+ok 149 - optional segment IDs validate frozen order; extra fields and multiple JSON envelopes are not repaired
+  ---
+  duration_ms: 78.49975
+  type: 'test'
+  ...
+# Subtest: Host status v2 crosses Python/Node projection and binds exact zero-span status
+ok 150 - Host status v2 crosses Python/Node projection and binds exact zero-span status
+  ---
+  duration_ms: 86.85
+  type: 'test'
+  ...
+# Subtest: Host-owned notice projection preserves untrusted draft without copy or span requirement
+ok 151 - Host-owned notice projection preserves untrusted draft without copy or span requirement
+  ---
+  duration_ms: 26.000333
+  type: 'test'
+  ...
+# Subtest: segment-bound dispatch retains diagnostic sources but prohibits supported outside its frozen refs
+ok 152 - segment-bound dispatch retains diagnostic sources but prohibits supported outside its frozen refs
+  ---
+  duration_ms: 110.822417
+  type: 'test'
+  ...
+# Subtest: shared review envelope: bare
+ok 153 - shared review envelope: bare
+  ---
+  duration_ms: 11.963334
+  type: 'test'
+  ...
+# Subtest: shared review envelope: fenced
+ok 154 - shared review envelope: fenced
+  ---
+  duration_ms: 24.433917
+  type: 'test'
+  ...
+# Subtest: shared review envelope: open-only
+ok 155 - shared review envelope: open-only
+  ---
+  duration_ms: 23.12
+  type: 'test'
+  ...
+# Subtest: shared review envelope: unmarked
+ok 156 - shared review envelope: unmarked
+  ---
+  duration_ms: 27.090709
+  type: 'test'
+  ...
+# Subtest: shared review envelope: crlf
+ok 157 - shared review envelope: crlf
+  ---
+  duration_ms: 15.17825
+  type: 'test'
+  ...
+# Subtest: shared review envelope: open-whitespace
+ok 158 - shared review envelope: open-whitespace
+  ---
+  duration_ms: 13.560208
+  type: 'test'
+  ...
+# Subtest: shared review envelope: brace
+ok 159 - shared review envelope: brace
+  ---
+  duration_ms: 1.81175
+  type: 'test'
+  ...
+# Subtest: shared review envelope: quote
+ok 160 - shared review envelope: quote
+  ---
+  duration_ms: 1.555084
+  type: 'test'
+  ...
+# Subtest: shared review envelope: value
+ok 161 - shared review envelope: value
+  ---
+  duration_ms: 1.395833
+  type: 'test'
+  ...
+# Subtest: shared review envelope: objects
+ok 162 - shared review envelope: objects
+  ---
+  duration_ms: 2.606625
+  type: 'test'
+  ...
+# Subtest: shared review envelope: trailing
+ok 163 - shared review envelope: trailing
+  ---
+  duration_ms: 1.743
+  type: 'test'
+  ...
+# Subtest: shared review envelope: blocks
+ok 164 - shared review envelope: blocks
+  ---
+  duration_ms: 1.133875
+  type: 'test'
+  ...
+# Subtest: shared review envelope: prose
+ok 165 - shared review envelope: prose
+  ---
+  duration_ms: 2.366917
+  type: 'test'
+  ...
+# Subtest: shared review envelope: duplicate
+ok 166 - shared review envelope: duplicate
+  ---
+  duration_ms: 5.661167
+  type: 'test'
+  ...
+# Subtest: shared review envelope: escaped-duplicate
+ok 167 - shared review envelope: escaped-duplicate
+  ---
+  duration_ms: 7.53375
+  type: 'test'
+  ...
+# Subtest: shared review envelope: nested-duplicate
+ok 168 - shared review envelope: nested-duplicate
+  ---
+  duration_ms: 10.465042
+  type: 'test'
+  ...
+# Subtest: shared review envelope: constant
+ok 169 - shared review envelope: constant
+  ---
+  duration_ms: 6.858625
+  type: 'test'
+  ...
+# Subtest: shared review envelope: infinity
+ok 170 - shared review envelope: infinity
+  ---
+  duration_ms: 2.393709
+  type: 'test'
+  ...
+# Subtest: shared review envelope: array
+ok 171 - shared review envelope: array
+  ---
+  duration_ms: 1.4255
+  type: 'test'
+  ...
+# Subtest: shared review envelope: null
+ok 172 - shared review envelope: null
+  ---
+  duration_ms: 1.39325
+  type: 'test'
+  ...
+# Subtest: shared review envelope: schema
+ok 173 - shared review envelope: schema
+  ---
+  duration_ms: 159.310375
+  type: 'test'
+  ...
+# Subtest: shared review envelope: span
+ok 174 - shared review envelope: span
+  ---
+  duration_ms: 32.120875
+  type: 'test'
+  ...
+# Subtest: shared review envelope: identity
+ok 175 - shared review envelope: identity
+  ---
+  duration_ms: 21.308667
+  type: 'test'
+  ...
+# Subtest: shared review envelope: string-backticks
+ok 176 - shared review envelope: string-backticks
+  ---
+  duration_ms: 22.364084
+  type: 'test'
+  ...
+# Subtest: outer slicing preserves string punctuation and escapes verbatim
+ok 177 - outer slicing preserves string punctuation and escapes verbatim
+  ---
+  duration_ms: 0.310542
+  type: 'test'
+  ...
+# Subtest: manual-drive adapter persists run/grant carriers before any synthetic model effect
+ok 178 - manual-drive adapter persists run/grant carriers before any synthetic model effect
+  ---
+  duration_ms: 70.212709
+  type: 'test'
+  ...
+# Subtest: unknown web_search fails explicitly without finalizing a waiting run as completed
+ok 179 - unknown web_search fails explicitly without finalizing a waiting run as completed
+  ---
+  duration_ms: 28.134875
+  type: 'test'
+  ...
+# Subtest: deferred drive remains resumable without a terminal entry
+ok 180 - deferred drive remains resumable without a terminal entry
+  ---
+  duration_ms: 15.43825
+  type: 'test'
+  ...
+# Subtest: critical finalizer failure never commits the raw assistant candidate
+ok 181 - critical finalizer failure never commits the raw assistant candidate
+  ---
+  duration_ms: 10.533708
+  type: 'test'
+  ...
+# Subtest: isolated review truncation retries once without accepting partial tool arguments: repeated=false
+ok 182 - isolated review truncation retries once without accepting partial tool arguments: repeated=false
+  ---
+  duration_ms: 15.178708
+  type: 'test'
+  ...
+# Subtest: isolated review truncation retries once without accepting partial tool arguments: repeated=true
+ok 183 - isolated review truncation retries once without accepting partial tool arguments: repeated=true
+  ---
+  duration_ms: 12.311875
+  type: 'test'
+  ...
+# Subtest: classified review failure closes one failed turn without recovery or completion: agent_review_output_truncated
+ok 184 - classified review failure closes one failed turn without recovery or completion: agent_review_output_truncated
+  ---
+  duration_ms: 9.584708
+  type: 'test'
+  ...
+# Subtest: classified review failure closes one failed turn without recovery or completion: agent_review_incomplete:invalid_main_response
+ok 185 - classified review failure closes one failed turn without recovery or completion: agent_review_incomplete:invalid_main_response
+  ---
+  duration_ms: 3.735667
+  type: 'test'
+  ...
+# Subtest: length-truncated assistant output fails before host finalization or commit
+ok 186 - length-truncated assistant output fails before host finalization or commit
+  ---
+  duration_ms: 5.048542
+  type: 'test'
+  ...
+# Subtest: rehydrating a faulted harness preserves the session and admits the next turn
+ok 187 - rehydrating a faulted harness preserves the session and admits the next turn
+  ---
+  duration_ms: 13.900042
+  type: 'test'
+  ...
+# Subtest: controlled no-tool terminal gets one durable recovery prompt then fails without a fabricated stop
+ok 188 - controlled no-tool terminal gets one durable recovery prompt then fails without a fabricated stop
+  ---
+  duration_ms: 7.039583
+  type: 'test'
+  ...
+# Subtest: stateful QFO multi-action response is rejected once before either action executes
+ok 189 - stateful QFO multi-action response is rejected once before either action executes
+  ---
+  duration_ms: 4.346666
+  type: 'test'
+  ...
+# Subtest: composable completion preflight can recover more than once without committing either draft
+ok 190 - composable completion preflight can recover more than once without committing either draft
+  ---
+  duration_ms: 6.801125
+  type: 'test'
+  ...
+# Subtest: post-Harness finalization failures persist one failed terminal and clear durable ownership
+ok 191 - post-Harness finalization failures persist one failed terminal and clear durable ownership
+  ---
+  duration_ms: 12.151292
+  type: 'test'
+  ...
+# Subtest: manual-drive adapter rejects an empty prepare before parking a Harness operation
+ok 192 - manual-drive adapter rejects an empty prepare before parking a Harness operation
+  ---
+  duration_ms: 0.515417
+  type: 'test'
+  ...
+# Subtest: manual-drive adapter claims the prepare lane before its first await
+ok 193 - manual-drive adapter claims the prepare lane before its first await
+  ---
+  duration_ms: 1.288416
+  type: 'test'
+  ...
+# Subtest: product reconciliation maps an unknown replay-never effect to suspended_manual
+ok 194 - product reconciliation maps an unknown replay-never effect to suspended_manual
+  ---
+  duration_ms: 10.4445
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / transactions / commits mixed writes atomically in write order
+ok 195 - PostgreSQL Storage conformance / transactions / commits mixed writes atomically in write order
+  ---
+  duration_ms: 123.705416
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / transactions / rolls back every store when a mixed transaction fails
+ok 196 - PostgreSQL Storage conformance / transactions / rolls back every store when a mixed transaction fails
+  ---
+  duration_ms: 83.615167
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / transactions / preserves overwritten and deleted registers when a transaction fails
+ok 197 - PostgreSQL Storage conformance / transactions / preserves overwritten and deleted registers when a transaction fails
+  ---
+  duration_ms: 96.294
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / transactions / enforces one shared entry and usage id namespace
+ok 198 - PostgreSQL Storage conformance / transactions / enforces one shared entry and usage id namespace
+  ---
+  duration_ms: 87.790459
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / transactions / resolves parents only from prior entries and earlier writes
+ok 199 - PostgreSQL Storage conformance / transactions / resolves parents only from prior entries and earlier writes
+  ---
+  duration_ms: 96.098834
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / transactions / places pending content under its reserved entry id
+ok 200 - PostgreSQL Storage conformance / transactions / places pending content under its reserved entry id
+  ---
+  duration_ms: 65.083375
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / registers / sets, replaces, deletes, and recreates registers without tombstones
+ok 201 - PostgreSQL Storage conformance / registers / sets, replaces, deletes, and recreates registers without tombstones
+  ---
+  duration_ms: 74.771042
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / registers / does not change historical stores during register-only commits
+ok 202 - PostgreSQL Storage conformance / registers / does not change historical stores during register-only commits
+  ---
+  duration_ms: 89.222292
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / entry queries / stores custom entries with and without data
+ok 203 - PostgreSQL Storage conformance / entry queries / stores custom entries with and without data
+  ---
+  duration_ms: 87.772167
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / entry queries / scans global entries with explicit ranges, filters, orders, and limits
+ok 204 - PostgreSQL Storage conformance / entry queries / scans global entries with explicit ranges, filters, orders, and limits
+  ---
+  duration_ms: 74.766375
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / branch queries / applies stops before filters and cursors before limits
+ok 205 - PostgreSQL Storage conformance / branch queries / applies stops before filters and cursors before limits
+  ---
+  duration_ms: 111.200667
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / branch queries / returns branch structure without payload fields
+ok 206 - PostgreSQL Storage conformance / branch queries / returns branch structure without payload fields
+  ---
+  duration_ms: 66.614917
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / usage and stats / scans the usage ledger with explicit ranges, orders, and limits
+ok 207 - PostgreSQL Storage conformance / usage and stats / scans the usage ledger with explicit ranges, orders, and limits
+  ---
+  duration_ms: 61.429542
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / usage and stats / keeps stats equal to message count and ledger totals
+ok 208 - PostgreSQL Storage conformance / usage and stats / keeps stats equal to message count and ledger totals
+  ---
+  duration_ms: 80.231541
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / serialization / serializes back-to-back commits in admission order
+ok 209 - PostgreSQL Storage conformance / serialization / serializes back-to-back commits in admission order
+  ---
+  duration_ms: 73.382459
+  type: 'test'
+  ...
+# Subtest: PostgreSQL Storage conformance / lifecycle / seals admission, drains admitted commits, and closes idempotently
+ok 210 - PostgreSQL Storage conformance / lifecycle / seals admission, drains admitted commits, and closes idempotently
+  ---
+  duration_ms: 70.888458
+  type: 'test'
+  ...
+# Subtest: PostgreSQL SessionRepo shared conformance
+    # Subtest: lifecycle / creates an unconfigured main lane and rejects duplicate ids
+    ok 1 - lifecycle / creates an unconfigured main lane and rejects duplicate ids
+      ---
+      duration_ms: 54.0145
+      type: 'test'
+      ...
+    # Subtest: lifecycle / lists metadata and preserves state across close and reopen
+    ok 2 - lifecycle / lists metadata and preserves state across close and reopen
+      ---
+      duration_ms: 93.589
+      type: 'test'
+      ...
+    # Subtest: lifecycle / deletes closed sessions without affecting other sessions
+    ok 3 - lifecycle / deletes closed sessions without affecting other sessions
+      ---
+      duration_ms: 77.039083
+      type: 'test'
+      ...
+    # Subtest: messages / rejects pending assistant messages without changing the tree
+    ok 4 - messages / rejects pending assistant messages without changing the tree
+      ---
+      duration_ms: 67.188125
+      type: 'test'
+      ...
+    # Subtest: messages / preserves every settled assistant stop reason
+    ok 5 - messages / preserves every settled assistant stop reason
+      ---
+      duration_ms: 82.628
+      type: 'test'
+      ...
+    # Subtest: forks / reserves destination ids across concurrent publication
+    ok 6 - forks / reserves destination ids across concurrent publication
+      ---
+      duration_ms: 57.925417
+      type: 'test'
+      ...
+    # Subtest: forks / forks a fresh session before first attachment
+    ok 7 - forks / forks a fresh session before first attachment
+      ---
+      duration_ms: 59.248042
+      type: 'test'
+      ...
+    # Subtest: forks / forks one configured branch with scoped facts and a zero ledger
+    ok 8 - forks / forks one configured branch with scoped facts and a zero ledger
+      ---
+      duration_ms: 101.099209
+      type: 'test'
+      ...
+    # Subtest: forks / supports before placement and rejects unknown fork points atomically
+    ok 9 - forks / supports before placement and rejects unknown fork points atomically
+      ---
+      duration_ms: 110.280959
+      type: 'test'
+      ...
+    # Subtest: forks / forks a closed source session
+    ok 10 - forks / forks a closed source session
+      ---
+      duration_ms: 74.243375
+      type: 'test'
+      ...
+    # Subtest: forks / forks the whole configured tree with fresh lane state
+    ok 11 - forks / forks the whole configured tree with fresh lane state
+      ---
+      duration_ms: 128.544167
+      type: 'test'
+      ...
+    # Subtest: forks / captures one coherent boundary between source commits
+    ok 12 - forks / captures one coherent boundary between source commits
+      ---
+      duration_ms: 90.216583
+      type: 'test'
+      ...
+    1..12
+ok 211 - PostgreSQL SessionRepo shared conformance
+  ---
+  duration_ms: 999.432875
+  type: 'test'
+  ...
+# Subtest: PostgreSQL-backed manual adapter keeps Pi state and yxdp carriers in the same canonical stores
+ok 212 - PostgreSQL-backed manual adapter keeps Pi state and yxdp carriers in the same canonical stores
+  ---
+  duration_ms: 394.212625
+  type: 'test'
+  ...
+# Subtest: migration does not require database CREATE when the owned schema already exists
+ok 213 - migration does not require database CREATE when the owned schema already exists
+  ---
+  duration_ms: 1.658875
+  type: 'test'
+  ...
+# Subtest: migration creates a missing schema for local and isolated test databases
+ok 214 - migration creates a missing schema for local and isolated test databases
+  ---
+  duration_ms: 0.354083
+  type: 'test'
+  ...
+# Subtest: migrations are idempotent and create exactly the frozen Node-owned tables
+ok 215 - migrations are idempotent and create exactly the frozen Node-owned tables
+  ---
+  duration_ms: 88.173583
+  type: 'test'
+  ...
+# Subtest: session deletion is cursor-fenced, idempotent, and survives session cascade
+ok 216 - session deletion is cursor-fenced, idempotent, and survives session cascade
+  ---
+  duration_ms: 81.022208
+  type: 'test'
+  ...
+# Subtest: canonical stores and extension projections commit all-or-none
+ok 217 - canonical stores and extension projections commit all-or-none
+  ---
+  duration_ms: 135.901417
+  type: 'test'
+  ...
+# Subtest: concurrent writers are exclusive and every stale-fence write kind is rejected after takeover
+ok 218 - concurrent writers are exclusive and every stale-fence write kind is rejected after takeover
+  ---
+  duration_ms: 62.969792
+  type: 'test'
+  ...
+# Subtest: heartbeat retries transient failure while persistent failure still yields expiry takeover
+ok 219 - heartbeat retries transient failure while persistent failure still yields expiry takeover
+  ---
+  duration_ms: 80.216709
+  type: 'test'
+  ...
+# Subtest: unknown namespaces, dangling references, and malformed stored JSON fail closed
+ok 220 - unknown namespaces, dangling references, and malformed stored JSON fail closed
+  ---
+  duration_ms: 70.662084
+  type: 'test'
+  ...
+# Subtest: projection rebuild restores stats and extension snapshots while branch reads stay canonical
+ok 221 - projection rebuild restores stats and extension snapshots while branch reads stay canonical
+  ---
+  duration_ms: 90.615375
+  type: 'test'
+  ...
+# Subtest: ten-thousand-entry branches stay linear and scan from canonical parents
+ok 222 - ten-thousand-entry branches stay linear and scan from canonical parents
+  ---
+  duration_ms: 447.741125
+  type: 'test'
+  ...
+# Subtest: recursive branch scans fail closed on cyclic or non-monotonic parent chains
+ok 223 - recursive branch scans fail closed on cyclic or non-monotonic parent chains
+  ---
+  duration_ms: 96.855459
+  type: 'test'
+  ...
+# Subtest: twenty open sessions share a bounded pool instead of pinning one connection each
+ok 224 - twenty open sessions share a bounded pool instead of pinning one connection each
+  ---
+  duration_ms: 97.893375
+  type: 'test'
+  ...
+# Subtest: test DSN requires its dedicated environment variable and rejects business/override URLs
+ok 225 - test DSN requires its dedicated environment variable and rejects business/override URLs
+  ---
+  duration_ms: 3.175458
+  type: 'test'
+  ...
+# Subtest: teardown attempts schema drop and pool shutdown after an earlier cleanup failure
+ok 226 - teardown attempts schema drop and pool shutdown after an earlier cleanup failure
+  ---
+  duration_ms: 0.525708
+  type: 'test'
+  ...
+# Subtest: partial migration failure drops its schema before setup rejects
+ok 227 - partial migration failure drops its schema before setup rejects
+  ---
+  duration_ms: 149.17
+  type: 'test'
+  ...
+# Subtest: repository close failure still drops the owned schema and ends its pool
+ok 228 - repository close failure still drops the owned schema and ends its pool
+  ---
+  duration_ms: 142.524584
+  type: 'test'
+  ...
+# Subtest: setup refuses an existing schema without dropping another owner's tables
+ok 229 - setup refuses an existing schema without dropping another owner's tables
+  ---
+  duration_ms: 33.8955
+  type: 'test'
+  ...
+# Subtest: both projections preserve the exact prior final answer, independently from document evidence
+ok 230 - both projections preserve the exact prior final answer, independently from document evidence
+  ---
+  duration_ms: 3.865666
+  type: 'test'
+  ...
+# Subtest: record identity/authority cannot be smuggled with a recomputed outer context hash
+ok 231 - record identity/authority cannot be smuggled with a recomputed outer context hash
+  ---
+  duration_ms: 7.341292
+  type: 'test'
+  ...
+# Subtest: delta projection binds current segments, base and delivered refs and excludes reviewer fields
+ok 232 - delta projection binds current segments, base and delivered refs and excludes reviewer fields
+  ---
+  duration_ms: 29.409375
+  type: 'test'
+  ...
+# Subtest: delta fields are absent in old contracts and non-revision requests
+ok 233 - delta fields are absent in old contracts and non-revision requests
+  ---
+  duration_ms: 0.474625
+  type: 'test'
+  ...
+# Subtest: revision dispatch identity belongs to exact model input, not model echo or parent continuation
+ok 234 - revision dispatch identity belongs to exact model input, not model echo or parent continuation
+  ---
+  duration_ms: 2.317
+  type: 'test'
+  ...
+# Subtest: revision binding is v23-only and cannot use an older active workset or malformed identity
+ok 235 - revision binding is v23-only and cannot use an older active workset or malformed identity
+  ---
+  duration_ms: 0.550041
+  type: 'test'
+  ...
+# Subtest: review truncation recovery requires Host permission AND the exact dispatched run/attempt/object
+ok 236 - review truncation recovery requires Host permission AND the exact dispatched run/attempt/object
+  ---
+  duration_ms: 15.528167
+  type: 'test'
+  ...
+# Subtest: real run carriers project open and terminal lookup and rebuild into a new cursor epoch
+ok 237 - real run carriers project open and terminal lookup and rebuild into a new cursor epoch
+  ---
+  duration_ms: 410.382375
+  type: 'test'
+  ...
+# Subtest: active run fact rebuilds running lookup without a control journal
+ok 238 - active run fact rebuilds running lookup without a control journal
+  ---
+  duration_ms: 122.725084
+  type: 'test'
+  ...
+# Subtest: Python v2 exact continuation view roundtrip retains all original refs and text
+ok 239 - Python v2 exact continuation view roundtrip retains all original refs and text
+  ---
+  duration_ms: 2.469125
+  type: 'test'
+  ...
+# Subtest: v2 view cannot replace text, citation authority, member order or scope
+ok 240 - v2 view cannot replace text, citation authority, member order or scope
+  ---
+  duration_ms: 1.96125
+  type: 'test'
+  ...
+# Subtest: v18 review return bounds the actual compact/project request, not duplicate frozen evidence
+ok 241 - v18 review return bounds the actual compact/project request, not duplicate frozen evidence
+  ---
+  duration_ms: 31.504958
+  type: 'test'
+  ...
+# Subtest: terminal input projection equals the next serialized model request with unicode history
+ok 242 - terminal input projection equals the next serialized model request with unicode history
+  ---
+  duration_ms: 1.911084
+  type: 'test'
+  ...
+# Subtest: isolated reviewer projection includes the signed execution option override
+ok 243 - isolated reviewer projection includes the signed execution option override
+  ---
+  duration_ms: 0.393333
+  type: 'test'
+  ...
+# Subtest: completion preflight budgets its actual isolated payload instead of the parent continuation
+ok 244 - completion preflight budgets its actual isolated payload instead of the parent continuation
+  ---
+  duration_ms: 0.571833
+  type: 'test'
+  ...
+# Subtest: v2 parent credentials come from the actual dispatched snapshot, never model arguments or latest pending state
+ok 245 - v2 parent credentials come from the actual dispatched snapshot, never model arguments or latest pending state
+  ---
+  duration_ms: 0.513167
+  type: 'test'
+  ...
+# Subtest: expired accepted read obtains Python failed receipt before parent/recovery continuation
+ok 246 - expired accepted read obtains Python failed receipt before parent/recovery continuation
+  ---
+  duration_ms: 22.046834
+  type: 'test'
+  ...
+1..246
+# tests 271
+# suites 0
+# pass 271
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 90162.604291

@@ -2513,6 +2513,8 @@ def _budgeted_result(
             if isinstance(visible.get("protocol_error"), dict):
                 visible["protocol_error"] = {
                     **visible["protocol_error"], "current_allowed_actions": list(actions),
+                    **({"instruction": _repeated_read_instruction(actions)}
+                       if visible["protocol_error"].get("code") == "agent_controlled_repeated_read_request" else {}),
                 }
         result = normalize_public_tool_result_control(
             _result(
@@ -3572,6 +3574,21 @@ def _public_read_descriptor(
     return public
 
 
+def _repeated_read_instruction(actions: list[str]) -> str:
+    # Use the final projected set, including completion/input budget filtering.
+    return (
+        "This exact reading request already ran; repeating it cannot add evidence. "
+        + ("Change the keyword when Find is listed in current_allowed_actions. "
+           if "find" in actions else "Find is closed; do not change the keyword and retry Find. ")
+        + ("Use a still-unread Host-issued read_ref from read_refs when Read is listed. "
+           if "read" in actions else "Read is closed; do not retry Read. ")
+        + "Do not resend the same request. Use only current_allowed_actions. "
+        "If the requested evidence remains unavailable, submit a supported partial answer "
+        "with explicit gaps through Explain/Review when allowed, or Stop. "
+        "A failed lookup does not establish absence in the document."
+    )
+
+
 def _recoverable_protocol_result(
     conn: Any,
     *,
@@ -3698,13 +3715,7 @@ def _recoverable_protocol_result(
                 "after a rejected candidate) to submit an evidence-bound answer for Review, "
                 "or Stop if these units cannot support an answer. State unresolved gaps; "
                 "stopping reading does not establish absence in the source. Do not Find/Read again."
-            )} if converge_reading else {"instruction": (
-                "This exact reading request already ran; repeating it cannot add evidence. "
-                "Change the keyword or use a still-unread Host-issued read_ref from read_refs. "
-                "Do not resend the same request. If the requested evidence remains unavailable, "
-                "submit a supported partial answer with explicit gaps through Explain/Review, or Stop. "
-                "A failed lookup does not establish absence in the document."
-            )} if repeated_read else {"instruction": (
+            )} if converge_reading else {"instruction": _repeated_read_instruction(allowed)} if repeated_read else {"instruction": (
                 "The revised candidate is identical to the rejected candidate. This did not submit a new review. "
                 "Use the rejected review's feedback to change the unsupported text or its bound evidence; "
                 "Find/Read may supply missing evidence. Do not resend the same candidate. If no supported "

@@ -301,5 +301,8 @@
   "创建能力PR4试跑指针精确版本恢复与既有发布门和离线DOM": [
     "tests.unit.test_authoring_form_trial_pg",
     "tests.unit.test_authoring_form_trial_frontend"
+  ],
+  "深度检索动作越界恢复、受控反馈与证据审查": [
+    "tests.unit.test_enhanced_action_not_offered"
   ]
 }
