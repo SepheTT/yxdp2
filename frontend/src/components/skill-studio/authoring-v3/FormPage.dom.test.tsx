@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 import type { AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormPrepared, LibraryFile } from "@/lib/api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/skill-studio/create", pretendToBeVisual: true });
-for (const key of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "Element", "Node", "NodeFilter", "DocumentFragment", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "FocusEvent", "localStorage"] as const) {
+for (const key of ["self", "window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "Element", "Node", "NodeFilter", "DocumentFragment", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "FocusEvent", "localStorage"] as const) {
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 }
 Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true, getComputedStyle: dom.window.getComputedStyle.bind(dom.window) });
@@ -519,6 +519,14 @@ test("publication freezes editing and restored published versions do not offer a
   assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
 });
 
+test("return_to is sanitized and survives saved draft recovery alongside continue filling", async () => {
+  window.history.replaceState(null, "", "/skill-studio/create?draft_id=draft-one&return_to=%2Fmy-skills%3Frelation%3Dcreated");
+  render(<FormPage />); await settle();
+  assert.equal(screen.getByRole("link", { name: "返回" }).getAttribute("href"), "/my-skills?relation=created");
+  assert.ok(button("继续填写")); assert.ok(window.location.search.includes("return_to="));
+  cleanup(); window.history.replaceState(null, "", "/skill-studio/create?returnTo=https://evil.invalid");
+  render(<FormPage />); await settle(); assert.equal(screen.getByRole("link", { name: "返回" }).getAttribute("href"), "/skill-studio");
+});
 
 async function analysisMount(fields: Record<string, string> = {}) {
   stored = draft({ ...emptyForm, purpose: "用途原文", input: "输入原文", checks: "检查原文", steps: "步骤原文", output: "输出原文", basis: "依据原文", notes: "注意原文", ...fields });

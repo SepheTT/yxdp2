@@ -84,8 +84,8 @@ async function run() {
   const page = readFileSync(resolve(process.cwd(), "src/app/(admin)/skill-studio/page.tsx"), "utf8");
   assert.doesNotMatch(page, /<SkillStudioAdminActions/);
   assert.doesNotMatch(page, /临床方法创建|遗留临床创建|系统流程|流程与维护/);
-  assert.match(page, /新建 Skill/);
-  assert.match(page, /新建 Workflow/);
+  assert.match(page, /创建能力/);
+  assert.match(page, /创建流程/);
   assert.match(page, /导入能力/);
 
   console.log("SkillStudioAdminActions DOM test: passed");

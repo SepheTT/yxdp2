@@ -36,8 +36,8 @@ export function buildHomeCapabilityLinks(role: HomeRole, flags: HomeFeatureFlags
     }] : []),
     ...(canUse && flags.skill_studio ? [{
       title: "创建能力",
-      desc: role === "admin" ? "进入完整能力创作与发布工作台" : "用 AI 辅助创建能力",
-      href: role === "admin" ? "/skill-studio" : "/skill-studio/ai-create?returnTo=%2Fmy-skills",
+      desc: "填写工作方法，保存并继续创建能力",
+      href: "/skill-studio/create?returnTo=%2Fmy-skills",
       icon: "create" as const,
     }] : []),
     {
