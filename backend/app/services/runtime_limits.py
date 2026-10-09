@@ -198,8 +198,13 @@ def freeze_version(conn, version, *, record=False):
     else:
         target = resolve_chat_completion_target(task_name='general_task', model_override=cfg.get('model') or None,
             source_context=dict(source_kind='skill_version',source_id=str(version.get('skill_version_id') or 'runtime_budget')))
+    concurrency = 1
+    if record:
+        from app.services.record_per_object_fanout import enabled, CONCURRENCY
+        if enabled(version):
+            concurrency = CONCURRENCY
     budget = derive_budget(capacity_limits(target), route='record' if record else 'general',
-                           checks=declared_checks(version))
+                           checks=declared_checks(version), concurrency=concurrency)
     resolved = getattr(target, 'resolved', target)
     budget.update(model_name=target.model_name if isinstance(target.model_name, str) else None,
         model_id=resolved.model_id if isinstance(getattr(resolved, 'model_id', None), str) else None,

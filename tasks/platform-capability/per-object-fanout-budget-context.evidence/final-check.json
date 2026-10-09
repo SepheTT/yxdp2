@@ -1,0 +1,10 @@
+{
+  "source_hashes_match": true,
+  "source_files": 7,
+  "manifest_original_groups_unchanged": true,
+  "manifest_append_groups": 1,
+  "dependency_links_removed": 2,
+  "database_removed": true,
+  "diff_check_exit": 0,
+  "test_all_skips": 114
+}

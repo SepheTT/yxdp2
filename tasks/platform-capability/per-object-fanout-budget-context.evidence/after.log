@@ -1,0 +1,14 @@
+test_legacy_without_runtime_freeze_keeps_existing_dispatch (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_legacy_without_runtime_freeze_keeps_existing_dispatch) ... ok
+test_new_freeze_q_matches_dispatch_policy_and_s1_time (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_new_freeze_q_matches_dispatch_policy_and_s1_time) ... ok
+test_non_fanout_record_keeps_serial_q (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_non_fanout_record_keeps_serial_q) ... ok
+test_old_frozen_values_unchanged_even_if_current_policy_changes (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_old_frozen_values_unchanged_even_if_current_policy_changes) ... ok
+test_active_loop_in_worker_supplies_lock_time_without_new_budget (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_active_loop_in_worker_supplies_lock_time_without_new_budget) ... ok
+test_bound_reader_uses_own_loop_deadline_without_material_envelope (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_bound_reader_uses_own_loop_deadline_without_material_envelope) ... ok
+test_each_submission_has_separate_context_and_restores_parent (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_each_submission_has_separate_context_and_restores_parent) ... ok
+test_missing_budget_still_fails_after_one_lock_attempt (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_missing_budget_still_fails_after_one_lock_attempt) ... ok
+test_worker_gets_parent_material_budget_and_retries_transient_lock (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_worker_gets_parent_material_budget_and_retries_transient_lock) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.227s
+
+OK
