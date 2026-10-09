@@ -263,6 +263,11 @@
     "tests.unit.test_authoring_dependencies",
     "tests.unit.test_authoring_dependencies_pg"
   ],
+  "流程模式PR3共用持久表单Apply元数据可逆投影与精确版本往返": [
+    "tests.unit.test_workflow_form",
+    "tests.unit.test_workflow_form_pg",
+    "tests.unit.test_workflow_form_frontend"
+  ],
   "二进制继承 PR1 宿主完整清单冻结与原 bytes 合并": [
     "tests.unit.test_authoring_bundle_assets"
   ],

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
-import type { AuthoringFormDraft, AuthoringFormInput, AuthoringFormPrepared, LibraryFile } from "@/lib/api";
+import type { AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormPrepared, LibraryFile } from "@/lib/api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/skill-studio/create", pretendToBeVisual: true });
 for (const key of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "Element", "Node", "NodeFilter", "DocumentFragment", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "FocusEvent", "localStorage"] as const) {
@@ -34,7 +34,7 @@ let delayedPrepare: (() => Promise<AuthoringFormPrepared>) | null = null;
 let prepareResult: AuthoringFormPrepared | null = null;
 let pickerProps: any;
 function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)); }
-function draft(form: AuthoringFormInput = { ...emptyForm }): AuthoringFormDraft {
+function draft(form: AbilityAuthoringFormInput = { ...emptyForm }): AuthoringFormDraft {
   return { form_draft_id: "draft-one", schema_version: "authoring_form_v1", revision: 0, state: "editing",
     created_at: "2026-10-09T00:00:00Z", updated_at: "2026-10-09T00:00:00Z", form: clone(form) };
 }
