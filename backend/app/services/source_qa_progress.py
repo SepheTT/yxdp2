@@ -6,6 +6,19 @@ project only recorded facts, with no invented step timestamps or audit backfill.
 from datetime import datetime, timezone
 
 
+def retrieval_notice(meta):
+    if not (meta.get("ranking_degraded") or meta.get("retrieval_status") == "degraded"):
+        return None
+    if meta.get("lexical_deadline_exceeded"):
+        return {"origin": "host", "kind": "ranking_degraded", "reason": "full_text_timeout",
+            "text": "全文检索超时，本次找到的资料可能不完整。"}
+    if meta.get("retrieval_status") != "degraded" and meta.get("reranker_skipped_reason") in {"not_ready", "deadline_exhausted", "busy", "unavailable", "reranker_unavailable"}:
+        return {"origin": "host", "kind": "ranking_degraded", "reason": "ranking_unavailable",
+            "text": "资料排序暂时不可用，已使用基础排序。"}
+    return {"origin": "host", "kind": "ranking_degraded", "reason": "other",
+        "text": "部分检索未完成，本次结果可能不完整。"}
+
+
 def append_event(state, label, *, detail="", elapsed_ms=None, terminal=None):
     events = state.setdefault("progress_events", [])
     payload = {"mode": "source_qa"}
@@ -46,8 +59,9 @@ def events_for_state(state, *, terminal=False):
     for index, trace in enumerate(state.get("traces", [])):
         if trace.get("retrieval"):
             add("检索资料" if index == 0 else "补充检索", "已保存检索结果")
-            if trace["retrieval"].get("ranking_degraded"):
-                add("检索排序服务降级", "已使用基础检索排序；结果可能不完整。")
+            notice = retrieval_notice(trace["retrieval"])
+            if notice:
+                add(notice["text"])
         for read in trace.get("reads", []):
             add("读取资料", "已保存读取回执" + ("；结构范围尚未完整" if read.get("complete") is False else ""))
         if trace.get("lookup_not_executed"):

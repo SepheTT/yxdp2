@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 import hashlib
 import json
+import re
 from typing import Any, Callable
 
 from app.retrieval.deadline import RetrievalDeadlineExceeded
@@ -443,6 +444,28 @@ def _verified_caption_navigation(conn, *, context, exact, row, next_row):
             "following_row_chunk_id": next_row["kb_chunk_id"], "role": "navigation_only"}
 
 
+def needs_following_content(unit: dict[str, Any], next_unit: dict[str, Any] | None = None) -> bool:
+    text = str(unit.get("text") or "").strip()
+    if not text or unit.get("source_type") not in {"paragraph", "heading"}:
+        return False
+    if unit.get("source_type") == "heading" or re.fullmatch(r"【[^】]+】", text) or text.endswith((":", "：")):
+        return True
+    if sentence_complete(text) or not next_unit or next_unit.get('source_type') != 'paragraph':
+        return False
+    if any(unit.get(k) != next_unit.get(k) for k in ('doc_id', 'parse_run_id', 'projection_id')):
+        return False
+    if (unit.get('source_identity') or {}).get('section_path_json') != (next_unit.get('source_identity') or {}).get('section_path_json'):
+        return False
+    # The immediate canonical successor proves a page boundary or another
+    # window of the same source block. Missing punctuation alone proves neither.
+    return bool(next_unit.get('page_no', 0) > unit.get('page_no', 0)
+        or unit.get('source_unit_id') and unit['source_unit_id'] == next_unit.get('source_unit_id'))
+
+
+def sentence_complete(text: str) -> bool:
+    return bool(re.search(r"[。！？.!?；;][\s\"'”’）)\]]*$", text))
+
+
 def prepare_query_read(
     *,
     question: str,
@@ -458,6 +481,7 @@ def prepare_query_read(
     fetch_fn: Callable[..., Any] | None = None,
     max_units: int = MAX_QUERY_UNITS,
     include_following_context: bool = False,
+    complete_intro_context: bool = False,
     navigate_table_captions: bool = False,
 ) -> dict[str, Any]:
     """Validate Query provenance and expose bounded complete units/context."""
@@ -506,7 +530,35 @@ def prepare_query_read(
     omitted_units = omitted_for_bytes + omitted_for_type + omitted_for_limit + omitted_for_group
 
     following_scope = None
-    if include_following_context and visible:
+    intro_anchors = []
+    if complete_intro_context and include_following_context:
+        for unit in visible:
+            if needs_following_content(unit):
+                intro_anchors.append(unit)
+            elif (unit.get('source_type') == 'paragraph' and not sentence_complete(unit['text'])):
+                # Check just the immediate successor before granting a forward
+                # window; every row is still opened under the exact fresh scope.
+                resolved, exact = _resolve_bound_canonical_scope(conn, context=context,
+                    authorization_context=authorization_context, resolve_fn=resolve_fn)
+                anchor = _load_rows_by_chunk_ids(conn, resolved=resolved, exact=exact,
+                    chunk_ids=[unit['chunk_id']], fetch_fn=fetch_fn).get(unit['chunk_id'])
+                if anchor is None:
+                    raise DocumentSourceReadingError('open_source_unit_missing')
+                current = _candidate_from_row(context=context, exact=exact, row=anchor, unit_ref='')
+                if any(current.get(k) != unit.get(k) for k in (
+                        'text', 'source_identity', 'structural_ref', 'exact_evidence_scope')):
+                    raise DocumentSourceReadingError('query_candidate_changed')
+                from app.services.document_retrieval_gateway import browse_canonical_children
+                following = browse_canonical_children(conn, resolved_scope=resolved, exact_scope=exact,
+                    after_chunk_order=anchor['chunk_order'], limit=1)
+                if following and following[0]['chunk_order'] <= anchor['chunk_order']:
+                    raise DocumentSourceReadingError('browse_projection_order_invalid')
+                next_unit = (_candidate_from_row(context=context, exact=exact, row=following[0], unit_ref='')
+                             if following else None)
+                if needs_following_content(unit, next_unit):
+                    intro_anchors.append(unit)
+    following_scopes = []
+    if include_following_context and visible and (not complete_intro_context or intro_anchors):
         # Keep every selected anchor ahead of optional neighbouring text. A
         # bounded forward window reaches list items following a retrieved
         # introduction even when ingestion split them into another parent.
@@ -514,68 +566,83 @@ def prepare_query_read(
         resolved, exact = _resolve_bound_canonical_scope(
             conn, context=context, authorization_context=authorization_context, resolve_fn=resolve_fn)
         from app.services.document_retrieval_gateway import browse_canonical_children
-        anchor = visible[0]
-        anchor_rows = _load_rows_by_chunk_ids(conn, resolved=resolved, exact=exact,
-            chunk_ids=[anchor["chunk_id"]], fetch_fn=fetch_fn)
-        anchor_row = anchor_rows.get(anchor["chunk_id"])
-        if anchor_row is None:
-            raise DocumentSourceReadingError("open_source_unit_missing")
-        current_anchor = _candidate_from_row(context=context, exact=exact, row=anchor_row, unit_ref="")
-        if any(current_anchor.get(k) != anchor.get(k) for k in (
-                "text", "source_identity", "structural_ref", "exact_evidence_scope")):
-            raise DocumentSourceReadingError("query_candidate_changed")
-        order = anchor_row.get("chunk_order")
-        if type(order) is not int or order < 0:
-            raise DocumentSourceReadingError("browse_projection_order_invalid")
-        rows = browse_canonical_children(conn, resolved_scope=resolved, exact_scope=exact,
-                                        after_chunk_order=order, limit=MAX_BROWSE_UNITS)
-        previous = order
-        for row in rows:
-            current = row.get("chunk_order")
-            if type(current) is not int or current <= previous:
+        anchors = intro_anchors or [visible[0]]
+        for anchor in anchors:
+            list_intro = (anchor.get("source_type") == "heading"
+                or bool(re.fullmatch(r"【[^】]+】", anchor["text"].strip()))
+                or anchor["text"].rstrip().endswith((":", "：")))
+            anchor_rows = _load_rows_by_chunk_ids(conn, resolved=resolved, exact=exact,
+                chunk_ids=[anchor["chunk_id"]], fetch_fn=fetch_fn)
+            anchor_row = anchor_rows.get(anchor["chunk_id"])
+            if anchor_row is None:
+                raise DocumentSourceReadingError("open_source_unit_missing")
+            current_anchor = _candidate_from_row(context=context, exact=exact, row=anchor_row, unit_ref="")
+            if any(current_anchor.get(k) != anchor.get(k) for k in (
+                    "text", "source_identity", "structural_ref", "exact_evidence_scope")):
+                raise DocumentSourceReadingError("query_candidate_changed")
+            order = anchor_row.get("chunk_order")
+            if type(order) is not int or order < 0:
                 raise DocumentSourceReadingError("browse_projection_order_invalid")
-            previous = current
-        if len(rows) > MAX_BROWSE_UNITS:
-            raise DocumentSourceReadingError("browse_projection_order_invalid")
-        context_reader = _ReadingGroups(conn, context, authorization_context,
-            resolved=resolved, exact=exact, fetch_fn=fetch_fn, max_members=MAX_BROWSE_UNITS,
-            supported_source_types=allowed_types)
-        delivered_context = []
-        navigation_captions = []
-        known = {u["chunk_id"] for u in visible}
-        stop = "window_end"
-        for index, row in enumerate(rows):
-            if row["kb_chunk_id"] in known:
-                continue
-            unit = _candidate_from_row(context=context, exact=exact, row=row, unit_ref="")
-            if unit["source_type"] not in allowed_types:
-                navigation = (_verified_caption_navigation(conn, context=context, exact=exact,
-                    row=row, next_row=rows[index + 1] if index + 1 < len(rows) else None)
-                    if navigate_table_captions and "table_row" in allowed_types else None)
-                if navigation is not None:
-                    navigation_captions.append(navigation)
+            rows = browse_canonical_children(conn, resolved_scope=resolved, exact_scope=exact,
+                                            after_chunk_order=order, limit=MAX_BROWSE_UNITS)
+            previous = order
+            for row in rows:
+                current = row.get("chunk_order")
+                if type(current) is not int or current <= previous:
+                    raise DocumentSourceReadingError("browse_projection_order_invalid")
+                previous = current
+            if len(rows) > MAX_BROWSE_UNITS:
+                raise DocumentSourceReadingError("browse_projection_order_invalid")
+            context_reader = _ReadingGroups(conn, context, authorization_context,
+                resolved=resolved, exact=exact, fetch_fn=fetch_fn, max_members=MAX_BROWSE_UNITS,
+                supported_source_types=allowed_types)
+            delivered_context = []
+            navigation_captions = []
+            known = {u["chunk_id"] for u in visible}
+            stop = "window_end"
+            for index, row in enumerate(rows):
+                unit = _candidate_from_row(context=context, exact=exact, row=row, unit_ref="")
+                if intro_anchors and (unit["source_type"] == "heading" or
+                        unit["source_identity"].get("section_path_json") != anchor["source_identity"].get("section_path_json")):
+                    stop = "section_boundary"
+                    break
+                if row["kb_chunk_id"] in known:
+                    if intro_anchors and not list_intro and sentence_complete(unit["text"]):
+                        stop = "sentence_complete"
+                        break
                     continue
-                stop = "unsupported_unit"
-                break
-            _require_structural_identity(unit)
-            package = [u for u in context_reader.expand(unit) if u["chunk_id"] not in known]
-            size = sum(_byte_len(u["text"]) for u in package)
-            if len(visible) + len(package) > MAX_BROWSE_UNITS:
-                stop = "unit_limit"
-                break
-            if size > min(per_call_remaining, budget.remaining_bytes):
-                stop = "byte_limit"
-                break
-            per_call_remaining = budget.consume(size, per_call_remaining=per_call_remaining)
-            visible.extend(package)
-            known.update(u["chunk_id"] for u in package)
-            delivered_context.extend(u["chunk_id"] for u in package)
-        following_scope = {"kind": "following_units", "anchor_chunk_id": anchor["chunk_id"],
-            "delivered_chunk_ids": delivered_context, "stop_reason": stop,
-            "complete_section": False, "absence_inference_allowed": False}
-        if navigate_table_captions:
-            following_scope["navigation_caption_chunk_ids"] = [r["chunk_id"] for r in navigation_captions]
-            following_scope["navigation_captions"] = navigation_captions
+                if unit["source_type"] not in allowed_types:
+                    navigation = (_verified_caption_navigation(conn, context=context, exact=exact,
+                        row=row, next_row=rows[index + 1] if index + 1 < len(rows) else None)
+                        if navigate_table_captions and "table_row" in allowed_types else None)
+                    if navigation is not None:
+                        navigation_captions.append(navigation)
+                        continue
+                    stop = "unsupported_unit"
+                    break
+                _require_structural_identity(unit)
+                package = [u for u in context_reader.expand(unit) if u["chunk_id"] not in known]
+                size = sum(_byte_len(u["text"]) for u in package)
+                if len(visible) + len(package) > MAX_BROWSE_UNITS:
+                    stop = "unit_limit"
+                    break
+                if size > min(per_call_remaining, budget.remaining_bytes):
+                    stop = "byte_limit"
+                    break
+                per_call_remaining = budget.consume(size, per_call_remaining=per_call_remaining)
+                visible.extend(package)
+                known.update(u["chunk_id"] for u in package)
+                delivered_context.extend(u["chunk_id"] for u in package)
+                if intro_anchors and not list_intro and package and sentence_complete(package[-1]["text"]):
+                    stop = "sentence_complete"
+                    break
+            following_scope = {"kind": "following_units", "anchor_chunk_id": anchor["chunk_id"],
+                "delivered_chunk_ids": delivered_context, "stop_reason": stop,
+                "complete_section": False, "absence_inference_allowed": False}
+            following_scopes.append(following_scope)
+            if navigate_table_captions:
+                following_scope["navigation_caption_chunk_ids"] = [r["chunk_id"] for r in navigation_captions]
+                following_scope["navigation_captions"] = navigation_captions
 
     navigation: list[dict[str, Any]] = []
     seen_parents: set[str] = set()
@@ -621,7 +688,7 @@ def prepare_query_read(
         "text_budget_exhausted": bool(omitted_for_bytes),
         "consumed_bytes": budget.consumed_bytes,
         "action_count": budget.action_count,
-        **({"following_context": following_scope} if following_scope is not None else {}),
+        **({"following_context": following_scope, "following_contexts": following_scopes} if following_scope is not None else {}),
     }
 
 

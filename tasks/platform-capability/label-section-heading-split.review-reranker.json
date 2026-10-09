@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "backend": "local",
+  "loaded": false,
+  "package_available": true,
+  "local_model_path_exists": null,
+  "scoring_ready": false,
+  "config_version": 0,
+  "ready_in_process": false
+}

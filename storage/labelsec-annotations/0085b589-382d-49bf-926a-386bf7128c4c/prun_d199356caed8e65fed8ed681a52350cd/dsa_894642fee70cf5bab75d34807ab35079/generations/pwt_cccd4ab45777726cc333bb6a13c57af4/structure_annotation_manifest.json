@@ -1,0 +1,13 @@
+{
+  "annotation_hash": "sha256:525204557a22648d7745f49087d2569cbd4d83671b82352a921261dda8e3c418",
+  "annotation_id": "dsa_894642fee70cf5bab75d34807ab35079",
+  "annotation_identity_hash": "sha256:b520d88a08ae53974e95ce520d862b60d2d59e664fcc163b9e1f10af81717ced",
+  "artifact_hashes": {
+    "structure_annotation.json": "sha256:351edbcfd21d998750fe5c1b1ec0b33a5969d1b31cae7208eefcb6d3572a2b07"
+  },
+  "document_ir_hash": "sha256:4f786fe08276302892d01fcdddd96240d1ff8285459264967ed760ab03b0d6e6",
+  "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+  "projection_write_token": "pwt_cccd4ab45777726cc333bb6a13c57af4",
+  "schema_version": "document_structure_annotation_manifest/v1",
+  "source_document_id": "0085b589-382d-49bf-926a-386bf7128c4c"
+}
