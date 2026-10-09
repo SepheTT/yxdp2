@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
+import type { PatientRecordVersion } from "@/lib/api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/patient-records", pretendToBeVisual: true });
 for (const name of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "getComputedStyle", "sessionStorage", "requestAnimationFrame", "cancelAnimationFrame"]) {
@@ -12,6 +13,7 @@ let params = new URLSearchParams();
 let user = { role: "member", access_profile: "standard" };
 const routes: string[] = [];
 let ownLoads = 0;
+let versions: PatientRecordVersion[] = [];
 const router = { push: (url: string) => { routes.push(url); params = new URL(url, "http://local").searchParams; },
   replace: (url: string) => { routes.push(url); params = new URL(url, "http://local").searchParams; } };
 for (const [path, exports] of [
@@ -21,7 +23,7 @@ for (const [path, exports] of [
   ["@/components/layout/main", { Main: ({ children }: { children: React.ReactNode }) => <main>{children}</main> }],
   ["@/components/patient-records/BatchRecordLaunch", { BatchRecordLaunch: () => <p>批量运行</p> }],
   ["@/lib/api", {
-    listPatientRecordVersions: async () => { ownLoads++; return { items: [], total: 0 }; },
+    listPatientRecordVersions: async () => { ownLoads++; return { items: versions, total: versions.length }; },
     listPatientRecordEncounters: async () => ({ items: [{ encounter_id: "own", created_at: "2026", identifier_summary: [], version_count: 1 }], total: 1 }),
     listHisSourceRecords: async () => ({ items: [{ source_record_id: "his", mc_code: "synthetic", detail_count: 2 }], total: 101 }),
     readHisSourceRecord: async () => ({ version: { version_id: "frozen" } }),
@@ -93,4 +95,29 @@ test("read permission hides HIS tab even when URL requests it", async () => {
     assert.equal(screen.queryByRole("button", { name: "上传病历" }), null);
     cleanup();
   }
+});
+
+test("pending HIS rows display frozen source number or HIS fallback while PDF retains filename", async () => {
+  const { render, screen, waitFor, cleanup, fireEvent } = await import("@testing-library/react");
+  const { default: Page } = await import("../../app/(reviewer)/patient-records/page");
+  user = { role: "member", access_profile: "standard" }; params = new URLSearchParams();
+  const base = { encounter_id: null, uploaded_by: "owner", upload_sequence: 1, file_size_bytes: 5,
+    created_at: "2026-10-01", status: "active", revision: 1, processing_status: "awaiting_identity_confirmation" } as const;
+  versions = [
+    { ...base, version_id: "his-with-number", original_name: "hospital-record.json", source_kind: "mda_medcase", source_record_number: " 00012345 " },
+    { ...base, version_id: "his-without-number", original_name: "hospital-record.json", source_kind: "mda_medcase" },
+    { ...base, version_id: "pdf", original_name: "上传病历.pdf", source_kind: "pdf", source_record_number: "ignored" },
+  ];
+  try {
+    render(<Page />);
+    await waitFor(() => assert.ok(screen.getByText("院内病案 · 病案号 00012345")));
+    assert.ok(screen.getAllByText("院内病案").some(node => node.closest("tbody")));
+    assert.ok(screen.getByText("上传病历.pdf"));
+    assert.equal(screen.queryByText("hospital-record.json"), null);
+    fireEvent.change(screen.getByLabelText("搜索姓名、医院或号码"), { target: { value: "00012345" } });
+    await waitFor(() => assert.equal(screen.queryByText("上传病历.pdf"), null));
+    assert.ok(screen.getByText("院内病案 · 病案号 00012345"));
+    assert.equal(versions[0].encounter_id, null);
+    assert.equal(versions[0].original_name, "hospital-record.json");
+  } finally { versions = []; cleanup(); }
 });

@@ -259,6 +259,10 @@
     "tests.unit.test_authoring_dependencies",
     "tests.unit.test_authoring_dependencies_pg"
   ],
+  "普通能力精确版本目录下载与两处界面展示": [
+    "tests.unit.test_skill_bundle_download",
+    "tests.unit.test_small_ui_presentation"
+  ],
   "创建能力填写页 PR3 DOM 保存恢复和清单核对": [
     "tests.unit.test_authoring_form_frontend"
   ],
