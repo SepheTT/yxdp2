@@ -1,0 +1,12 @@
+test_filter_idempotent_and_unknown_formats_fail_open (tests.unit.test_polling_log_noise.PollingLogNoiseTests.test_filter_idempotent_and_unknown_formats_fail_open) ... ok
+test_invalid_success_response_logged (tests.unit.test_polling_log_noise.PollingLogNoiseTests.test_invalid_success_response_logged) ... ok
+test_non_2xx_logged_including_redirect_and_live (tests.unit.test_polling_log_noise.PollingLogNoiseTests.test_non_2xx_logged_including_redirect_and_live) ... ok
+test_non_polling_and_other_targets_remain_visible (tests.unit.test_polling_log_noise.PollingLogNoiseTests.test_non_polling_and_other_targets_remain_visible) ... ok
+test_production_log_retention_shared_by_both_services (tests.unit.test_polling_log_noise.PollingLogNoiseTests.test_production_log_retention_shared_by_both_services) ... ok
+test_successful_polling_silent_including_stream (tests.unit.test_polling_log_noise.PollingLogNoiseTests.test_successful_polling_silent_including_stream) ... ok
+test_transport_failures_logged_without_exception_text (tests.unit.test_polling_log_noise.PollingLogNoiseTests.test_transport_failures_logged_without_exception_text) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.019s
+
+OK

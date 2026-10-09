@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: successful fast run polling writes no logs
+ok 1 - successful fast run polling writes no logs
+  ---
+  duration_ms: 1.115708
+  type: 'test'
+  ...
+# Subtest: failures, mutations, slow requests and other routes stay observable
+ok 2 - failures, mutations, slow requests and other routes stay observable
+  ---
+  duration_ms: 0.272917
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 66.410709
