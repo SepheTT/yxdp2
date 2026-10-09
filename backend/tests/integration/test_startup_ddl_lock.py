@@ -221,8 +221,14 @@ class StartupDdlLockTests(unittest.TestCase):
         try:
             with psycopg.connect(_schema_dsn(self.schema)) as reader:
                 reader.execute("SELECT count(*) FROM encounter_versions").fetchone()
-                with self.assertRaisesRegex(RuntimeError, r"column encounter_versions.current_fact_generation_id.*3 attempts"):
+                # Startup conflicts defer instead of failing the service. The
+                # explicit/raw helper contract remains tested separately above.
+                started = time.monotonic()
+                with self.assertLogs("app.core.database_pg", level="WARNING") as logs:
                     init_pg_tables()
+                self.assertLess(time.monotonic() - started, 2)
+                self.assertIn("SCHEMA_MIGRATION_DEFERRED", "\n".join(logs.output))
+                self.assertIn("current_fact_generation_id", "\n".join(logs.output))
         finally:
             init_pg_tables()
 

@@ -11,7 +11,9 @@ Usage:
 from __future__ import annotations
 
 import json
-from functools import lru_cache
+import hashlib
+from functools import lru_cache, wraps
+from contextlib import contextmanager
 import logging
 from pathlib import Path
 import re
@@ -4719,7 +4721,38 @@ def _ensure_kb_document_identities(conn: Any) -> None:
     A conflicting encounter identity fails closed rather than being reassigned.
     Delete cleanup preserves the old NO ACTION source-dependency restriction.
     """
-    conn.execute(text("LOCK TABLE kb_documents IN SHARE ROW EXCLUSIVE MODE"))
+    identity_ddl = (
+        """CREATE OR REPLACE FUNCTION sync_kb_document_identity()
+        RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+        BEGIN
+            IF TG_OP = 'DELETE' THEN
+                DELETE FROM documents WHERE document_id=OLD.doc_id AND owner_kind='knowledge';
+                RETURN OLD;
+            END IF;
+            INSERT INTO documents(document_id,owner_kind,created_by,created_at)
+                VALUES (NEW.doc_id,'knowledge',NEW.owner_user_id,NEW.created_at)
+                ON CONFLICT (document_id) DO NOTHING;
+            IF NOT EXISTS (SELECT 1 FROM documents WHERE document_id=NEW.doc_id AND owner_kind='knowledge') THEN
+                RAISE EXCEPTION 'KB document identity belongs to another owner' USING ERRCODE='23514';
+            END IF;
+            IF TG_OP = 'UPDATE' AND OLD.doc_id IS DISTINCT FROM NEW.doc_id THEN
+                DELETE FROM documents WHERE document_id=OLD.doc_id AND owner_kind='knowledge';
+            END IF;
+            RETURN NEW;
+        END $$""",
+        """CREATE TRIGGER trg_kb_document_identity_write
+        AFTER INSERT OR UPDATE OF doc_id ON kb_documents
+        FOR EACH ROW EXECUTE FUNCTION sync_kb_document_identity()""",
+        """CREATE TRIGGER trg_kb_document_identity_cleanup
+        AFTER DELETE ON kb_documents
+        FOR EACH ROW EXECUTE FUNCTION sync_kb_document_identity()""",
+    )
+    # Preserve the original backfill/install race protection whenever any
+    # trigger/function/FK needs repair, without locking a completed schema.
+    identity_ready = all(_startup_ddl_satisfied(conn, ddl) for ddl in identity_ddl)
+    fk_ready = _startup_ddl_satisfied(conn, "ALTER TABLE kb_documents ALTER CONSTRAINT fk_kb_documents_document DEFERRABLE INITIALLY DEFERRED")
+    if not identity_ready or not fk_ready:
+        conn.execute(text("LOCK TABLE kb_documents IN SHARE ROW EXCLUSIVE MODE"))
     # Older installations acquire this library column later in init_pg_tables.
     conn.execute(text("ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR"))
     conn.execute(text("""
@@ -4742,32 +4775,9 @@ def _ensure_kb_document_identities(conn: Any) -> None:
     # ON CONFLICT DO NOTHING. The deferred FK still enforces identity at commit.
     conn.execute(text("""ALTER TABLE kb_documents ALTER CONSTRAINT fk_kb_documents_document
         DEFERRABLE INITIALLY DEFERRED"""))
-    conn.execute(text("""CREATE OR REPLACE FUNCTION sync_kb_document_identity()
-        RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
-        BEGIN
-            IF TG_OP = 'DELETE' THEN
-                DELETE FROM documents WHERE document_id=OLD.doc_id AND owner_kind='knowledge';
-                RETURN OLD;
-            END IF;
-            INSERT INTO documents(document_id,owner_kind,created_by,created_at)
-                VALUES (NEW.doc_id,'knowledge',NEW.owner_user_id,NEW.created_at)
-                ON CONFLICT (document_id) DO NOTHING;
-            IF NOT EXISTS (SELECT 1 FROM documents WHERE document_id=NEW.doc_id AND owner_kind='knowledge') THEN
-                RAISE EXCEPTION 'KB document identity belongs to another owner' USING ERRCODE='23514';
-            END IF;
-            IF TG_OP = 'UPDATE' AND OLD.doc_id IS DISTINCT FROM NEW.doc_id THEN
-                DELETE FROM documents WHERE document_id=OLD.doc_id AND owner_kind='knowledge';
-            END IF;
-            RETURN NEW;
-        END $$"""))
-    conn.execute(text("DROP TRIGGER IF EXISTS trg_kb_document_identity_write ON kb_documents"))
-    conn.execute(text("""CREATE TRIGGER trg_kb_document_identity_write
-        AFTER INSERT OR UPDATE OF doc_id ON kb_documents
-        FOR EACH ROW EXECUTE FUNCTION sync_kb_document_identity()"""))
-    conn.execute(text("DROP TRIGGER IF EXISTS trg_kb_document_identity_cleanup ON kb_documents"))
-    conn.execute(text("""CREATE TRIGGER trg_kb_document_identity_cleanup
-        AFTER DELETE ON kb_documents
-        FOR EACH ROW EXECUTE FUNCTION sync_kb_document_identity()"""))
+    conn.execute(text(identity_ddl[0]))
+    conn.execute(text(identity_ddl[1]))
+    conn.execute(text(identity_ddl[2]))
 
 
 def _migrate_document_source_ownership(conn: Any) -> None:
@@ -4843,10 +4853,15 @@ def _schema_object_exists(conn: Any, kind: str, relation: str, name: str) -> boo
 def _ensure_schema_ddl(conn: Any, sql: str, *, kind: str, relation: str, name: str) -> None:
     """Avoid table locks for existing objects; bound lock waits for missing ones.
 
-    The savepoint clears a failed PostgreSQL statement before the next attempt.
-    The advisory migration lock serializes cooperating initializers, while the
-    catalog recheck also handles a concurrent external migration.
+    The owning startup connection supplies the timeout and transaction boundary.
+    Lock conflicts abort/defer the pass rather than retrying inside a transaction.
     """
+    if isinstance(conn, _StartupMigrationConnection):
+        if not _schema_object_exists(conn, kind, relation, name):
+            conn.execute(text(sql))
+        return
+    # Explicit callers own their transaction. Preserve their bounded
+    # savepoint/error contract; only startup services use best-effort deferral.
     for attempt in range(1, SCHEMA_DDL_ATTEMPTS + 1):
         if _schema_object_exists(conn, kind, relation, name):
             return
@@ -4916,20 +4931,239 @@ def _execute_additive_migration(conn: Any, sql: str) -> bool:
     return False
 
 
-class _StartupMigrationConnection:
-    """Apply one catalog guard to additive DDL across the startup call tree."""
+# PostgreSQL 16 canonical definitions of the existing migration targets.
+# Exact comparison preserves the old replacement semantics (including drift),
+# while avoiding DROP/ADD on a schema already at the target.
+_STARTUP_CONSTRAINT_TARGETS = {
+    ('chat_agent_turns', 'ck_chat_agent_turn_runtime_identity'): ' '.join("""CHECK ((((state)::text = ANY ((ARRAY['accepted'::character varying, 'provisioning'::character
+        varying])::text[])) OR ((runtime_session_id IS NOT NULL) AND (runtime_run_id IS NOT NULL)) OR
+        ((runtime_session_id IS NOT NULL) AND (runtime_run_id IS NULL) AND COALESCE(((((dispatch_context_json
+        -> 'source_qa'::text) ->> 'version'::text) = ANY (ARRAY['source-qa/v1'::text, 'source-qa/v2'::text]))
+        AND (((dispatch_context_json -> 'source_qa'::text) ->> 'allowed_effect'::text) = 'read_text'::text)
+        AND (((dispatch_context_json -> 'source_qa'::text) ->> 'chat_session_id'::text) =
+        (chat_session_id)::text) AND (length(((dispatch_context_json -> 'source_qa'::text) ->> 'hash'::text))
+        = 64) AND (((dispatch_context_json -> 'source_qa_execution'::text) ->> 'token'::text) ~
+        '^[0-9a-f-]{36}$'::text)), false))))""".split()),
+    ('skill_regression_suites', 'ck_skill_regression_suites_archetype'): "CHECK (((archetype)::text = ANY ((ARRAY['decision_tree'::character varying, 'weighted_scoring'::character varying])::text[])))",
+    ('qc_run', 'qc_run_review_run_id_fkey'): 'FOREIGN KEY (review_run_id) REFERENCES review_runs(run_id) ON DELETE CASCADE',
+    ('review_runs', 'ck_review_runs_status'): ' '.join("""CHECK (((status)::text = ANY ((ARRAY['enqueueing'::character varying, 'queued'::character varying,
+        'running'::character varying, 'success'::character varying, 'failed'::character varying,
+        'cancelled'::character varying, 'blocked'::character varying, 'partial_failed'::character
+        varying])::text[])))""".split()),
+    ('document_parse_runs', 'ck_document_parse_runs_status'): "CHECK (((parse_status)::text = ANY ((ARRAY['queued'::character varying, 'running'::character varying, 'success'::character varying, 'partial'::character varying, 'failed'::character varying])::text[])))",
+    ('document_distillation_remediation_cases', 'ck_document_distillation_remediation_status'): "CHECK (((status)::text = ANY ((ARRAY['reported'::character varying, 'triaged'::character varying, 'deferred_for_repair'::character varying, 'dismissed'::character varying, 'blocked'::character varying, 'resolved'::character varying])::text[])))",
+    ('document_ingest_requests', 'ck_document_ingest_requests_operation'): "CHECK (((operation_kind)::text = ANY ((ARRAY['ensure'::character varying, 'reparse'::character varying, 'projection_repair'::character varying, 'structure_repair'::character varying, 'migration'::character varying])::text[])))",
+}
 
+
+# pg_get_viewdef on PostgreSQL 16, from the unchanged canonical SELECTs below.
+_STARTUP_VIEW_TARGET_HASHES = {
+    'case_skill_run': '46ca7b12b939682bbcddf3aa932877d64ec49c3f2b599bb2086b44eb16f930c6',
+    'production_skill_runs_view': '8db228729fe13304f1306bc1f3b238a4ee26fac6e23c35f5078c31a180cce12a',
+    'skill_runs_view': 'c73abb80a2404e7f84520bcaef5c643c2eb151986dd50c666fc59790eaacee00',
+    'v_nl_authoring_evidence_link_monitor': 'c7cb549b35451f9e658af7494f6b78f0df7bbcb33fbe02a9c19cf3e7fd01f1c2',
+    'v_nl_authoring_mapping_gaps': '453bb18e9c1fe3c3e54f2d8a50545cbadacc8e23ea29883c4e3b288cfb8c0ccc',
+    'v_nl_authoring_quality': 'a45a8ccff59d388313b71a36def930487ec6d19893f323cadf281dc1befa89ae',
+    'visible_skill_versions': 'fd72f6b2d865308b33da2160423e43841fc5ee0af29b52c35c9a9eed140ca9db',
+}
+
+
+def _startup_view_matches(conn, name):
+    definition = conn.execute(text("""SELECT pg_get_viewdef(oid) FROM pg_class
+        WHERE oid=to_regclass(:name) AND relkind='v'"""), {'name': name}).scalar()
+    return definition is not None and hashlib.sha256(definition.encode()).hexdigest() == _STARTUP_VIEW_TARGET_HASHES[name]
+
+
+def _normalize_startup_constraint(definition):
+    # VARCHAR and TEXT legacy columns produce the same check with different
+    # redundant casts. Normalize those casts only; preserve logical grouping.
+    definition = definition.replace('::character varying', '::text')
+    definition = re.sub(r'\((\w+)\)::text', r'\1', definition)
+    return re.sub(r'\(\((ARRAY\[[^\]]+\])\)::text\[\]\)', r'(\1)', definition)
+
+
+def _startup_constraint_matches(conn, relation, name):
+    target = _STARTUP_CONSTRAINT_TARGETS[(relation, name)]
+    current = conn.execute(text("""SELECT pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid=to_regclass(:relation) AND conname=:name"""),
+        {'relation': relation, 'name': name}).scalar()
+    return current is not None and _normalize_startup_constraint(current) == _normalize_startup_constraint(target)
+
+
+def _startup_ddl_satisfied(conn: Any, sql: str) -> bool:
+    """Catalog checks for the direct DDL forms used by startup migrations."""
+    statement = sql.strip().rstrip(';')
+    match = _ADD_COLUMN_DDL.match(statement)
+    if match:
+        return _schema_object_exists(conn, "column", match[1], match[2])
+    match = _CREATE_INDEX_DDL.match(statement)
+    if match:
+        schema = match[2].rsplit('.', 1)[0] + '.' if '.' in match[2] else ''
+        return _schema_object_exists(conn, "index", match[2], schema + match[1])
+    match = re.fullmatch(r'ALTER\s+TABLE\s+(\w+)\s+ALTER\s+COLUMN\s+(\w+)\s+(.*)', statement, re.I | re.S)
+    if match:
+        relation, column, action = match.groups()
+        row = conn.execute(text("""SELECT a.attnotnull, format_type(a.atttypid,a.atttypmod) AS type,
+            pg_get_expr(d.adbin,d.adrelid) AS default_expr
+            FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+            WHERE a.attrelid=to_regclass(:relation) AND a.attname=:column AND NOT a.attisdropped"""),
+            {"relation": relation, "column": column}).mappings().first()
+        if not row:
+            return False
+        action = ' '.join(action.split())
+        upper = action.upper()
+        if upper in ('SET NOT NULL', 'DROP NOT NULL'):
+            return row['attnotnull'] == (upper == 'SET NOT NULL')
+        if upper == 'DROP DEFAULT':
+            return row['default_expr'] is None
+        if upper.startswith('SET DEFAULT '):
+            # PostgreSQL annotates literal defaults with the column's type.
+            current = re.sub(r'::(?:character varying|text|boolean)$', '', row['default_expr'] or '', flags=re.I)
+            expected = action[len('SET DEFAULT '):]
+            return current == expected if expected.startswith("'") else current.lower() == expected.lower()
+        if upper.startswith('TYPE '):
+            target = re.split(r'\s+USING\s+', action[5:], flags=re.I)[0]
+            target = re.sub(r'^VARCHAR', 'character varying', target, flags=re.I)
+            target = re.sub(r'^TIMESTAMPTZ$', 'timestamp with time zone', target, flags=re.I)
+            return row['type'].lower() == target.lower()
+    match = re.fullmatch(r'ALTER\s+TABLE\s+(\w+)\s+DROP\s+CONSTRAINT\s+IF\s+EXISTS\s+(\w+)', statement, re.I)
+    if match:
+        return not _schema_object_exists(conn, 'constraint', match[1], match[2])
+    match = re.fullmatch(r'CREATE\s+SCHEMA\s+IF\s+NOT\s+EXISTS\s+("?\w+"?)', statement, re.I)
+    if match:
+        return bool(conn.execute(text('SELECT 1 FROM pg_namespace WHERE nspname=:name'),
+                                 {'name': match[1].strip('"')}).scalar())
+    match = re.fullmatch(r'CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(\w+).*', statement, re.I | re.S)
+    if match:
+        return bool(conn.execute(text('SELECT to_regclass(:name)'), {'name': match[1]}).scalar())
+    match = re.fullmatch(r'ALTER\s+TABLE\s+(\w+)\s+ALTER\s+CONSTRAINT\s+(\w+)\s+DEFERRABLE\s+INITIALLY\s+DEFERRED', statement, re.I)
+    if match:
+        return bool(conn.execute(text("""SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass(:table)
+            AND conname=:name AND condeferrable AND condeferred"""), {'table': match[1], 'name': match[2]}).scalar())
+    match = re.match(r'CREATE OR REPLACE VIEW (\w+) AS\b', statement, re.I)
+    if match and match[1] in _STARTUP_VIEW_TARGET_HASHES:
+        return _startup_view_matches(conn, match[1])
+    if statement == 'DROP VIEW IF EXISTS skill_runs_view CASCADE':
+        # A view blocks a required legacy column type migration even when its
+        # SELECT text matches. Inspect those base column types before skipping.
+        types_ready = all(_startup_ddl_satisfied(conn, f'ALTER TABLE {table} ALTER COLUMN {column} TYPE TIMESTAMPTZ')
+                          for table in ('review_runs', 'general_runs')
+                          for column in ('enqueued_at', 'cancel_requested_at'))
+        return types_ready and _startup_view_matches(conn, 'skill_runs_view')
+    # Existing conditional DO blocks already consult catalogs before ALTER.
+    # Guard the remaining unconditional constraint replacements explicitly.
+    if statement.upper().startswith('DO '):
+        for (relation, name) in _STARTUP_CONSTRAINT_TARGETS:
+            if re.search(r'ALTER\s+TABLE\s+' + relation + r'\s+DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?' + name + r'\b', statement, re.I):
+                if not _startup_constraint_matches(conn, relation, name):
+                    return False
+                if relation == 'document_parse_runs':
+                    # This historical block also removes two old UNIQUE FKs
+                    # and installs graph_status; never skip those upgrades.
+                    return (not _schema_object_exists(conn, 'constraint', relation, 'uq_document_parse_runs_distillation_run')
+                            and not _schema_object_exists(conn, 'constraint', relation, 'document_parse_runs_distillation_run_id_key')
+                            and _schema_object_exists(conn, 'constraint', relation, 'ck_document_parse_runs_graph_status'))
+                return True
+    match = re.match(r'CREATE OR REPLACE FUNCTION (\w+)\(\).*?AS \$\$(.*?)\$\$', statement, re.I | re.S)
+    if match:
+        row = conn.execute(text("""SELECT p.prosrc,p.proconfig,p.prosecdef,l.lanname,pg_get_function_result(p.oid) AS result
+            FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang
+            WHERE p.oid=to_regprocedure(:name)"""), {'name': match[1] + '()'}).mappings().first()
+        if row:
+            config = None
+            if 'SET search_path FROM CURRENT' in statement:
+                config = ['search_path=' + conn.execute(text('SHOW search_path')).scalar_one()]
+            return (row['prosrc'].strip() == match[2].strip() and row['proconfig'] == config
+                    and row['lanname'] == 'plpgsql' and row['result'] == 'trigger' and not row['prosecdef'])
+    match = re.match(r'CREATE TRIGGER (\w+) .*? ON (\w+) ', ' '.join(statement.split()), re.I)
+    if match:
+        row = conn.execute(text("""SELECT pg_get_triggerdef(t.oid),n.nspname,t.tgenabled
+            FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE t.tgrelid=to_regclass(:table) AND t.tgname=:name AND NOT t.tgisinternal"""),
+            {'table': match[2], 'name': match[1]}).first()
+        if row:
+            current = row[0].replace(' ON ' + row[1] + '.', ' ON ')
+            return ' '.join(current.split()) == ' '.join(statement.split()) and row[2] == 'O'
+    return False
+
+
+class _StartupMigrationConnection:
+    """Own short migration transactions; never retain locks between statements.
+
+    Only explicitly grouped, same-table replacements/backfills use atomic().
+    A lock failure aborts this startup pass, so dependent statements cannot run
+    after a missing column/constraint. Other errors still fail closed.
+    """
     def __init__(self, connection: Any) -> None:
         self._connection = connection
+        self._atomic_depth = 0
 
     def execute(self, statement: Any, *args: Any, **kwargs: Any) -> Any:
         if isinstance(statement, TextClause) and not args and not kwargs:
-            if _execute_additive_migration(self._connection, statement.text):
+            if _startup_ddl_satisfied(self._connection, statement.text):
+                if not self._atomic_depth:
+                    self._connection.commit()
                 return None
-        return self._connection.execute(statement, *args, **kwargs)
+        if isinstance(statement, TextClause):
+            trigger = re.match(r'CREATE TRIGGER (\w+) .*? ON (\w+) ', ' '.join(statement.text.split()), re.I)
+            if trigger:
+                with self.atomic():
+                    self._connection.execute(text(f'DROP TRIGGER IF EXISTS {trigger[1]} ON {trigger[2]}'))
+                    return self._connection.execute(statement, *args, **kwargs)
+        result = self._connection.execute(statement, *args, **kwargs)
+        if not self._atomic_depth:
+            self._connection.commit()
+        return result
+
+    @contextmanager
+    def atomic(self):
+        self._atomic_depth += 1
+        try:
+            yield self
+            if self._atomic_depth == 1:
+                self._connection.commit()
+        except BaseException:
+            self._connection.rollback()
+            raise
+        finally:
+            self._atomic_depth -= 1
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._connection, name)
+
+
+@contextmanager
+def _startup_schema_connection(engine):
+    """Serialize all initializers with a session lock surviving small commits."""
+    with engine.connect() as raw:
+        previous = raw.execute(text('SHOW lock_timeout')).scalar_one()
+        raw.execute(text("SELECT set_config('lock_timeout', :timeout, false)"),
+                    {'timeout': SCHEMA_DDL_LOCK_TIMEOUT})
+        raw.commit()
+        acquired = False
+        try:
+            raw.execute(text('SELECT pg_advisory_lock(:id)'), {'id': SCHEMA_MIGRATION_LOCK_ID})
+            raw.commit()
+            acquired = True
+            yield _StartupMigrationConnection(raw)
+        except DBAPIError as exc:
+            raw.rollback()
+            if getattr(exc.orig, 'sqlstate', None) not in ('55P03', '40P01'):
+                raise
+            logger.warning('SCHEMA_MIGRATION_DEFERRED lock_timeout=%s statement=%s: %s; retry on next startup',
+                           SCHEMA_DDL_LOCK_TIMEOUT, ' '.join((exc.statement or '').split())[:240], exc.orig)
+            if not acquired:
+                raise
+        finally:
+            raw.rollback()
+            try:
+                if acquired:
+                    raw.execute(text('SELECT pg_advisory_unlock(:id)'), {'id': SCHEMA_MIGRATION_LOCK_ID})
+                raw.execute(text("SELECT set_config('lock_timeout', :timeout, false)"), {'timeout': previous})
+                raw.commit()
+            except BaseException:
+                raw.invalidate()  # Never pool a session holding the migration lock/settings.
+                raise
 
 
 def _ensure_workflow_iteration_table_profile(conn):
@@ -5072,8 +5306,22 @@ def _ensure_patient_record_snapshot_schema(conn: Any) -> None:
     _execute_additive_migration(conn, "CREATE INDEX IF NOT EXISTS idx_content_units_order ON document_content_units(parse_run_id,order_index,unit_id)")
 
 
+def _defer_schema_lock_conflicts(initializer):
+    @wraps(initializer)
+    def initialize():
+        try:
+            initializer()
+        except DBAPIError as exc:
+            # Conflicts acquiring ownership occur before the context can yield;
+            # _startup_schema_connection has already logged the deferral.
+            if getattr(exc.orig, 'sqlstate', None) not in ('55P03', '40P01'):
+                raise
+    return initialize
+
+
+@_defer_schema_lock_conflicts
 def init_pg_tables() -> None:
-    """Create all tables in the database if they don't exist."""
+    """Create/upgrade the same schema using bounded, small transactions."""
     engine = get_engine()
 
     # Idempotent schema migrations for columns added after initial release
@@ -5132,8 +5380,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_cursor_epoch BIGINT",
         "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_event_seq BIGINT",
         "ALTER TABLE chat_agent_turns ADD COLUMN IF NOT EXISTS dispatch_context_json JSONB NOT NULL DEFAULT '{}'::jsonb",
-        "ALTER TABLE chat_agent_turns DROP CONSTRAINT IF EXISTS ck_chat_agent_turn_runtime_identity",
-        "ALTER TABLE chat_agent_turns ADD CONSTRAINT ck_chat_agent_turn_runtime_identity CHECK (state IN ('accepted','provisioning') OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL) OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NULL AND COALESCE(dispatch_context_json->'source_qa'->>'version' IN ('source-qa/v1','source-qa/v2') AND dispatch_context_json->'source_qa'->>'allowed_effect' = 'read_text' AND dispatch_context_json->'source_qa'->>'chat_session_id' = chat_session_id AND length(dispatch_context_json->'source_qa'->>'hash') = 64 AND (dispatch_context_json->'source_qa_execution'->>'token') ~ '^[0-9a-f-]{36}$', false)))",
+        """DO $$ BEGIN ALTER TABLE chat_agent_turns DROP CONSTRAINT IF EXISTS ck_chat_agent_turn_runtime_identity; ALTER TABLE chat_agent_turns ADD CONSTRAINT ck_chat_agent_turn_runtime_identity CHECK (state IN ('accepted','provisioning') OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL) OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NULL AND COALESCE(dispatch_context_json->'source_qa'->>'version' IN ('source-qa/v1','source-qa/v2') AND dispatch_context_json->'source_qa'->>'allowed_effect' = 'read_text' AND dispatch_context_json->'source_qa'->>'chat_session_id' = chat_session_id AND length(dispatch_context_json->'source_qa'->>'hash') = 64 AND (dispatch_context_json->'source_qa_execution'->>'token') ~ '^[0-9a-f-]{36}$', false))); END $$""",
         """DO $$ BEGIN
              IF NOT EXISTS (
                SELECT 1 FROM pg_constraint
@@ -5980,10 +6227,9 @@ def init_pg_tables() -> None:
            WHERE suites.suite_id = ranked.suite_id AND ranked.rn > 1""",
         "ALTER TABLE skill_regression_suites ALTER COLUMN archetype TYPE VARCHAR(40)",
         "ALTER TABLE skill_regression_suites ALTER COLUMN suite_name TYPE VARCHAR(160)",
-        "ALTER TABLE skill_regression_suites DROP CONSTRAINT IF EXISTS ck_skill_regression_suites_archetype",
-        """ALTER TABLE skill_regression_suites
+        """DO $$ BEGIN ALTER TABLE skill_regression_suites DROP CONSTRAINT IF EXISTS ck_skill_regression_suites_archetype; ALTER TABLE skill_regression_suites
            ADD CONSTRAINT ck_skill_regression_suites_archetype
-           CHECK (archetype IN ('decision_tree', 'weighted_scoring'))""",
+           CHECK (archetype IN ('decision_tree', 'weighted_scoring')); END $$""",
         """CREATE UNIQUE INDEX IF NOT EXISTS uq_skill_regression_suites_default
            ON skill_regression_suites(skill_id, archetype)
            WHERE is_default = true""",
@@ -6494,11 +6740,24 @@ def init_pg_tables() -> None:
                 ALTER TABLE case_document_sections ADD PRIMARY KEY (case_id, section_schema_hash);
             END IF;
         END $$""",
-        # Chat tool_result idempotency: drop old (tool_call_id) index if exists, recreate as (session_id, tool_call_id)
-        "DROP INDEX IF EXISTS idx_chat_messages_tool_result_unique",
-        """CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_tool_result_unique
-           ON chat_messages (session_id, tool_call_id)
-           WHERE tool_call_id IS NOT NULL AND message_type = 'tool_result'""",
+        # Replace only the old tool_call_id-only index; preserve the target.
+        """DO $$ BEGIN
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_index i
+               WHERE i.indexrelid=to_regclass('idx_chat_messages_tool_result_unique')
+                 AND i.indrelid='chat_messages'::regclass AND i.indisunique AND i.indisvalid
+                 AND i.indnkeyatts=2 AND i.indnatts=2
+                 AND pg_get_indexdef(i.indexrelid,1,true)='session_id'
+                 AND pg_get_indexdef(i.indexrelid,2,true)='tool_call_id'
+                 AND pg_get_expr(i.indpred,i.indrelid) =
+                     '((tool_call_id IS NOT NULL) AND ((message_type)::text = ''tool_result''::text))'
+             ) THEN
+               DROP INDEX IF EXISTS idx_chat_messages_tool_result_unique;
+               CREATE UNIQUE INDEX idx_chat_messages_tool_result_unique
+                 ON chat_messages (session_id,tool_call_id)
+                 WHERE tool_call_id IS NOT NULL AND message_type='tool_result';
+             END IF;
+           END $$""",
         # ─── Document IR / unified ingest convergence (D2/D7/D8/D10/D11/D14) ───
         # These run last because they relax constraints created above and add
         # cross-references between kb_documents, document_parse_runs and the new
@@ -6668,20 +6927,18 @@ def init_pg_tables() -> None:
         "CREATE INDEX IF NOT EXISTS idx_document_parse_runs_identity ON document_parse_runs(parse_input_identity_hash)",
         "CREATE INDEX IF NOT EXISTS idx_document_parse_runs_fact_identity ON document_parse_runs(source_document_id,parse_fact_identity_hash,created_at)",
         # Bidirectional nullable FKs, added after both tables exist.
-        """DO $$ BEGIN
-             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_target_parse_run') THEN
+        """DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_target_parse_run') THEN
                ALTER TABLE document_ingest_requests ADD CONSTRAINT fk_document_ingest_requests_target_parse_run
                  FOREIGN KEY (target_parse_run_id) REFERENCES document_parse_runs(parse_run_id);
-             END IF;
-             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_parse_runs_origin_request') THEN
+             END IF; END $$""",
+        """DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_parse_runs_origin_request') THEN
                ALTER TABLE document_parse_runs ADD CONSTRAINT fk_document_parse_runs_origin_request
                  FOREIGN KEY (origin_ingest_request_id) REFERENCES document_ingest_requests(request_id);
-             END IF;
-             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_parse_runs_source_document') THEN
+             END IF; END $$""",
+        """DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_parse_runs_source_document') THEN
                ALTER TABLE document_parse_runs ADD CONSTRAINT fk_document_parse_runs_source_document
                  FOREIGN KEY (source_document_id) REFERENCES documents(document_id);
-             END IF;
-           END $$""",
+             END IF; END $$""",
         # distilled_documents keeps existing as the workbench identity, but D2
         # reverses the ownership: it now *references* the canonical document
         # instead of the parse run depending on it.
@@ -6753,38 +7010,36 @@ def init_pg_tables() -> None:
            END $$""",
         # Exact v3 scope FKs.  Composite keys prevent a projection or
         # annotation from being attached to a different document/parse run.
-        """DO $$ BEGIN
-             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_documents_active_retrieval_projection') THEN
+        """DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_documents_active_retrieval_projection') THEN
                ALTER TABLE kb_documents ADD CONSTRAINT fk_kb_documents_active_retrieval_projection
                  FOREIGN KEY (active_retrieval_projection_id, doc_id, active_parse_run_id)
                  REFERENCES document_retrieval_projections(projection_id, source_document_id, parse_run_id);
-             END IF;
-             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_chunks_projection_scope') THEN
+             END IF; END $$""",
+        """DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_chunks_projection_scope') THEN
                ALTER TABLE kb_chunks ADD CONSTRAINT fk_kb_chunks_projection_scope
                  FOREIGN KEY (projection_id, doc_id, parse_run_id)
                  REFERENCES document_retrieval_projections(projection_id, source_document_id, parse_run_id);
-             END IF;
-             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_chunks_annotation_scope') THEN
+             END IF; END $$""",
+        """DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_chunks_annotation_scope') THEN
                ALTER TABLE kb_chunks ADD CONSTRAINT fk_kb_chunks_annotation_scope
                  FOREIGN KEY (structure_annotation_id, doc_id, parse_run_id)
                  REFERENCES document_structure_annotations(annotation_id, source_document_id, parse_run_id);
-             END IF;
-             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_target_annotation_scope') THEN
+             END IF; END $$""",
+        """DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_target_annotation_scope') THEN
                ALTER TABLE document_ingest_requests ADD CONSTRAINT fk_document_ingest_requests_target_annotation_scope
                  FOREIGN KEY (target_structure_annotation_id, source_document_id, target_parse_run_id)
                  REFERENCES document_structure_annotations(annotation_id, source_document_id, parse_run_id);
-             END IF;
-             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_target_projection_scope') THEN
+             END IF; END $$""",
+        """DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_target_projection_scope') THEN
                ALTER TABLE document_ingest_requests ADD CONSTRAINT fk_document_ingest_requests_target_projection_scope
                  FOREIGN KEY (target_projection_id, source_document_id, target_parse_run_id)
                  REFERENCES document_retrieval_projections(projection_id, source_document_id, parse_run_id);
-             END IF;
-             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_expected_projection_scope') THEN
+             END IF; END $$""",
+        """DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_expected_projection_scope') THEN
                ALTER TABLE document_ingest_requests ADD CONSTRAINT fk_document_ingest_requests_expected_projection_scope
                  FOREIGN KEY (expected_old_active_retrieval_projection_id, source_document_id, expected_old_active_parse_run_id)
                  REFERENCES document_retrieval_projections(projection_id, source_document_id, parse_run_id);
-             END IF;
-           END $$""",
+             END IF; END $$""",
         "CREATE INDEX IF NOT EXISTS idx_document_structure_annotations_document ON document_structure_annotations(source_document_id,parse_run_id,created_at)",
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_document_structure_annotations_verified_identity ON document_structure_annotations(parse_run_id,annotation_identity_hash) WHERE status='verified'",
         # v2 annotations add non-exhaustive semantic groups nested within a
@@ -6866,7 +7121,6 @@ def init_pg_tables() -> None:
              RETURN NEW;
            END;
            $$ LANGUAGE plpgsql""",
-        "DROP TRIGGER IF EXISTS trg_document_structure_annotation_transition ON document_structure_annotations",
         """CREATE TRIGGER trg_document_structure_annotation_transition
            BEFORE UPDATE ON document_structure_annotations
            FOR EACH ROW EXECUTE FUNCTION enforce_document_structure_annotation_transition()""",
@@ -6906,7 +7160,6 @@ def init_pg_tables() -> None:
              RETURN NEW;
            END;
            $$ LANGUAGE plpgsql""",
-        "DROP TRIGGER IF EXISTS trg_document_retrieval_projection_transition ON document_retrieval_projections",
         """CREATE TRIGGER trg_document_retrieval_projection_transition
            BEFORE UPDATE ON document_retrieval_projections
            FOR EACH ROW EXECUTE FUNCTION enforce_document_retrieval_projection_transition()""",
@@ -6928,7 +7181,6 @@ def init_pg_tables() -> None:
              RETURN NEW;
            END;
            $$ LANGUAGE plpgsql""",
-        "DROP TRIGGER IF EXISTS trg_kb_document_active_projection ON kb_documents",
         """CREATE TRIGGER trg_kb_document_active_projection
            BEFORE INSERT OR UPDATE OF active_retrieval_projection_id, active_parse_run_id
            ON kb_documents FOR EACH ROW EXECUTE FUNCTION enforce_kb_document_active_projection()""",
@@ -6961,28 +7213,29 @@ def init_pg_tables() -> None:
         """CREATE INDEX IF NOT EXISTS idx_qc_evidence_parse_run
            ON qc_evidence(source_parse_run_id) WHERE source_parse_run_id IS NOT NULL""",
     ]
-    with engine.connect() as conn:
-        logger.info("Waiting for schema migration lock")
-        conn.execute(
-            text("SELECT pg_advisory_xact_lock(:lock_id)"),
-            {"lock_id": SCHEMA_MIGRATION_LOCK_ID},
-        )
-        logger.info("Schema migration lock acquired")
-        metadata.create_all(conn)
+    with _startup_schema_connection(engine) as conn:
+        # SQLAlchemy's checkfirst skips existing tables. Autocommit gives each
+        # CREATE TABLE/index/FK its own transaction, still under our session lock.
+        raw = conn._connection
+        raw.execution_options(isolation_level="AUTOCOMMIT")
+        metadata.create_all(raw)
+        raw.commit()
+        raw.execution_options(isolation_level="READ COMMITTED")
         _ensure_terminology_storage(conn)
         _ensure_patient_record_sourceqa_schema(conn)
         _ensure_patient_record_run_schema(conn)
         _ensure_patient_record_snapshot_schema(conn)
-        _ensure_workflow_iteration_table_profile(conn)
+        with conn.atomic():
+            _ensure_workflow_iteration_table_profile(conn)
         _ensure_schema_ddl(conn, "ALTER TABLE chat_patient_record_bindings ADD COLUMN is_bound BOOLEAN NOT NULL DEFAULT true",
                            kind="column", relation="chat_patient_record_bindings", name="is_bound")
         _ensure_schema_ddl(conn, "ALTER TABLE patient_record_qa_runs ADD COLUMN state_json TEXT NOT NULL DEFAULT '{}'",
                            kind="column", relation="patient_record_qa_runs", name="state_json")
         _ensure_schema_ddl(conn, "ALTER TABLE patient_record_qa_runs ADD COLUMN cancel_requested BOOLEAN NOT NULL DEFAULT false",
                            kind="column", relation="patient_record_qa_runs", name="cancel_requested")
-        conn = _StartupMigrationConnection(conn)
         migrate_document_identity_cards(conn)
-        _ensure_kb_document_identities(conn)
+        with conn.atomic():
+            _ensure_kb_document_identities(conn)
 
         # Dedup tool_results before creating unique index (prevents startup failure)
         conn.execute(text("""
@@ -7177,19 +7430,14 @@ def init_pg_tables() -> None:
             END $$;
         """))
 
-        # PR-K: ensure enabled column is BOOLEAN (may be INTEGER in older DBs)
-        conn.execute(text("""
-            ALTER TABLE skill_kb_bindings
-            ALTER COLUMN enabled DROP DEFAULT
-        """))
-        conn.execute(text("""
-            ALTER TABLE skill_kb_bindings
-            ALTER COLUMN enabled TYPE BOOLEAN USING enabled::boolean
-        """))
-        conn.execute(text("""
-            ALTER TABLE skill_kb_bindings
-            ALTER COLUMN enabled SET DEFAULT TRUE
-        """))
+        # A type conversion requires dropping the old integer default first.
+        if not _startup_ddl_satisfied(conn, "ALTER TABLE skill_kb_bindings ALTER COLUMN enabled TYPE BOOLEAN"):
+            with conn.atomic():
+                conn.execute(text("ALTER TABLE skill_kb_bindings ALTER COLUMN enabled DROP DEFAULT"))
+                conn.execute(text("ALTER TABLE skill_kb_bindings ALTER COLUMN enabled TYPE BOOLEAN USING enabled::boolean"))
+                conn.execute(text("ALTER TABLE skill_kb_bindings ALTER COLUMN enabled SET DEFAULT TRUE"))
+        else:
+            conn.execute(text("ALTER TABLE skill_kb_bindings ALTER COLUMN enabled SET DEFAULT TRUE"))
 
         # PR-K: deduplicate skill_kb_bindings before adding unique index
         conn.execute(
@@ -8288,6 +8536,8 @@ def init_pg_tables() -> None:
         if updated_shell_policies:
             logger.info("backfilled %s general skill version entry shell policies", updated_shell_policies)
 
+        from app.retrieval.pg_fts import ensure_pg_schema
+        ensure_pg_schema(conn=conn)
         conn.commit()
 
 

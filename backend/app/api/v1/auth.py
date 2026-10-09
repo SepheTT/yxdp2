@@ -1,6 +1,8 @@
 """Auth API: login, user profile, password, API tokens."""
 from __future__ import annotations
 
+import psycopg
+
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.deps import get_current_user, get_db, require_role
@@ -35,6 +37,9 @@ def login(req: LoginRequest, conn=Depends(get_db)):
         user = authenticate_user(conn, req.username, req.password)
     except ValueError as exc:
         raise HTTPException(401, str(exc))
+    finally:
+        if isinstance(conn, psycopg.Connection):
+            conn.rollback()  # Password login only reads users.
     try:
         token = create_jwt(
             user["user_id"],
