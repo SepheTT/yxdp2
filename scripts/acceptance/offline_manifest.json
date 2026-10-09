@@ -291,6 +291,9 @@
   "AI批注PR4已保存表单API与确定性生成复查": [
     "tests.unit.test_authoring_form_analysis_pg"
   ],
+  "全文检索泛词候选粗筛、300份范围性能与阶段失败": [
+    "tests.unit.test_lexical_generic_term_scoring"
+  ],
   "二进制继承 PR2 精确基线完整继承与正式Apply故障恢复": [
     "tests.unit.test_authoring_binary_inheritance",
     "tests.unit.test_authoring_binary_inheritance_pg"
@@ -301,6 +304,9 @@
   "创建能力PR4试跑指针精确版本恢复与既有发布门和离线DOM": [
     "tests.unit.test_authoring_form_trial_pg",
     "tests.unit.test_authoring_form_trial_frontend"
+  ],
+  "一份材料对象原文逐字依据与资料引用边界": [
+    "tests.unit.test_material_object_original_basis"
   ],
   "流程模式 PR4 共用填写页卡片设计稿与精确发布返回 DOM": [
     "tests.unit.test_workflow_form_page_frontend"

@@ -1,0 +1,48 @@
+test_300_document_performance_and_bounded_scoring_without_disk_sort (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_300_document_performance_and_bounded_scoring_without_disk_sort) ... FAIL
+test_batched_provider_preserves_before_top12 (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_batched_provider_preserves_before_top12) ... ok
+test_large_toast_vectors_return_bounded_candidates_within_4_seconds (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_large_toast_vectors_return_bounded_candidates_within_4_seconds) ... ok
+test_original_bigrams_preserve_drug_and_clause_hits_from_before_top12 (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_original_bigrams_preserve_drug_and_clause_hits_from_before_top12) ... ok
+test_title_document_frequency_removes_generic_admission_terms_only (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_title_document_frequency_removes_generic_admission_terms_only) ... ok
+test_twelve_real_queries_preserve_before_top12_ids_and_order (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_twelve_real_queries_preserve_before_top12_ids_and_order) ... ok
+test_wrong_version_inactive_hidden_and_helper_rows_never_admitted (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_wrong_version_inactive_hidden_and_helper_rows_never_admitted) ... ok
+test_expired_deadline_is_explicit (tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests.test_expired_deadline_is_explicit) ... ok
+test_later_batch_timeout_retains_completed_candidates_with_stage (tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests.test_later_batch_timeout_retains_completed_candidates_with_stage) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_parallel_later_batch_retains_partial_lexical_hits (tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests.test_parallel_later_batch_retains_partial_lexical_hits) ... ok
+test_real_statement_cancel_has_explicit_stage_and_restores_connection (tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests.test_real_statement_cancel_has_explicit_stage_and_restores_connection) ... ok
+test_serial_sql_failure_returns_explicit_stage (tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests.test_serial_sql_failure_returns_explicit_stage) ... ok
+test_sql_exception_is_not_silently_empty (tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests.test_sql_exception_is_not_silently_empty) ... ok
+test_8_to_total (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_8_to_total) ... ok
+test_autocommit_cancel_restores_and_outer_can_read (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_autocommit_cancel_restores_and_outer_can_read) ... ok
+test_cancel_restores_and_outer_can_read (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_cancel_restores_and_outer_can_read) ... ok
+test_cancelled_outer_is_not_revived (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_cancelled_outer_is_not_revived) ... ok
+test_equal_deadlines (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_equal_deadlines) ... ok
+test_existing_shorter_statement_timeout_is_preserved (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_existing_shorter_statement_timeout_is_preserved) ... ok
+test_expired_inner_does_not_expire_outer (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_expired_inner_does_not_expire_outer) ... ok
+test_expired_outer_remains_expired (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_expired_outer_remains_expired) ... ok
+test_native_connection_uses_requested_budget (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_native_connection_uses_requested_budget) ... ok
+test_success_restores_and_savepoint_names_differ (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_success_restores_and_savepoint_names_differ) ... ok
+test_total_to_8 (tests.unit.test_source_qa_lexical_deadline.DeadlineCompositionTests.test_total_to_8) ... ok
+test_or_prefix_pruning_preserves_cover_density_exactly (tests.unit.test_source_qa_lexical_deadline.LexicalEquivalenceTests.test_or_prefix_pruning_preserves_cover_density_exactly) ... ok
+test_sql_matches_baseline_including_floats_ties_title_and_scope (tests.unit.test_source_qa_lexical_deadline.LexicalEquivalenceTests.test_sql_matches_baseline_including_floats_ties_title_and_scope) ... ok
+test_fts_propagates_deadline_instead_of_empty_results (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_fts_propagates_deadline_instead_of_empty_results) ... ok
+test_hydration_timeout_does_not_blame_semantic (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_hydration_timeout_does_not_blame_semantic) ... ok
+test_lexical_timeout_records_duration_and_never_starts_semantic (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_lexical_timeout_records_duration_and_never_starts_semantic) ... ok
+test_qdrant_time_and_timeout_recorded_without_network (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_qdrant_time_and_timeout_recorded_without_network) ... ok
+test_qdrant_timeout_is_distinct (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_qdrant_timeout_is_distinct) ... ok
+test_skipped_semantic_is_not_qdrant_timeout (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_skipped_semantic_is_not_qdrant_timeout) ... ok
+test_transport_timeout_has_an_explicit_cause (tests.unit.test_source_qa_lexical_deadline.RetrievalTelemetryTests.test_transport_timeout_has_an_explicit_cause) ... ok
+
+======================================================================
+FAIL: test_300_document_performance_and_bounded_scoring_without_disk_sort (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_300_document_performance_and_bounded_scoring_without_disk_sort)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ftsfix/backend/tests/unit/test_lexical_generic_term_scoring.py", line 107, in test_300_document_performance_and_bounded_scoring_without_disk_sort
+    self.assertLess(time.monotonic()-started, 2.5)
+AssertionError: 3.479025417007506 not less than 2.5
+
+----------------------------------------------------------------------
+Ran 33 tests in 218.467s
+
+FAILED (failures=1)
