@@ -1,0 +1,54 @@
+test_43_eligible_25_matches_late_id_enters_scan_and_candidate (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_43_eligible_25_matches_late_id_enters_scan_and_candidate) ... ERROR
+test_default_literal_order_and_untrusted_scope_unchanged (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_default_literal_order_and_untrusted_scope_unchanged) ... ERROR
+test_progress_and_query_preference_survive_intervening_read (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_progress_and_query_preference_survive_intervening_read) ... ok
+test_relevance_without_query_preference_and_id_permutation (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_relevance_without_query_preference_and_id_permutation) ... ERROR
+test_wrong_query_preference_retains_full_scope_and_forward_continuation (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_wrong_query_preference_retains_full_scope_and_forward_continuation) ... ERROR
+
+======================================================================
+ERROR: test_43_eligible_25_matches_late_id_enters_scan_and_candidate (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_43_eligible_25_matches_late_id_enters_scan_and_candidate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/tests/unit/test_deep_retrieval_find_relevance.py", line 54, in test_43_eligible_25_matches_late_id_enters_scan_and_candidate
+    new = self.discover(ranking_query='portable device duration', preferred_doc_ids=['doc-24'])
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/tests/unit/test_deep_retrieval_find_relevance.py", line 46, in discover
+    return gateway.discover_canonical_documents_literal(self.conn, resolved_scope=self.scope,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: discover_canonical_documents_literal() got an unexpected keyword argument 'ranking_query'
+
+======================================================================
+ERROR: test_default_literal_order_and_untrusted_scope_unchanged (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_default_literal_order_and_untrusted_scope_unchanged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/tests/unit/test_deep_retrieval_find_relevance.py", line 110, in test_default_literal_order_and_untrusted_scope_unchanged
+    gateway.discover_canonical_documents_literal(self.conn, resolved_scope=replace(self.scope, _seal=None),
+TypeError: discover_canonical_documents_literal() got an unexpected keyword argument 'preferred_doc_ids'
+
+======================================================================
+ERROR: test_relevance_without_query_preference_and_id_permutation (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_relevance_without_query_preference_and_id_permutation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/tests/unit/test_deep_retrieval_find_relevance.py", line 71, in test_relevance_without_query_preference_and_id_permutation
+    self.assertEqual('doc-24', self.discover(ranking_query='portable device duration')[0]['doc_id'])
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/tests/unit/test_deep_retrieval_find_relevance.py", line 46, in discover
+    return gateway.discover_canonical_documents_literal(self.conn, resolved_scope=self.scope,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: discover_canonical_documents_literal() got an unexpected keyword argument 'ranking_query'
+
+======================================================================
+ERROR: test_wrong_query_preference_retains_full_scope_and_forward_continuation (backend.tests.unit.test_deep_retrieval_find_relevance.FindRelevanceTests.test_wrong_query_preference_retains_full_scope_and_forward_continuation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/tests/unit/test_deep_retrieval_find_relevance.py", line 78, in test_wrong_query_preference_retains_full_scope_and_forward_continuation
+    rows = self.discover(ranking_query='portable device duration', preferred_doc_ids=[f'doc-{i:02}' for i in range(8)]+['foreign'],
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drfind/backend/tests/unit/test_deep_retrieval_find_relevance.py", line 46, in discover
+    return gateway.discover_canonical_documents_literal(self.conn, resolved_scope=self.scope,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: discover_canonical_documents_literal() got an unexpected keyword argument 'ranking_query'
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.109s
+
+FAILED (errors=4)

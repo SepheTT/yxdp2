@@ -1,0 +1,42 @@
+[
+  {
+    "id": "Q05",
+    "baseline_seconds": 194.599296,
+    "baseline_calls": 16,
+    "baseline_input_tokens": 633980,
+    "current_seconds": 154.375587,
+    "current_calls": 17,
+    "current_input_tokens": 510164,
+    "current_error": null
+  },
+  {
+    "id": "Q06",
+    "baseline_seconds": 38.440682,
+    "baseline_calls": 4,
+    "baseline_input_tokens": 65421,
+    "current_seconds": 32.398018,
+    "current_calls": 4,
+    "current_input_tokens": 65499,
+    "current_error": null
+  },
+  {
+    "id": "Q07",
+    "baseline_seconds": 34.791939,
+    "baseline_calls": 4,
+    "baseline_input_tokens": 63307,
+    "current_seconds": 46.672683,
+    "current_calls": 3,
+    "current_input_tokens": 44625,
+    "current_error": "agent_controlled_action_not_offered"
+  },
+  {
+    "id": "Q09",
+    "baseline_seconds": 38.494917,
+    "baseline_calls": 4,
+    "baseline_input_tokens": 66155,
+    "current_seconds": 28.693885,
+    "current_calls": 4,
+    "current_input_tokens": 66257,
+    "current_error": null
+  }
+]

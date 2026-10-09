@@ -1,0 +1,6 @@
+{
+  "backend/app/services/document_retrieval_gateway.py": "90a3ba16cc364ca5fe35f5c9e68c4ae7427fefe42f702c93d259f6cb886cb54d",
+  "backend/app/services/agent_controlled_excerpt_tool_service.py": "a1e95169f674b467d40ce6b470e3c454638bd2aca0de42bd1f5b4dc39793f8f2",
+  "backend/tests/unit/test_deep_retrieval_find_relevance.py": "4d84e2c28e509054d3462907431a786edd7326adb6489b77ba10764581442f63",
+  "scripts/acceptance/offline_manifest.json": "e79ab6fbecaff8300e14ec78b4d72d710d6ac228c14893fbee08a110a73312c5"
+}

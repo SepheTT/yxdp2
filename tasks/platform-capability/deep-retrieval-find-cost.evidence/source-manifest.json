@@ -1,0 +1,10 @@
+{
+  "head": "3b0a5e2dc8e186abe98e8f35dc06528292c46a20",
+  "branch": "fix/deep-retrieval-find-relevance-before-limit",
+  "files": {
+    "backend/app/services/document_retrieval_gateway.py": "8111b977aac3920716fbd24a930cebb46ed725e16ba3f52fd5153fc1d61b02d7",
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": "06a688bdb84ece50df864e4bdc3aa7c5081f059990b3d9f38abafca80b954cba",
+    "backend/tests/unit/test_deep_retrieval_find_relevance.py": "2d3bbfca83b6c24d4bca70a8cf62c6c5293a497710d9728556710a321de4d506",
+    "scripts/acceptance/offline_manifest.json": "e79ab6fbecaff8300e14ec78b4d72d710d6ac228c14893fbee08a110a73312c5"
+  }
+}
