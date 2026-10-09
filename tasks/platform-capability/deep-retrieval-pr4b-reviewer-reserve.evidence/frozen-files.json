@@ -1,0 +1,7 @@
+{
+  "backend/app/services/agent_controlled_excerpt_tool_service.py": "40c113470704b6b87e3b69d30e090344e74013bb8ba1889b037c7f9f04160642",
+  "backend/tests/fixtures/deep_retrieval_reviewer_reserve_baseline.txt": "3ac29d08d3598fb66733c07a91c8217a42ced557657a9b8f162985644e14b347",
+  "backend/tests/unit/test_deep_retrieval_reviewer_reserve.py": "001365a4cc71905c69b13c8fb891e47e4d093b41969d8b9c2ae9cef3afe9eb6b",
+  "scripts/validation/deep_retrieval_reviewer_reserve_perf.py": "57db16a5b1b26deea76dfc15bac3668b0c5517df36b61fdfbc38451c02ccfdf1",
+  "scripts/acceptance/offline_manifest.json": "118a3bd2262c29cbd6f78b29b55fae51082f1d47a259f7bef88cb4545cb930db"
+}
