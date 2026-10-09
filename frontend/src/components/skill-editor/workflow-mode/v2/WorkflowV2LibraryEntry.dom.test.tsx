@@ -40,7 +40,8 @@ mock("@/lib/api", {
   getWorkflowV2ResourceCatalog: async () => ({ documents: [], collections: [], capabilities: [] }),
   getExternalOperationCatalog: async () => ({ operations: [] }),
   getWorkflowV2Draft: async () => ({ draft_etag_hash: "etag" }),
-  getWorkflowV2PublishReadiness: async () => { if (readinessError) throw new Error("read failed"); return { schema_version: 1, definition_valid: true, tested: ready, publishable: ready && !published, is_published: published, blocking: ready ? [] : [{ code: "workflow_v2_proof_required" }] }; },
+  getWorkflowV2PublishReadiness: async () => { if (readinessError) throw new Error("read failed"); return { skill_id:'wf',version_id:'v1',schema_version: 1, definition_valid: true, tested: ready, publishable: ready && !published, is_published: published, blocking: ready ? [] : [{ code: "workflow_v2_proof_required" }] }; },
+  getWorkflowV2PublishResult: async () => ({skill_id:'wf',version_id:'v1',is_published:published}),
   autosaveWorkflowV2Draft: async () => { writes++; throw new Error("view must not write"); },
   publishSkillVersion: async (...args: unknown[]) => { writes++; publishCalls.push(args); published = true; },
 });

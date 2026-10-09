@@ -1,0 +1,405 @@
+[
+  {
+    "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+    "title": "02_地塞米松磷酸钠_新华_说明书.pdf",
+    "before_chunks": 103,
+    "after_chunks": 119,
+    "before_parse": "prun_b414d73217454ae94ede05946db0b24f",
+    "after_parse": "prun_b414d73217454ae94ede05946db0b24f",
+    "before_projection": "drp_3bd1b883c1b22968aa00fb1c0cc95268",
+    "after_projection": "drp_3276547d5d491172b7fa41d8dfd1b7f4",
+    "request_id": "dir_e2ff0f7b7fa49987a4e98bb8a0bbe43d",
+    "request": {
+      "request_status": "success"
+    },
+    "changed_units": 94,
+    "result": {
+      "request_id": "dir_e2ff0f7b7fa49987a4e98bb8a0bbe43d",
+      "status": "not_claimed",
+      "request_status": "success"
+    }
+  },
+  {
+    "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+    "title": "04_左乙拉西坦注射用浓溶液_汇宇_说明书.pdf",
+    "before_chunks": 192,
+    "after_chunks": 194,
+    "before_parse": "prun_f735cc632d20f020c62ea492431d29ba",
+    "after_parse": "prun_f735cc632d20f020c62ea492431d29ba",
+    "before_projection": "drp_cc5f7899b108abaebfbe2911fae78bd8",
+    "after_projection": "drp_db231c562c92ad73beb0813fe5e3552a",
+    "request_id": "dir_428f8f64f3fbcf4b51371d575bf520a2",
+    "request": {
+      "request_status": "success"
+    },
+    "changed_units": 4,
+    "result": {
+      "request_id": "dir_428f8f64f3fbcf4b51371d575bf520a2",
+      "status": "success",
+      "parse_run_id": "prun_f735cc632d20f020c62ea492431d29ba",
+      "annotation_id": "dsa_3786a82fea50e1e2e62484dfd32b5d52",
+      "projection_id": "drp_e05916ba35fda4bf8d9d981c1563121f",
+      "chunk_count": 194,
+      "verification": {
+        "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+        "parse_run_id": "prun_f735cc632d20f020c62ea492431d29ba",
+        "projection_id": "drp_e05916ba35fda4bf8d9d981c1563121f",
+        "structure_annotation_id": "dsa_3786a82fea50e1e2e62484dfd32b5d52",
+        "projection_identity_hash": "sha256:e7baa70ec8375c25645cc195c059db15fad39a8476b1ce13a31adb2d6bf9a765",
+        "projection_hash": "sha256:c14b7543ca73501805e1ecedc4e0c4cba6eae1b745bacd75cedbe91a1a588541",
+        "projection_write_token": "[已省略]",
+        "chunk_count": 194,
+        "parent_count": 44,
+        "local_count": 194,
+        "pg_count": 194,
+        "qdrant_count": 194,
+        "qdrant_enabled": true
+      },
+      "availability_state": "ready_with_warnings",
+      "document_knowledge_reconciliation": {
+        "status": "no_candidate",
+        "document_id": null,
+        "old_source_document_id": null,
+        "new_source_document_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+        "old_file_id": null,
+        "new_file_id": "8c22e506-a812-46af-8d79-284d7eb81348",
+        "logical_source_key": "source-file:fec1505dd815f8b722ed337dfbbfebbcc5e90e824489e03e52739246c84fa0bd",
+        "source_file_sha256": "fec1505dd815f8b722ed337dfbbfebbcc5e90e824489e03e52739246c84fa0bd"
+      },
+      "warning_codes": [
+        "figure_structure_unverified",
+        "program_recognized_unreviewed"
+      ],
+      "reused_parse_run": true,
+      "annotation_outcome": "built",
+      "projection_outcome": "built"
+    },
+    "reference_repair": {
+      "request_id": "dir_6e40ba9afe3b4e995403afa35f86370b",
+      "previous_projection": "drp_e05916ba35fda4bf8d9d981c1563121f",
+      "result": {
+        "request_id": "dir_6e40ba9afe3b4e995403afa35f86370b",
+        "status": "success",
+        "parse_run_id": "prun_f735cc632d20f020c62ea492431d29ba",
+        "annotation_id": "dsa_1bbf042d76324791992eb8718374615e",
+        "projection_id": "drp_db231c562c92ad73beb0813fe5e3552a",
+        "chunk_count": 194,
+        "verification": {
+          "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+          "parse_run_id": "prun_f735cc632d20f020c62ea492431d29ba",
+          "projection_id": "drp_db231c562c92ad73beb0813fe5e3552a",
+          "structure_annotation_id": "dsa_1bbf042d76324791992eb8718374615e",
+          "projection_identity_hash": "sha256:cf8e480b1af18aa60c2819712299d490cf0c939c7ad2d6e7f2af4860004fcc72",
+          "projection_hash": "sha256:702bacdbe93dfa22424e9a16e2fcefd78b8b9cb8bea85a3f89a1645c3416bb85",
+          "projection_write_token": "[已省略]",
+          "chunk_count": 194,
+          "parent_count": 43,
+          "local_count": 194,
+          "pg_count": 194,
+          "qdrant_count": 194,
+          "qdrant_enabled": true
+        },
+        "availability_state": "ready_with_warnings",
+        "document_knowledge_reconciliation": {
+          "status": "no_candidate",
+          "document_id": null,
+          "old_source_document_id": null,
+          "new_source_document_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+          "old_file_id": null,
+          "new_file_id": "8c22e506-a812-46af-8d79-284d7eb81348",
+          "logical_source_key": "source-file:fec1505dd815f8b722ed337dfbbfebbcc5e90e824489e03e52739246c84fa0bd",
+          "source_file_sha256": "fec1505dd815f8b722ed337dfbbfebbcc5e90e824489e03e52739246c84fa0bd"
+        },
+        "warning_codes": [
+          "figure_structure_unverified",
+          "program_recognized_unreviewed"
+        ],
+        "reused_parse_run": true,
+        "annotation_outcome": "built",
+        "projection_outcome": "built"
+      },
+      "request": {
+        "request_status": "success"
+      }
+    }
+  },
+  {
+    "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+    "title": "06_头孢噻肟钠_东瑞_说明书.pdf",
+    "before_chunks": 95,
+    "after_chunks": 98,
+    "before_parse": "prun_6a5db201d4d9541bae2a60a037a18216",
+    "after_parse": "prun_6a5db201d4d9541bae2a60a037a18216",
+    "before_projection": "drp_7fb44f58473c723d5238910f62fdff27",
+    "after_projection": "drp_326209233cd2fcc29b8201ab0b332e0c",
+    "request_id": "dir_7329b6c02c15d0653c0e2930506015b2",
+    "request": {
+      "request_status": "success"
+    },
+    "changed_units": 23,
+    "result": {
+      "request_id": "dir_7329b6c02c15d0653c0e2930506015b2",
+      "status": "success",
+      "parse_run_id": "prun_6a5db201d4d9541bae2a60a037a18216",
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "projection_id": "drp_326209233cd2fcc29b8201ab0b332e0c",
+      "chunk_count": 98,
+      "verification": {
+        "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+        "parse_run_id": "prun_6a5db201d4d9541bae2a60a037a18216",
+        "projection_id": "drp_326209233cd2fcc29b8201ab0b332e0c",
+        "structure_annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+        "projection_identity_hash": "sha256:569d044655edea0c7d807de16ce18537e1c41db73ab13938b33c4a25e1d35117",
+        "projection_hash": "sha256:485c59da5cc7ab2f08dc92cc42b7d7e38c25b440b5c70dd5e49863e584c3fb4a",
+        "projection_write_token": "[已省略]",
+        "chunk_count": 98,
+        "parent_count": 26,
+        "local_count": 98,
+        "pg_count": 98,
+        "qdrant_count": 98,
+        "qdrant_enabled": true
+      },
+      "availability_state": "ready_with_warnings",
+      "document_knowledge_reconciliation": {
+        "status": "no_candidate",
+        "document_id": null,
+        "old_source_document_id": null,
+        "new_source_document_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+        "old_file_id": null,
+        "new_file_id": "b66c1310-0e65-40b8-97b0-92c8420947bb",
+        "logical_source_key": "source-file:dd2a7dd7b6df64579a66b1640ba4f38f8f71ba3fa82070f9210a438624e654ec",
+        "source_file_sha256": "dd2a7dd7b6df64579a66b1640ba4f38f8f71ba3fa82070f9210a438624e654ec"
+      },
+      "warning_codes": [
+        "figure_structure_unverified",
+        "program_recognized_unreviewed"
+      ],
+      "reused_parse_run": true,
+      "annotation_outcome": "built",
+      "projection_outcome": "built"
+    }
+  },
+  {
+    "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+    "title": "注射用维泊妥珠单抗说明书.pdf",
+    "before_chunks": 420,
+    "after_chunks": 426,
+    "before_parse": "prun_eab7c6c22e6bbce0d1ed833e7f7f8236",
+    "after_parse": "prun_eab7c6c22e6bbce0d1ed833e7f7f8236",
+    "before_projection": "drp_41360878b7e3392e0506ea507e52aa22",
+    "after_projection": "drp_4648bba9f82eae133dbfaf1d8958a81f",
+    "request_id": "dir_1517ffe2dc302469f05eb745306cf106",
+    "request": {
+      "request_status": "success"
+    },
+    "changed_units": 23,
+    "result": {
+      "request_id": "dir_1517ffe2dc302469f05eb745306cf106",
+      "status": "success",
+      "parse_run_id": "prun_eab7c6c22e6bbce0d1ed833e7f7f8236",
+      "annotation_id": "dsa_b9c583928af15f285f997d6abd9a5cb5",
+      "projection_id": "drp_4648bba9f82eae133dbfaf1d8958a81f",
+      "chunk_count": 426,
+      "verification": {
+        "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+        "parse_run_id": "prun_eab7c6c22e6bbce0d1ed833e7f7f8236",
+        "projection_id": "drp_4648bba9f82eae133dbfaf1d8958a81f",
+        "structure_annotation_id": "dsa_b9c583928af15f285f997d6abd9a5cb5",
+        "projection_identity_hash": "sha256:c19ea02ec775c968adc1c86d76833f6e94eaf770a527916201cd16035e0c84a6",
+        "projection_hash": "sha256:50d0f7f48ce00378d6c1b9ccb68f90aa8e3c42886ebcb5d5f35d04534d0a63dd",
+        "projection_write_token": "[已省略]",
+        "chunk_count": 426,
+        "parent_count": 99,
+        "local_count": 426,
+        "pg_count": 426,
+        "qdrant_count": 426,
+        "qdrant_enabled": true
+      },
+      "availability_state": "ready_with_warnings",
+      "document_knowledge_reconciliation": {
+        "status": "no_candidate",
+        "document_id": null,
+        "old_source_document_id": null,
+        "new_source_document_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+        "old_file_id": null,
+        "new_file_id": "da9880ae-fc98-4372-b3d6-2be5c966cfee",
+        "logical_source_key": "source-file:6a39d8bbd7b74aa5019eb2b08ef5dddb71b8c982f5a618bbe42d3b654bbe795e",
+        "source_file_sha256": "6a39d8bbd7b74aa5019eb2b08ef5dddb71b8c982f5a618bbe42d3b654bbe795e"
+      },
+      "warning_codes": [
+        "figure_structure_unverified",
+        "program_recognized_unreviewed"
+      ],
+      "reused_parse_run": true,
+      "annotation_outcome": "built",
+      "projection_outcome": "built"
+    }
+  },
+  {
+    "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+    "title": "特立妥单抗注射液说明书.pdf",
+    "before_chunks": 471,
+    "after_chunks": 471,
+    "before_parse": "prun_9d672d234f15dfa9c92bce2db29e055d",
+    "after_parse": "prun_9d672d234f15dfa9c92bce2db29e055d",
+    "before_projection": "drp_a64277c4342f13781df1b3132f995be5",
+    "after_projection": "drp_4b09523e70c133d7500c87be31740c32",
+    "request_id": "dir_cb5bc109bd9113494ebecfd4f708d7a9",
+    "request": {
+      "request_status": "success"
+    },
+    "changed_units": 10,
+    "result": {
+      "request_id": "dir_cb5bc109bd9113494ebecfd4f708d7a9",
+      "status": "success",
+      "parse_run_id": "prun_9d672d234f15dfa9c92bce2db29e055d",
+      "annotation_id": "dsa_896030ce87f5d675843920e50e2bc9ba",
+      "projection_id": "drp_4b09523e70c133d7500c87be31740c32",
+      "chunk_count": 471,
+      "verification": {
+        "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+        "parse_run_id": "prun_9d672d234f15dfa9c92bce2db29e055d",
+        "projection_id": "drp_4b09523e70c133d7500c87be31740c32",
+        "structure_annotation_id": "dsa_896030ce87f5d675843920e50e2bc9ba",
+        "projection_identity_hash": "sha256:ad8c61e5f508a604e8c8fbdd6a1eebd7963fb50120ed6b97ce02fe820945c6d9",
+        "projection_hash": "sha256:03a98b9d56089e323a3a6b1751c47e883f8e28670355e1c4e0426141b6b1423c",
+        "projection_write_token": "[已省略]",
+        "chunk_count": 471,
+        "parent_count": 74,
+        "local_count": 471,
+        "pg_count": 471,
+        "qdrant_count": 471,
+        "qdrant_enabled": true
+      },
+      "availability_state": "ready_with_warnings",
+      "document_knowledge_reconciliation": {
+        "status": "no_candidate",
+        "document_id": null,
+        "old_source_document_id": null,
+        "new_source_document_id": "41731986-73bb-4c20-982d-278c1f165a75",
+        "old_file_id": null,
+        "new_file_id": "4146442a-1904-4678-be0c-b84bdea40cc7",
+        "logical_source_key": "source-file:9fd8d9ec432ef0df7b74f33893cd061a3a7ddacf5f9449fb8f1ddc8ff1269d3b",
+        "source_file_sha256": "9fd8d9ec432ef0df7b74f33893cd061a3a7ddacf5f9449fb8f1ddc8ff1269d3b"
+      },
+      "warning_codes": [
+        "program_recognized_unreviewed"
+      ],
+      "reused_parse_run": true,
+      "annotation_outcome": "built",
+      "projection_outcome": "built"
+    }
+  },
+  {
+    "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+    "title": "艾沙妥昔单抗注射液说明书.pdf",
+    "before_chunks": 427,
+    "after_chunks": 428,
+    "before_parse": "prun_d199356caed8e65fed8ed681a52350cd",
+    "after_parse": "prun_d199356caed8e65fed8ed681a52350cd",
+    "before_projection": "drp_be4b35ebabae8da46e4d90038ccd090f",
+    "after_projection": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+    "request_id": "dir_37dea7f6af354372b9c8281235d62957",
+    "request": {
+      "request_status": "success"
+    },
+    "changed_units": 8,
+    "result": {
+      "request_id": "dir_37dea7f6af354372b9c8281235d62957",
+      "status": "success",
+      "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+      "annotation_id": "dsa_894642fee70cf5bab75d34807ab35079",
+      "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+      "chunk_count": 428,
+      "verification": {
+        "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "parse_run_id": "prun_d199356caed8e65fed8ed681a52350cd",
+        "projection_id": "drp_93b8f0ed7ffcf27202e5667ee8cbef2f",
+        "structure_annotation_id": "dsa_894642fee70cf5bab75d34807ab35079",
+        "projection_identity_hash": "sha256:d332655013d9d8a12d6b76ce65e6951be21335760fe6759664285cbc6c488f2a",
+        "projection_hash": "sha256:4dd4d47e2957c8970e89c155f999f28b49105c621ad2c3df940185c737ef86a1",
+        "projection_write_token": "[已省略]",
+        "chunk_count": 428,
+        "parent_count": 97,
+        "local_count": 428,
+        "pg_count": 428,
+        "qdrant_count": 428,
+        "qdrant_enabled": true
+      },
+      "availability_state": "ready_with_warnings",
+      "document_knowledge_reconciliation": {
+        "status": "no_candidate",
+        "document_id": null,
+        "old_source_document_id": null,
+        "new_source_document_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+        "old_file_id": null,
+        "new_file_id": "cda56679-d99b-4891-a6f9-ae2e8d7e5b8f",
+        "logical_source_key": "source-file:80afb43ce78fbaa3f2c8619fd9b4764f999603bce79fd1baffd2a8065869ed33",
+        "source_file_sha256": "80afb43ce78fbaa3f2c8619fd9b4764f999603bce79fd1baffd2a8065869ed33"
+      },
+      "warning_codes": [
+        "figure_structure_unverified",
+        "program_recognized_unreviewed"
+      ],
+      "reused_parse_run": true,
+      "annotation_outcome": "built",
+      "projection_outcome": "built"
+    }
+  },
+  {
+    "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+    "title": "阿替利珠单抗注射液皮下注射说明书.pdf",
+    "before_chunks": 768,
+    "after_chunks": 768,
+    "before_parse": "prun_499984dd858e24fd4e96503ab4c96445",
+    "after_parse": "prun_499984dd858e24fd4e96503ab4c96445",
+    "before_projection": "drp_b0830ff97ac141d2f0311b9fb8a957d2",
+    "after_projection": "drp_3cbd130ab2634947d927c8c2cd3fc619",
+    "request_id": "dir_97b11f26062f684c3be303a4df7105fd",
+    "request": {
+      "request_status": "success"
+    },
+    "changed_units": 18,
+    "result": {
+      "request_id": "dir_97b11f26062f684c3be303a4df7105fd",
+      "status": "success",
+      "parse_run_id": "prun_499984dd858e24fd4e96503ab4c96445",
+      "annotation_id": "dsa_a9c6391e2554f4ae01dcea4c81652b3c",
+      "projection_id": "drp_3cbd130ab2634947d927c8c2cd3fc619",
+      "chunk_count": 768,
+      "verification": {
+        "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+        "parse_run_id": "prun_499984dd858e24fd4e96503ab4c96445",
+        "projection_id": "drp_3cbd130ab2634947d927c8c2cd3fc619",
+        "structure_annotation_id": "dsa_a9c6391e2554f4ae01dcea4c81652b3c",
+        "projection_identity_hash": "sha256:2bc9f93bd82e92d3806fdc23707f7a7d72167ee1e0b9ed1e8edc4fdf67fd6a4e",
+        "projection_hash": "sha256:b73d55e77717d5a0b189322b8e9db1827c868e1826a80f334f44d8c86bf788a9",
+        "projection_write_token": "[已省略]",
+        "chunk_count": 768,
+        "parent_count": 146,
+        "local_count": 768,
+        "pg_count": 768,
+        "qdrant_count": 768,
+        "qdrant_enabled": true
+      },
+      "availability_state": "ready_with_warnings",
+      "document_knowledge_reconciliation": {
+        "status": "no_candidate",
+        "document_id": null,
+        "old_source_document_id": null,
+        "new_source_document_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+        "old_file_id": null,
+        "new_file_id": "0c409993-ecea-43b5-bf28-5a855e672653",
+        "logical_source_key": "source-file:6c2811b2f10c766365d51c18bf3042f0303069dadc3b291cf1b38c64aae66498",
+        "source_file_sha256": "6c2811b2f10c766365d51c18bf3042f0303069dadc3b291cf1b38c64aae66498"
+      },
+      "warning_codes": [
+        "figure_structure_unverified",
+        "program_recognized_unreviewed"
+      ],
+      "reused_parse_run": true,
+      "annotation_outcome": "built",
+      "projection_outcome": "built"
+    }
+  }
+]

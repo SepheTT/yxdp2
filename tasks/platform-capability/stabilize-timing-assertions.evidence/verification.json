@@ -1,0 +1,138 @@
+[
+  {
+    "kind": "gate",
+    "pg_stat_activity": 48,
+    "at": "2026-10-09T17:48:22.043944+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 36,
+    "at": "2026-10-09T17:49:22.179564+00:00"
+  },
+  {
+    "kind": "start",
+    "suite": "platform",
+    "pid": 32610,
+    "database": "timing_20261010_platform_test",
+    "at": "2026-10-09T17:49:22.181036+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 39,
+    "at": "2026-10-09T17:49:22.789306+00:00"
+  },
+  {
+    "kind": "start",
+    "suite": "target1",
+    "pid": 32678,
+    "database": "timing_20261010_target1_test",
+    "at": "2026-10-09T17:49:22.790675+00:00"
+  },
+  {
+    "kind": "overlap",
+    "suite": "target1",
+    "platform_running_at_start": true,
+    "platform_running_at_end": true,
+    "at": "2026-10-09T17:51:28.251642+00:00"
+  },
+  {
+    "kind": "finish",
+    "suite": "target1",
+    "exit_code": 0,
+    "at": "2026-10-09T17:51:28.252719+00:00"
+  },
+  {
+    "kind": "cleanup",
+    "suite": "target1",
+    "exit_code": 0,
+    "deleted": true,
+    "at": "2026-10-09T17:51:32.446423+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 49,
+    "at": "2026-10-09T17:51:32.549366+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 45,
+    "at": "2026-10-09T17:52:32.719421+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 38,
+    "at": "2026-10-09T17:53:32.866592+00:00"
+  },
+  {
+    "kind": "start",
+    "suite": "target2",
+    "pid": 44337,
+    "database": "timing_20261010_target2_test",
+    "at": "2026-10-09T17:53:32.868883+00:00"
+  },
+  {
+    "kind": "overlap",
+    "suite": "target2",
+    "platform_running_at_start": true,
+    "platform_running_at_end": true,
+    "at": "2026-10-09T17:55:44.681899+00:00"
+  },
+  {
+    "kind": "finish",
+    "suite": "target2",
+    "exit_code": 0,
+    "at": "2026-10-09T17:55:44.682849+00:00"
+  },
+  {
+    "kind": "cleanup",
+    "suite": "target2",
+    "exit_code": 0,
+    "deleted": true,
+    "at": "2026-10-09T17:55:46.495061+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 49,
+    "at": "2026-10-09T17:55:46.592835+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 52,
+    "at": "2026-10-09T17:56:46.729280+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 56,
+    "at": "2026-10-09T17:57:46.868464+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 47,
+    "at": "2026-10-09T17:58:46.976630+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 45,
+    "at": "2026-10-09T17:59:47.105812+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 45,
+    "at": "2026-10-09T18:00:47.256680+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 52,
+    "at": "2026-10-09T18:01:47.398559+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 41,
+    "at": "2026-10-09T18:02:47.488048+00:00"
+  },
+  {
+    "kind": "overlap_missing",
+    "suite": "target3",
+    "at": "2026-10-09T18:02:47.488572+00:00"
+  }
+]

@@ -37,6 +37,9 @@ def _project(row: dict, *, detail: bool = True) -> dict:
         generation = project_generation(_generation(row, row['revision']))
         if generation is not None:
             result['generation'] = generation
+        applied = [g for g in (row.get('generation_json') or {}).get('generations', []) if g.get('apply_result')]
+        if applied:
+            result['last_applied_generation'] = project_generation(max(applied, key=lambda g: g['source_revision']))
     return result
 
 
@@ -95,6 +98,16 @@ def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) 
         if applied and result.get('generation') is not None:
             result['generation']['apply_result'] = applied
             result['state'] = 'applied' if row['state'] != 'archived' else row['state']
+    if parse_form(row['form_json']).mode == 'ability' and generation and not (result.get('generation') or {}).get('apply_result'):
+        from app.services.authoring_bundle_asset_service import (verify_upload_sources, _load_baseline, restore_bundle, BundleAssetError)
+        try:
+            if not generation.get('bundle_asset_state'):
+                raise BundleAssetError('asset_prepare_required')
+            verify_upload_sources(conn, generation['bundle_asset_state'], user_id=user_id, is_admin=is_admin)
+            _load_baseline(restore_bundle(generation['bundle_asset_state']))
+        except BundleAssetError:
+            result.pop('generation', None)
+            result['recovery_reason'] = 'form_source_changed'
     return result
 
 

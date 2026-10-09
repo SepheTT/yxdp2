@@ -10,7 +10,9 @@ from __future__ import annotations
 from app.services.document_figure_text_access import exclude_figure_text_sql
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
+from difflib import SequenceMatcher
 import hashlib
 import json
 import math
@@ -2306,6 +2308,126 @@ def _named_source_doc_ids(
     ]
 
 
+def _document_title_stem(title: str) -> str:
+    title = unicodedata.normalize('NFKC', title).casefold().strip()
+    title = re.sub(r'^\d+[ _.-]+', '', title)
+    title = re.sub(r'[(（]?\d{4}\s*(?:年)?(?:版|修订版|更新版)?[)）]?', '', title)
+    title = _normalize_source_title(title)
+    # Document genres and dosage forms identify presentation, not the subject.
+    suffixes = r'(?:说明书|专家共识|共识|指南|管理手册|手册|(?:皮下|静脉|肌内)?注射(?:液|剂)?|片及口服溶液|片|胶囊|guide|guideline|manual|handbook)$'
+    while True:
+        stem = re.sub(suffixes, '', title)
+        if stem == title:
+            return stem
+        title = stem
+
+
+def _named_document_fragments(query: str, titles: dict[str, str]) -> dict[str, str]:
+    """Literal title fragments only; no drug aliases or inferred document IDs.
+
+    Keep the longest checkable title subject, bounded to two matching documents.
+    Generic fragments shared by more documents cannot authorize a reserve.
+    """
+    normalized = _normalize_source_title(query)
+    matches = {}
+    for doc_id, title in titles.items():
+        title = _document_title_stem(title)
+        match = SequenceMatcher(None, normalized, title, autojunk=False).find_longest_match()
+        fragment = normalized[match.a:match.a + match.size]
+        # Four characters alone often name a common phrase. Require at least
+        # 80% of the subject: at most one fifth may be omitted, never a minority.
+        if len(fragment) < 4 or len(fragment) < 0.8 * len(title):
+            continue
+        # Keep a more specific literal presentation when the question names
+        # it (e.g. injection versus tablets). Qualification still comes only
+        # from coverage of the subject, never from a shared genre suffix.
+        original_title = _normalize_source_title(titles[doc_id])
+        literal = SequenceMatcher(None, normalized, original_title, autojunk=False).find_longest_match()
+        full_fragment = normalized[literal.a:literal.a + literal.size]
+        if fragment in full_fragment:
+            fragment = full_fragment
+        if fragment.isascii():
+            # Title normalization removes separators. Check identifier bounds
+            # on the original question, so "Crestor indications" remains a
+            # literal match while "Captopril" cannot name a CAP document.
+            literal_pattern = r"[\s_\-‐‑‒–—―]*".join(re.escape(c) for c in fragment)
+            literal_query = unicodedata.normalize("NFKC", query).casefold()
+            if not re.search(r"(?<![a-z0-9])" + literal_pattern + r"(?![a-z0-9])", literal_query):
+                continue
+        matches[doc_id] = fragment
+    longest = max(map(len, matches.values()), default=0)
+    matches = {d: f for d, f in matches.items() if len(f) == longest}
+    return matches if len(matches) <= 2 else {}
+
+
+def _requested_section_label(residual: str, label: str) -> bool:
+    label = _normalize_source_title(label).strip('【】')
+    if len(label) < 2:
+        return False
+    residual = re.sub(r'^(?:请)?(?:介绍|列出|查询|查找|说明(?!书))', '', residual)
+    residual = re.sub(r'^(?:根据|依据)?(?:说明书|专家共识|共识|指南|管理手册|手册|manual|guideline|guide)*', '', residual)
+    return bool(re.search(r'(?:^|的|中|[【，,:：;；和及与、])' + re.escape(label)
+        + r'(?:$|】|是什么|有哪些|有什么|分别|的(?:内容|要求|规定|原文)|章节|部分|[和及与、，?？])', residual))
+
+
+def _named_document_topic_hits(conn: Any, *, query: str, scope: ResolvedRetrievalScope) -> list[dict[str, Any]]:
+    """Locate named-document chapters inside exact authorized projection triples."""
+    named = _named_document_fragments(query, {d: scope.authoritative_doc_title(d) for d in scope.doc_ids})
+    exact = [s for s in scope.canonical_scopes if s.doc_id in named]
+    if not exact:
+        return []
+    triples = ([s.doc_id for s in exact], [s.active_parse_run_id for s in exact], [s.active_projection_id for s in exact])
+    paths = fetch_all(conn, """SELECT DISTINCT c.doc_id,c.section_path_json,n.label
+        FROM kb_chunks c JOIN document_retrieval_projections p ON p.projection_id=c.projection_id
+        JOIN document_structure_annotations a ON a.annotation_id=p.structure_annotation_id AND a.status='verified'
+        JOIN document_structure_nodes n ON n.annotation_id=a.annotation_id
+          AND n.node_kind='section' AND n.heading_block_id IS NOT NULL
+          AND n.path_json::jsonb=c.section_path_json::jsonb
+        WHERE (c.doc_id,c.parse_run_id,c.projection_id) IN
+              (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[]))""", triples)
+    normalized = _normalize_source_title(query)
+    matched = []
+    for row in paths:
+        full_title = _normalize_source_title(scope.authoritative_doc_title(row['doc_id']))
+        residual = normalized.replace(full_title if full_title in normalized else named[row['doc_id']], '', 1)
+        path = _normalized_section_path(row.get('section_path_json'))
+        if _requested_section_label(residual, str(row.get('label') or '')):
+            matched.append((row['doc_id'], json.dumps(path, ensure_ascii=False)))
+    if not matched:
+        return []
+    rows = fetch_all(conn, f"""SELECT * FROM (
+        SELECT kb_chunk_id AS chunk_id,doc_id,parse_run_id,projection_id,retrieval_tier,
+               semantic_parent_id,child_order_in_parent,source_unit_id,page_no,paragraph_id,
+               evidence_text_hash,section_path_json,source_ref_json AS source_ref,chunk_order,
+               COALESCE(evidence_text,chunk_text) AS evidence_text,
+               ROW_NUMBER() OVER(PARTITION BY doc_id,section_path_json::jsonb ORDER BY chunk_order,kb_chunk_id) AS topic_order
+        FROM kb_chunks WHERE (doc_id,parse_run_id,projection_id) IN
+               (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[]))
+          AND (doc_id,section_path_json::jsonb) IN
+               (SELECT doc_id,path::jsonb FROM unnest(%s::text[],%s::text[]) AS wanted(doc_id,path))
+          AND {exclude_figure_text_sql('source_ref_json')}
+        ) AS located WHERE topic_order <= 2 ORDER BY topic_order,doc_id,section_path_json::text,chunk_order LIMIT 4""",
+        (*triples, [m[0] for m in matched], [m[1] for m in matched]))
+    return [{**row, 'retrieval_score': 0.0, 'named_document_topic_anchor': True,
+             'matched_document_fragment': named[row['doc_id']]} for row in rows]
+
+
+def named_topic_reserves(candidates: list[dict[str, Any]], limit: int = 2) -> list[dict[str, Any]]:
+    """Give each matched document/chapter its first slot before a second unit."""
+    anchors = [c for c in candidates if c.get('named_document_topic_anchor')]
+    first, rest, seen = [], [], set()
+    for c in anchors:
+        path = c.get('section_path_json') or c.get('section_path') or (c.get('source_identity') or {}).get('section_path_json')
+        key = (c.get('doc_id'), c.get('parse_run_id'), c.get('projection_id'),
+               tuple(_normalized_section_path(path)))
+        if key in seen:
+            rest.append(c)
+        else:
+            first.append(c)
+            seen.add(key)
+    return [*first, *rest][:limit]
+
+
 def _candidate_query_signal(
     query_facets: tuple[str, ...],
     candidate: dict[str, Any],
@@ -2657,9 +2779,10 @@ def _rank_gateway_candidates(
     *,
     expanded_recall: bool,
 ) -> list[dict[str, Any]]:
-    if expanded_recall:
-        return rank_validated_candidates(query, candidates, limit)
-    return _baseline_rank_validated_candidates(query, candidates, limit)
+    anchors = named_topic_reserves(candidates)
+    regular = [c for c in candidates if c not in anchors]
+    rank = rank_validated_candidates if expanded_recall else _baseline_rank_validated_candidates
+    return [*anchors, *rank(query, regular, max(0, limit-len(anchors)))]
 
 
 def _bound_provider_candidates(
@@ -2798,6 +2921,8 @@ def search(
                 scope=scope,
                 limit=candidate_limit,
             )
+            if query_title_context:
+                clause_anchor_hits.extend(_named_document_topic_hits(guarded_conn, query=query, scope=scope))
         provider_start_floor = (
             MIN_LEXICAL_PROVIDER_START_BUDGET_SECONDS
             if not semantic_enabled and query_embedding_status is not None
@@ -3004,7 +3129,7 @@ def search(
                     candidate_budget=candidate_limit,
                     context_token_budget=context_budget,
                     explicit_clause_references=clause_references,
-                    explicit_clause_anchor_count=len(clause_anchor_hits),
+                    explicit_clause_anchor_count=sum(bool(h.get("exact_clause_anchor")) for h in clause_anchor_hits),
                     ignored_unsupported_search_unit_count=(
                         ignored_unsupported_search_unit_count
                     ),
@@ -3081,7 +3206,7 @@ def search(
                 candidate_budget=candidate_limit,
                 context_token_budget=context_budget,
                 explicit_clause_references=clause_references,
-                explicit_clause_anchor_count=len(clause_anchor_hits),
+                explicit_clause_anchor_count=sum(bool(h.get("exact_clause_anchor")) for h in clause_anchor_hits),
                 ignored_unsupported_search_unit_count=(
                     ignored_unsupported_search_unit_count
                 ),
@@ -3155,7 +3280,8 @@ def search(
         "retrieval_status": retrieval_status,
         "provider": provider_meta,
         "explicit_clause_references": list(clause_references),
-        "explicit_clause_anchor_count": len(clause_anchor_hits),
+        "explicit_clause_anchor_count": sum(bool(h.get("exact_clause_anchor")) for h in clause_anchor_hits),
+        "named_document_topic_anchor_count": sum(bool(h.get("named_document_topic_anchor")) for h in clause_anchor_hits),
         "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
     }
     receipt = {
@@ -3184,6 +3310,62 @@ def search(
         receipt,
         tuple(dict.fromkeys(limitations)),
     )
+
+
+_source_span_cache: ContextVar[dict | None] = ContextVar('source_span_cache', default=None)
+
+
+@contextmanager
+def source_span_read_request():
+    """Cache immutable artifact replay only; ACL/current-version reads stay fresh."""
+    reset = _source_span_cache.set({})
+    try:
+        yield
+    finally:
+        _source_span_cache.reset(reset)
+
+
+def _hydrate_source_span_types(conn: Any, rows: list[dict[str, Any]]) -> None:
+    """Replay new structural spans through the existing verified projection.
+
+    Old SQL recognises only IR block IDs. Derived span IDs and titles recovered
+    from body blocks need their exact projection artifact, not a relaxed SQL
+    block-kind guess. No authorization or evidence-text check is bypassed.
+    """
+    projections = _source_span_cache.get()
+    if projections is None:
+        projections = {}
+    for row in rows:
+        ref = _json_dict(row.get('source_ref'))
+        from app.services.document_label_heading_service import POLICY, STANDARD_HEADINGS
+        span = ref.get('label_heading_span') or {}
+        if not isinstance(span, dict):
+            continue
+        marker = re.fullmatch(r'【([^】]+)】', str(row.get('evidence_text') or '').strip())
+        if not (span.get('policy') == POLICY or marker and marker[1] in STANDARD_HEADINGS):
+            continue
+        if (row.get('source_unit_type') != 'unknown' or ref.get('unit_kind') != 'block'
+                or not str(row.get('paragraph_id') or '').startswith('block:')):
+            continue
+        key = (row.get('doc_id'), row.get('parse_run_id'), row.get('projection_id'))
+        if key not in projections:
+            record = fetch_one(conn, '''SELECT p.*,a.ruleset_version FROM document_retrieval_projections p
+                JOIN document_structure_annotations a ON a.annotation_id=p.structure_annotation_id
+                WHERE p.projection_id=%s AND a.status='verified' ''', (key[2],))
+            if (not record or (record.get('source_document_id'), record.get('parse_run_id')) != key[:2]
+                    or record.get('ruleset_version') not in {'document_structure_rules/v13', 'document_structure_rules/v14', 'document_structure_rules/v15'}):
+                projections[key] = {}
+                continue
+            from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
+            ir = load_document_ir_view(conn, key[1])['document_ir']
+            projection = load_retrieval_projection(record, document_ir=ir)
+            projections[key] = {c['chunk_id']: c for c in projection['chunks']}
+        chunk = projections[key].get(row.get('kb_chunk_id'))
+        if not chunk or any(row.get(k) != chunk.get(k) for k in (
+                'source_unit_id', 'paragraph_id', 'page_no', 'evidence_text', 'evidence_text_hash')) or ref != chunk.get('source_ref'):
+            continue
+        if chunk.get('chunk_kind') in {'body', 'heading'}:
+            row['source_unit_type'] = 'heading' if chunk['chunk_kind'] == 'heading' else 'paragraph'
 
 
 def fetch_evidence(
@@ -3308,6 +3490,7 @@ def fetch_evidence(
                 limit,
             ),
         )
+        _hydrate_source_span_types(conn, rows)
         for row in rows:
             structural_ref = _trusted_structural_ref(row)
             if structural_ref:
@@ -3360,6 +3543,7 @@ def fetch_evidence(
             WHERE c.kb_chunk_id=ANY(%s) AND c.doc_id=%s AND {predicate}""",
         tuple(params),
     )
+    _hydrate_source_span_types(conn, rows)
     by_id = {str(row.get("kb_chunk_id") or ""): row for row in rows}
     candidates = [
         {

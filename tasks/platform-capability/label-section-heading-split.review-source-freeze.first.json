@@ -1,0 +1,24 @@
+{
+  "files": {
+    "backend/app/services/document_dual_layer_rag_service.py": "f356ff7e0c1118c5e06f9aacaa18216f3b9ec785b240363105b84bb9aa491bf8",
+    "backend/app/services/document_ingest_contract.py": "47041c1a0a5460b9ebed94a247427ab1a8e08a783900fcf8aa62ee6b219947b5",
+    "backend/app/services/document_label_heading_service.py": "349ed7aa7368ffb2f956ac23a8a83322861d1767d618cfe4ec6e977ad11f3ce9",
+    "backend/app/services/document_retrieval_gateway.py": "bfc2b3072b4d1b9e871837ef4ff2433b181168edb3abbe6db63afd22dd8facda",
+    "backend/app/services/document_retrieval_projection_service.py": "d2467807788203f896661a0322ffcd2f914cd4f9e1fe661463c7ccb87fef726c",
+    "backend/app/services/document_source_reading_service.py": "4acbd26550b146b0725dcfacaa868fd7ef13a34634e5c3c69aba5b1156874c30",
+    "backend/app/services/document_structure_annotation_service.py": "11767a9d31d8cf8f100e59f5ff1a8d26c146cb7dc6559334fd46ba1f02212569",
+    "backend/app/services/source_qa_contract.py": "fad129732269fc0d72056326ed60e34539fa975b78e3c00d8fc3037a1e328d04",
+    "backend/app/services/source_qa_progress.py": "5c9bd1d805119d8fdb9f725bb3e1eb34c6cfd0b7465f4f752a0a5ed31e80e177",
+    "backend/app/services/source_qa_retrieval_policy.py": "1ecee542d15542c82abdf44467c1c00c363d66ebb4ad2c8389759d524cbaf332",
+    "backend/app/services/source_qa_service.py": "d3fa020ad980776eb01ca86705f7681296cf798531066195105c7d3814ad803e",
+    "backend/tests/unit/test_document_label_heading_service.py": "ef9ef5c891364e78d0cba921cf07edab804dfc780f245c84624f1e7a5c5e1b10",
+    "backend/tests/unit/test_document_named_topic_retrieval.py": "4bf1e030c85191aadf707b105b97307da5e72104b51d1512d5c68928fe43a85c",
+    "backend/tests/unit/test_document_retrieval_boundary.py": "1ff092206589f628ec5ab4e8f817bd17a07cc18df9e479bd9f411a18cbecf70f",
+    "backend/tests/unit/test_label_section_review_fixes.py": "7521c131a368326e7ae16f66c4e2233d106ce66671789ab5014cc847f131c8be",
+    "backend/tests/unit/test_source_qa_retrieval_notice.py": "1e1cab35e0e129b5afec1d03ff1cf3e5ef6fef3a1b628c83338f7eae9c3336f0",
+    "backend/tests/unit/test_source_qa_section_completion.py": "7bf09a6aaae9e3c453e43054c0771bb80770bda90e7fd0fb52fcd97e037e0c10",
+    "scripts/acceptance/offline_manifest.json": "e76d69c3f09e64e049f3c81c2fc6fab6ed5a2a3845c45fa3e8a0a84948c587a3"
+  },
+  "frontend_changed": false,
+  "real_model_calls": 0
+}

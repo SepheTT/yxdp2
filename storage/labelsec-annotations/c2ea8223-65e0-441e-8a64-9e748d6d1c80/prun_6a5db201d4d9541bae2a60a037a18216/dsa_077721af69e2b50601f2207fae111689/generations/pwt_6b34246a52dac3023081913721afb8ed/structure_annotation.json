@@ -1,0 +1,2611 @@
+{
+  "annotation_hash": "sha256:0ffb6ea01476714f068b8e5cf0f5029cd98adbabc44b7b64930a588398a908e9",
+  "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+  "annotation_identity_hash": "sha256:2e2342835d42fb60a63979c244deeb44aa0a944b586b9176b228d9ecf0402667",
+  "document_ir_hash": "sha256:4bff8e4138c6d882f07406b14becdefdfb5388fd22952258da0a3e3d640529f0",
+  "metrics": {
+    "list_group_count": 0,
+    "resolved_unit_count": 100,
+    "section_count": 26,
+    "semantic_group_count": 0,
+    "source_unit_count": 102,
+    "structure_bearing_denominator": 98,
+    "structure_resolved_coverage": 0.989796,
+    "structure_resolved_numerator": 97,
+    "unresolved_unit_count": 2
+  },
+  "parse_run_id": "prun_6a5db201d4d9541bae2a60a037a18216",
+  "ruleset_version": "document_structure_rules/v13",
+  "schema_version": "document_structure_annotation/v2",
+  "source_document_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+  "structure_nodes": [
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "parent_expandable",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 4,
+      "end_page_order_index": 4,
+      "end_source_unit_id": "dsu_c842ab5deab5a67273568f3f3ea64357",
+      "end_unit_order": 3,
+      "heading_block_id": "dblock_8bf2ab9c1a15c7b354c75f57",
+      "label": "注射用头孢噻肟钠说明书",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "注射用头孢噻肟钠说明书"
+      ],
+      "source_kind": "parser_inferred:unknown",
+      "source_provenance": [
+        "parser_inferred:unknown"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 3,
+      "start_page_order_index": 3,
+      "start_source_unit_id": "dsu_38012955395592a28674e882c72edff9",
+      "start_unit_order": 2,
+      "structure_node_id": "dsn_cca96b29a9add77520e5e6f8e90cb6c1"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 8,
+      "end_page_order_index": 8,
+      "end_source_unit_id": "dsu_21767976a64860c594f6c7234ff7f82e",
+      "end_unit_order": 7,
+      "heading_block_id": "dblock_3ed83ad0b1e9d314d7aeb628",
+      "label": "药品名称",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "药品名称"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 5,
+      "start_page_order_index": 5,
+      "start_source_unit_id": "dsu_04b83cca985ef964cd2d58681959dc60",
+      "start_unit_order": 4,
+      "structure_node_id": "dsn_0f69349f62048cad5158961689427dbd"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 13,
+      "end_page_order_index": 13,
+      "end_source_unit_id": "dsu_3c9a638c5f00eb314936594ecbc1ebf1",
+      "end_unit_order": 13,
+      "heading_block_id": "dblock_caa09e411c34a8c1b1dc5922:label-span:30:34",
+      "label": "成份",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "成份"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 8,
+      "start_page_order_index": 8,
+      "start_source_unit_id": "dsu_4191cadd5d886abf57106d7c67298260",
+      "start_unit_order": 8,
+      "structure_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 15,
+      "end_page_order_index": 15,
+      "end_source_unit_id": "dsu_3017856cf380d80a040ff6118d1b2fbf",
+      "end_unit_order": 15,
+      "heading_block_id": "dblock_e430ad67209db36d490399b3",
+      "label": "性状",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "性状"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 14,
+      "start_page_order_index": 14,
+      "start_source_unit_id": "dsu_451ae7b06757be17d7e1e841c6f87de5",
+      "start_unit_order": 14,
+      "structure_node_id": "dsn_318be3fc2d9c0a086a56ab28a383a0e8"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 16,
+      "end_page_order_index": 16,
+      "end_source_unit_id": "dsu_17ad43be73341c6a15c094fa41b377a5",
+      "end_unit_order": 17,
+      "heading_block_id": "dblock_564d441088ea1eecc6475881:label-span:16:21",
+      "label": "适应症",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "适应症"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 15,
+      "start_page_order_index": 15,
+      "start_source_unit_id": "dsu_ba9d9043c9cfb329e6f087c30ff9407b",
+      "start_unit_order": 16,
+      "structure_node_id": "dsn_c4e9c48e664b3fa5ad28de06998899ec"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 18,
+      "end_page_order_index": 18,
+      "end_source_unit_id": "dsu_cceef2d8d4173ae65dff8de6ede395d2",
+      "end_unit_order": 19,
+      "heading_block_id": "dblock_a4a94533bfe9b5300ad50c11",
+      "label": "规格",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "规格"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 17,
+      "start_page_order_index": 17,
+      "start_source_unit_id": "dsu_bfb405aa01b407a2b633fea4585ed8af",
+      "start_unit_order": 18,
+      "structure_node_id": "dsn_2e29d2556334f7d97d2e969f1d333243"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 29,
+      "end_page_order_index": 29,
+      "end_source_unit_id": "dsu_7bd3749b7320a7397e5c39b97035dc8a",
+      "end_unit_order": 31,
+      "heading_block_id": "dblock_bd81c8bcfe6f68ffccb8c9b7:label-span:45:51",
+      "label": "用法用量",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "用法用量"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 18,
+      "start_page_order_index": 18,
+      "start_source_unit_id": "dsu_525b592050ecc03be4caa24897bab73a",
+      "start_unit_order": 20,
+      "structure_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "parent_expandable",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 33,
+      "end_page_order_index": 33,
+      "end_source_unit_id": "dsu_64fc2ca7d30ca35e17c984fb39ec7a40",
+      "end_unit_order": 35,
+      "heading_block_id": "dblock_cd83f9f51637df4fe2ac5b13",
+      "label": "配制方法：",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "配制方法："
+      ],
+      "source_kind": "parser_inferred:unknown",
+      "source_provenance": [
+        "parser_inferred:unknown"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 30,
+      "start_page_order_index": 30,
+      "start_source_unit_id": "dsu_d9dae98f634746aead3a53c8b49da8cc",
+      "start_unit_order": 32,
+      "structure_node_id": "dsn_3f99b03dac13064290588224a95d1c9f"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 37,
+      "end_page_order_index": 37,
+      "end_source_unit_id": "dsu_e1bbe514b767421e157ca83edfaec7e2",
+      "end_unit_order": 39,
+      "heading_block_id": "dblock_70aa38df0fd98c985aaf8d4d",
+      "label": "不良反应",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "不良反应"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 34,
+      "start_page_order_index": 34,
+      "start_source_unit_id": "dsu_794ccdcf6ef41df89604eb45047766ef",
+      "start_unit_order": 36,
+      "structure_node_id": "dsn_0b34cad2c7e6f3c501cdfd34e8d46385"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 39,
+      "end_page_order_index": 39,
+      "end_source_unit_id": "dsu_681edbc1843a83969208ecf1964c83e6",
+      "end_unit_order": 41,
+      "heading_block_id": "dblock_3f6517e2c89030ac3fdb4811",
+      "label": "禁忌",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "禁忌"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 38,
+      "start_page_order_index": 38,
+      "start_source_unit_id": "dsu_3d29fa8760d796c6b28836afba8c4bf0",
+      "start_unit_order": 40,
+      "structure_node_id": "dsn_27ff833f74cbc7715289b82dfbb74de4"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 44,
+      "end_page_order_index": 44,
+      "end_source_unit_id": "dsu_f99bb5c3cd7e48a2fb74909404eda248",
+      "end_unit_order": 46,
+      "heading_block_id": "dblock_a51e9fb3d99b2870774665b3",
+      "label": "注意事项",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "注意事项"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 40,
+      "start_page_order_index": 40,
+      "start_source_unit_id": "dsu_17c864d45ffafafbf1a32a5ed6c6c63b",
+      "start_unit_order": 42,
+      "structure_node_id": "dsn_bdfb906db09c4324953e75b9ed073dbb"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 47,
+      "end_page_order_index": 47,
+      "end_source_unit_id": "dsu_4b2134d8c08e909ac03c576346ffcf1a",
+      "end_unit_order": 49,
+      "heading_block_id": "dblock_27d01d3418f182be6e45564e",
+      "label": "孕妇及哺乳期妇女用药",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "孕妇及哺乳期妇女用药"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 45,
+      "start_page_order_index": 45,
+      "start_source_unit_id": "dsu_96a4b7a3d42a383668465fff2858dfec",
+      "start_unit_order": 47,
+      "structure_node_id": "dsn_3829b84fd44f9720044f6fd91adbe026"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 49,
+      "end_page_order_index": 49,
+      "end_source_unit_id": "dsu_b3e6ba9054fa6be8cdde6a1b4012b8b7",
+      "end_unit_order": 51,
+      "heading_block_id": "dblock_14a14b6e9aec68124d30062d",
+      "label": "儿童用药",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "儿童用药"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 48,
+      "start_page_order_index": 48,
+      "start_source_unit_id": "dsu_b0b16a6beb408955ed8ecaf7488c0003",
+      "start_unit_order": 50,
+      "structure_node_id": "dsn_47e97df87fef977e1912b9891a31feb2"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 1,
+      "end_page_number": 1,
+      "end_page_order": 51,
+      "end_page_order_index": 51,
+      "end_source_unit_id": "dsu_bce871dea6e8678ea3b44494f36f89db",
+      "end_unit_order": 53,
+      "heading_block_id": "dblock_ec6a81dd04ae930233868278",
+      "label": "老年用药",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "老年用药"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 50,
+      "start_page_order_index": 50,
+      "start_source_unit_id": "dsu_22b53c3e4e0efe703914a4fea50337fd",
+      "start_unit_order": 52,
+      "structure_node_id": "dsn_1e51059fb6d8490852f00577127c9351"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 2,
+      "end_page_number": 2,
+      "end_page_order": 4,
+      "end_page_order_index": 4,
+      "end_source_unit_id": "dsu_1c4a9e4cfffdca0052a8b46c703ffa08",
+      "end_unit_order": 60,
+      "heading_block_id": "dblock_08f6b7f9a680369596adb33c",
+      "label": "药物相互作用",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "药物相互作用"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 1,
+      "start_page_number": 1,
+      "start_page_order": 52,
+      "start_page_order_index": 52,
+      "start_source_unit_id": "dsu_a35f8ca1dfa2b58c044c29911246fa91",
+      "start_unit_order": 54,
+      "structure_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 2,
+      "end_page_number": 2,
+      "end_page_order": 6,
+      "end_page_order_index": 6,
+      "end_source_unit_id": "dsu_76c990c42a720c50fd22b1ded255e870",
+      "end_unit_order": 62,
+      "heading_block_id": "dblock_079b94119c914f8f3f043d5d",
+      "label": "药物过量",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "药物过量"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 2,
+      "start_page_number": 2,
+      "start_page_order": 5,
+      "start_page_order_index": 5,
+      "start_source_unit_id": "dsu_0accabb23b08169b54e513e5a3e4804c",
+      "start_unit_order": 61,
+      "structure_node_id": "dsn_ed89ae497eb09e079581867710b73e55"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 2,
+      "end_page_number": 2,
+      "end_page_order": 9,
+      "end_page_order_index": 9,
+      "end_source_unit_id": "dsu_bd443a6b39dae9cae865f3fa88450f0a",
+      "end_unit_order": 65,
+      "heading_block_id": "dblock_2378201acaf073f1abc68e2b",
+      "label": "药理毒理",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "药理毒理"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 2,
+      "start_page_number": 2,
+      "start_page_order": 7,
+      "start_page_order_index": 7,
+      "start_source_unit_id": "dsu_8f1178315f9f82caf2de0f39710d193c",
+      "start_unit_order": 63,
+      "structure_node_id": "dsn_f85981bc8cf4d1aaa3c647e2937f3fba"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 2,
+      "end_page_number": 2,
+      "end_page_order": 15,
+      "end_page_order_index": 15,
+      "end_source_unit_id": "dsu_94b620a1935ba088ec5ebf55aeadf7c3",
+      "end_unit_order": 71,
+      "heading_block_id": "dblock_f13cca5bb2a7784db5e97e71",
+      "label": "药代动力学",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "药代动力学"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 2,
+      "start_page_number": 2,
+      "start_page_order": 10,
+      "start_page_order_index": 10,
+      "start_source_unit_id": "dsu_a4d940efd0f4d88b2b542e428df5e5e2",
+      "start_unit_order": 66,
+      "structure_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 2,
+      "end_page_number": 2,
+      "end_page_order": 17,
+      "end_page_order_index": 17,
+      "end_source_unit_id": "dsu_5b6063623e6dcec4077f0897a45de5ee",
+      "end_unit_order": 73,
+      "heading_block_id": "dblock_e0cea0c4deedcdbd159869e7",
+      "label": "贮藏",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "贮藏"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 2,
+      "start_page_number": 2,
+      "start_page_order": 16,
+      "start_page_order_index": 16,
+      "start_source_unit_id": "dsu_fa6124d70481088abddcba696eb76cc6",
+      "start_unit_order": 72,
+      "structure_node_id": "dsn_86af54efd1b5b3986996025eb4a75aab"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 2,
+      "end_page_number": 2,
+      "end_page_order": 19,
+      "end_page_order_index": 19,
+      "end_source_unit_id": "dsu_b462582c36ab70ba1c625f7096bbaa56",
+      "end_unit_order": 75,
+      "heading_block_id": "dblock_d6d076a5d8ffd1e633e310c9",
+      "label": "包装",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "包装"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 2,
+      "start_page_number": 2,
+      "start_page_order": 18,
+      "start_page_order_index": 18,
+      "start_source_unit_id": "dsu_b62cb225d5136e1672c0e37eb48c3c94",
+      "start_unit_order": 74,
+      "structure_node_id": "dsn_eb92d28b4e68adfb76ff363980b45c9d"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 2,
+      "end_page_number": 2,
+      "end_page_order": 21,
+      "end_page_order_index": 21,
+      "end_source_unit_id": "dsu_cfac326f7de6c1125dcb4310dc527641",
+      "end_unit_order": 77,
+      "heading_block_id": "dblock_b75795ff2d4e3f25f7d30bc5",
+      "label": "有效期",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "有效期"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 2,
+      "start_page_number": 2,
+      "start_page_order": 20,
+      "start_page_order_index": 20,
+      "start_source_unit_id": "dsu_a833326b5891854673b8f7b9473a2e77",
+      "start_unit_order": 76,
+      "structure_node_id": "dsn_76b49dd3ff7544d828564916bf41373d"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 2,
+      "end_page_number": 2,
+      "end_page_order": 23,
+      "end_page_order_index": 23,
+      "end_source_unit_id": "dsu_e7adeb5ff81f3216c61fdbc012fd5361",
+      "end_unit_order": 79,
+      "heading_block_id": "dblock_601f1d4ed2e41390099a2fa4",
+      "label": "执行标准",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "执行标准"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 2,
+      "start_page_number": 2,
+      "start_page_order": 22,
+      "start_page_order_index": 22,
+      "start_source_unit_id": "dsu_e9c2c534e782085575bdbd0c03860778",
+      "start_unit_order": 78,
+      "structure_node_id": "dsn_ece3316617e4b80714b73179bd4c25b8"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 2,
+      "end_page_number": 2,
+      "end_page_order": 26,
+      "end_page_order_index": 26,
+      "end_source_unit_id": "dsu_8f9596579307c246784fb8eeeb930805",
+      "end_unit_order": 82,
+      "heading_block_id": "dblock_b646cd01084094b0851b8639",
+      "label": "批准文号",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "批准文号"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 2,
+      "start_page_number": 2,
+      "start_page_order": 24,
+      "start_page_order_index": 24,
+      "start_source_unit_id": "dsu_b1c329ed7d33fe9a885c90314374d937",
+      "start_unit_order": 80,
+      "structure_node_id": "dsn_bc8f8cad49ba1afc06709fc69b1bd936"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 2,
+      "end_page_number": 2,
+      "end_page_order": 34,
+      "end_page_order_index": 34,
+      "end_source_unit_id": "dsu_3eab62fbc3ad9f9d4505f4a9bfe0df9e",
+      "end_unit_order": 90,
+      "heading_block_id": "dblock_795597792fe3102ccb36aa80",
+      "label": "上市许可持有人",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "上市许可持有人"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 2,
+      "start_page_number": 2,
+      "start_page_order": 27,
+      "start_page_order_index": 27,
+      "start_source_unit_id": "dsu_600029f17471043b324177562c038c64",
+      "start_unit_order": 83,
+      "structure_node_id": "dsn_44e843c40a9def8fde321a61ddac599e"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 2,
+      "end_page_number": 2,
+      "end_page_order": 39,
+      "end_page_order_index": 39,
+      "end_source_unit_id": "dsu_f2f526d54c1c2a96fb917328bf3b3699",
+      "end_unit_order": 95,
+      "heading_block_id": "dblock_f8c7c1d3248a7db66cd42598",
+      "label": "生产企业",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "生产企业"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 2,
+      "start_page_number": 2,
+      "start_page_order": 35,
+      "start_page_order_index": 35,
+      "start_source_unit_id": "dsu_a940ccf9a6d15eaca4e2e33abd193d61",
+      "start_unit_order": 91,
+      "structure_node_id": "dsn_871f0cbd2e0c9f5799af0d85233148d8"
+    },
+    {
+      "annotation_id": "dsa_077721af69e2b50601f2207fae111689",
+      "conflict_reason": null,
+      "eligibility": "exhaustive_eligible",
+      "end_page_no": 2,
+      "end_page_number": 2,
+      "end_page_order": 45,
+      "end_page_order_index": 45,
+      "end_source_unit_id": "dsu_a166020193457f76f992f2cffa4fe825",
+      "end_unit_order": 101,
+      "heading_block_id": "dblock_f5877f783b5561747405ad1c",
+      "label": "受托生产企业",
+      "level": 1,
+      "node_kind": "section",
+      "numbering": null,
+      "parent_node_id": null,
+      "path_json": [
+        "受托生产企业"
+      ],
+      "source_kind": "deterministic_bracket_heading",
+      "source_provenance": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "source_provenance_json": [
+        "parser_inferred:unknown",
+        "deterministic_bracket_heading"
+      ],
+      "span_conflict_reasons": [],
+      "start_page_no": 2,
+      "start_page_number": 2,
+      "start_page_order": 40,
+      "start_page_order_index": 40,
+      "start_source_unit_id": "dsu_2c02dcaa3e6191dcd8bbf36d125ef813",
+      "start_unit_order": 96,
+      "structure_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625"
+    }
+  ],
+  "unit_annotations": [
+    {
+      "list_group_node_id": null,
+      "resolution_status": "unresolved",
+      "section_node_id": null,
+      "section_path_json": [],
+      "semantic_group_node_id": null,
+      "source_fragment_coverage_status": "discarded",
+      "source_unit_id": "dsu_b3772a657f370510b35dff6ed60ffe77",
+      "structure_source_kind": "unresolved",
+      "unit_id": "dblock_c98b8d2f35171806a2b867eb",
+      "unit_kind": "block",
+      "unit_order": 0,
+      "unresolved_reason": "no_reliable_section"
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "unresolved",
+      "section_node_id": null,
+      "section_path_json": [],
+      "semantic_group_node_id": null,
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_651d85f6185a60661adc56da8922fb81",
+      "structure_source_kind": "unresolved",
+      "unit_id": "dblock_84385679070df5e60ba6aae9",
+      "unit_kind": "block",
+      "unit_order": 1,
+      "unresolved_reason": "no_reliable_section"
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_cca96b29a9add77520e5e6f8e90cb6c1",
+      "section_path_json": [
+        "注射用头孢噻肟钠说明书"
+      ],
+      "semantic_group_node_id": "dsn_cca96b29a9add77520e5e6f8e90cb6c1",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_38012955395592a28674e882c72edff9",
+      "structure_source_kind": "parser_inferred:unknown",
+      "unit_id": "dblock_8bf2ab9c1a15c7b354c75f57",
+      "unit_kind": "block",
+      "unit_order": 2,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_cca96b29a9add77520e5e6f8e90cb6c1",
+      "section_path_json": [
+        "注射用头孢噻肟钠说明书"
+      ],
+      "semantic_group_node_id": "dsn_cca96b29a9add77520e5e6f8e90cb6c1",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_c842ab5deab5a67273568f3f3ea64357",
+      "structure_source_kind": "parser_inferred:unknown",
+      "unit_id": "dblock_44857e99e68d73b536f5be64",
+      "unit_kind": "block",
+      "unit_order": 3,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_0f69349f62048cad5158961689427dbd",
+      "section_path_json": [
+        "药品名称"
+      ],
+      "semantic_group_node_id": "dsn_0f69349f62048cad5158961689427dbd",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_04b83cca985ef964cd2d58681959dc60",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_3ed83ad0b1e9d314d7aeb628",
+      "unit_kind": "block",
+      "unit_order": 4,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_0f69349f62048cad5158961689427dbd",
+      "section_path_json": [
+        "药品名称"
+      ],
+      "semantic_group_node_id": "dsn_0f69349f62048cad5158961689427dbd",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_6d7008c2a31e6329a5671ec1542e787e",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_b752a5f299850c9aff92ee11",
+      "unit_kind": "block",
+      "unit_order": 5,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_0f69349f62048cad5158961689427dbd",
+      "section_path_json": [
+        "药品名称"
+      ],
+      "semantic_group_node_id": "dsn_0f69349f62048cad5158961689427dbd",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_2946f46b07d515ed311792468ee0b462",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_9e8919d5d57f048d6cafd778",
+      "unit_kind": "block",
+      "unit_order": 6,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_0f69349f62048cad5158961689427dbd",
+      "section_path_json": [
+        "药品名称"
+      ],
+      "semantic_group_node_id": "dsn_0f69349f62048cad5158961689427dbd",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_21767976a64860c594f6c7234ff7f82e",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_caa09e411c34a8c1b1dc5922:label-span:0:30",
+      "unit_kind": "block",
+      "unit_order": 7,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01",
+      "section_path_json": [
+        "成份"
+      ],
+      "semantic_group_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_4191cadd5d886abf57106d7c67298260",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_caa09e411c34a8c1b1dc5922:label-span:30:34",
+      "unit_kind": "block",
+      "unit_order": 8,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01",
+      "section_path_json": [
+        "成份"
+      ],
+      "semantic_group_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_7f30ba765f18d040538866c427f4fb01",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_ba25481684e4da4e0ee6b187",
+      "unit_kind": "block",
+      "unit_order": 9,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01",
+      "section_path_json": [
+        "成份"
+      ],
+      "semantic_group_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_3dba149054d91bd6cba2fe776dfc3bc2",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_222c00aab44bb594cfb52ba5",
+      "unit_kind": "block",
+      "unit_order": 10,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01",
+      "section_path_json": [
+        "成份"
+      ],
+      "semantic_group_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_e2db862b00e1ff4f39533504a59c5cfb",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_b6bebd58a15afc1b58df56f8",
+      "unit_kind": "block",
+      "unit_order": 11,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01",
+      "section_path_json": [
+        "成份"
+      ],
+      "semantic_group_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01",
+      "source_fragment_coverage_status": "discarded",
+      "source_unit_id": "dsu_e026f18742a92d1524a882ab2678c3cf",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_8a61c4ab0b0539d955cc0512",
+      "unit_kind": "block",
+      "unit_order": 12,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01",
+      "section_path_json": [
+        "成份"
+      ],
+      "semantic_group_node_id": "dsn_c37048a520a2050756f7b275d8ef0f01",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_3c9a638c5f00eb314936594ecbc1ebf1",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_2135b9c0f2d84ef3573559f7",
+      "unit_kind": "block",
+      "unit_order": 13,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_318be3fc2d9c0a086a56ab28a383a0e8",
+      "section_path_json": [
+        "性状"
+      ],
+      "semantic_group_node_id": "dsn_318be3fc2d9c0a086a56ab28a383a0e8",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_451ae7b06757be17d7e1e841c6f87de5",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_e430ad67209db36d490399b3",
+      "unit_kind": "block",
+      "unit_order": 14,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_318be3fc2d9c0a086a56ab28a383a0e8",
+      "section_path_json": [
+        "性状"
+      ],
+      "semantic_group_node_id": "dsn_318be3fc2d9c0a086a56ab28a383a0e8",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_3017856cf380d80a040ff6118d1b2fbf",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_564d441088ea1eecc6475881:label-span:0:16",
+      "unit_kind": "block",
+      "unit_order": 15,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c4e9c48e664b3fa5ad28de06998899ec",
+      "section_path_json": [
+        "适应症"
+      ],
+      "semantic_group_node_id": "dsn_c4e9c48e664b3fa5ad28de06998899ec",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_ba9d9043c9cfb329e6f087c30ff9407b",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_564d441088ea1eecc6475881:label-span:16:21",
+      "unit_kind": "block",
+      "unit_order": 16,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c4e9c48e664b3fa5ad28de06998899ec",
+      "section_path_json": [
+        "适应症"
+      ],
+      "semantic_group_node_id": "dsn_c4e9c48e664b3fa5ad28de06998899ec",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_17ad43be73341c6a15c094fa41b377a5",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_9a975e9da89e8506a910957c",
+      "unit_kind": "block",
+      "unit_order": 17,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_2e29d2556334f7d97d2e969f1d333243",
+      "section_path_json": [
+        "规格"
+      ],
+      "semantic_group_node_id": "dsn_2e29d2556334f7d97d2e969f1d333243",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_bfb405aa01b407a2b633fea4585ed8af",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_a4a94533bfe9b5300ad50c11",
+      "unit_kind": "block",
+      "unit_order": 18,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_2e29d2556334f7d97d2e969f1d333243",
+      "section_path_json": [
+        "规格"
+      ],
+      "semantic_group_node_id": "dsn_2e29d2556334f7d97d2e969f1d333243",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_cceef2d8d4173ae65dff8de6ede395d2",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_bd81c8bcfe6f68ffccb8c9b7:label-span:0:45",
+      "unit_kind": "block",
+      "unit_order": 19,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "section_path_json": [
+        "用法用量"
+      ],
+      "semantic_group_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_525b592050ecc03be4caa24897bab73a",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_bd81c8bcfe6f68ffccb8c9b7:label-span:45:51",
+      "unit_kind": "block",
+      "unit_order": 20,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "section_path_json": [
+        "用法用量"
+      ],
+      "semantic_group_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_7fc27e5aabd9502b9db070f0aaca9ade",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_6250fe67d6f4a4b2c023eee7",
+      "unit_kind": "block",
+      "unit_order": 21,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "section_path_json": [
+        "用法用量"
+      ],
+      "semantic_group_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_0f144301624e175c4722013287f57453",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_b237124079f0f1293546f467",
+      "unit_kind": "block",
+      "unit_order": 22,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "section_path_json": [
+        "用法用量"
+      ],
+      "semantic_group_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_68d7a6ff0244f575a063754a2107896d",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_29eb40f40ca0ff43eca1ea34",
+      "unit_kind": "block",
+      "unit_order": 23,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "section_path_json": [
+        "用法用量"
+      ],
+      "semantic_group_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_d4f3e5d59138a1963d5f5fb1b79415b7",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_c7a2a3bacccd1e6256cbfff0",
+      "unit_kind": "block",
+      "unit_order": 24,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "section_path_json": [
+        "用法用量"
+      ],
+      "semantic_group_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_5c2655b54a4bfef7986fd8cc0088b0b4",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_623d246d7699e65643ef3e25",
+      "unit_kind": "block",
+      "unit_order": 25,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "section_path_json": [
+        "用法用量"
+      ],
+      "semantic_group_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_7ad2b054b5eb70dbcc9d68097882df7d",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_f48de0ac6aa2b4c05a121f11",
+      "unit_kind": "block",
+      "unit_order": 26,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "section_path_json": [
+        "用法用量"
+      ],
+      "semantic_group_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_1fdbfe5eb32f03ef81254d1244906455",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_0b8be25623d1565dfe8cf456",
+      "unit_kind": "block",
+      "unit_order": 27,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "section_path_json": [
+        "用法用量"
+      ],
+      "semantic_group_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_251d4e621066b931542447dbd1c657c4",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_980e00a9f89103aada14b39e",
+      "unit_kind": "block",
+      "unit_order": 28,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "section_path_json": [
+        "用法用量"
+      ],
+      "semantic_group_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_b08a036042d4e68606c8ff1ae32e0ea7",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_40e4e0a8e5edf8a81aa84aca",
+      "unit_kind": "block",
+      "unit_order": 29,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "section_path_json": [
+        "用法用量"
+      ],
+      "semantic_group_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_0136d7a0f812b685013da1572b62a986",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_e812cd438250c47f51b65abd",
+      "unit_kind": "block",
+      "unit_order": 30,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "section_path_json": [
+        "用法用量"
+      ],
+      "semantic_group_node_id": "dsn_f7971972955f5e2ed80c9b7509763fc4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_7bd3749b7320a7397e5c39b97035dc8a",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_b39f7f1669b991ca3d6bec0f",
+      "unit_kind": "block",
+      "unit_order": 31,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_3f99b03dac13064290588224a95d1c9f",
+      "section_path_json": [
+        "配制方法："
+      ],
+      "semantic_group_node_id": "dsn_3f99b03dac13064290588224a95d1c9f",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_d9dae98f634746aead3a53c8b49da8cc",
+      "structure_source_kind": "parser_inferred:unknown",
+      "unit_id": "dblock_cd83f9f51637df4fe2ac5b13",
+      "unit_kind": "block",
+      "unit_order": 32,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_3f99b03dac13064290588224a95d1c9f",
+      "section_path_json": [
+        "配制方法："
+      ],
+      "semantic_group_node_id": "dsn_3f99b03dac13064290588224a95d1c9f",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_fc0e0c062d1982b11e1d95b6a082c775",
+      "structure_source_kind": "parser_inferred:unknown",
+      "unit_id": "dblock_feb0bafe386b1f1ebd9f00e7",
+      "unit_kind": "block",
+      "unit_order": 33,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_3f99b03dac13064290588224a95d1c9f",
+      "section_path_json": [
+        "配制方法："
+      ],
+      "semantic_group_node_id": "dsn_3f99b03dac13064290588224a95d1c9f",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_44f6b973a4e23cc1f41d316767d07fe2",
+      "structure_source_kind": "parser_inferred:unknown",
+      "unit_id": "dblock_4fb371f55723878f12190833",
+      "unit_kind": "block",
+      "unit_order": 34,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_3f99b03dac13064290588224a95d1c9f",
+      "section_path_json": [
+        "配制方法："
+      ],
+      "semantic_group_node_id": "dsn_3f99b03dac13064290588224a95d1c9f",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_64fc2ca7d30ca35e17c984fb39ec7a40",
+      "structure_source_kind": "parser_inferred:unknown",
+      "unit_id": "dblock_52329b3633e9851524138ab9",
+      "unit_kind": "block",
+      "unit_order": 35,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_0b34cad2c7e6f3c501cdfd34e8d46385",
+      "section_path_json": [
+        "不良反应"
+      ],
+      "semantic_group_node_id": "dsn_0b34cad2c7e6f3c501cdfd34e8d46385",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_794ccdcf6ef41df89604eb45047766ef",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_70aa38df0fd98c985aaf8d4d",
+      "unit_kind": "block",
+      "unit_order": 36,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_0b34cad2c7e6f3c501cdfd34e8d46385",
+      "section_path_json": [
+        "不良反应"
+      ],
+      "semantic_group_node_id": "dsn_0b34cad2c7e6f3c501cdfd34e8d46385",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_5aefa762ed6ef59f26ed65466797c294",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_25f757f58c8b52ca1da87e76",
+      "unit_kind": "block",
+      "unit_order": 37,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_0b34cad2c7e6f3c501cdfd34e8d46385",
+      "section_path_json": [
+        "不良反应"
+      ],
+      "semantic_group_node_id": "dsn_0b34cad2c7e6f3c501cdfd34e8d46385",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_489d7ee5481f54c52fc5e12f3fe63057",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_4585733bc9a931dba836888b",
+      "unit_kind": "block",
+      "unit_order": 38,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_0b34cad2c7e6f3c501cdfd34e8d46385",
+      "section_path_json": [
+        "不良反应"
+      ],
+      "semantic_group_node_id": "dsn_0b34cad2c7e6f3c501cdfd34e8d46385",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_e1bbe514b767421e157ca83edfaec7e2",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_3fde97c5fd74931b918f482c",
+      "unit_kind": "block",
+      "unit_order": 39,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_27ff833f74cbc7715289b82dfbb74de4",
+      "section_path_json": [
+        "禁忌"
+      ],
+      "semantic_group_node_id": "dsn_27ff833f74cbc7715289b82dfbb74de4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_3d29fa8760d796c6b28836afba8c4bf0",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_3f6517e2c89030ac3fdb4811",
+      "unit_kind": "block",
+      "unit_order": 40,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_27ff833f74cbc7715289b82dfbb74de4",
+      "section_path_json": [
+        "禁忌"
+      ],
+      "semantic_group_node_id": "dsn_27ff833f74cbc7715289b82dfbb74de4",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_681edbc1843a83969208ecf1964c83e6",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_e98e9a7059ab8b7b7cfcfb86",
+      "unit_kind": "block",
+      "unit_order": 41,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_bdfb906db09c4324953e75b9ed073dbb",
+      "section_path_json": [
+        "注意事项"
+      ],
+      "semantic_group_node_id": "dsn_bdfb906db09c4324953e75b9ed073dbb",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_17c864d45ffafafbf1a32a5ed6c6c63b",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_a51e9fb3d99b2870774665b3",
+      "unit_kind": "block",
+      "unit_order": 42,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_bdfb906db09c4324953e75b9ed073dbb",
+      "section_path_json": [
+        "注意事项"
+      ],
+      "semantic_group_node_id": "dsn_bdfb906db09c4324953e75b9ed073dbb",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_ec6e1dd0decb5339fd7bc966a49c7da6",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_38c367ee2c95ca1e5402255c",
+      "unit_kind": "block",
+      "unit_order": 43,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_bdfb906db09c4324953e75b9ed073dbb",
+      "section_path_json": [
+        "注意事项"
+      ],
+      "semantic_group_node_id": "dsn_bdfb906db09c4324953e75b9ed073dbb",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_f38ee9c0030bc039fd16e83d4622f93b",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_1d5fdf8ac877a86306f597a3",
+      "unit_kind": "block",
+      "unit_order": 44,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_bdfb906db09c4324953e75b9ed073dbb",
+      "section_path_json": [
+        "注意事项"
+      ],
+      "semantic_group_node_id": "dsn_bdfb906db09c4324953e75b9ed073dbb",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_e2ce0d1c711a59870ce5ea1c4f0f5eaf",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_4a849243ef6520bb6d7711f5",
+      "unit_kind": "block",
+      "unit_order": 45,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_bdfb906db09c4324953e75b9ed073dbb",
+      "section_path_json": [
+        "注意事项"
+      ],
+      "semantic_group_node_id": "dsn_bdfb906db09c4324953e75b9ed073dbb",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_f99bb5c3cd7e48a2fb74909404eda248",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_75977999843dbce695fc2b0c",
+      "unit_kind": "block",
+      "unit_order": 46,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_3829b84fd44f9720044f6fd91adbe026",
+      "section_path_json": [
+        "孕妇及哺乳期妇女用药"
+      ],
+      "semantic_group_node_id": "dsn_3829b84fd44f9720044f6fd91adbe026",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_96a4b7a3d42a383668465fff2858dfec",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_27d01d3418f182be6e45564e",
+      "unit_kind": "block",
+      "unit_order": 47,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_3829b84fd44f9720044f6fd91adbe026",
+      "section_path_json": [
+        "孕妇及哺乳期妇女用药"
+      ],
+      "semantic_group_node_id": "dsn_3829b84fd44f9720044f6fd91adbe026",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_79a8d16707ff2064b7353e837f41d943",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_aad2f9b5c312cc80d3f17c32",
+      "unit_kind": "block",
+      "unit_order": 48,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_3829b84fd44f9720044f6fd91adbe026",
+      "section_path_json": [
+        "孕妇及哺乳期妇女用药"
+      ],
+      "semantic_group_node_id": "dsn_3829b84fd44f9720044f6fd91adbe026",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_4b2134d8c08e909ac03c576346ffcf1a",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_3705da82e2bdc1bafac01305",
+      "unit_kind": "block",
+      "unit_order": 49,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_47e97df87fef977e1912b9891a31feb2",
+      "section_path_json": [
+        "儿童用药"
+      ],
+      "semantic_group_node_id": "dsn_47e97df87fef977e1912b9891a31feb2",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_b0b16a6beb408955ed8ecaf7488c0003",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_14a14b6e9aec68124d30062d",
+      "unit_kind": "block",
+      "unit_order": 50,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_47e97df87fef977e1912b9891a31feb2",
+      "section_path_json": [
+        "儿童用药"
+      ],
+      "semantic_group_node_id": "dsn_47e97df87fef977e1912b9891a31feb2",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_b3e6ba9054fa6be8cdde6a1b4012b8b7",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_1362512eb7827873408e6bf6",
+      "unit_kind": "block",
+      "unit_order": 51,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_1e51059fb6d8490852f00577127c9351",
+      "section_path_json": [
+        "老年用药"
+      ],
+      "semantic_group_node_id": "dsn_1e51059fb6d8490852f00577127c9351",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_22b53c3e4e0efe703914a4fea50337fd",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_ec6a81dd04ae930233868278",
+      "unit_kind": "block",
+      "unit_order": 52,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_1e51059fb6d8490852f00577127c9351",
+      "section_path_json": [
+        "老年用药"
+      ],
+      "semantic_group_node_id": "dsn_1e51059fb6d8490852f00577127c9351",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_bce871dea6e8678ea3b44494f36f89db",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_1193e98bade738868f55ca60",
+      "unit_kind": "block",
+      "unit_order": 53,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "section_path_json": [
+        "药物相互作用"
+      ],
+      "semantic_group_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_a35f8ca1dfa2b58c044c29911246fa91",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_08f6b7f9a680369596adb33c",
+      "unit_kind": "block",
+      "unit_order": 54,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "section_path_json": [
+        "药物相互作用"
+      ],
+      "semantic_group_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_f61a765ab644c124cabb97e260f814af",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_37148ccd323b9a16a65744f0",
+      "unit_kind": "block",
+      "unit_order": 55,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "section_path_json": [
+        "药物相互作用"
+      ],
+      "semantic_group_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "source_fragment_coverage_status": "discarded",
+      "source_unit_id": "dsu_11f03e7d4a07ab54573156399946422c",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_6205ab9cb2aff9a58d2ab41c",
+      "unit_kind": "block",
+      "unit_order": 56,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "section_path_json": [
+        "药物相互作用"
+      ],
+      "semantic_group_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_dd78ac9ddecb1f45948b31dd426199ca",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_ed2d62f6f142741b8f876b15",
+      "unit_kind": "block",
+      "unit_order": 57,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "section_path_json": [
+        "药物相互作用"
+      ],
+      "semantic_group_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_399471d953cb710855b1cc3652c35be1",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_59748c6795dac32414b7560b",
+      "unit_kind": "block",
+      "unit_order": 58,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "section_path_json": [
+        "药物相互作用"
+      ],
+      "semantic_group_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_d64d18d3053eb00e583d6cf5c3d1c7ff",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_0a31ba1460ac6278819e9b16",
+      "unit_kind": "block",
+      "unit_order": 59,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "section_path_json": [
+        "药物相互作用"
+      ],
+      "semantic_group_node_id": "dsn_c7dc2fe21e632e81e7b5f87b8cfcc2e2",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_1c4a9e4cfffdca0052a8b46c703ffa08",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_b7efb6cbeeada6c49efeab88",
+      "unit_kind": "block",
+      "unit_order": 60,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_ed89ae497eb09e079581867710b73e55",
+      "section_path_json": [
+        "药物过量"
+      ],
+      "semantic_group_node_id": "dsn_ed89ae497eb09e079581867710b73e55",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_0accabb23b08169b54e513e5a3e4804c",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_079b94119c914f8f3f043d5d",
+      "unit_kind": "block",
+      "unit_order": 61,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_ed89ae497eb09e079581867710b73e55",
+      "section_path_json": [
+        "药物过量"
+      ],
+      "semantic_group_node_id": "dsn_ed89ae497eb09e079581867710b73e55",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_76c990c42a720c50fd22b1ded255e870",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_7932800bb337169d1df93a6c",
+      "unit_kind": "block",
+      "unit_order": 62,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f85981bc8cf4d1aaa3c647e2937f3fba",
+      "section_path_json": [
+        "药理毒理"
+      ],
+      "semantic_group_node_id": "dsn_f85981bc8cf4d1aaa3c647e2937f3fba",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_8f1178315f9f82caf2de0f39710d193c",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_2378201acaf073f1abc68e2b",
+      "unit_kind": "block",
+      "unit_order": 63,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f85981bc8cf4d1aaa3c647e2937f3fba",
+      "section_path_json": [
+        "药理毒理"
+      ],
+      "semantic_group_node_id": "dsn_f85981bc8cf4d1aaa3c647e2937f3fba",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_1f9eae1aa9c70dc68c4246096f20a379",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_e17a9c405ece0f4c5b82a8b9",
+      "unit_kind": "block",
+      "unit_order": 64,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_f85981bc8cf4d1aaa3c647e2937f3fba",
+      "section_path_json": [
+        "药理毒理"
+      ],
+      "semantic_group_node_id": "dsn_f85981bc8cf4d1aaa3c647e2937f3fba",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_bd443a6b39dae9cae865f3fa88450f0a",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_0fe944da2b1963163a7f147b",
+      "unit_kind": "block",
+      "unit_order": 65,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81",
+      "section_path_json": [
+        "药代动力学"
+      ],
+      "semantic_group_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_a4d940efd0f4d88b2b542e428df5e5e2",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_f13cca5bb2a7784db5e97e71",
+      "unit_kind": "block",
+      "unit_order": 66,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81",
+      "section_path_json": [
+        "药代动力学"
+      ],
+      "semantic_group_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_949517aa9712f160d8b832ecbb057d54",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_b311f6b97255814b78dbcca5",
+      "unit_kind": "block",
+      "unit_order": 67,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81",
+      "section_path_json": [
+        "药代动力学"
+      ],
+      "semantic_group_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_a137c36a525dcedf82ef20f9e88b4e56",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_6b390042accfd8e0447aa67c",
+      "unit_kind": "block",
+      "unit_order": 68,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81",
+      "section_path_json": [
+        "药代动力学"
+      ],
+      "semantic_group_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_77e9b370edffc1d28ca245bc6810336a",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_8116ba6341e6a427ad97fec0",
+      "unit_kind": "block",
+      "unit_order": 69,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81",
+      "section_path_json": [
+        "药代动力学"
+      ],
+      "semantic_group_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_afb3e94989a1cb48a1885639b36a9469",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_c8feb4a49801f6e64be47762",
+      "unit_kind": "block",
+      "unit_order": 70,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81",
+      "section_path_json": [
+        "药代动力学"
+      ],
+      "semantic_group_node_id": "dsn_9ab137e9c4fbef98319afe55c232ab81",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_94b620a1935ba088ec5ebf55aeadf7c3",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_184da2290d51f52508a7f32d",
+      "unit_kind": "block",
+      "unit_order": 71,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_86af54efd1b5b3986996025eb4a75aab",
+      "section_path_json": [
+        "贮藏"
+      ],
+      "semantic_group_node_id": "dsn_86af54efd1b5b3986996025eb4a75aab",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_fa6124d70481088abddcba696eb76cc6",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_e0cea0c4deedcdbd159869e7",
+      "unit_kind": "block",
+      "unit_order": 72,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_86af54efd1b5b3986996025eb4a75aab",
+      "section_path_json": [
+        "贮藏"
+      ],
+      "semantic_group_node_id": "dsn_86af54efd1b5b3986996025eb4a75aab",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_5b6063623e6dcec4077f0897a45de5ee",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_374dc57cc3740c0430b9cc86",
+      "unit_kind": "block",
+      "unit_order": 73,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_eb92d28b4e68adfb76ff363980b45c9d",
+      "section_path_json": [
+        "包装"
+      ],
+      "semantic_group_node_id": "dsn_eb92d28b4e68adfb76ff363980b45c9d",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_b62cb225d5136e1672c0e37eb48c3c94",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_d6d076a5d8ffd1e633e310c9",
+      "unit_kind": "block",
+      "unit_order": 74,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_eb92d28b4e68adfb76ff363980b45c9d",
+      "section_path_json": [
+        "包装"
+      ],
+      "semantic_group_node_id": "dsn_eb92d28b4e68adfb76ff363980b45c9d",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_b462582c36ab70ba1c625f7096bbaa56",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_a4f5fcd6c031031635bb4852",
+      "unit_kind": "block",
+      "unit_order": 75,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_76b49dd3ff7544d828564916bf41373d",
+      "section_path_json": [
+        "有效期"
+      ],
+      "semantic_group_node_id": "dsn_76b49dd3ff7544d828564916bf41373d",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_a833326b5891854673b8f7b9473a2e77",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_b75795ff2d4e3f25f7d30bc5",
+      "unit_kind": "block",
+      "unit_order": 76,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_76b49dd3ff7544d828564916bf41373d",
+      "section_path_json": [
+        "有效期"
+      ],
+      "semantic_group_node_id": "dsn_76b49dd3ff7544d828564916bf41373d",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_cfac326f7de6c1125dcb4310dc527641",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_a771e5ff3bdb0783c6ea46f5",
+      "unit_kind": "block",
+      "unit_order": 77,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_ece3316617e4b80714b73179bd4c25b8",
+      "section_path_json": [
+        "执行标准"
+      ],
+      "semantic_group_node_id": "dsn_ece3316617e4b80714b73179bd4c25b8",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_e9c2c534e782085575bdbd0c03860778",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_601f1d4ed2e41390099a2fa4",
+      "unit_kind": "block",
+      "unit_order": 78,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_ece3316617e4b80714b73179bd4c25b8",
+      "section_path_json": [
+        "执行标准"
+      ],
+      "semantic_group_node_id": "dsn_ece3316617e4b80714b73179bd4c25b8",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_e7adeb5ff81f3216c61fdbc012fd5361",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_fe5db9960a159fc2c3b1255c",
+      "unit_kind": "block",
+      "unit_order": 79,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_bc8f8cad49ba1afc06709fc69b1bd936",
+      "section_path_json": [
+        "批准文号"
+      ],
+      "semantic_group_node_id": "dsn_bc8f8cad49ba1afc06709fc69b1bd936",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_b1c329ed7d33fe9a885c90314374d937",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_b646cd01084094b0851b8639",
+      "unit_kind": "block",
+      "unit_order": 80,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_bc8f8cad49ba1afc06709fc69b1bd936",
+      "section_path_json": [
+        "批准文号"
+      ],
+      "semantic_group_node_id": "dsn_bc8f8cad49ba1afc06709fc69b1bd936",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_730111f13fda23a0ec8c1ff395ab78de",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_4d4a2cc315d56d7bd171b616",
+      "unit_kind": "block",
+      "unit_order": 81,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_bc8f8cad49ba1afc06709fc69b1bd936",
+      "section_path_json": [
+        "批准文号"
+      ],
+      "semantic_group_node_id": "dsn_bc8f8cad49ba1afc06709fc69b1bd936",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_8f9596579307c246784fb8eeeb930805",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_c964b629c6b596d6f8e927d3",
+      "unit_kind": "block",
+      "unit_order": 82,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "section_path_json": [
+        "上市许可持有人"
+      ],
+      "semantic_group_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_600029f17471043b324177562c038c64",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_795597792fe3102ccb36aa80",
+      "unit_kind": "block",
+      "unit_order": 83,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "section_path_json": [
+        "上市许可持有人"
+      ],
+      "semantic_group_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_9d6767932747404d0069941499345c6d",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_be89131856315ab07b578b14",
+      "unit_kind": "block",
+      "unit_order": 84,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "section_path_json": [
+        "上市许可持有人"
+      ],
+      "semantic_group_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_c24a4cc32f1c55d5e64c357a81b79011",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_8d0a1ed6f3a83ae87df352a3",
+      "unit_kind": "block",
+      "unit_order": 85,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "section_path_json": [
+        "上市许可持有人"
+      ],
+      "semantic_group_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_8fa41e98a9dbbd1a228c532753eee98c",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_68603381d229105748b59951",
+      "unit_kind": "block",
+      "unit_order": 86,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "section_path_json": [
+        "上市许可持有人"
+      ],
+      "semantic_group_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_98b1dcc115e9f03f1bfaa955b3139c74",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_c205c4ebbb88c057aebb7a15",
+      "unit_kind": "block",
+      "unit_order": 87,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "section_path_json": [
+        "上市许可持有人"
+      ],
+      "semantic_group_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_49d331bb1ef66ca204680cda98698191",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_b2d45a86ed1f552fb8bf5d6a",
+      "unit_kind": "block",
+      "unit_order": 88,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "section_path_json": [
+        "上市许可持有人"
+      ],
+      "semantic_group_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_e6241674237cf0b423d6bf2e964394f2",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_ca00d021c82fea70b3051c4f",
+      "unit_kind": "block",
+      "unit_order": 89,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "section_path_json": [
+        "上市许可持有人"
+      ],
+      "semantic_group_node_id": "dsn_44e843c40a9def8fde321a61ddac599e",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_3eab62fbc3ad9f9d4505f4a9bfe0df9e",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_54d9f74d9bfaf0ea5d50fb86",
+      "unit_kind": "block",
+      "unit_order": 90,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_871f0cbd2e0c9f5799af0d85233148d8",
+      "section_path_json": [
+        "生产企业"
+      ],
+      "semantic_group_node_id": "dsn_871f0cbd2e0c9f5799af0d85233148d8",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_a940ccf9a6d15eaca4e2e33abd193d61",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_f8c7c1d3248a7db66cd42598",
+      "unit_kind": "block",
+      "unit_order": 91,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_871f0cbd2e0c9f5799af0d85233148d8",
+      "section_path_json": [
+        "生产企业"
+      ],
+      "semantic_group_node_id": "dsn_871f0cbd2e0c9f5799af0d85233148d8",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_4420db1b3c9f80a76fcf2a154704a6a5",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_203a188e674bbd56f44c52ef",
+      "unit_kind": "block",
+      "unit_order": 92,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_871f0cbd2e0c9f5799af0d85233148d8",
+      "section_path_json": [
+        "生产企业"
+      ],
+      "semantic_group_node_id": "dsn_871f0cbd2e0c9f5799af0d85233148d8",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_503bee6a498d58555c8ca29f9a36d5b1",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_ab419971ae07664229c743d4",
+      "unit_kind": "block",
+      "unit_order": 93,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_871f0cbd2e0c9f5799af0d85233148d8",
+      "section_path_json": [
+        "生产企业"
+      ],
+      "semantic_group_node_id": "dsn_871f0cbd2e0c9f5799af0d85233148d8",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_45430e1af64d1248116c35ed7d861b39",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_88531f13ab4ba36ebd2f9b5c",
+      "unit_kind": "block",
+      "unit_order": 94,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_871f0cbd2e0c9f5799af0d85233148d8",
+      "section_path_json": [
+        "生产企业"
+      ],
+      "semantic_group_node_id": "dsn_871f0cbd2e0c9f5799af0d85233148d8",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_f2f526d54c1c2a96fb917328bf3b3699",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_69d54497f2591e211ce6c06e",
+      "unit_kind": "block",
+      "unit_order": 95,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625",
+      "section_path_json": [
+        "受托生产企业"
+      ],
+      "semantic_group_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_2c02dcaa3e6191dcd8bbf36d125ef813",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_f5877f783b5561747405ad1c",
+      "unit_kind": "block",
+      "unit_order": 96,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625",
+      "section_path_json": [
+        "受托生产企业"
+      ],
+      "semantic_group_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_eef3cce476046bea021a1dc62043da50",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_fe470bce14bfb89f7f9363c3",
+      "unit_kind": "block",
+      "unit_order": 97,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625",
+      "section_path_json": [
+        "受托生产企业"
+      ],
+      "semantic_group_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_73c457da690f9920217c1d68badb1f98",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_c02cdc55d09ff2e5d9a3d146",
+      "unit_kind": "block",
+      "unit_order": 98,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625",
+      "section_path_json": [
+        "受托生产企业"
+      ],
+      "semantic_group_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_66b20f5f3cb812f8f2d0950a8fec0eb9",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_fb04fa76a7d3038ffe97e72a",
+      "unit_kind": "block",
+      "unit_order": 99,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625",
+      "section_path_json": [
+        "受托生产企业"
+      ],
+      "semantic_group_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625",
+      "source_fragment_coverage_status": "complete",
+      "source_unit_id": "dsu_76c9ff7cc7b9a6fd0de23f277b1c82d4",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_a69a43fb7045926cef7e7e80",
+      "unit_kind": "block",
+      "unit_order": 100,
+      "unresolved_reason": null
+    },
+    {
+      "list_group_node_id": null,
+      "resolution_status": "resolved",
+      "section_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625",
+      "section_path_json": [
+        "受托生产企业"
+      ],
+      "semantic_group_node_id": "dsn_95d7a87cde635fc3e233a5b11e5a7625",
+      "source_fragment_coverage_status": "discarded",
+      "source_unit_id": "dsu_a166020193457f76f992f2cffa4fe825",
+      "structure_source_kind": "deterministic_bracket_heading",
+      "unit_id": "dblock_dcc3ba715c0e2f4051ac0bc8",
+      "unit_kind": "block",
+      "unit_order": 101,
+      "unresolved_reason": null
+    }
+  ]
+}

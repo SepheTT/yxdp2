@@ -749,7 +749,7 @@ async def stream_skill_run(
 
             workflow_inputs = coerce_workflow_v2_start_inputs(compiled_definition, workflow_inputs)
         options_payload["_workflow_inputs"] = workflow_inputs
-    version_snapshot = build_skill_version_snapshot(version)
+    version_snapshot = build_skill_version_snapshot(version, conn=conn)
     from app.services.runtime_limits import freeze_version
     version_snapshot['_runtime_limits_enabled'] = True
     if runtime_mode in ('default','deep_agent'):

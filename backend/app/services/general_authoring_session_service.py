@@ -34,7 +34,7 @@ from app.llm.client import LLMClient
 from app.schemas.general_authoring import (
     GeneralAuthoringModelDraft,
 )
-from app.services.authoring_bundle_asset_service import restore_bundle
+from app.services.authoring_bundle_asset_service import restore_bundle, asset_summary
 from app.services.general_authoring_agent_service import (
     AUTHORING_REPLY_RULES,
     AuthoringReply,
@@ -1105,16 +1105,16 @@ def _read_bundle_files(conn, version_row: dict[str, Any]) -> list[dict[str, Any]
 
 
 def _bundle_candidate_errors(session, candidate):
-    from app.services.authoring_bundle_asset_service import restore_bundle, validate_text_candidate, BundleAssetError
-    if session.get('operation') != 'revise' or (session.get('base') or {}).get('runtime_mode') != 'deep_agent':
-        return []
+    from app.services.authoring_bundle_asset_service import validate_text_candidate, BundleAssetError
+    if 'bundle_assets' in candidate or 'bundle_asset_state' in candidate or 'operations' in candidate:
+        return ['asset_candidate_host_state_forbidden']
     state = session.get('bundle_asset_state')
     if not state:
-        return ['asset_session_reopen_required: 请重新建立修订会话；旧会话没有完整文件清单。']
-    if 'bundle_assets' in candidate or 'bundle_asset_state' in candidate:
-        return ['asset_candidate_host_state_forbidden']
+        if session.get('operation') == 'revise' and (session.get('base') or {}).get('runtime_mode') == 'deep_agent':
+            return ['asset_session_reopen_required: 请重新建立修订会话；旧会话没有完整文件清单。']
+        return []
     try:
-        validate_text_candidate(restore_bundle(state).summary(), candidate)
+        validate_text_candidate(asset_summary(state), candidate)
     except BundleAssetError as exc:
         return [str(exc)]
     return []
@@ -1283,7 +1283,7 @@ def _public_session(session: dict[str, Any]) -> dict[str, Any]:
         "brief": session.get("brief"),
         "brief_phase": session.get("brief_phase"),
         "coverage": session.get("coverage"),
-        **({"bundle_assets": restore_bundle(session["bundle_asset_state"]).summary()} if session.get("bundle_asset_state") else {}),
+        **({"bundle_assets": asset_summary(session["bundle_asset_state"])} if session.get("bundle_asset_state") else {}),
         "resource_mode": "editable" if session.get("operation") == "create" else "inherited_readonly",
     }
 
@@ -1600,7 +1600,7 @@ def _skill_context_message(
         ],
         "resource_editing_allowed": session.get("operation") == "create",
         **({"inherited_bundle_files": [
-            {"path": f.path, "editable": f.editable} for f in restore_bundle(session["bundle_asset_state"]).files
+            {"path": f["path"], "editable": f["editable"]} for f in asset_summary(session["bundle_asset_state"])["files"]
         ], "bundle_inheritance_rule": "省略候选条目会保留基线原文件；删除任何基线文件需要用户直接确认，模型只能撤销自己新增的未落版文本。"}
            if session.get("bundle_asset_state") else {}),
         # The member-safe operation catalog, exactly as the Workflow author sees
@@ -1945,7 +1945,7 @@ def _run_skill_turn(
         allowed_resources=allowed,
         validate=validate,
         allowed_operations=skill_operation_catalog_index(operation_catalog),
-        bundle_assets=restore_bundle(session["bundle_asset_state"]).summary() if session.get("bundle_asset_state") else None,
+        bundle_assets=asset_summary(session["bundle_asset_state"]) if session.get("bundle_asset_state") else None,
     )
     loop = AuthoringToolLoop(
         llm_client=llm_client,
@@ -2586,7 +2586,7 @@ def run_turn(
         {"role": "user", "content": message},
         {"role": "assistant", "content": summary, "tool_trace": trace},
     ]
-    if int(diff.get("entry_count") or 0) == 0:
+    if int(diff.get("entry_count") or 0) == 0 and not session.get("asset_review_required"):
         # The model changed nothing this round -- typically because it refused an
         # out-of-bounds request.  Committing here would bump the revision and
         # present a refusal as an applied edit, so the round is marked "not
@@ -2772,7 +2772,7 @@ def submit_candidate(
         raise AuthoringError("candidate_invalid", "; ".join(blocking))
 
     diff = build_diff(session.get("current_valid_snapshot"), payload)
-    if int(diff.get("entry_count") or 0) == 0:
+    if int(diff.get("entry_count") or 0) == 0 and not session.get("asset_review_required"):
         # Nothing changed in any business field.  Committing would burn a
         # revision (and a whole undo slot) on a no-op, and it is the shape a
         # forged host-owned field would otherwise arrive in.
@@ -2932,3 +2932,57 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None):
            for c in contract['checks']):
         raise AuthoringError('candidate_invalid','检查项必须对应你写出的检查要点原文，请重新整理。')
     return contract['checks']
+
+
+def operate_bundle_asset(conn, *, session_id, payload, user_id, is_admin=False, store=None):
+    """Only the member API calls this owner, never a model tool/candidate."""
+    from copy import deepcopy
+    from app.services.authoring_bundle_asset_service import (AssetOperation, authorized_upload,
+        empty_bundle, restore_operations, with_operations, BundleAssetError)
+    store = store or GeneralAuthoringDraftStore()
+    session = store.get_session(user_id=user_id, session_id=session_id)
+    operation_id = payload['operation_id']
+    receipts = session.get('asset_operation_receipts') or {}
+    if operation_id in receipts:
+        if receipts[operation_id]['payload'] != payload:
+            raise DraftConflict('asset_operation_replay_conflict')
+        return deepcopy(receipts[operation_id]['result'])
+    candidate = deepcopy(session.get('current_valid_snapshot') or {})
+    if (session.get('form_source') or session.get('object_type') != 'skill'
+            or (candidate.get('skill_spec') or {}).get('runtime_mode') != 'deep_agent'):
+        raise AuthoringError('asset_operation_unavailable', '请在能力文件清单中操作。')
+    if session.get('state') != 'ready':
+        raise DraftConflict('asset_operation_session_busy')
+    if session['revision'] != payload['expected_revision']:
+        raise DraftConflict('revision_conflict')
+    state = session.get('bundle_asset_state')
+    if not state and session.get('operation') == 'revise':
+        raise AuthoringError('asset_session_reopen_required', '请重新建立修订会话。')
+    baseline = restore_bundle(state) if state else empty_bundle(session_id)
+    operations = list(restore_operations(state or {}))
+    summary = asset_summary(state) if state else baseline.summary()
+    target = next((f for f in summary['files'] if f['asset_ref'] == payload.get('target_ref')), None)
+    role = payload.get('role')
+    if payload['action'] == 'replace':
+        if not target:
+            raise AuthoringError('asset_operation_target_hash_invalid', '请重新选择文件。')
+        role = next((op.upload.role for op in reversed(operations) if op.upload and op.upload.file_id == target.get('source_file_id')), None)
+        if not role:
+            path = target['path']
+            from app.services.authoring_form_assembler import ROLE_PATHS
+            role = 'readme' if path == 'README.md' else next((r for r, prefix in ROLE_PATHS.items() if path.startswith(prefix + '/')), 'reference')
+    try:
+        upload = authorized_upload(conn, file_id=payload['file_id'], role=role, user_id=user_id, is_admin=is_admin) if payload.get('file_id') else None
+        operations.append(AssetOperation(operation_id, payload['action'], user_id, baseline.asset_revision + len(operations) + 1,
+            payload.get('target_ref'), payload.get('before_sha256'), upload, payload.get('confirmed', False)))
+        if target:
+            candidate['skill_spec']['bundle_files'] = [f for f in candidate['skill_spec'].get('bundle_files', []) if f['path'] != target['path']]
+        draft = {**candidate, 'bundle_asset_state': with_operations(baseline, operations)}
+        from app.services.general_authoring_service import _deep_agent_package_uploads
+        _, composed = _deep_agent_package_uploads(draft)
+        state = with_operations(baseline, operations, composed)
+    except BundleAssetError as exc:
+        raise AuthoringError(exc.code, str(exc)) from exc
+    updated = store.set_bundle_assets(user_id=user_id, session_id=session_id, expected_revision=payload['expected_revision'],
+        state=state, candidate=candidate, operation_id=operation_id, payload=payload)
+    return deepcopy(updated['asset_operation_receipts'][operation_id]['result'])

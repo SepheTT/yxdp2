@@ -100,15 +100,15 @@ class FormAssemblerTests(unittest.TestCase):
         from app.schemas.authoring_form import FormAsset
         from tempfile import TemporaryDirectory
         with TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             text = root / 'text'
             text.write_bytes(b'  full\r\n\r\n end ')
             binary = root / 'binary'
             binary.write_bytes(b'\xff\xfe')
             form = AuthoringFormInput(input='输入\r\n ', output='输出 ', assets=[FormAsset(file_id='text', role='readme')])
-            rows = {'text': dict(original_name='说明.md'), 'binary': dict(original_name='template.bin')}
-            with patch.object(compile, 'get_file_or_raise', side_effect=lambda *a, **kw: rows[kw['file_id']]), \
-                 patch.object(compile, 'resolve_file_reference_path', side_effect=lambda row: text if row is rows['text'] else binary):
+            rows = {'text': dict(original_name='说明.md', lifecycle_status='active'), 'binary': dict(original_name='template.bin', lifecycle_status='active')}
+            with patch('app.services.library_file_service.get_file_or_raise', side_effect=lambda *a, **kw: rows[kw['file_id']]), \
+                 patch('app.core.storage.resolve_file_reference_path', side_effect=lambda row: text if row is rows['text'] else binary):
                 bundle, external, errors = compile.read_assets(None, form, user_id='u', is_admin=False)
                 self.assertEqual(bundle, [dict(path='README.md', content='  full\r\n\r\n end ')])
                 self.assertEqual(external, [])
@@ -116,7 +116,7 @@ class FormAssemblerTests(unittest.TestCase):
                 bundle, external, errors = compile.read_assets(None, form, user_id='u', is_admin=False)
                 self.assertEqual(len(bundle), 1)
                 self.assertEqual(bundle[0]['path'], 'README.md')
-                self.assertEqual(external[0]['status'], 'library_only')
+                self.assertEqual(external, [])
                 form.assets = [FormAsset(file_id='text', role='readme'), FormAsset(file_id='binary', role='readme')]
-                with self.assertRaisesRegex(ValueError, 'form_duplicate_asset_path'):
+                with self.assertRaisesRegex(ValueError, 'asset_upload_text_required|asset_path_collision'):
                     compile.read_assets(None, form, user_id='u', is_admin=False)

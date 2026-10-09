@@ -1,0 +1,896 @@
+{
+  "questions": 20,
+  "same_top12_order": 19,
+  "same_top12_members": 19,
+  "final_named_topic_reserves": 0,
+  "method": "同一当前修复后DB与49文档范围，HEAD/工作区gateway逐题实际SQL回放；禁止embedding，语义关闭，非完整混合检索质量证明。",
+  "cases": [
+    {
+      "query": "阿司匹林会增加消化道出血风险吗",
+      "same_order": false,
+      "same_members": false,
+      "baseline": {
+        "query": "阿司匹林会增加消化道出血风险吗",
+        "chunk_ids": [
+          "kbc_1a671c0103c517fa2a66ce651b6825f1f1e23fa7",
+          "kbc_6c7cbc58cd3209e597454a985e163c218eb34bba",
+          "kbc_806a2a8c2591ce4c862b557c7b3b907b6392c7bf",
+          "kbc_e34033402d47cdc1328bec70c84772bd3aea9279",
+          "kbc_93c66a50c8b8fa4d37590a21f3c6918355725df3",
+          "kbc_c0c0fe67263c790540e38ab9343dcdbb93f02f86",
+          "kbc_86253f793ddd85ce0c24b349e00395581819bd6d",
+          "kbc_9d4f236a557b020193ee24d38c5f7fb0c3389234",
+          "kbc_eecfbbf72c5ef6c1d7b443b2a186d2303e9eee54",
+          "kbc_4cd15fe82aaa30407a7e87b739661a7bea0f4ad2",
+          "kbc_0583af65f2d12c8472e56edcc5b9c294e53c99a5",
+          "kbc_1c6cb9f6a37dae03b33365573e26b7ce9150e12a"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 1.813531915890053
+      },
+      "final": {
+        "query": "阿司匹林会增加消化道出血风险吗",
+        "chunk_ids": [],
+        "status": "failed",
+        "named_count": 0,
+        "elapsed": 1.541127874981612
+      }
+    },
+    {
+      "query": "药物过敏后如何处理",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "药物过敏后如何处理",
+        "chunk_ids": [
+          "kbc_3df11dbe0ec24275234eeb42cbbe4acc17e81b35",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_3540ae283417b2a7e476375954d3f9b953958421",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_1a9388342cbc4aea5cd3b1b92f4ba1f0f10d1707",
+          "kbc_7c138d7b6c8ff736eaeb863ade3ee2edcb02740b",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.5855096669401973
+      },
+      "final": {
+        "query": "药物过敏后如何处理",
+        "chunk_ids": [
+          "kbc_3df11dbe0ec24275234eeb42cbbe4acc17e81b35",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_3540ae283417b2a7e476375954d3f9b953958421",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_1a9388342cbc4aea5cd3b1b92f4ba1f0f10d1707",
+          "kbc_7c138d7b6c8ff736eaeb863ade3ee2edcb02740b",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 1.2395210419781506
+      }
+    },
+    {
+      "query": "老年患者用药有哪些风险",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "老年患者用药有哪些风险",
+        "chunk_ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_4ee4839d4fb1812350b74f1c17c66d1bb96d2d10",
+          "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+          "kbc_39debd766cc688214e091cc171a94d57cfdfb230",
+          "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_c6934ef76c3436bb0810d7f03011abf7f0273361",
+          "kbc_d20a919429a3e9df93e8f5f21780c79a271223cc",
+          "kbc_06c18f8503b24036dd7e95480d78aa5b691c14da",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6026966660283506
+      },
+      "final": {
+        "query": "老年患者用药有哪些风险",
+        "chunk_ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_4ee4839d4fb1812350b74f1c17c66d1bb96d2d10",
+          "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+          "kbc_39debd766cc688214e091cc171a94d57cfdfb230",
+          "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_c6934ef76c3436bb0810d7f03011abf7f0273361",
+          "kbc_d20a919429a3e9df93e8f5f21780c79a271223cc",
+          "kbc_06c18f8503b24036dd7e95480d78aa5b691c14da",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.7554927091114223
+      }
+    },
+    {
+      "query": "肾功能下降时如何调整给药",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "肾功能下降时如何调整给药",
+        "chunk_ids": [
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_8acf982688b5ac331eb7628b8370e45d9cddcac6",
+          "kbc_1a9388342cbc4aea5cd3b1b92f4ba1f0f10d1707",
+          "kbc_da050712ca4191481671734cd64651075d550772",
+          "kbc_63d49cc531057bf8814fed9138b87f5047b9b07a",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_a94d72fd645f1a6d431ca20799858f3f2bf2d618",
+          "kbc_c0cb3dc93cfbad7849698ebf1723d42619f01762",
+          "kbc_c107057f65c746501d7d35cc8abf2c1366e56c7c",
+          "kbc_99c227c52a2de7020c8c36f367f812fe17c76cb4",
+          "kbc_a86684d1fae5dd273083b1bae682dc9900501058",
+          "kbc_dd94b965f3b60db6e38eae675d18fe50facf0c3d"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6539280000142753
+      },
+      "final": {
+        "query": "肾功能下降时如何调整给药",
+        "chunk_ids": [
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_8acf982688b5ac331eb7628b8370e45d9cddcac6",
+          "kbc_1a9388342cbc4aea5cd3b1b92f4ba1f0f10d1707",
+          "kbc_da050712ca4191481671734cd64651075d550772",
+          "kbc_63d49cc531057bf8814fed9138b87f5047b9b07a",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_a94d72fd645f1a6d431ca20799858f3f2bf2d618",
+          "kbc_c0cb3dc93cfbad7849698ebf1723d42619f01762",
+          "kbc_c107057f65c746501d7d35cc8abf2c1366e56c7c",
+          "kbc_99c227c52a2de7020c8c36f367f812fe17c76cb4",
+          "kbc_a86684d1fae5dd273083b1bae682dc9900501058",
+          "kbc_dd94b965f3b60db6e38eae675d18fe50facf0c3d"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.7687084169592708
+      }
+    },
+    {
+      "query": "临床试验和常规批准有什么区别",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "临床试验和常规批准有什么区别",
+        "chunk_ids": [
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_8b52f8d3c8450e3a3814083895fff16b0eb4ecfa",
+          "kbc_3a3bb27a00f9bfba84e3acee6bc62b15cea9d1e7",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+          "kbc_0040361ba21978825039afb08e58ae5d51375c20",
+          "kbc_9f1da383bb0cffdbca93519d9822178c179d4e14",
+          "kbc_963588d7f912946f7903ae7ae6c80da98d97c250",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_fc29380a8deefc8290167d2e31411b6a1228af48",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.5862480420619249
+      },
+      "final": {
+        "query": "临床试验和常规批准有什么区别",
+        "chunk_ids": [
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_8b52f8d3c8450e3a3814083895fff16b0eb4ecfa",
+          "kbc_3a3bb27a00f9bfba84e3acee6bc62b15cea9d1e7",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+          "kbc_0040361ba21978825039afb08e58ae5d51375c20",
+          "kbc_9f1da383bb0cffdbca93519d9822178c179d4e14",
+          "kbc_963588d7f912946f7903ae7ae6c80da98d97c250",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_fc29380a8deefc8290167d2e31411b6a1228af48",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6201248338911682
+      }
+    },
+    {
+      "query": "联合用药需要注意什么",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "联合用药需要注意什么",
+        "chunk_ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_0a552a830a3222152f2433aaccca3d652b5a6568",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_423167bef65a431b862b70e5a7628aa21e2bf917",
+          "kbc_ff4b9258c081a90c70afba2fb31733dbb38fd054",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_8ef20d4c85b37f6f791fd1abcd4591a4042457eb"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6711299999151379
+      },
+      "final": {
+        "query": "联合用药需要注意什么",
+        "chunk_ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_0a552a830a3222152f2433aaccca3d652b5a6568",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_423167bef65a431b862b70e5a7628aa21e2bf917",
+          "kbc_ff4b9258c081a90c70afba2fb31733dbb38fd054",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_8ef20d4c85b37f6f791fd1abcd4591a4042457eb"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6498364170547575
+      }
+    },
+    {
+      "query": "停药后症状复发怎么办",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "停药后症状复发怎么办",
+        "chunk_ids": [
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_9277759d132ed6e0039c14a4869b253575b8f795",
+          "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+          "kbc_e99dacc0c54f77cb9891d884af572bd8bfbc27e4",
+          "kbc_74b1e97ef1cd2832b7c37782cb2cc147bc82b114",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_6c7cbc58cd3209e597454a985e163c218eb34bba",
+          "kbc_332eaf23e4639cd03483e1449cb70fadb357db28",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_5aa724e4fd059ac9465e1ff9b94b77239aec80dd"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.7783173341304064
+      },
+      "final": {
+        "query": "停药后症状复发怎么办",
+        "chunk_ids": [
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_9277759d132ed6e0039c14a4869b253575b8f795",
+          "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+          "kbc_e99dacc0c54f77cb9891d884af572bd8bfbc27e4",
+          "kbc_74b1e97ef1cd2832b7c37782cb2cc147bc82b114",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_6c7cbc58cd3209e597454a985e163c218eb34bba",
+          "kbc_332eaf23e4639cd03483e1449cb70fadb357db28",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_5aa724e4fd059ac9465e1ff9b94b77239aec80dd"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.805057582911104
+      }
+    },
+    {
+      "query": "治疗期间出现发热应如何处理",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "治疗期间出现发热应如何处理",
+        "chunk_ids": [
+          "kbc_216fa467fde26e30e7e93f666885c94ff90b5bec",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_6cb0564833bba753574207ab5b90a38626ca777e",
+          "kbc_53113be2035db947f0ed2ed4c659e1d4fdaa4de6",
+          "kbc_c159af45158eea79ec67f26769d13c1859349e21",
+          "kbc_cc32269c29c78dbdfed0f2469b377005ac1ea789",
+          "kbc_6054a68aff2d2f8b97d7cbdbcf9010e0d7788b27",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_af7f2cc1744b08a3d6e09df7b12d534bcd2b1d71",
+          "kbc_95e77713e15c1b9cedc7a7ed633827070776da20",
+          "kbc_f1aa26820383f92c4e6545b2847fdfbf5636cfd2",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6886386249680072
+      },
+      "final": {
+        "query": "治疗期间出现发热应如何处理",
+        "chunk_ids": [
+          "kbc_216fa467fde26e30e7e93f666885c94ff90b5bec",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_6cb0564833bba753574207ab5b90a38626ca777e",
+          "kbc_53113be2035db947f0ed2ed4c659e1d4fdaa4de6",
+          "kbc_c159af45158eea79ec67f26769d13c1859349e21",
+          "kbc_cc32269c29c78dbdfed0f2469b377005ac1ea789",
+          "kbc_6054a68aff2d2f8b97d7cbdbcf9010e0d7788b27",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_af7f2cc1744b08a3d6e09df7b12d534bcd2b1d71",
+          "kbc_95e77713e15c1b9cedc7a7ed633827070776da20",
+          "kbc_f1aa26820383f92c4e6545b2847fdfbf5636cfd2",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.673766375053674
+      }
+    },
+    {
+      "query": "细胞因子释放综合征有什么表现",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "细胞因子释放综合征有什么表现",
+        "chunk_ids": [
+          "kbc_1a234f222ef3e9454797a0f6d43f537412815510",
+          "kbc_290fd88b7f193aec8c8e9db21f55c473706a253b",
+          "kbc_dd0cc7449ab6c1fd0c0e595d6240110f627e348a",
+          "kbc_b4e6733de234b185f36bd1e504fcea48f9456ca3",
+          "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+          "kbc_c5a45a79a49158d8c9bcbf8c298dd24e0bc81445",
+          "kbc_1ce953ef08392a4d82597a2c7692bf2fb9592dcc",
+          "kbc_8f980ae889f965e463c9d38999b2b63e5d284e8c",
+          "kbc_c11321aabce5e7a2eada4d2041f0fb0669d775d4",
+          "kbc_631c6758480f24f1d71b23051b4bd087f2062937",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_e0f25754c23aff15d10544384062a936188b48cc"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.8372140410356224
+      },
+      "final": {
+        "query": "细胞因子释放综合征有什么表现",
+        "chunk_ids": [
+          "kbc_1a234f222ef3e9454797a0f6d43f537412815510",
+          "kbc_290fd88b7f193aec8c8e9db21f55c473706a253b",
+          "kbc_dd0cc7449ab6c1fd0c0e595d6240110f627e348a",
+          "kbc_b4e6733de234b185f36bd1e504fcea48f9456ca3",
+          "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+          "kbc_c5a45a79a49158d8c9bcbf8c298dd24e0bc81445",
+          "kbc_1ce953ef08392a4d82597a2c7692bf2fb9592dcc",
+          "kbc_8f980ae889f965e463c9d38999b2b63e5d284e8c",
+          "kbc_c11321aabce5e7a2eada4d2041f0fb0669d775d4",
+          "kbc_631c6758480f24f1d71b23051b4bd087f2062937",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_e0f25754c23aff15d10544384062a936188b48cc"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.851044415961951
+      }
+    },
+    {
+      "query": "生物制剂有哪些常见不良反应",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "生物制剂有哪些常见不良反应",
+        "chunk_ids": [
+          "kbc_60560ddb7e188e9097d8eb395be16147240b6c46",
+          "kbc_728c166233c6dcebe6d659f493a63c740ea91e3b",
+          "kbc_7849bebe9c47435723e0918a16c132db176f1921",
+          "kbc_0709954c5b65100c5dd3e33d94856b576994b82b",
+          "kbc_ce36bbd491c866f6a5466e8ced91a650b4ae8b08",
+          "kbc_9f9c83ec3786bf9f0c4834aff3fefeccd61e912e",
+          "kbc_7f770af86ebc9491abc592978ad9917a6d786fab",
+          "kbc_36972c6caf97b0f69f281d63111100b921992c14",
+          "kbc_5433bdbd6243499d93067a73d3493431bfdb7082",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_73b592588e8d3caf32ac4bfc16a088c87aa7566e",
+          "kbc_95a84535c34b9e961f69cc6cb0ecebb309106a25"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.7965527910273522
+      },
+      "final": {
+        "query": "生物制剂有哪些常见不良反应",
+        "chunk_ids": [
+          "kbc_60560ddb7e188e9097d8eb395be16147240b6c46",
+          "kbc_728c166233c6dcebe6d659f493a63c740ea91e3b",
+          "kbc_7849bebe9c47435723e0918a16c132db176f1921",
+          "kbc_0709954c5b65100c5dd3e33d94856b576994b82b",
+          "kbc_ce36bbd491c866f6a5466e8ced91a650b4ae8b08",
+          "kbc_9f9c83ec3786bf9f0c4834aff3fefeccd61e912e",
+          "kbc_7f770af86ebc9491abc592978ad9917a6d786fab",
+          "kbc_36972c6caf97b0f69f281d63111100b921992c14",
+          "kbc_5433bdbd6243499d93067a73d3493431bfdb7082",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_73b592588e8d3caf32ac4bfc16a088c87aa7566e",
+          "kbc_95a84535c34b9e961f69cc6cb0ecebb309106a25"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.7047438342124224
+      }
+    },
+    {
+      "query": "需要哪些治疗前用药",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "需要哪些治疗前用药",
+        "chunk_ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_2ac8496577ff24dab2726c44bba8a4675c8c9a53",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_be81d569c884ab8d18593587a041ac38f6de5147",
+          "kbc_e381c615b9e5beb35971be99580ea506b0e29024",
+          "kbc_3e3c2cfcdf1dab65e5474286be6ba99483ab89f7",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6658131671138108
+      },
+      "final": {
+        "query": "需要哪些治疗前用药",
+        "chunk_ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_2ac8496577ff24dab2726c44bba8a4675c8c9a53",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_be81d569c884ab8d18593587a041ac38f6de5147",
+          "kbc_e381c615b9e5beb35971be99580ea506b0e29024",
+          "kbc_3e3c2cfcdf1dab65e5474286be6ba99483ab89f7",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.7325527919456363
+      }
+    },
+    {
+      "query": "哪些药物可能影响肝功能",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "哪些药物可能影响肝功能",
+        "chunk_ids": [
+          "kbc_a99d86dfc9520fe7733d0979086760f59a1f0643",
+          "kbc_dd94b965f3b60db6e38eae675d18fe50facf0c3d",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_b0f9b992e0229531e3c33823ce51522fe49085e5",
+          "kbc_fd9b8c019905b34f5f6f09c072359cb2436baa8b",
+          "kbc_3094768fd2399c9b62b26b113e7ee0b73c3c58b2",
+          "kbc_b0ecde202e01b26b31a6986814e53ff7be2e09cd",
+          "kbc_da050712ca4191481671734cd64651075d550772",
+          "kbc_29ca0548bc8da861d08fd07cd37935e29f3bb491",
+          "kbc_f2eaf7f5430ac2ddee1515677ecfc5ff052dcf30",
+          "kbc_4714aa2d3546466191ef1a4f7549afdd9f2bc784",
+          "kbc_4cdf78456414ab382d4ca75d87b6e6512f94c06c"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.7748628749977797
+      },
+      "final": {
+        "query": "哪些药物可能影响肝功能",
+        "chunk_ids": [
+          "kbc_a99d86dfc9520fe7733d0979086760f59a1f0643",
+          "kbc_dd94b965f3b60db6e38eae675d18fe50facf0c3d",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_b0f9b992e0229531e3c33823ce51522fe49085e5",
+          "kbc_fd9b8c019905b34f5f6f09c072359cb2436baa8b",
+          "kbc_3094768fd2399c9b62b26b113e7ee0b73c3c58b2",
+          "kbc_b0ecde202e01b26b31a6986814e53ff7be2e09cd",
+          "kbc_da050712ca4191481671734cd64651075d550772",
+          "kbc_29ca0548bc8da861d08fd07cd37935e29f3bb491",
+          "kbc_f2eaf7f5430ac2ddee1515677ecfc5ff052dcf30",
+          "kbc_4714aa2d3546466191ef1a4f7549afdd9f2bc784",
+          "kbc_4cdf78456414ab382d4ca75d87b6e6512f94c06c"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.7062908750958741
+      }
+    },
+    {
+      "query": "静脉输注前需要怎样稀释",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "静脉输注前需要怎样稀释",
+        "chunk_ids": [
+          "kbc_6cb0564833bba753574207ab5b90a38626ca777e",
+          "kbc_53113be2035db947f0ed2ed4c659e1d4fdaa4de6",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_d8e688ae9c2b12845cddcc10658636610bc30836",
+          "kbc_f1aa26820383f92c4e6545b2847fdfbf5636cfd2",
+          "kbc_7f770af86ebc9491abc592978ad9917a6d786fab",
+          "kbc_28a4611c353d399913b33205d552f5b423cff284",
+          "kbc_5aa724e4fd059ac9465e1ff9b94b77239aec80dd",
+          "kbc_040e5673e96e49764c9e6dd5de972f7e9f8775e8",
+          "kbc_0c7457c1c645bd94e7a7c58e59b5009ffaf3220a",
+          "kbc_7e453763275a762a957c461186f66dcbaded2992",
+          "kbc_d51a052c5af28d451fb24a5d3c3ecc95ba016ce4"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.7400510001461953
+      },
+      "final": {
+        "query": "静脉输注前需要怎样稀释",
+        "chunk_ids": [
+          "kbc_6cb0564833bba753574207ab5b90a38626ca777e",
+          "kbc_53113be2035db947f0ed2ed4c659e1d4fdaa4de6",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_d8e688ae9c2b12845cddcc10658636610bc30836",
+          "kbc_f1aa26820383f92c4e6545b2847fdfbf5636cfd2",
+          "kbc_7f770af86ebc9491abc592978ad9917a6d786fab",
+          "kbc_28a4611c353d399913b33205d552f5b423cff284",
+          "kbc_5aa724e4fd059ac9465e1ff9b94b77239aec80dd",
+          "kbc_040e5673e96e49764c9e6dd5de972f7e9f8775e8",
+          "kbc_0c7457c1c645bd94e7a7c58e59b5009ffaf3220a",
+          "kbc_7e453763275a762a957c461186f66dcbaded2992",
+          "kbc_d51a052c5af28d451fb24a5d3c3ecc95ba016ce4"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.7306397082284093
+      }
+    },
+    {
+      "query": "如何预防抗菌药物耐药",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "如何预防抗菌药物耐药",
+        "chunk_ids": [
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_7c138d7b6c8ff736eaeb863ade3ee2edcb02740b",
+          "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+          "kbc_6706b8df43ed96cafd43c29d418f3f53a6ffba95",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.5671295418869704
+      },
+      "final": {
+        "query": "如何预防抗菌药物耐药",
+        "chunk_ids": [
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_7c138d7b6c8ff736eaeb863ade3ee2edcb02740b",
+          "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+          "kbc_6706b8df43ed96cafd43c29d418f3f53a6ffba95",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6032976252026856
+      }
+    },
+    {
+      "query": "孕妇用药有哪些注意事项",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "孕妇用药有哪些注意事项",
+        "chunk_ids": [
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_0a552a830a3222152f2433aaccca3d652b5a6568",
+          "kbc_ff4b9258c081a90c70afba2fb31733dbb38fd054",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_9968c9b1ebd7047ba12486bb8218d7b38f7ed6a3",
+          "kbc_323957341c2c487154b4824004c763ad189aa7ec",
+          "kbc_4ee4839d4fb1812350b74f1c17c66d1bb96d2d10",
+          "kbc_7e3ed7b173a6cb9d5a0ce876606c189b861b2b3d",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6488562501035631
+      },
+      "final": {
+        "query": "孕妇用药有哪些注意事项",
+        "chunk_ids": [
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_0a552a830a3222152f2433aaccca3d652b5a6568",
+          "kbc_ff4b9258c081a90c70afba2fb31733dbb38fd054",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_9968c9b1ebd7047ba12486bb8218d7b38f7ed6a3",
+          "kbc_323957341c2c487154b4824004c763ad189aa7ec",
+          "kbc_4ee4839d4fb1812350b74f1c17c66d1bb96d2d10",
+          "kbc_7e3ed7b173a6cb9d5a0ce876606c189b861b2b3d",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.7349663749337196
+      }
+    },
+    {
+      "query": "药物应怎样储存",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "药物应怎样储存",
+        "chunk_ids": [
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_7c138d7b6c8ff736eaeb863ade3ee2edcb02740b",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+          "kbc_1a70fb2464b44273d0013d579eb5f6cddaf49b18"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.4944619999732822
+      },
+      "final": {
+        "query": "药物应怎样储存",
+        "chunk_ids": [
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_7c138d7b6c8ff736eaeb863ade3ee2edcb02740b",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+          "kbc_1a70fb2464b44273d0013d579eb5f6cddaf49b18"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.5172934588044882
+      }
+    },
+    {
+      "query": "抗感染治疗什么时候可以停药",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "抗感染治疗什么时候可以停药",
+        "chunk_ids": [
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_501c9565ef99959cd69170d9ba22b1bbcc8ba68d",
+          "kbc_9debf7054227a364096ab0ef5084a0fa31d0f4ba",
+          "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+          "kbc_285d0cafb83eaad47d8b1fb3ae74ab009e84761e",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+          "kbc_43d923867669406b208c9c847483008a39dec3e7",
+          "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_32d41e31a8a1faf2a2b1867ae04389678554e0f8",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6651518340222538
+      },
+      "final": {
+        "query": "抗感染治疗什么时候可以停药",
+        "chunk_ids": [
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_501c9565ef99959cd69170d9ba22b1bbcc8ba68d",
+          "kbc_9debf7054227a364096ab0ef5084a0fa31d0f4ba",
+          "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+          "kbc_285d0cafb83eaad47d8b1fb3ae74ab009e84761e",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+          "kbc_43d923867669406b208c9c847483008a39dec3e7",
+          "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_32d41e31a8a1faf2a2b1867ae04389678554e0f8",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.9336214161012322
+      }
+    },
+    {
+      "query": "常见禁忌包括什么",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "常见禁忌包括什么",
+        "chunk_ids": [
+          "kbc_5717cc8826483b427ca8a9564e4456b60b8b32ef",
+          "kbc_3e0f7403945e6edd80d6e1dff975276ca8151f53",
+          "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+          "kbc_d6d7ca23ccded51dc1d76ff7fdbe961e0342487a",
+          "kbc_35f5cc070f78674a0af0380b9d5fbebd6e6cddfa",
+          "kbc_3bed104bc6c9cdb493b4df1ad5d0842b75a09529",
+          "kbc_86318113558297595b07ccdec550c84bc81fcd6d",
+          "kbc_49c29b0a685ac4b826e8459da7e410fcf988a858",
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2",
+          "kbc_cd0f976b05f181d9c9427b71f3d5576a351666a0",
+          "kbc_dd8bab96cbb85a5dc9615a890cf930ee3ab73c52"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6486306248698384
+      },
+      "final": {
+        "query": "常见禁忌包括什么",
+        "chunk_ids": [
+          "kbc_5717cc8826483b427ca8a9564e4456b60b8b32ef",
+          "kbc_3e0f7403945e6edd80d6e1dff975276ca8151f53",
+          "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+          "kbc_d6d7ca23ccded51dc1d76ff7fdbe961e0342487a",
+          "kbc_35f5cc070f78674a0af0380b9d5fbebd6e6cddfa",
+          "kbc_3bed104bc6c9cdb493b4df1ad5d0842b75a09529",
+          "kbc_86318113558297595b07ccdec550c84bc81fcd6d",
+          "kbc_49c29b0a685ac4b826e8459da7e410fcf988a858",
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2",
+          "kbc_cd0f976b05f181d9c9427b71f3d5576a351666a0",
+          "kbc_dd8bab96cbb85a5dc9615a890cf930ee3ab73c52"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 1.3924640421755612
+      }
+    },
+    {
+      "query": "严重不良反应时是否要停止给药",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "严重不良反应时是否要停止给药",
+        "chunk_ids": [
+          "kbc_2b03b1779e94b0799f456b9a6ae1bcb64a84d8b5",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_a962b24abe9c00000a4fd775c4b4f947474f7bbf",
+          "kbc_290fd88b7f193aec8c8e9db21f55c473706a253b",
+          "kbc_f9700ae3fe9a4f499a55c18084112a9f3c3e462e",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_96d354286a81ab79d3a0919de3c7b1c9708b3e4a",
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_a674197f23ffd1550beba035bb655d9d364cb792",
+          "kbc_4fc252b3637f01e7039b1fb4a21d91d921129b01",
+          "kbc_271112acd55075372dde64ff2a246eb1b6b69237",
+          "kbc_740b9185ae1a4ea1d708752760b2330c66015a48"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6691805839072913
+      },
+      "final": {
+        "query": "严重不良反应时是否要停止给药",
+        "chunk_ids": [
+          "kbc_2b03b1779e94b0799f456b9a6ae1bcb64a84d8b5",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_a962b24abe9c00000a4fd775c4b4f947474f7bbf",
+          "kbc_290fd88b7f193aec8c8e9db21f55c473706a253b",
+          "kbc_f9700ae3fe9a4f499a55c18084112a9f3c3e462e",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_96d354286a81ab79d3a0919de3c7b1c9708b3e4a",
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_a674197f23ffd1550beba035bb655d9d364cb792",
+          "kbc_4fc252b3637f01e7039b1fb4a21d91d921129b01",
+          "kbc_271112acd55075372dde64ff2a246eb1b6b69237",
+          "kbc_740b9185ae1a4ea1d708752760b2330c66015a48"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 2.4346839589998126
+      }
+    },
+    {
+      "query": "说明书中的附条件批准是什么意思",
+      "same_order": true,
+      "same_members": true,
+      "baseline": {
+        "query": "说明书中的附条件批准是什么意思",
+        "chunk_ids": [
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_17a2a5e980dc85947c49ffd35f28033b41c85a8d",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_288d0ac7ddc2b070d2b55e3f9201a7be4939667e",
+          "kbc_c5a45a79a49158d8c9bcbf8c298dd24e0bc81445",
+          "kbc_bb065c05aaff580fc2160c11959f75c5ab4c6666",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_60263aef61d288ca19c37b72c0c722708d3deb26",
+          "kbc_245698eca01e3cb18138dae15ef2799688d97359",
+          "kbc_af340da21a77c599d7d2d31554a6aa090a654900"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.6037386660464108
+      },
+      "final": {
+        "query": "说明书中的附条件批准是什么意思",
+        "chunk_ids": [
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_17a2a5e980dc85947c49ffd35f28033b41c85a8d",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_288d0ac7ddc2b070d2b55e3f9201a7be4939667e",
+          "kbc_c5a45a79a49158d8c9bcbf8c298dd24e0bc81445",
+          "kbc_bb065c05aaff580fc2160c11959f75c5ab4c6666",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_60263aef61d288ca19c37b72c0c722708d3deb26",
+          "kbc_245698eca01e3cb18138dae15ef2799688d97359",
+          "kbc_af340da21a77c599d7d2d31554a6aa090a654900"
+        ],
+        "status": "degraded",
+        "named_count": 0,
+        "elapsed": 0.699096541153267
+      }
+    }
+  ]
+}

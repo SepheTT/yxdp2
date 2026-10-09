@@ -220,7 +220,7 @@ class FormCompilePGTests(unittest.TestCase):
                 (file_id, name, str(path), self.user, str(path.relative_to(Path(get_settings().storage_root))), sha256(data).hexdigest(), len(data)))
         return file_id
 
-    def test_text_files_are_exact_binary_stays_library_only_and_dependencies_block(self):
+    def test_text_and_binary_files_are_exact_and_directory_dependencies_are_available(self):
         from app.schemas.authoring_form import FormAsset
         text = b'  \xe4\xb8\xad\xe6\x96\x87\r\n\r\n  '
         fid = self.asset('source.md', text)
@@ -228,16 +228,17 @@ class FormCompilePGTests(unittest.TestCase):
         draft = self.create(assets=[FormAsset(file_id=fid, role='reference'), FormAsset(file_id=binary, role='template')])
         prepared = self.prepare(draft)
         self.assertEqual(prepared['preview']['bundle_files'][0]['content'].encode(), text)
-        self.assertEqual(prepared['external_assets'][0]['file_id'], binary)
+        self.assertEqual(prepared['external_assets'], [])
+        self.assertTrue(any(f['source_file_id'] == binary for f in prepared['bundle_assets']['files'] if 'source_file_id' in f))
         result = self.generate(draft, prepared)
         root = Path(self.row(result)['bundle_root_path'])
         self.assertEqual((root / 'references/source.md').read_bytes(), text)
-        self.assertFalse((root / 'assets/templates/template.xlsx').exists())
-        self.assertEqual(json.loads(self.row(result)['authoring_meta_json'])['form_source']['external_assets'][0]['file_id'], binary)
+        self.assertEqual((root / 'assets/templates/template.xlsx').read_bytes(), b'PK\x03\x04binary')
+        self.assertEqual(json.loads(self.row(result)['authoring_meta_json'])['form_source']['external_assets'], [])
         blocked = self.create(assets=[FormAsset(file_id=binary, role='template')], notes='读取 assets/templates/template.xlsx')
         projection = self.prepare(blocked)
-        self.assertEqual(projection['issues'][0]['code'], 'form_binary_directory_dependency')
-        self.assertIsNone(projection['candidate'])
+        self.assertEqual(projection['issues'], [])
+        self.assertIsNotNone(projection['candidate'])
 
     def test_checks_failure_is_not_fake_success_raw_only_and_retry(self):
         self.model.call_structured_exact.side_effect = ValueError('offline failed')
@@ -353,7 +354,7 @@ class FormCompilePGTests(unittest.TestCase):
                 self.assertTrue(_build_system_prompt(row).startswith(fixture['body'] + '\n\n'))
                 self.assertEqual((Path(row['bundle_root_path']) / 'SKILL.md').read_bytes(), prepared['preview']['skill_md'].encode())
 
-    def test_binary_baseline_and_changed_skill_bindings_are_not_inherited(self):
+    def test_binary_baseline_is_inherited_in_an_independent_new_version(self):
         from app.schemas.authoring_form import FormAsset
         fid = self.asset('binary.xlsx', b'PK\x03\x04')
         draft = self.create(assets=[FormAsset(file_id=fid, role='output_sample')])
@@ -362,8 +363,9 @@ class FormCompilePGTests(unittest.TestCase):
         form.notes = '改稿'
         with self.connection() as conn:
             updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
-        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_binary_inheritance_unavailable'):
-            self.prepare(updated)
+        second = self.generate(updated, self.prepare(updated))
+        self.assertNotEqual(first['version_id'], second['version_id'])
+        self.assertEqual((Path(self.row(second)['bundle_root_path']) / 'assets/samples/output/binary.xlsx').read_bytes(), b'PK\x03\x04')
         self.assertFalse(self.row(first)['is_published'])
 
     def test_failed_apply_can_be_reprepared_or_corrected_in_new_revision(self):
@@ -482,7 +484,7 @@ class FormCompilePGTests(unittest.TestCase):
         with self.assertRaisesRegex(forms.AuthoringFormError, 'resource_change_requires_new_object'):
             self.prepare(updated)
 
-    def test_professional_binary_in_exact_baseline_is_refused_at_prepare_and_generate(self):
+    def test_professional_binary_in_exact_baseline_is_frozen_and_drift_is_refused(self):
         draft = self.create()
         first = self.generate(draft, self.prepare(draft))
         root = Path(self.row(first)['bundle_root_path'])
@@ -492,12 +494,11 @@ class FormCompilePGTests(unittest.TestCase):
             updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=form, user_id=self.user)
         binary_path = root / 'professional.xlsx'
         binary_path.write_bytes(b'PK\x03\x04')
-        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_binary_inheritance_unavailable'):
-            self.prepare(updated)
+        self.assertTrue(any(f['path'] == 'professional.xlsx' for f in self.prepare(updated)['bundle_assets']['files']))
         binary_path.unlink()  # This test owns only this fixture file.
         prepared = self.prepare(updated)
         binary_path.write_bytes(b'PK\x03\x04')
-        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_binary_inheritance_unavailable'):
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'form_source_changed'):
             self.generate(updated, prepared)
         self.assertEqual(binary_path.read_bytes(), b'PK\x03\x04')
 
