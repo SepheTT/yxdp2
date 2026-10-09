@@ -891,7 +891,7 @@ class GeneralAuthoringDraftStore:
 
     def finish_analysis_target(self, *, user_id, form_id, analysis_id, target_id,
                                attempt_id, status, reason_code, envelope=None,
-                               model_analyzed=False, usage=None, now):
+                               model_analyzed=False, usage=None, out_of_target_dropped=0, now):
         def mutate(current, head):
             current = self._analysis_refresh(current, head, now)
             target = next(t for t in current['targets'] if t['target_id'] == target_id)
@@ -905,6 +905,7 @@ class GeneralAuthoringDraftStore:
             # original HTTP cost is recorded by LLMClient before this CAS.
             record = target['attempts'].get(attempt_id, {})
             record.update(status=target['status'], finished_at=now, reason_code=target['reason_code'])
+            record['out_of_target_dropped'] = out_of_target_dropped
             if usage:
                 record['usage'] = usage
             target['attempts'][attempt_id] = record

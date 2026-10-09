@@ -177,7 +177,7 @@ class AnalysisTests(unittest.TestCase):
                 self.assertIsNone(state.message)
         self.assertEqual(self.model.chat_tools_exact.call_count, len(bad_outputs))
 
-    def test_location_cross_target_and_related_forgery_fail(self):
+    def test_location_cross_target_dropped_but_related_forgery_fails(self):
         annotation = dict(section='checks', field_key='checks', quote='年龄', kind='suggestion',
                           category='contradiction', problem='矛盾', advice='核对')
         for i, bad in enumerate((dict(annotation, section='output', field_key='output'),
@@ -185,7 +185,12 @@ class AnalysisTests(unittest.TestCase):
                                 dict(annotation, step_id='invented'))):
             self.model.chat_tools_exact.return_value = response({'annotations': [bad]})
             state = self.run_target(self.begin(request_id=f'loc{i}', targets=['t0']))
-            self.assertEqual(state.targets[0].reason_code, 'analysis_envelope_quote_mismatch' if i == 1 else 'analysis_envelope_location_mismatch')
+            if i == 1:
+                self.assertEqual(state.targets[0].reason_code, 'analysis_envelope_quote_mismatch')
+            else:
+                self.assertEqual(state.targets[0].status, 'completed')
+                self.assertEqual(state.targets[0].envelope.projection.annotations, ())
+                self.assertEqual(json.loads(state.targets[0].attempts_json)['a1']['out_of_target_dropped'], 1)
 
     def test_must_fix_downgraded_and_missing_quote_retained(self):
         self.model.chat_tools_exact.return_value = response({'annotations': [dict(
