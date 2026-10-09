@@ -659,3 +659,28 @@ class AuthoringApplyRequest(BaseModel):
     expected_revision: int = Field(ge=0)
     brief_review_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     apply_request_id: str = Field(min_length=8, max_length=96, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class BundleAssetOperationRequest(BaseModel):
+    """Direct user request only; never part of SkillDraftSpec or model tools."""
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    operation_id: str = Field(min_length=1, max_length=128, strict=True)
+    action: Literal['add', 'replace', 'delete']
+    file_id: str | None = Field(default=None, min_length=1, max_length=200, strict=True)
+    role: Literal['input_sample', 'output_sample', 'template', 'reference', 'script', 'readme'] | None = None
+    target_ref: str | None = Field(default=None, min_length=1, max_length=128, strict=True)
+    before_sha256: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$', strict=True)
+    confirmed: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def validate_operation(self):
+        if self.action == 'add':
+            valid = self.file_id and self.role and not self.target_ref and not self.before_sha256
+        elif self.action == 'replace':
+            valid = self.file_id and self.target_ref and self.before_sha256 and self.confirmed and self.role is None
+        else:
+            valid = self.target_ref and self.before_sha256 and self.confirmed and self.file_id is None and self.role is None
+        if not valid:
+            raise ValueError('asset_operation_confirmation_invalid')
+        return self

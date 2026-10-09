@@ -366,5 +366,9 @@
   "深度检索A4泛指范围与具体来源边界": [
     "tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests",
     "tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_generic_scope_query_reaches_retrieval_but_q12_still_clarifies"
+  ],
+  "BIN-PR3表单原bytes落目录、显式文件操作及离线DOM": [
+    "tests.unit.test_authoring_binary_operations_pg",
+    "tests.unit.test_authoring_binary_operations_frontend"
   ]
 }

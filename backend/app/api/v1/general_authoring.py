@@ -12,6 +12,7 @@ from app.schemas.general_authoring import (
     SkillBriefEditRequest,
     SkillBriefConfirmRequest,
     AuthoringApplyRequest,
+    BundleAssetOperationRequest,
     AuthoringCandidateRequest,
     AuthoringRevisionRequest,
     AuthoringTurnRequest,
@@ -47,6 +48,7 @@ from app.services.general_authoring_service import (
 )
 from app.services.general_authoring_session_service import (
     brief_options,
+    operate_bundle_asset,
     edit_brief,
     confirm_brief,
     apply_session,
@@ -477,6 +479,16 @@ def get_session_endpoint(
     try:
         return ok(get_session(conn, session_id=session_id, user_id=current_user.user_id))
     except Exception as exc:  # noqa: BLE001
+        _raise_session_error(exc)
+
+
+@router.post('/sessions/{session_id}/bundle-assets/operations')
+def bundle_asset_operation_endpoint(session_id: str, payload: BundleAssetOperationRequest,
+    conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    try:
+        return ok(operate_bundle_asset(conn, session_id=session_id, payload=payload.model_dump(),
+            user_id=current_user.user_id, is_admin=current_user.role == 'admin'))
+    except Exception as exc:
         _raise_session_error(exc)
 
 
