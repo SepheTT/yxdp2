@@ -1935,6 +1935,25 @@ def _assert_child_writes_confirmed(
     )
 
 
+def _json_text_input(value: Any) -> str:
+    """Serialize data, never silently reinterpret a resource as document content."""
+    def contains_resource(item):
+        if isinstance(item, dict):
+            if (set(item) & {"file_id", "artifact_id", "encounter_id", "resource_ref"}
+                    or item.get("type") in ("file", "artifact", "encounter")
+                    or item.get("kind") in ("file", "artifact", "encounter")):
+                return True
+            return any(contains_resource(v) for v in item.values())
+        return isinstance(item, list) and any(contains_resource(v) for v in item)
+
+    if not isinstance(value, (dict, list)) or contains_resource(value):
+        raise NodeFailure("workflow_skill_input_invalid", "JSON 文本交接需要结构化数据或数据列表，不能传空值或资源引用")
+    try:
+        return json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError) as exc:
+        raise NodeFailure("workflow_skill_input_invalid", "该结果无法按 JSON 文本交接") from exc
+
+
 def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolver) -> NodeResult:
     node_id = str(node.get("id") or "")
     config = node.get("config") or {}
@@ -1950,6 +1969,11 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
     mapping: dict[str, RuntimeValue] = {}
     for key, ref in (config.get("input_mapping") or {}).items():
         mapping[str(key)] = resolver.resolve(ref, field_name=f"input_mapping.{key}")
+    from app.services.general_workflow_v2_service import skill_input_encodings, _child_schema_fields
+    try:
+        encodings = skill_input_encodings(config, mapping)
+    except ValueError as exc:
+        raise NodeFailure("workflow_skill_input_invalid", "输入编码声明无效") from exc
 
     from app.services.general_workflow_service import _accessible_frozen_child
 
@@ -1986,13 +2010,21 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         if not child_version:
             raise NodeFailure("workflow_skill_unavailable", "该能力当前不可用或无权调用")
 
+        _, _, child_types = _child_schema_fields(loads_json(child_version.get("input_schema_json"), {}))
+        encoded = {}
+        for key in encodings:
+            if child_types.get(key) != "text":
+                raise NodeFailure("workflow_skill_input_invalid", "JSON 文本只能交给明确的文本输入")
+            encoded[key] = _json_text_input(mapping[key].value)
+
         from app.services.patient_record_publish_service import has_encounter_input
         encounter_child = has_encounter_input(child_version)
         if encounter_child:
             from app.services.encounter_skill_run_launch import create_child, execute_child
             try:
                 created = create_child(conn, skill_id=str(frozen['skill_id']),
-                    version_id=str(frozen['skill_version_id']), inputs={k: v.value for k, v in mapping.items()},
+                    version_id=str(frozen['skill_version_id']),
+                    inputs={k: encoded[k] if k in encoded else v.value for k, v in mapping.items()},
                     user_id=ctx.user_id, parent_run_id=ctx.parent_run_id, content_hash=frozen.get('content_hash'),
                     safe_mode=ctx.safe_mode, options={'_source': 'workflow_v2',
                         'workflow_parent_run_id': ctx.parent_run_id, 'workflow_node_id': node_id})
@@ -2003,9 +2035,10 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
             from app.services.skill_run_service import _build_input_text, validate_inputs
 
             string_mapping = {
-                key: json.dumps(item.value, ensure_ascii=False)
-                if isinstance(item.value, (dict, list))
-                else ("" if item.value is None else str(item.value))
+                key: encoded[key] if key in encoded else (
+                    json.dumps(item.value, ensure_ascii=False) if isinstance(item.value, (dict, list))
+                    else ("" if item.value is None else str(item.value))
+                )
                 for key, item in mapping.items()
             }
             if validate_inputs(dict(child_version), string_mapping):

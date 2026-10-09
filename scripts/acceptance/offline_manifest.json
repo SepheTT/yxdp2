@@ -1,4 +1,12 @@
 {
+  "流程精确调用合同与显式JSON文本交接": [
+    "tests.unit.test_workflow_v2_call_contract",
+    "tests.unit.test_workflow_v2_call_contract_pg"
+  ],
+  "普通能力内容发布契约与二进制保真": [
+    "tests.unit.test_general_skill_release_codec",
+    "tests.unit.test_content_release_contract"
+  ],
   "创建助手资格题现行平台合法性与六项门禁": [
     "tests.unit.test_authoring_qualification_current_platform"
   ],
@@ -223,6 +231,10 @@
   "院内 full 叙述用药字段来源与消费闭环": [
     "tests.unit.test_his_narrative_medication_sources",
     "tests.unit.test_his_narrative_medication_sources_pg"
+  ],
+  "启动DDL与鉴权事务锁链": [
+    "tests.unit.test_startup_ddl_lock_pileup",
+    "tests.integration.test_startup_ddl_lock"
   ],
   "创建能力批注合同、UTF-16定位与宿主固定规则": [
     "tests.unit.test_authoring_annotations"

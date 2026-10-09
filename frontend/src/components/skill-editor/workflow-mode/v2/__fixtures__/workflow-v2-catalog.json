@@ -761,6 +761,14 @@
       "config_schema": {
         "additional_fields": false,
         "fields": {
+          "input_encoding": {
+            "kind": "encoding_map",
+            "max_items": 30,
+            "options": [
+              "json_text"
+            ],
+            "required": false
+          },
           "input_mapping": {
             "kind": "value_ref_map",
             "max_items": 30,

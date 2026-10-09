@@ -36,8 +36,7 @@ def main() -> None:
 
     # Initialize DB pool
     init_pool()
-    with get_conn() as conn:
-        init_pg_tables()
+    init_pg_tables()
 
     # Cleanup zombie runs on startup
     _cleanup_zombie_runs()

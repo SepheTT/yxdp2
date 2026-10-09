@@ -78,6 +78,7 @@ class ContentReleaseSelectionRequest(BaseModel):
     family: Literal[
         "clinical_method_bundle",
         "general_workflow_v2",
+        "general_skill",
         "uploaded_knowledge",
         "distilled_knowledge",
     ]

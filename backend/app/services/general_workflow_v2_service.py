@@ -1089,6 +1089,7 @@ class DbDependencyResolver:
                 str(item.get("effect") or "") == SIDE_EFFECT_WRITE for item in bindings
             ),
             "input_schema": loads_json(row.get("input_schema_json"), {}) or {},
+            "output_schema": loads_json(row.get("output_schema_json"), {}) or {},
         }
 
     def resolve_knowledge_scope(self, *, node_id: str, scope_refs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1882,6 +1883,14 @@ def _v_skill(validator, node, spec, config, scope) -> dict[str, OutputField]:
     mapping = validator.value_ref_map(
         config.get("input_mapping"), scope=scope, node_id=node_id, field="input_mapping", min_items=0, max_items=30,
     )
+    try:
+        encodings = skill_input_encodings(config, mapping)
+    except ValueError:
+        validator.fail("workflow_skill_input_invalid", "invalid input encoding declaration", node_id=node_id, field="input_encoding")
+        encodings = {}
+    for key in encodings:
+        if not json_text_source_type_allowed(mapping[key]):
+            validator.fail("workflow_skill_input_invalid", "JSON text requires an object or data list", node_id=node_id, field=f"input_encoding.{key}")
     pin = config.get('skill_version_id')
     if pin is not None and (not isinstance(pin, str) or not pin.strip() or pin != pin.strip()):
         validator.fail('workflow_skill_pin_invalid', 'invalid exact version pin', node_id=node_id, field='skill_version_id')
@@ -1910,6 +1919,10 @@ def _v_skill(validator, node, spec, config, scope) -> dict[str, OutputField]:
                 validator.fail("workflow_skill_input_invalid", f"missing required child inputs: {', '.join(missing)}", node_id=node_id, field="input_mapping")
             for key, actual in sorted(mapping.items()):
                 expected = child_types.get(key)
+                if key in encodings:
+                    if expected != TYPE_TEXT:
+                        validator.fail("workflow_skill_input_invalid", "JSON text requires a declared text input", node_id=node_id, field=f"input_encoding.{key}")
+                    continue
                 if expected is None or actual == TYPE_UNKNOWN:
                     # The child never declared a usable type for this input, so
                     # there is no contract to check; the runtime still validates.
@@ -1949,6 +1962,35 @@ _CHILD_INPUT_TYPE_MAP = {
     "encounter": TYPE_ENCOUNTER,
     "list<encounter>": list_of(TYPE_ENCOUNTER),
 }
+
+
+def skill_input_encodings(config: dict, mapping: dict) -> dict[str, str]:
+    """Optional, bounded transport declarations; absence preserves old graphs."""
+    if "input_encoding" not in config:
+        return {}
+    raw = config["input_encoding"]
+    if (not isinstance(raw, dict) or len(raw) > 30
+            or any(key not in mapping or value != "json_text" for key, value in raw.items())):
+        raise ValueError("workflow_skill_input_invalid")
+    return raw
+
+
+def json_text_source_type_allowed(actual: str) -> bool:
+    return actual in {TYPE_OBJECT, TYPE_UNKNOWN, *(
+        list_of(t) for t in (TYPE_TEXT, TYPE_NUMBER, TYPE_BOOLEAN, TYPE_ENUM, TYPE_OBJECT)
+    )}
+
+
+def workflow_v2_child_input_fields(raw: Any) -> list[dict[str, Any]]:
+    """Form metadata with original types; no inferred contract for unknown forms."""
+    declared, required, types = _child_schema_fields(raw)
+    schema = raw if isinstance(raw, dict) else {}
+    fields = schema.get("fields") if isinstance(schema.get("fields"), list) else []
+    metadata = {str(f.get("key") or f.get("name") or "").strip(): f
+                for f in fields if isinstance(f, dict)}
+    return [{"key": key, "label": str(metadata[key].get("label") or key),
+             "required": key in required, "type": types.get(key),
+             "raw_type": metadata[key].get("type")} for key in sorted(declared)]
 
 
 def _child_schema_fields(raw: Any) -> tuple[set[str], set[str], dict[str, str]]:
@@ -2635,20 +2677,13 @@ def build_workflow_v2_skill_catalog(
             # Not accessible / not runnable for this caller: it is simply not
             # part of the catalog, with no reason leaked.
             continue
-        declared, required, types = _child_schema_fields(resolved.get("input_schema"))
         entry: dict[str, Any] = {
             "skill_id": skill_id,
             "version_id": resolved.get("skill_version_id"),
+            "version_label": resolved.get("version_label"),
             "display_name": str(row.get("skill_name") or ""),
             "callable": True,
-            "input_fields": [
-                {
-                    "key": key,
-                    "required": key in required,
-                    "type": types.get(key),
-                }
-                for key in sorted(declared)
-            ],
+            "input_fields": workflow_v2_child_input_fields(resolved.get("input_schema")),
         }
         if resolved.get("external_write_capable"):
             entry["callable"] = False

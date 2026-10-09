@@ -51,6 +51,7 @@ class RouterSurfaceTests(unittest.TestCase):
             surface,
             sorted([
                 ("/workflow-v2/resource-catalog", "GET"),
+                ("/workflow-v2/skills/{skill_id}/versions/{version_id}/call-contract", "GET"),
                 ("/workflow-v2/skills/{skill_id}/versions/{version_id}/draft", "GET"),
                 ("/workflow-v2/skills/{skill_id}/versions/{version_id}/draft", "PUT"),
                 ("/workflow-v2/skills/{skill_id}/versions/{version_id}/test-runs", "GET"),
