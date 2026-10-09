@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  getPatientRecordFactsSummary, getPatientRecordProgress, listPatientRecordFacts,
+  getPatientRecordFactsSummary, getPatientRecordProgress, listPatientRecordFacts, organizePatientRecordNarrative,
   type PatientRecordDimension, type PatientRecordFact, type PatientRecordFactSource,
   type PatientRecordFactsSummary, type PatientRecordDocumentStructure,
 } from "@/lib/api";
@@ -27,7 +27,7 @@ function gapLabel(issue: string): string {
   const [code, field] = issue.split(":");
   const labels: Record<string,string> = { FIELD_MISSING: "字段缺失", FIELD_SOURCE_UNSUPPORTED: "字段无法唯一定位到原文", FIELD_BODY_CONFLICT: "字段与原文冲突",
     FIELD_JSON_INVALID: "结构化字段无法解码", TEMPLATE_UNSUPPORTED: "来源模板尚不支持", catalog_gap: "药名未收录", ambiguous: "多条基础医嘱可匹配",
-    orphan: "未找到原医嘱", unsupported: "展开关联待核对", deferred: "当前版本未抽取叙述事实", empty: "原文为空" };
+    orphan: "未找到原医嘱", unsupported: "展开关联待核对", deferred: "叙述内容尚未整理", empty: "原文为空" };
   return (labels[code] || "来源待核对") + (field ? `：${HIS_FIELDS[field] || "字段"}` : "");
 }
 
@@ -215,6 +215,7 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
   const [error, setError] = useState("");
   const [listError, setListError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [organizing, setOrganizing] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -227,7 +228,7 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
     return () => { active = false; };
   }, [versionId, refresh]);
   useEffect(() => {
-    if (!summary || summary.has_published || summary.facts.status === "failed" || structureStatus === "failed") return;
+    if (!summary || (summary.has_published && !["pending", "running"].includes(summary.facts.status)) || summary.facts.status === "failed" || structureStatus === "failed") return;
     const timer = window.setInterval(() => setRefresh((value) => value + 1), 2500);
     return () => window.clearInterval(timer);
   }, [summary, structureStatus]);
@@ -262,8 +263,13 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
       <div>
         <h2 className="text-lg font-semibold">分类信息</h2>
         <p className="text-sm text-muted-foreground">按原文整理。待核对的内容请回到{summary?.source_kind === "mda_medcase" ? "原始明细" : "原页"}确认。</p>
-        {summary?.source_kind === "mda_medcase" ? <p className="text-sm">仅整理本次快照；医院资料完整性未建立。{summary.processing_mode === "readable_only" ? "叙述事实尚未抽取，用药与治疗按字段整理。" : ""}</p> : null}
+        {summary?.source_kind === "mda_medcase" ? <p className="text-sm">仅整理本次读入的资料；不表示医院资料已齐。叙述内容：{summary.narrative_status === "running" ? "整理中" : summary.narrative_status === "complete" ? "已整理" : summary.narrative_status === "partial" ? "部分未能整理，原文仍可查阅" : "尚未整理，用药与治疗已按字段整理"}。</p> : null}
       </div>
+      {summary?.can_organize_narrative ? <Button disabled={organizing} onClick={() => {
+        setOrganizing(true); setError("");
+        void organizePatientRecordNarrative(versionId).then(() => setRefresh(value => value + 1))
+          .catch(reason => setError(patientRecordError(reason))).finally(() => setOrganizing(false));
+      }}>{organizing ? "正在提交…" : summary.narrative_status === "partial" ? "重试整理叙述内容" : "整理叙述内容"}</Button> : null}
       {!summary && !error ? <p role="status" className="text-sm">正在读取分类信息…</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">分类信息暂时无法读取：{error}
         <Button size="sm" variant="outline" onClick={() => setRefresh((value) => value + 1)}>重试</Button>

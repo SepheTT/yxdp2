@@ -216,5 +216,8 @@
     "tests.unit.test_his_snapshot_runtime",
     "tests.unit.test_his_snapshot_runtime_pg",
     "tests.unit.test_patient_record_output_budget"
+  ],
+  "院内病案叙述抽取启用与同版升级": [
+    "tests.unit.test_his_narrative_extraction_pg"
   ]
 }

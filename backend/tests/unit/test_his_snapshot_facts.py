@@ -10,13 +10,14 @@ from tests.unit.test_patient_record_facts import META
 
 class HisFactsTests(unittest.TestCase):
     def test_mapping_zero_model_calls_duplicates_and_date_precision(self):
-        frozen=snapshot(detail('a'),detail('b')); works=f.build_work(frozen)
+        frozen=snapshot(detail('a'),detail('b'),detail('t',typ='TREATMENT'),mode='full'); works=f.build_work(frozen)
         call=Mock(side_effect=AssertionError('model forbidden'))
         results=[f.advance(w,{},'v',{},call) for w in works]
-        self.assertEqual(call.call_count,0);self.assertEqual(sum(len(r['facts']) for r in results),2)
+        self.assertEqual(call.call_count,0);self.assertEqual(sum(len(r['facts']) for r in results),3)
         for w,r in zip(works,results):
             self.assertEqual(len(f.revalidate_result(w,r)),1)
-            self.assertEqual(r['facts'][0]['fields']['start_time'],'2026-01-01')
+            if r['facts'][0]['dimension']=='medication_order':
+                self.assertEqual(r['facts'][0]['fields']['start_time'],'2026-01-01')
             for s in r['facts'][0]['sources']:
                 self.assertIsNone(s['page_no']);self.assertEqual(s['locator']['detail_id'],w['detail']['id'])
         self.assertEqual(f.coverage(works,results)['uncovered'],0)

@@ -181,6 +181,7 @@ class RuntimePG(SnapshotPGBase):
     def test_index_full_only_no_outbound_for_readable_partial_write_no_ready_pointer(self):
         raw,v,eid=self.record()
         with self.connection() as c,patch.object(index,'authorize_retrieval_transmission',side_effect=AssertionError('outbound')):
+            c.execute("UPDATE encounter_versions SET source_metadata_json=jsonb_set(source_metadata_json,'{processing_mode}','\"readable_only\"') WHERE version_id=%s",(v['version_id'],))
             self.assertIsNone(jobs.schedule_version(c,v['version_id']))
             with self.assertRaisesRegex(ValueError,'REQUIRES_FULL'):index.build_index(c,v['version_id'],self.user)
             c.execute("UPDATE encounter_versions SET source_metadata_json=jsonb_set(source_metadata_json,'{processing_mode}','\"full\"') WHERE version_id=%s",(v['version_id'],))

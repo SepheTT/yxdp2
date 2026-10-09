@@ -94,11 +94,11 @@ test("classification stage shows completed work and keeps polling until publicat
   };
   render(<RecordProgress versionId="v" canRetry={false} />);
   fireEvent.click(screen.getByRole("button", { name: "展开" }));
-  await waitFor(() => assert.ok(screen.getAllByText(/整理分类信息：进行中（2\/5）/).length));
+  await waitFor(() => assert.ok(screen.getAllByText(/整理分类信息：整理中（2\/5）/).length));
   assert.ok(poll);
   current = { ...current, facts: { ...current.facts!, status: "published", completed: 5 } };
   await act(async () => { poll?.(); });
-  await waitFor(() => assert.ok(screen.getAllByText(/整理分类信息：已完成/).length));
+  await waitFor(() => assert.ok(screen.getAllByText(/整理分类信息：已整理/).length));
   assert.equal(poll, null);
   cleanup();
 });
