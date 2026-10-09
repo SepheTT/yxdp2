@@ -70,11 +70,12 @@ test("bounded parent request rejects ordinary tools before any executor sees a c
 
 for (const [offeredActions, returnedAction, rejected] of [
   [[], "query", true],
-  [["read", "explain", "stop"], "query", true],
+  [["read", "explain", "stop"], "query", false],
+  [["read", "explain", "stop"], "find", false],
   [["query"], "query", false],
   [["review", "stop"], "review", false],
 ] as const) {
-  test(`controlled dispatch rejects unoffered ${returnedAction} from ${offeredActions.join("/") || "closed task"}`, async () => {
+  test(`controlled dispatch leaves action validation to Host when tool is offered: ${returnedAction} from ${offeredActions.join("/") || "closed task"}`, async () => {
     let calls = 0;
     const gateway = createYxdpPythonGateway({
       baseUrl: "http://local.invalid", serviceToken,
@@ -106,9 +107,72 @@ for (const [offeredActions, returnedAction, rejected] of [
     } else {
       assert.equal(message.stopReason, "toolUse");
       assert.equal(message.content[0]?.type, "toolCall");
+      assert.equal(message.content[0]?.type === "toolCall" ? message.content[0].arguments.action : null, returnedAction);
+      assert.equal(message.responseId, "audit-gateway-test", "retain the original model audit");
     }
   });
 }
+
+test("offered controlled action violation preserves the call for Host feedback and the next ordinary round", async () => {
+  let calls = 0;
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://local.invalid", serviceToken, modelId: "default_agent_turn_v1", authorization: () => authorization,
+    beforeRequest: async (request: JsonValue) => ({ ...(request as Record<string, JsonValue>),
+      context: { ...(request as any).context, tools: [{ name: "document_source_quote", description: "Host actions",
+        parameters: { type: "object", properties: { action: { type: "string", enum: ["explain", "read", "stop"] } } } }] } }),
+    fetch: async (_url, init) => {
+      const request = JSON.parse(String(init?.body));
+      calls++;
+      if (calls === 2) assert.match(JSON.stringify(request.context.messages), /protocol_error_recoverable/);
+      const prefix = { schema_version: "agent-runtime.v1", logical_call_id: request.logical_call_id };
+      return streamResponse([
+        { ...prefix, event: "model.tool_call_start", id: `call-${calls}`, name: "document_source_quote" },
+        { ...prefix, event: "model.tool_call_done", id: `call-${calls}`, name: "document_source_quote",
+          args: calls === 1 ? { action: "query", query_text: "stale question" } : { action: "stop" } },
+        { ...prefix, event: "model.terminal", receipt: receipt(request.logical_call_id, "default_agent_turn_v1"),
+          stop_reason: "toolUse", error_code: null },
+      ]);
+    },
+  });
+  const rejected = await gateway.models.completeSimple(gateway.model, requestContext());
+  assert.equal(calls, 1, "no hidden model recovery at the transport layer");
+  assert.equal(rejected.stopReason, "toolUse");
+  const call = rejected.content[0] as any;
+  assert.deepEqual(call.arguments, { action: "query", query_text: "stale question" });
+  // Constructed receipt; Python admission and evidence safety are tested in
+  // test_enhanced_action_not_offered.py. This checks model history transport.
+  const feedback = { role: "toolResult" as const, toolCallId: call.id, toolName: call.name, isError: false,
+    timestamp: Date.now(), content: [{ type: "text" as const, text: JSON.stringify({ status: "protocol_error_recoverable",
+      allowed_actions: ["explain", "read", "stop"], protocol_error: { code: "agent_controlled_tool_transition_invalid",
+        rejected_action: "query", side_effect_committed: false } }) }] };
+  const recovered = await gateway.models.completeSimple(gateway.model,
+    { messages: [...requestContext().messages, rejected, feedback] });
+  assert.equal(calls, 2);
+  assert.equal(recovered.stopReason, "toolUse");
+  assert.deepEqual((recovered.content[0] as any).arguments, { action: "stop" });
+});
+
+test("parent decision still rejects an unoffered action even when the controlled tool exists", async () => {
+  const gateway = createYxdpPythonGateway({ baseUrl: "http://local.invalid", serviceToken,
+    modelId: "default_agent_turn_v1", authorization: () => authorization,
+    beforeRequest: async (request: JsonValue) => ({ ...(request as Record<string, JsonValue>), context: {
+      systemPrompt: "[HOST_PARENT_BOUNDARY_V2]", messages: [], tools: [{ name: "document_source_quote", description: "Parent",
+        parameters: { type: "object", properties: { action: { type: "string", enum: ["completion_review"] } } } }] } }),
+    fetch: async (_url, init) => {
+      const id = JSON.parse(String(init?.body)).logical_call_id;
+      const prefix = { schema_version: "agent-runtime.v1", logical_call_id: id };
+      return streamResponse([
+        { ...prefix, event: "model.tool_call_start", id: "stale", name: "document_source_quote" },
+        { ...prefix, event: "model.tool_call_done", id: "stale", name: "document_source_quote", args: { action: "query" } },
+        { ...prefix, event: "model.terminal", receipt: receipt(id, "default_agent_turn_v1"), stop_reason: "toolUse", error_code: null },
+      ]);
+    },
+  });
+  const result = await gateway.models.completeSimple(gateway.model, requestContext());
+  assert.equal(result.stopReason, "error");
+  assert.equal(result.errorMessage, "agent_parent_boundary_decision_invalid");
+  assert.deepEqual(result.content, []);
+});
 
 for (const failure of ["reasoning-only-length", "tool-length", "drop", "error", "http", "network", "malformed-tool", "missing-verdict"]) {
   test(`v23 ${failure} is an incomplete review; no partial tools or transport retries`, async () => {

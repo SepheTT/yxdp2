@@ -304,7 +304,7 @@ function completeReviewAction(request: ModelGatewayRequest, message: AssistantMe
   return new Ajv({ strict: false }).compile(schema)(main) === true;
 }
 
-function hasUnofferedControlledAction(request: ModelGatewayRequest, message: AssistantMessage): boolean {
+function hasUnofferedControlledTool(request: ModelGatewayRequest, message: AssistantMessage): boolean {
   if (request.task_name !== "default_agent_turn_v1") return false;
   const context = request.context as Record<string, JsonValue>;
   if (String(context.systemPrompt || "").includes("[HOST_PARENT_")) {
@@ -312,10 +312,9 @@ function hasUnofferedControlledAction(request: ModelGatewayRequest, message: Ass
     if (message.content.some(item => item.type === "toolCall" && !names.includes(item.name))) return true;
   }
   const offered = (Array.isArray(context.tools) ? context.tools : [])
-    .find((tool) => (tool as Record<string, JsonValue>).name === "document_source_quote") as
-      { parameters?: { properties?: { action?: { enum?: JsonValue[] } } } } | undefined;
+    .some((tool) => (tool as Record<string, JsonValue>).name === "document_source_quote");
   return message.content.some((item) => item.type === "toolCall" && item.name === "document_source_quote"
-    && (offered === undefined || !offered.parameters?.properties?.action?.enum?.includes(item.arguments.action as JsonValue)));
+    && !offered);
 }
 
 function consumeGatewayStream(
@@ -466,11 +465,12 @@ function consumeGatewayStream(
               ...(typeof event.error_code === "string" ? { errorMessage: event.error_code } : {}),
               timestamp: Date.now(),
             };
-            // The installed executor schema is a superset. A provider can still
-            // return a tool/action removed from this exact Host-projected request.
-            // Reject it before the harness executes it; keep the provider receipt
-            // and do not mint another model recovery or a successful tool result.
-            if (jsonSource === undefined && stopReason === "toolUse" && hasUnofferedControlledAction(request, message)) {
+            // An absent tool must never reach the executor. For an offered
+            // controlled tool, Python owns action admission from durable Host
+            // state and returns the existing recoverable protocol receipt (or
+            // bounded terminal). A stale action is not a transport failure.
+            // Parent decisions retain their exact-schema check below.
+            if (jsonSource === undefined && stopReason === "toolUse" && hasUnofferedControlledTool(request, message)) {
               stream.push({ type: "error", reason: "error", error: responseError(
                 { ...message, content: [] }, "error", "agent_controlled_action_not_offered",
               ) });
