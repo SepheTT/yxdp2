@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { WorkflowCardRunResults } from '@/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults';
 import { ArrowLeft, CheckCircle2, ChevronDown, History, Loader2, Play, Sparkles, Square, XCircle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -144,6 +145,7 @@ function externalWriteTargets(
 }
 
 export type WorkflowV2TestWorkbenchProps = {
+  referenceSamples?: ReactNode;
   skillId: string;
   versionId: string;
   versionLabel: string;
@@ -204,6 +206,7 @@ export function WorkflowV2TestWorkbench({
   publishEnabled,
   draftFullyTested,
   onRefreshProof,
+  referenceSamples,
 }: WorkflowV2TestWorkbenchProps) {
   const fields = useMemo(() => startFields(definition), [definition]);
   const [inputs, setInputs] = useState<Record<string, string>>({});
@@ -302,6 +305,10 @@ export function WorkflowV2TestWorkbench({
     let alive = true;
     let seq = 0;
     let timer: number | null = null;
+    // Read the launch snapshot once; the current draft is never a historical map.
+    void getSavedVersionPreview(runId).then(value => {
+      if (alive && value.skill_id === skillId && value.skill_version_id === versionId) setDetail(value);
+    }).catch(() => undefined);
 
     const tick = async () => {
       try {
@@ -319,7 +326,7 @@ export function WorkflowV2TestWorkbench({
           // are not events.
           try {
             const settled = await getSavedVersionPreview(runId);
-            if (alive) setDetail(settled);
+            if (alive && settled.skill_id === skillId && settled.skill_version_id === versionId) setDetail(settled);
           } catch {
             // The detail projection may lag the terminal event by a moment.
           }
@@ -335,7 +342,7 @@ export function WorkflowV2TestWorkbench({
       alive = false;
       if (timer) window.clearTimeout(timer);
     };
-  }, [runId]);
+  }, [runId, skillId, versionId]);
 
   const trace = useMemo(() => {
     // While a run is in flight the folded events are the fresher fact; once it
@@ -400,6 +407,7 @@ export function WorkflowV2TestWorkbench({
       // A newly started run: adopt its id so the incremental reader follows it.
       setRunId(snapshot.runId);
       setLiveTrace(null);
+      setDetail(null);
     }
     setRunning(snapshot.running);
     if (snapshot.detail) setDetail(snapshot.detail);
@@ -833,7 +841,9 @@ export function WorkflowV2TestWorkbench({
 
           {/* Flow-shaped step progress: every step shows its own state, and the
               connector between two steps makes the order readable at a glance. */}
-          <ol className="space-y-0">
+          {runId && trace ? <WorkflowCardRunResults snapshot={detail?.skill_version_snapshot?.workflow_cards_display_snapshot}
+            trace={{ format: 'general_workflow_v2', nodes: trace.nodes }} status={running ? 'running' : String(detail?.status || runStatus || '')}
+            purpose="studio_eval" grounding={detail?.knowledge_grounding} runId={runId} /> : <ol className="space-y-0">
             {ordered.map((node, index) => {
               const status = statuses[node.id] ?? "waiting";
               const visual = nodeVisual(node.type);
@@ -866,8 +876,9 @@ export function WorkflowV2TestWorkbench({
                 </li>
               );
             })}
-          </ol>
+          </ol>}
 
+          <div className={referenceSamples ? 'grid grid-cols-2 gap-4' : ''}>
           <section className="space-y-2 rounded-lg border border-border-faint p-3" aria-label="最终输出">
             <h4 className="text-sm font-medium">{phase === "failed" ? "测试结果" : "最终输出"}</h4>
             {phase === "failed" ? (
@@ -885,9 +896,11 @@ export function WorkflowV2TestWorkbench({
               <AnswerSources grounding={detail?.knowledge_grounding ?? null} />
             ) : null}
           </section>
+          {referenceSamples}
+          </div>
         </section>
 
-        <section className="space-y-3 rounded-lg border border-border bg-card p-4" aria-label="步骤详情">
+        {!trace && <section className="space-y-3 rounded-lg border border-border bg-card p-4" aria-label="步骤详情">
           <h3 className="text-sm font-semibold">
             {failure && selectedNodeId === failure.nodeId ? "问题详情" : "步骤详情"}
             {selectedNode ? ` · ${nodeLabel(selectedNode, catalog)}` : ""}
@@ -1071,7 +1084,7 @@ export function WorkflowV2TestWorkbench({
               ) : null}
             </>
           ) : null}
-        </section>
+        </section>}
       </div>
 
       <WorkflowV2ExternalWriteDialog

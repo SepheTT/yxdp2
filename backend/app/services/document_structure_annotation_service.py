@@ -88,9 +88,12 @@ def _node_id(annotation_id: str, node_kind: str, source_unit_id: str) -> str:
     return f"dsn_{digest}"
 
 
-def _ordered_ir_units(document_ir: dict[str, Any]) -> list[dict[str, Any]]:
+def _ordered_ir_units(document_ir: dict[str, Any], *, label_spans: bool = False, repair_reference_headings: bool = False, strict_context: bool = False) -> list[dict[str, Any]]:
+    from app.services.document_label_heading_service import structural_ir_blocks
     units: list[dict[str, Any]] = []
-    for block in document_ir.get("blocks") or []:
+    blocks = (structural_ir_blocks(document_ir, repair_reference_headings=repair_reference_headings,
+                                   strict_context=strict_context) if label_spans else document_ir.get("blocks") or [])
+    for block in blocks:
         if not isinstance(block, dict) or not str(block.get("block_id") or "").strip():
             continue
         block_id = str(block["block_id"])
@@ -135,6 +138,7 @@ def _ordered_ir_units(document_ir: dict[str, Any]) -> list[dict[str, Any]]:
             unit["page_order_index"] if unit["page_order_index"] is not None else 1 << 30,
             0 if unit["unit_kind"] == "block" else 1,
             unit["order_index"] if unit["order_index"] is not None else 1 << 30,
+            (unit["value"].get("label_heading_span") or {}).get("char_start", 0),
             unit["unit_id"],
         )
     )
@@ -413,7 +417,9 @@ def build_document_structure_annotation(
         raise StructureAnnotationError("parse_run_scope_mismatch")
 
     parser_backend = _compact(document_ir.get("parser_backend")) or "unknown"
-    units = _ordered_ir_units(document_ir)
+    units = _ordered_ir_units(document_ir, label_spans=ruleset_version in {"document_structure_rules/v13", "document_structure_rules/v14", "document_structure_rules/v15"},
+                              repair_reference_headings=ruleset_version in {"document_structure_rules/v14", "document_structure_rules/v15"},
+                              strict_context=ruleset_version == "document_structure_rules/v15")
     nodes: list[dict[str, Any]] = []
     nodes_by_id: dict[str, dict[str, Any]] = {}
     unit_annotations: list[dict[str, Any]] = []
@@ -1055,7 +1061,10 @@ def validate_document_structure_annotation(
     if document_ir is not None:
         if str(document_ir.get("ir_hash") or "") != str(annotation["document_ir_hash"]):
             raise StructureAnnotationError("document_ir_hash_mismatch")
-        expected_units = {unit["source_unit_id"] for unit in _ordered_ir_units(document_ir)}
+        expected_units = {unit["source_unit_id"] for unit in _ordered_ir_units(document_ir,
+            label_spans=annotation["ruleset_version"] in {"document_structure_rules/v13", "document_structure_rules/v14", "document_structure_rules/v15"},
+            repair_reference_headings=annotation["ruleset_version"] in {"document_structure_rules/v14", "document_structure_rules/v15"},
+            strict_context=annotation["ruleset_version"] == "document_structure_rules/v15")}
         if set(source_unit_ids) != expected_units:
             raise StructureAnnotationError("annotation_source_unit_coverage_mismatch")
     return annotation

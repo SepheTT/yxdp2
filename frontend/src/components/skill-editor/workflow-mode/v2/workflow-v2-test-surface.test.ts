@@ -69,9 +69,9 @@ test("progress is read incrementally, not by re-downloading the trace", () => {
   assert.match(workbench, /seq = page\.last_seq/);
   assert.match(workbench, /applyRunEvents/);
   // The whole-detail poll inside TestRunner is switched off for this surface;
-  // one terminal read still fetches the final output and its sources.
+  // one launch read freezes the card map; one terminal read fetches output and sources.
   assert.match(workbench, /suppressDetailPolling/);
-  assert.equal((workbench.match(/getSavedVersionPreview\(/g) ?? []).length, 1);
+  assert.equal((workbench.match(/getSavedVersionPreview\(/g) ?? []).length, 2);
 });
 
 test("publish eligibility is a host fact, never a browser bit", () => {
@@ -225,7 +225,7 @@ test("the step detail tabs are real, and there is a way to stop a run", () => {
 
 test("publish is driven by the backend readiness projection", () => {
   assert.match(publishDialog, /buildPublishGate/);
-  assert.match(publishDialog, /disabled=\{!gate\.canPublish \|\| loading \|\| busy\}/);
+  assert.match(publishDialog, /disabled=\{!gate\.canPublish \|\| loading \|\| busy \|\| \(!!cards && !checked\)\}/);
   assert.match(editor, /getWorkflowV2PublishReadiness/);
   assert.match(editor, /stablePublishCode\(caught\.detail\)/);
   assert.match(editor, /setNotice\(workflowV2ReasonMessage\(code[\s\S]{0,80}loadReadiness\(\);/);

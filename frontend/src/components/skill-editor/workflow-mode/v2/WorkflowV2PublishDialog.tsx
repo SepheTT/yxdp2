@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Checkbox } from '@/components/ui/checkbox';
+import { WorkflowCardDetail } from '@/components/skill-studio/authoring/workflow-cards/WorkflowCardDetail';
 import { CheckCircle2, CircleDashed, Loader2, XCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -44,6 +46,10 @@ export function WorkflowV2PublishDialog({
   onPublish: (releaseNote: string) => void;
 }) {
   const [releaseNote, setReleaseNote] = useState("");
+  const [checked, setChecked] = useState(false);
+  const cards = readiness?.workflow_cards_display_snapshot;
+  const identity = JSON.stringify([readiness?.version_id, cards, readiness?.test_run_id, readiness?.warnings, readiness?.publishable]);
+  useEffect(() => { setChecked(false); }, [open, identity, hasUnsavedChanges]);
   const gate = useMemo(
     () => buildPublishGate({ readiness, hasUnsavedChanges, hasPendingSuggestion, externalWriteTestMode }),
     [externalWriteTestMode, hasPendingSuggestion, hasUnsavedChanges, readiness],
@@ -52,7 +58,7 @@ export function WorkflowV2PublishDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>发布 {versionLabel}</DialogTitle>
         </DialogHeader>
@@ -83,6 +89,10 @@ export function WorkflowV2PublishDialog({
             </li>
           ))}
         </ul>
+        <WorkflowCardDetail snapshot={cards} />
+        {readiness?.warnings?.map((warning, i) => <p role="alert" className="text-sm text-warning-fg" key={i}>{warning}</p>)}
+        {cards && <label className="flex items-start gap-2 text-sm"><Checkbox aria-label="我已核对固定版本、逐项状态和最终输出" checked={checked} disabled={busy}
+          onCheckedChange={value => setChecked(value === true)} />我已核对固定版本、逐项状态和最终输出</label>}
 
         {disclosure ? (
           <p className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">{disclosure}</p>
@@ -105,7 +115,7 @@ export function WorkflowV2PublishDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>取消</Button>
-          <Button disabled={!gate.canPublish || loading || busy} onClick={() => onPublish(releaseNote)}>
+          <Button disabled={!gate.canPublish || loading || busy || (!!cards && !checked)} onClick={() => onPublish(releaseNote)}>
             {busy ? <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" /> : null}确认发布
           </Button>
         </DialogFooter>

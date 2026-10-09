@@ -30,7 +30,7 @@ TEXT_SUFFIXES = frozenset({'.md', '.txt', '.csv', '.tsv', '.json', '.yaml', '.ym
                            '.mjs', '.cjs', '.ts', '.html', '.css', '.sh', '.sql', '.xml', '.toml'})
 _SECRET_STEMS = {'secret', 'secrets', 'credential', 'credentials', 'token', 'tokens', 'id_rsa', 'id_ed25519'}
 _CACHE_PARTS = {'__pycache__', 'node_modules'}
-_ROLES = frozenset({'input_sample', 'output_sample', 'template', 'reference'})
+_ROLES = frozenset({'input_sample', 'output_sample', 'template', 'reference', 'script', 'readme'})
 
 
 class BundleAssetError(ValueError):
@@ -291,7 +291,7 @@ def _asset(path: str, payload: bytes, kind: str, *, ref: str, editable: bool = F
 
 @dataclass(frozen=True)
 class FrozenBundle:
-    root: Path
+    root: Path | None
     root_identity: tuple[int, int]
     skill_id: str
     version_id: str
@@ -308,14 +308,14 @@ class FrozenBundle:
 
     def state(self) -> dict[str, Any]:
         """Private Redis state, never part of a candidate or public response."""
-        return json.loads(json.dumps({**asdict(self), 'root': str(self.root), 'schema_version': SCHEMA_VERSION}))
+        return json.loads(json.dumps({**asdict(self), 'root': str(self.root) if self.root else None, 'schema_version': SCHEMA_VERSION}))
 
 
 def restore_bundle(state: Mapping[str, Any]) -> FrozenBundle:
     if state.get('schema_version') != SCHEMA_VERSION:
         raise BundleAssetError('asset_session_reopen_required')
-    return FrozenBundle(Path(state['root']), tuple(state['root_identity']), state['skill_id'], state['version_id'],
-                        state['source_kind'], tuple(BundleAsset(**{**f, 'source_identity': tuple(f['source_identity'])})
+    return FrozenBundle(Path(state['root']) if state['root'] else None, tuple(state['root_identity']), state['skill_id'], state['version_id'],
+                        state['source_kind'], tuple(BundleAsset(**{**f, 'source_identity': tuple(f['source_identity']) if f.get('source_identity') else None})
                                                    for f in state['files']),
                         tuple(tuple(f) for f in state['text_projection']), state['manifest_digest'], state['asset_revision'])
 
@@ -334,6 +334,8 @@ def validate_text_candidate(summary: Mapping[str, Any], candidate: Mapping[str, 
             raise BundleAssetError('asset_candidate_readonly', path)
         if _editable_text(path, f['content'].encode('utf-8')) is None:
             raise BundleAssetError('asset_candidate_text_invalid', path)
+    if any(_key(f['path']) in {_key(p) for p in summary.get('deleted_paths', [])} for f in text_files):
+        raise BundleAssetError('asset_candidate_deleted_path')
     validate_paths(list(set(entries) | {f['path'] for f in text_files}))
 
 
@@ -403,6 +405,13 @@ def freeze_upload(source: Path, *, file_id: str, original_name: str, role: str) 
     validate_paths([path])
     source = Path(os.path.abspath(source))
     payload, identity = _read_regular(source.parent, source.name)
+    if role in {'script', 'readme'}:
+        from app.api.v1.library import _ALLOWED_SCRIPT_EXTENSIONS
+        if role == 'script' and PurePosixPath(original_name).suffix.lower() not in _ALLOWED_SCRIPT_EXTENSIONS:
+            raise BundleAssetError('asset_script_extension_invalid')
+        if (role == 'readme' and PurePosixPath(original_name).suffix.lower() not in TEXT_SUFFIXES
+                or _editable_text(path, payload) is None):
+            raise BundleAssetError('asset_upload_text_required', path)
     return FrozenUpload(source, file_id, role, path, len(payload), hashlib.sha256(payload).hexdigest(), identity)
 
 
@@ -420,7 +429,8 @@ class AssetOperation:
 
 def validate_operations(baseline: FrozenBundle, operations: Sequence[AssetOperation]) -> None:
     entries = {f.asset_ref: f for f in baseline.files}
-    ids, targets = set(), set()
+    ids = set()
+    deleted = set()
     for i, op in enumerate(operations, baseline.asset_revision + 1):
         if not op.actor or not op.operation_id or op.operation_id in ids or op.revision != i:
             raise BundleAssetError('asset_operation_identity_revision_invalid')
@@ -428,20 +438,30 @@ def validate_operations(baseline: FrozenBundle, operations: Sequence[AssetOperat
         if op.action == 'add':
             if op.target_ref or op.before_sha256 or op.upload is None:
                 raise BundleAssetError('asset_add_invalid')
+            if _key(op.upload.path) in deleted:
+                raise BundleAssetError('asset_candidate_deleted_path', op.upload.path)
+            path, ref = op.upload.path, _digest([op.operation_id, op.upload.path])
+            validate_paths([f.path for f in entries.values()] + [path])
         elif op.action in {'replace', 'delete'}:
             target = entries.get(op.target_ref)
-            if (target is None or target.path in CONTROL_FILES or target.sha256 != op.before_sha256
-                    or op.target_ref in targets):
+            if target is None or target.path in CONTROL_FILES or target.sha256 != op.before_sha256:
                 raise BundleAssetError('asset_operation_target_hash_invalid')
-            targets.add(op.target_ref)
             if (op.action == 'replace' and op.upload is None
                     or op.action == 'delete' and (op.upload is not None or not op.confirmed)):
                 raise BundleAssetError('asset_operation_confirmation_invalid')
+            path, ref = target.path, target.asset_ref
+            if op.action == 'delete':
+                del entries[ref]
+                deleted.add(_key(path))
+                continue
         else:
             raise BundleAssetError('asset_operation_unsupported')
+        entries[ref] = BundleAsset(ref, path, op.upload.size_bytes, op.upload.sha256, False, 'library_file', op.upload.file_id)
 
 
 def _load_baseline(baseline: FrozenBundle) -> dict[str, bytes]:
+    if baseline.root is None and baseline.source_kind == 'form_files' and not baseline.files:
+        return {}
     files, identities, root_identity = enumerate_bundle(baseline.root)
     if root_identity != baseline.root_identity or set(files) != {f.path for f in baseline.files}:
         raise BundleAssetError('asset_baseline_drift')
@@ -487,18 +507,24 @@ def compose_bundle(baseline: FrozenBundle, *, skill_md: bytes, text_files: Mappi
     for op in operations:
         target = refs.get(op.target_ref)
         path = target.path if target else op.upload.path
-        if path in operation_paths or (op.action == 'add' and path in files):
+        if op.action == 'add' and path in files:
             raise BundleAssetError('asset_path_collision', path)
         operation_paths.add(path)
         if op.action == 'delete':
             files.pop(path)
             origins.pop(path)
             deleted.add(path)
+            refs.pop(op.target_ref)
         else:
+            if len(files) + (path not in files) > MAX_PACKAGE_FILES:
+                raise BundleAssetError('asset_file_count_exceeded')
+            if sum(map(len, files.values())) - len(files.get(path, b'')) + op.upload.size_bytes > MAX_BUNDLE_TOTAL_BYTES:
+                raise BundleAssetError('asset_total_bytes_exceeded')
             payload = _load_upload(op.upload)
             files[path] = payload
             origins[path] = _asset(path, payload, 'library_file', ref=target.asset_ref if target else _digest([op.operation_id, path]),
                                    file_id=op.upload.file_id)
+            refs[origins[path].asset_ref] = origins[path]
         audit.append(dict(operation_id=op.operation_id, action=op.action, target_ref=op.target_ref, path=path,
                           file_id=op.upload.file_id if op.upload else None, role=op.upload.role if op.upload else None,
                           before_sha256=op.before_sha256, after_sha256=origins[path].sha256 if path in origins else None,
@@ -525,9 +551,9 @@ def compose_bundle(baseline: FrozenBundle, *, skill_md: bytes, text_files: Mappi
             files[path] = payload
             origins[path] = _asset(path, payload, 'candidate_text', ref=origins[path].asset_ref if path in origins else _digest(['text', path]),
                                    editable=True)
-    if files['SKILL.md'] != skill_md:
+    if files.get('SKILL.md') != skill_md:
         files['SKILL.md'] = skill_md
-        origins['SKILL.md'] = _asset('SKILL.md', skill_md, 'host_generated', ref=origins['SKILL.md'].asset_ref)
+        origins['SKILL.md'] = _asset('SKILL.md', skill_md, 'host_generated', ref=origins['SKILL.md'].asset_ref if 'SKILL.md' in origins else _digest(['host', baseline.version_id, 'SKILL.md']))
     if 'checksums.json' in files:
         checksums = build_checksums_manifest(files)
         if checksums != json.loads(files['checksums.json']):
@@ -561,3 +587,67 @@ def verify_readback(root: Path, expected: ComposedBundle) -> None:
             raise BundleAssetError('asset_readback_mismatch')
     except BundleAssetError as exc:
         raise BundleAssetError('asset_readback_mismatch', str(exc)) from exc
+
+
+def empty_bundle(identity: str) -> FrozenBundle:
+    """Form/create has no directory to inherit; identity is a host generation ID."""
+    return FrozenBundle(None, (0, 0), '', identity, 'form_files', (), (), _digest(['form_files', identity]))
+
+
+def restore_operations(state: Mapping[str, Any]) -> tuple[AssetOperation, ...]:
+    operations = []
+    for raw in state.get('operations', []):
+        value = dict(raw)
+        upload = value.get('upload')
+        if upload:
+            value['upload'] = FrozenUpload(**{**upload, 'source': Path(upload['source']),
+                                             'source_identity': tuple(upload['source_identity'])})
+        operations.append(AssetOperation(**value))
+    return tuple(operations)
+
+
+def with_operations(baseline: FrozenBundle, operations: Sequence[AssetOperation], composed: ComposedBundle | None = None) -> dict[str, Any]:
+    state = baseline.state()
+    state['operations'] = [dict(asdict(op), upload={**asdict(op.upload), 'source': str(op.upload.source)} if op.upload else None)
+                           for op in operations]
+    if composed is None:
+        return state
+    # A text candidate is not an applied file operation: target CAS binds the
+    # source bytes that will actually be removed/replaced, not pending prose.
+    baseline_refs = {f.asset_ref: f for f in baseline.files}
+    state['effective_files'] = [(baseline_refs[f.asset_ref] if f.source_kind == 'candidate_text' and f.asset_ref in baseline_refs else f).summary()
+                                for f in composed.result_files]
+    state['deleted_paths'] = sorted({op['path'] for op in composed.operations if op['action'] == 'delete'})
+    state['prepared_asset_digest'] = composed.prepared_asset_digest
+    return state
+
+
+def asset_summary(state: Mapping[str, Any]) -> dict[str, Any]:
+    result = restore_bundle(state).summary()
+    if 'effective_files' in state:
+        result.update(files=state['effective_files'], deleted_paths=state.get('deleted_paths', []),
+                      asset_revision=result['asset_revision'] + len(state.get('operations', [])),
+                      prepared_asset_digest=state.get('prepared_asset_digest'))
+    return result
+
+
+def authorized_upload(conn, *, file_id: str, role: str, user_id: str, is_admin: bool = False) -> FrozenUpload:
+    from app.services.library_file_service import get_file_or_raise
+    from app.core.storage import resolve_file_reference_path
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        if row.get('lifecycle_status') != 'active':
+            raise ValueError('inactive')
+        source = resolve_file_reference_path(row)
+    except ValueError as exc:
+        raise BundleAssetError('asset_file_not_accessible') from exc
+    return freeze_upload(source, file_id=file_id, original_name=row['original_name'], role=role)
+
+
+def verify_upload_sources(conn, state, *, user_id, is_admin):
+    for op in restore_operations(state):
+        if op.upload:
+            live = authorized_upload(conn, file_id=op.upload.file_id, role=op.upload.role, user_id=user_id, is_admin=is_admin)
+            if live != op.upload:
+                raise BundleAssetError('asset_upload_drift', op.upload.file_id)
+            _load_upload(op.upload)

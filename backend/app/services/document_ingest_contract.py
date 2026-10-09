@@ -38,7 +38,7 @@ DOCUMENT_IR_SCHEMA_VERSION = "document_ir/v3"
 RETRIEVAL_PROJECTION_SCHEMA_VERSION = "document_retrieval_projection/v2"
 STRUCTURE_ANNOTATION_SCHEMA_VERSION = "document_structure_annotation/v2"
 VNEXT_RETRIEVAL_PROJECTION_SCHEMA_VERSION = "document_retrieval_projection/v3"
-STRUCTURE_RULESET_VERSION = "document_structure_rules/v12"
+STRUCTURE_RULESET_VERSION = "document_structure_rules/v15"
 STRUCTURE_REPAIR_CONTRACT_VERSION = "document_structure_repair/v2"
 
 # v3 chunk/analyzer policy is code-owned and immutable for this contract

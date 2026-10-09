@@ -1,0 +1,80 @@
+[
+  {
+    "kind": "gate",
+    "pg_stat_activity": 44,
+    "at": "2026-10-09T18:04:31.384923+00:00"
+  },
+  {
+    "kind": "start",
+    "suite": "platform_final",
+    "pid": 76702,
+    "database": "timing_20261010_platform_final_test",
+    "at": "2026-10-09T18:04:31.386501+00:00"
+  },
+  {
+    "kind": "start",
+    "suite": "target_final",
+    "pid": 76703,
+    "database": "timing_20261010_target_final_test",
+    "at": "2026-10-09T18:04:31.388229+00:00"
+  },
+  {
+    "kind": "gate",
+    "pg_stat_activity": 43,
+    "at": "2026-10-09T18:05:32.061992+00:00"
+  },
+  {
+    "kind": "start",
+    "suite": "platform_final",
+    "pid": 79394,
+    "database": "timing_20261010_platform_final_test",
+    "at": "2026-10-09T18:05:32.063241+00:00"
+  },
+  {
+    "kind": "start",
+    "suite": "target_final",
+    "pid": 79395,
+    "database": "timing_20261010_target_final_test",
+    "at": "2026-10-09T18:05:32.064207+00:00"
+  },
+  {
+    "kind": "overlap_start",
+    "platform_running": true,
+    "at": "2026-10-09T18:05:32.567308+00:00"
+  },
+  {
+    "kind": "finish",
+    "suite": "target_final",
+    "exit_code": 0,
+    "platform_running": true,
+    "at": "2026-10-09T18:11:37.843129+00:00"
+  },
+  {
+    "kind": "finish",
+    "suite": "platform_final",
+    "exit_code": 0,
+    "at": "2026-10-09T18:15:11.764777+00:00"
+  },
+  {
+    "kind": "cleanup",
+    "suite": "target_final",
+    "exit_code": 0,
+    "deleted": true,
+    "at": "2026-10-09T18:15:14.173099+00:00"
+  },
+  {
+    "kind": "cleanup",
+    "suite": "platform_final",
+    "exit_code": 0,
+    "deleted": true,
+    "at": "2026-10-09T18:15:14.403226+00:00"
+  },
+  {
+    "kind": "complete",
+    "exit_codes": [
+      0,
+      0
+    ],
+    "at": "2026-10-09T18:15:14.403566+00:00"
+  }
+]

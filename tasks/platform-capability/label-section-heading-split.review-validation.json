@@ -1,0 +1,131 @@
+[
+  {
+    "kind": "acceptance",
+    "exit": 1,
+    "load_checks": [
+      40,
+      40,
+      42,
+      40,
+      41,
+      41,
+      39
+    ],
+    "duration_seconds": 5.012,
+    "unittest_counts": [],
+    "failures": [],
+    "summary": [],
+    "database_deleted": true,
+    "proxy_passed": false,
+    "startup_error_type": "sqlalchemy.exc.ArgumentError",
+    "startup_error_reason": "初始化要求URL格式；首次临时验证脚本传入libpq conninfo，未运行测试，测试库已删除"
+  },
+  {
+    "kind": "acceptance",
+    "exit": 0,
+    "load_checks": [
+      42,
+      46,
+      33
+    ],
+    "duration_seconds": 480.974,
+    "unittest_counts": [
+      [
+        "2141",
+        "472.823"
+      ]
+    ],
+    "failures": [],
+    "summary": [
+      "OK",
+      "平台离线验收：通过；执行 2141，失败 0，错误 0，跳过 0"
+    ],
+    "database_deleted": true,
+    "proxy_passed": false
+  },
+  {
+    "kind": "test-all",
+    "exit": 1,
+    "load_checks": [
+      40,
+      40,
+      34
+    ],
+    "duration_seconds": 1140.218,
+    "unittest_counts": [
+      [
+        "14461",
+        "1122.616"
+      ]
+    ],
+    "failures": [
+      "tearDownClass (tests.integration.test_startup_ddl_lock.StartupDdlLockTests)"
+    ],
+    "summary": [
+      "FAILED (errors=1, skipped=114)"
+    ],
+    "database_deleted": true,
+    "proxy_passed": false
+  },
+  {
+    "kind": "startup-ddl",
+    "exit": 0,
+    "load_checks": [
+      38
+    ],
+    "duration_seconds": 5.502,
+    "unittest_counts": [
+      [
+        "7",
+        "2.900"
+      ]
+    ],
+    "failures": [],
+    "summary": [
+      "OK"
+    ],
+    "database_deleted": true,
+    "proxy_passed": false
+  },
+  {
+    "kind": "acceptance",
+    "exit": 0,
+    "load_checks": [
+      31
+    ],
+    "duration_seconds": 508.93,
+    "unittest_counts": [
+      [
+        "2142",
+        "502.667"
+      ]
+    ],
+    "failures": [],
+    "summary": [
+      "OK",
+      "平台离线验收：通过；执行 2142，失败 0，错误 0，跳过 0"
+    ],
+    "database_deleted": true,
+    "proxy_passed": false
+  },
+  {
+    "kind": "test-all",
+    "exit": 0,
+    "load_checks": [
+      38
+    ],
+    "duration_seconds": 1038.399,
+    "unittest_counts": [
+      [
+        "14462",
+        "1023.299"
+      ]
+    ],
+    "failures": [],
+    "summary": [
+      "OK (skipped=114)"
+    ],
+    "database_deleted": true,
+    "proxy_passed": true
+  }
+]

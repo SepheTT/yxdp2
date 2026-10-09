@@ -2028,6 +2028,62 @@ def _result(
     }
 
 
+class _ReviewerShapeBytes:
+    """Exact v24 reserve sizes from one validated, fully projected template.
+
+    This is local byte accounting, never a review context or a hash authority.
+    v24 maps to the v22 decision wire. With a full read workset its only
+    candidate-dependent source fields are candidate, cited refs and unit usage;
+    the tool's two array bounds depend on segment count. All hashes on that wire
+    are fixed-width ASCII. Historical/other wires use the full builders below.
+    """
+
+    @staticmethod
+    def _content_bytes(value: Any) -> int:
+        # A source value is serialized with sorted keys into messages.content,
+        # then that string is JSON escaped again in the outer agent context.
+        # Drop ONLY the outer string quotes. Escaping is codepoint-local, so
+        # replacing a whole value preserves every surrounding key/delimiter.
+        text = json.dumps(value, ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":"), allow_nan=False)
+        return len(json.dumps(text, ensure_ascii=False, separators=(",", ":"),
+                              allow_nan=False).encode("utf-8")) - 2
+
+    def __init__(self, review_context: dict[str, Any], projection: dict[str, Any]):
+        projected = project_isolated_review_agent_context(review_context)
+        self.base_bytes = (
+            int(projection["isolated_context_request_prefix_bytes"])
+            + _json_bytes(projected)
+            + int(projection["isolated_context_request_suffix_bytes"])
+        )
+        source = json.loads(projected["messages"][0]["content"])
+        self.candidate_bytes = self._content_bytes(source["candidate"])
+        evidence = source["evidence"]
+        self.refs_bytes = self._content_bytes(evidence["candidate_cited_unit_refs"])
+        self.unit_refs = [unit["unit_ref"] for unit in evidence["units"]]
+        self.usage_bytes = sum(self._content_bytes(unit["usage"]) for unit in evidence["units"])
+        self.cited_usage_bytes = self._content_bytes("candidate_cited")
+        self.read_usage_bytes = self._content_bytes("read_context")
+        properties = projected["tools"][0]["parameters"]["properties"]
+        self.segment_count = len(source["candidate"]["segments"])
+        self.bound_count = 1 + int("segment_support_bases" in properties)
+
+    def measure(self, candidate: dict[str, Any]) -> int:
+        visible = {k: v for k, v in candidate.items() if k not in {"candidate_hash", "question_hash"}}
+        cited = candidate["cited_unit_refs"]
+        cited_count = sum(ref in cited for ref in self.unit_refs)
+        usage_bytes = (cited_count * self.cited_usage_bytes
+                       + (len(self.unit_refs) - cited_count) * self.read_usage_bytes)
+        # Both minItems and maxItems are plain JSON integers in the tool, not
+        # inside messages.content. Do not apply the second string escaping here.
+        bounds_delta = 2 * self.bound_count * (
+            _json_bytes(len(candidate["segments"])) - _json_bytes(self.segment_count)
+        )
+        return (self.base_bytes + self._content_bytes(visible) - self.candidate_bytes
+                + self._content_bytes(cited) - self.refs_bytes
+                + usage_bytes - self.usage_bytes + bounds_delta)
+
+
 def _maximum_reviewer_input_bytes(
     *,
     invocation: dict[str, Any],
@@ -2109,9 +2165,15 @@ def _maximum_reviewer_input_bytes(
         return rows
 
     maximum = 0
+    shape_bytes = None
+    reuse_shape_bytes = (
+        policy["tool_contract_version"] == "default-agent-controlled-excerpt-tool/v24"
+        and bool(policy.get("review_workset_v2"))
+    )
     # The schema's structural space is deliberately small.  Measure every
-    # possible segment count and every possible number of distinct cited refs
-    # through the production candidate/context builders.  For a fixed distinct
+    # possible segment count and every possible number of distinct cited refs.
+    # v24 measures one fully validated template and exact per-shape byte deltas;
+    # other wires continue through the full context builders. For a fixed distinct
     # count, the longest refs are selected and their remaining legal
     # occurrences are assigned to the longest values first.  This covers both
     # the six-segment/24-ref edge and the repeated-long-ref edge when fewer
@@ -2141,6 +2203,9 @@ def _maximum_reviewer_input_bytes(
                 segments=segments,
                 read_units=read_units,
             )
+            if shape_bytes is not None:
+                maximum = max(maximum, shape_bytes.measure(candidate))
+                continue
             review_context = build_isolated_review_context(
                 context=context,
                 question=question,
@@ -2153,6 +2218,10 @@ def _maximum_reviewer_input_bytes(
                 conversation_record=_frozen_conversation_record(invocation, policy),
                 source_coverage=source_coverage(host_state, delivery_requirement=context.get("delivery_requirement")) if policy.get("delivery_obligation") else None,
             )
+            if reuse_shape_bytes:
+                shape_bytes = _ReviewerShapeBytes(review_context, projection)
+                maximum = max(maximum, shape_bytes.measure(candidate))
+                continue
             maximum = max(
                 maximum,
                 _next_model_input_bytes({"reviewer_context": review_context}, projection),

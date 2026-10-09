@@ -1,6 +1,7 @@
 "use client";
 
 import { RunWarningContent } from "./RunWarningContent";
+import { WorkflowCardRunResults } from '@/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults';
 import { patientRecordReportText } from "@/lib/patient-record-report";
 
 import type { CheckItemsReportValue } from "./CheckItemsReport";
@@ -31,7 +32,7 @@ function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
 }
 
-export function RunResultRenderer({ detail, sourceOwner }: { detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null }) {
+export function RunResultRenderer({ detail, sourceOwner, runPurpose }: { detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null; runPurpose?: string }) {
   const analysis = getSkillRunAnalysisResult(detail);
   const output = analysis.output;
   const artifacts = getGeneralRunArtifacts(detail);
@@ -65,6 +66,8 @@ export function RunResultRenderer({ detail, sourceOwner }: { detail: SkillRunDet
           </AlertDescription>
         </Alert>
       ) : null}
+      <WorkflowCardRunResults snapshot={detail.skill_version_snapshot?.workflow_cards_display_snapshot}
+        trace={detail.workflow_trace} status={String(detail.status)} runId={detail.run_id} grounding={detail.knowledge_grounding} purpose={runPurpose} />
 
       {!hasOutput && !detail.analysis_result && !detail.error ? (
         <div className="rounded-[10px] border border-dashed border-faint px-4 py-10 text-center">

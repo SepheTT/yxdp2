@@ -4,7 +4,8 @@ import { Header } from '@/components/layout/header';
 import { Main } from '@/components/layout/main';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { ApiRequestError, getWorkflowVersionCards, getWorkflowV2Draft, saveWorkflowVersionCards, type WorkflowCardsProjection } from '@/lib/api';
+import { ApiRequestError, getWorkflowVersionCards, getWorkflowV2Draft, listSkillVersions, saveWorkflowVersionCards, type WorkflowCardsProjection } from '@/lib/api';
+import { WorkflowCardDetail } from '../../authoring/workflow-cards/WorkflowCardDetail';
 import { workflowCardEditingHref, workflowSavedVersionHref, withStudioReturnTo } from '@/lib/skill-studio-navigation';
 import type { WorkflowCards } from '../../authoring/workflow-cards/workflow-card-types';
 import { formError, useAuthoringLeaveGuard } from '../use-authoring-form';
@@ -15,6 +16,7 @@ export function WorkflowSavedCardPage({ skillId, versionId }: { skillId: string;
   const [projection, setProjection] = useState<WorkflowCardsProjection | null>(null);
   const [cards, setCards] = useState<WorkflowCards | null>(null);
   const [published, setPublished] = useState(true);
+  const [readonlyVersion, setReadonlyVersion] = useState<{ snapshot?: unknown; definition?: Record<string, unknown> } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -25,7 +27,15 @@ export function WorkflowSavedCardPage({ skillId, versionId }: { skillId: string;
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(null);
     try {
-      const [next, draft] = await Promise.all([getWorkflowVersionCards(skillId, versionId), getWorkflowV2Draft(skillId, versionId)]);
+      const draft = await getWorkflowV2Draft(skillId, versionId);
+      if (draft.is_published) {
+        const version = (await listSkillVersions(skillId)).find(v => v.skill_version_id === versionId);
+        if (!version) throw new Error('找不到所选精确版本');
+        setReadonlyVersion({ snapshot: version.workflow_cards_display_snapshot, definition: draft.workflow_definition });
+        setProjection(null); setCards(null); setPublished(true); setConflict(false); return;
+      }
+      const next = await getWorkflowVersionCards(skillId, versionId);
+      setReadonlyVersion(null);
       setProjection(next); setCards(next.reversible ? next.cards : null); setPublished(draft.is_published); setConflict(false);
     } catch (err) { setError(formError(err)); }
     finally { lock.current = false; setBusy(false); }
@@ -49,6 +59,7 @@ export function WorkflowSavedCardPage({ skillId, versionId }: { skillId: string;
     {error && <div role="alert" className="space-y-3 rounded-md border p-4 text-sm"><p>{error}</p><Button variant="outline" disabled={busy} onClick={() => {
       if (!dirty || window.confirm('重新读取将替换本页未保存修改，请先复制需要保留的原文。继续？')) void load();
     }}>重新读取已保存流程</Button></div>}
+    {readonlyVersion && <><p role="status">这个版本已发布，只读查看；修改请在专业编辑中创建新版本。</p><WorkflowCardDetail {...readonlyVersion} /></>}
     {projection?.reversible && cards ? <>
       {published && <p role="status" className="text-sm">这个版本已发布，只读查看；修改请在专业编辑中创建新版本。</p>}
       <WorkflowCardForm cards={cards} disabled={busy || published || conflict} onChange={setCards} />
@@ -58,6 +69,8 @@ export function WorkflowSavedCardPage({ skillId, versionId }: { skillId: string;
     <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4">
       <p className="min-w-0 flex-1 text-xs text-muted-foreground">{dirty ? '有未保存的步骤修改' : '以服务器当前版本为准'}</p>
       <Button variant="outline" asChild><a href={editorHref}>专业编辑（画布）</a></Button>
+      {readonlyVersion && <Button asChild><a href={`/skills/${encodeURIComponent(skillId)}?version_id=${encodeURIComponent(versionId)}`}>版本详情与运行记录</a></Button>}
+      {projection && !published && !dirty && <Button asChild disabled={busy || conflict}><a href={withStudioReturnTo(`/skill-studio/flow/${encodeURIComponent(skillId)}?${new URLSearchParams({ version_id: versionId, screen: 'test' })}`, workflowCardEditingHref(skillId, versionId))}>分步试跑与发布</a></Button>}
       {projection?.reversible && !published && <Button disabled={busy || conflict || !dirty} onClick={() => void save()}>保存步骤修改</Button>}
     </div>
   </Main></>;

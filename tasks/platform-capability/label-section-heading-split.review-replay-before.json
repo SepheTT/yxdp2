@@ -1,0 +1,4629 @@
+[
+  {
+    "query": "社区获得性肺炎的治疗疗程",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_8a2d0e221a6d533013faed61d67a318b2ace5c6c",
+          "kbc_d51ed3f8792ef2f64c81f3d8789b29fe269561ba",
+          "kbc_dfa690d27058f2c1a2dc2f7a92c0e4310c1f2799",
+          "kbc_fb18e58a535909137bbb96d240f9a2da1acc9bca",
+          "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+          "kbc_70a09ae1db137189e9f6d91c2b00d7f71e6003e1",
+          "kbc_0ab806395fec09cbd5954cc32ac6ab398a22ba61",
+          "kbc_1eb0991767e46e2d01b3b05af1dae3fe93d3a479",
+          "kbc_285d0cafb83eaad47d8b1fb3ae74ab009e84761e",
+          "kbc_65218746263d6e612aa7494766fc0d67085487ab",
+          "kbc_d65701b43932fccac25b85e3d916259bdf746037",
+          "kbc_ab2622cd73d668881bd472a7d9a1f25be0587d46"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_8a2d0e221a6d533013faed61d67a318b2ace5c6c",
+          "kbc_d51ed3f8792ef2f64c81f3d8789b29fe269561ba",
+          "kbc_dfa690d27058f2c1a2dc2f7a92c0e4310c1f2799",
+          "kbc_fb18e58a535909137bbb96d240f9a2da1acc9bca",
+          "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+          "kbc_70a09ae1db137189e9f6d91c2b00d7f71e6003e1",
+          "kbc_0ab806395fec09cbd5954cc32ac6ab398a22ba61",
+          "kbc_1eb0991767e46e2d01b3b05af1dae3fe93d3a479",
+          "kbc_285d0cafb83eaad47d8b1fb3ae74ab009e84761e",
+          "kbc_65218746263d6e612aa7494766fc0d67085487ab",
+          "kbc_d65701b43932fccac25b85e3d916259bdf746037",
+          "kbc_ab2622cd73d668881bd472a7d9a1f25be0587d46"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_8a2d0e221a6d533013faed61d67a318b2ace5c6c",
+          "kbc_d51ed3f8792ef2f64c81f3d8789b29fe269561ba",
+          "kbc_dfa690d27058f2c1a2dc2f7a92c0e4310c1f2799",
+          "kbc_fb18e58a535909137bbb96d240f9a2da1acc9bca",
+          "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+          "kbc_70a09ae1db137189e9f6d91c2b00d7f71e6003e1",
+          "kbc_0ab806395fec09cbd5954cc32ac6ab398a22ba61",
+          "kbc_1eb0991767e46e2d01b3b05af1dae3fe93d3a479",
+          "kbc_285d0cafb83eaad47d8b1fb3ae74ab009e84761e",
+          "kbc_65218746263d6e612aa7494766fc0d67085487ab",
+          "kbc_d65701b43932fccac25b85e3d916259bdf746037",
+          "kbc_ab2622cd73d668881bd472a7d9a1f25be0587d46"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4125,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_8a2d0e221a6d533013faed61d67a318b2ace5c6c",
+        "kbc_dfa690d27058f2c1a2dc2f7a92c0e4310c1f2799",
+        "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+        "kbc_d51ed3f8792ef2f64c81f3d8789b29fe269561ba",
+        "kbc_fb18e58a535909137bbb96d240f9a2da1acc9bca"
+      ]
+    }
+  },
+  {
+    "query": "PPI停药后反酸的机制",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_a36d08479825154898db4b52c52792504a433216",
+          "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+          "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_23d9743bf31fe1cb4c01f0ccf9d4ac67f3f0f9bf",
+          "kbc_60bde90000c45a63b2f7b70c3df82e27f1273c06"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_a36d08479825154898db4b52c52792504a433216",
+          "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+          "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_23d9743bf31fe1cb4c01f0ccf9d4ac67f3f0f9bf",
+          "kbc_60bde90000c45a63b2f7b70c3df82e27f1273c06"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_a36d08479825154898db4b52c52792504a433216",
+          "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+          "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_23d9743bf31fe1cb4c01f0ccf9d4ac67f3f0f9bf",
+          "kbc_60bde90000c45a63b2f7b70c3df82e27f1273c06"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4865,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a36d08479825154898db4b52c52792504a433216",
+        "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+        "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+        "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+        "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b"
+      ]
+    }
+  },
+  {
+    "query": "喉咽反流的生活方式干预",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_a36d08479825154898db4b52c52792504a433216",
+          "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+          "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+          "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+          "kbc_4915e6aa0b79855190ae6d764b067d77918c772b",
+          "kbc_b5d52296a37d3cf58669678bf9dfa491ab7e2204",
+          "kbc_cc1bc20257ee91bc43cb484b9ba1975a58fb0681",
+          "kbc_67d8f4954686d50de971b7f21a9448ca92a78e22",
+          "kbc_6c4a565e84a68bb409c37dfc5f6a053196412808",
+          "kbc_84eb81255283af140fb99d9a8b5880ed539886ee",
+          "kbc_b798febec170ef3219b80b6f94693d88d5de8195",
+          "kbc_e5e3eb172e3154c8e0059acd14a5a937b1106aa9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_a36d08479825154898db4b52c52792504a433216",
+          "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+          "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+          "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+          "kbc_4915e6aa0b79855190ae6d764b067d77918c772b",
+          "kbc_b5d52296a37d3cf58669678bf9dfa491ab7e2204",
+          "kbc_cc1bc20257ee91bc43cb484b9ba1975a58fb0681",
+          "kbc_67d8f4954686d50de971b7f21a9448ca92a78e22",
+          "kbc_6c4a565e84a68bb409c37dfc5f6a053196412808",
+          "kbc_84eb81255283af140fb99d9a8b5880ed539886ee",
+          "kbc_b798febec170ef3219b80b6f94693d88d5de8195",
+          "kbc_e5e3eb172e3154c8e0059acd14a5a937b1106aa9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_a36d08479825154898db4b52c52792504a433216",
+          "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+          "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+          "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+          "kbc_4915e6aa0b79855190ae6d764b067d77918c772b",
+          "kbc_b5d52296a37d3cf58669678bf9dfa491ab7e2204",
+          "kbc_cc1bc20257ee91bc43cb484b9ba1975a58fb0681",
+          "kbc_67d8f4954686d50de971b7f21a9448ca92a78e22",
+          "kbc_6c4a565e84a68bb409c37dfc5f6a053196412808",
+          "kbc_84eb81255283af140fb99d9a8b5880ed539886ee",
+          "kbc_b798febec170ef3219b80b6f94693d88d5de8195",
+          "kbc_e5e3eb172e3154c8e0059acd14a5a937b1106aa9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 2763,
+      "extra_bytes": 534,
+      "triggered": true,
+      "read_ids": [
+        "kbc_a36d08479825154898db4b52c52792504a433216",
+        "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+        "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+        "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+        "kbc_4915e6aa0b79855190ae6d764b067d77918c772b",
+        "kbc_cc1bc20257ee91bc43cb484b9ba1975a58fb0681",
+        "kbc_884d5d43cde8058bd9923ff161a9930a6c27295a"
+      ]
+    }
+  },
+  {
+    "query": "肾功能不全时如何调整剂量",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_8acf982688b5ac331eb7628b8370e45d9cddcac6",
+          "kbc_01b10d54ba3712c34d4e2a750cededa516f7e1ac",
+          "kbc_ab4192a30704de47549e820cb1569f7c1bd3499d",
+          "kbc_c0cb3dc93cfbad7849698ebf1723d42619f01762",
+          "kbc_3f4ef130a3d5e3364ef8cf11424b93f99be1ade5",
+          "kbc_06a962950cb95909b4801d5936ad45bf611ed92d",
+          "kbc_5bfa6a5511516e12af70322e5da568bd4d6dafa6",
+          "kbc_c107057f65c746501d7d35cc8abf2c1366e56c7c",
+          "kbc_a86684d1fae5dd273083b1bae682dc9900501058",
+          "kbc_a94d72fd645f1a6d431ca20799858f3f2bf2d618",
+          "kbc_31fa06b6d6d24ddce095ebb565f3c24267666867"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_8acf982688b5ac331eb7628b8370e45d9cddcac6",
+          "kbc_01b10d54ba3712c34d4e2a750cededa516f7e1ac",
+          "kbc_ab4192a30704de47549e820cb1569f7c1bd3499d",
+          "kbc_c0cb3dc93cfbad7849698ebf1723d42619f01762",
+          "kbc_3f4ef130a3d5e3364ef8cf11424b93f99be1ade5",
+          "kbc_06a962950cb95909b4801d5936ad45bf611ed92d",
+          "kbc_5bfa6a5511516e12af70322e5da568bd4d6dafa6",
+          "kbc_c107057f65c746501d7d35cc8abf2c1366e56c7c",
+          "kbc_a86684d1fae5dd273083b1bae682dc9900501058",
+          "kbc_a94d72fd645f1a6d431ca20799858f3f2bf2d618",
+          "kbc_31fa06b6d6d24ddce095ebb565f3c24267666867"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_8acf982688b5ac331eb7628b8370e45d9cddcac6",
+          "kbc_01b10d54ba3712c34d4e2a750cededa516f7e1ac",
+          "kbc_ab4192a30704de47549e820cb1569f7c1bd3499d",
+          "kbc_c0cb3dc93cfbad7849698ebf1723d42619f01762",
+          "kbc_3f4ef130a3d5e3364ef8cf11424b93f99be1ade5",
+          "kbc_06a962950cb95909b4801d5936ad45bf611ed92d",
+          "kbc_5bfa6a5511516e12af70322e5da568bd4d6dafa6",
+          "kbc_c107057f65c746501d7d35cc8abf2c1366e56c7c",
+          "kbc_a86684d1fae5dd273083b1bae682dc9900501058",
+          "kbc_a94d72fd645f1a6d431ca20799858f3f2bf2d618",
+          "kbc_31fa06b6d6d24ddce095ebb565f3c24267666867"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 2606,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+        "kbc_8acf982688b5ac331eb7628b8370e45d9cddcac6",
+        "kbc_01b10d54ba3712c34d4e2a750cededa516f7e1ac",
+        "kbc_ab4192a30704de47549e820cb1569f7c1bd3499d",
+        "kbc_c0cb3dc93cfbad7849698ebf1723d42619f01762"
+      ]
+    }
+  },
+  {
+    "query": "糖尿病合并高血压如何处理",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_7053bc4eff98f64f8812d766ca31d0eff8412279",
+          "kbc_230433e404bf472e800c2337971e7565b14355ed",
+          "kbc_2a6821a89c4f8dd81000b312092b358df7aceee2",
+          "kbc_eecfbbf72c5ef6c1d7b443b2a186d2303e9eee54",
+          "kbc_09e1c8158ec9d887abcf24c21bdddf0ff84fa494",
+          "kbc_5794b38678868d1f7e5dd4ac0f18de7f3ceb93dd",
+          "kbc_f2a23395d63e1a39c0f5278dc8bf41b1c61a0fae",
+          "kbc_de63d6db0e81810ef67e6358c06182657eab32b0",
+          "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+          "kbc_50d6d4c4f730c14695ed34538a7d0fa3d32f5a73",
+          "kbc_6c7cbc58cd3209e597454a985e163c218eb34bba",
+          "kbc_4885d66e12928299f6d26f5dfba82f9a58fc5b6e"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_7053bc4eff98f64f8812d766ca31d0eff8412279",
+          "kbc_230433e404bf472e800c2337971e7565b14355ed",
+          "kbc_2a6821a89c4f8dd81000b312092b358df7aceee2",
+          "kbc_eecfbbf72c5ef6c1d7b443b2a186d2303e9eee54",
+          "kbc_09e1c8158ec9d887abcf24c21bdddf0ff84fa494",
+          "kbc_5794b38678868d1f7e5dd4ac0f18de7f3ceb93dd",
+          "kbc_f2a23395d63e1a39c0f5278dc8bf41b1c61a0fae",
+          "kbc_de63d6db0e81810ef67e6358c06182657eab32b0",
+          "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+          "kbc_50d6d4c4f730c14695ed34538a7d0fa3d32f5a73",
+          "kbc_6c7cbc58cd3209e597454a985e163c218eb34bba",
+          "kbc_4885d66e12928299f6d26f5dfba82f9a58fc5b6e"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_7053bc4eff98f64f8812d766ca31d0eff8412279",
+          "kbc_230433e404bf472e800c2337971e7565b14355ed",
+          "kbc_2a6821a89c4f8dd81000b312092b358df7aceee2",
+          "kbc_eecfbbf72c5ef6c1d7b443b2a186d2303e9eee54",
+          "kbc_09e1c8158ec9d887abcf24c21bdddf0ff84fa494",
+          "kbc_5794b38678868d1f7e5dd4ac0f18de7f3ceb93dd",
+          "kbc_f2a23395d63e1a39c0f5278dc8bf41b1c61a0fae",
+          "kbc_de63d6db0e81810ef67e6358c06182657eab32b0",
+          "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+          "kbc_50d6d4c4f730c14695ed34538a7d0fa3d32f5a73",
+          "kbc_6c7cbc58cd3209e597454a985e163c218eb34bba",
+          "kbc_4885d66e12928299f6d26f5dfba82f9a58fc5b6e"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 2896,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_09e1c8158ec9d887abcf24c21bdddf0ff84fa494",
+        "kbc_7053bc4eff98f64f8812d766ca31d0eff8412279",
+        "kbc_230433e404bf472e800c2337971e7565b14355ed",
+        "kbc_eecfbbf72c5ef6c1d7b443b2a186d2303e9eee54",
+        "kbc_2a6821a89c4f8dd81000b312092b358df7aceee2"
+      ]
+    }
+  },
+  {
+    "query": "常见药物相互作用有哪些",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+          "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_4cdf78456414ab382d4ca75d87b6e6512f94c06c",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_035aa67983bedabcf706cf66280bad94404c741f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+          "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_4cdf78456414ab382d4ca75d87b6e6512f94c06c",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_035aa67983bedabcf706cf66280bad94404c741f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+          "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_4cdf78456414ab382d4ca75d87b6e6512f94c06c",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_035aa67983bedabcf706cf66280bad94404c741f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3952,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+        "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42"
+      ]
+    }
+  },
+  {
+    "query": "抗菌药物什么时候停用",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+          "kbc_7c138d7b6c8ff736eaeb863ade3ee2edcb02740b",
+          "kbc_3df11dbe0ec24275234eeb42cbbe4acc17e81b35"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+          "kbc_7c138d7b6c8ff736eaeb863ade3ee2edcb02740b",
+          "kbc_3df11dbe0ec24275234eeb42cbbe4acc17e81b35"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+          "kbc_7c138d7b6c8ff736eaeb863ade3ee2edcb02740b",
+          "kbc_3df11dbe0ec24275234eeb42cbbe4acc17e81b35"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 5161,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+        "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217"
+      ]
+    }
+  },
+  {
+    "query": "低钠血症的原因",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_940a17637a5f7f96c199de8c8d9d92dc120e8f4e",
+          "kbc_3fa6af5cfda3951ca0f6815098a7ed4b1be90b04",
+          "kbc_adaf11459fd27804a4d7a36ea4fc4fe6b8dec9ad",
+          "kbc_de63d6db0e81810ef67e6358c06182657eab32b0",
+          "kbc_43d923867669406b208c9c847483008a39dec3e7",
+          "kbc_5fd9c26aeee6085f0607c2ea0ffbc8c9a5523481",
+          "kbc_a3c16cc99c65ab52bddb7aa29aca77665f2e5f32",
+          "kbc_58e06533416ce418b1973a25700bb7cf205ded7c",
+          "kbc_71338c22ea42720503da0ddb4493f13edee32bef",
+          "kbc_b6487dc8c713b7434ae8912ca60a980ff242aea6",
+          "kbc_5817bec478f1495ca4a00b0a92926464b4da327e"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_940a17637a5f7f96c199de8c8d9d92dc120e8f4e",
+          "kbc_3fa6af5cfda3951ca0f6815098a7ed4b1be90b04",
+          "kbc_adaf11459fd27804a4d7a36ea4fc4fe6b8dec9ad",
+          "kbc_de63d6db0e81810ef67e6358c06182657eab32b0",
+          "kbc_43d923867669406b208c9c847483008a39dec3e7",
+          "kbc_5fd9c26aeee6085f0607c2ea0ffbc8c9a5523481",
+          "kbc_a3c16cc99c65ab52bddb7aa29aca77665f2e5f32",
+          "kbc_58e06533416ce418b1973a25700bb7cf205ded7c",
+          "kbc_71338c22ea42720503da0ddb4493f13edee32bef",
+          "kbc_b6487dc8c713b7434ae8912ca60a980ff242aea6",
+          "kbc_5817bec478f1495ca4a00b0a92926464b4da327e"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_940a17637a5f7f96c199de8c8d9d92dc120e8f4e",
+          "kbc_3fa6af5cfda3951ca0f6815098a7ed4b1be90b04",
+          "kbc_adaf11459fd27804a4d7a36ea4fc4fe6b8dec9ad",
+          "kbc_de63d6db0e81810ef67e6358c06182657eab32b0",
+          "kbc_43d923867669406b208c9c847483008a39dec3e7",
+          "kbc_5fd9c26aeee6085f0607c2ea0ffbc8c9a5523481",
+          "kbc_a3c16cc99c65ab52bddb7aa29aca77665f2e5f32",
+          "kbc_58e06533416ce418b1973a25700bb7cf205ded7c",
+          "kbc_71338c22ea42720503da0ddb4493f13edee32bef",
+          "kbc_b6487dc8c713b7434ae8912ca60a980ff242aea6",
+          "kbc_5817bec478f1495ca4a00b0a92926464b4da327e"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3931,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_940a17637a5f7f96c199de8c8d9d92dc120e8f4e",
+        "kbc_adaf11459fd27804a4d7a36ea4fc4fe6b8dec9ad",
+        "kbc_de63d6db0e81810ef67e6358c06182657eab32b0",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_3fa6af5cfda3951ca0f6815098a7ed4b1be90b04"
+      ]
+    }
+  },
+  {
+    "query": "抗凝治疗的监测指标",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+          "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+          "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41",
+          "kbc_67d8f4954686d50de971b7f21a9448ca92a78e22",
+          "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+          "kbc_93c66a50c8b8fa4d37590a21f3c6918355725df3",
+          "kbc_5757582f75208efc049c35d0ee0847df6a41d836",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_2d7a0e0b4f6e71a0613a200514b224ec8cb8a7fa",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+          "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+          "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41",
+          "kbc_67d8f4954686d50de971b7f21a9448ca92a78e22",
+          "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+          "kbc_93c66a50c8b8fa4d37590a21f3c6918355725df3",
+          "kbc_5757582f75208efc049c35d0ee0847df6a41d836",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_2d7a0e0b4f6e71a0613a200514b224ec8cb8a7fa",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+          "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+          "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41",
+          "kbc_67d8f4954686d50de971b7f21a9448ca92a78e22",
+          "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+          "kbc_93c66a50c8b8fa4d37590a21f3c6918355725df3",
+          "kbc_5757582f75208efc049c35d0ee0847df6a41d836",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_2d7a0e0b4f6e71a0613a200514b224ec8cb8a7fa",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4881,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_67d8f4954686d50de971b7f21a9448ca92a78e22",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+        "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41",
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406"
+      ]
+    }
+  },
+  {
+    "query": "儿童发热的处理",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_d31eb198b25bd6b0cadcc4b3814dd361572a21a8",
+          "kbc_4984a54c9ca2622d81e3f60e7c40ebba96a99494",
+          "kbc_11a639ae31b7c67ba0889c05d9bfc892b6852ae3",
+          "kbc_7433062ffb3d78e85244254f57565404f96d56d9",
+          "kbc_e630e8f74b9a261022333aab36cb206fa4f7addb",
+          "kbc_ebe274f816c93d4eb8466395b9c50d44c4bbe6bb",
+          "kbc_d6d4cdc1aba17d978754d4abdcadb8fce646a5d0",
+          "kbc_ff4e7367f0ee87d018d15dcbdd2759b2c7968695",
+          "kbc_802d469ed6d9fd7a4e62eb337c5383f24cc0a1cc",
+          "kbc_5fbfab9ccb57223a281b8e07a173206522269849",
+          "kbc_f1aa0fe917d59037025bcde15a444151286bf3fc",
+          "kbc_f3b54fb5453600fffbdab04247317df2ac73c297"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_d31eb198b25bd6b0cadcc4b3814dd361572a21a8",
+          "kbc_4984a54c9ca2622d81e3f60e7c40ebba96a99494",
+          "kbc_11a639ae31b7c67ba0889c05d9bfc892b6852ae3",
+          "kbc_7433062ffb3d78e85244254f57565404f96d56d9",
+          "kbc_e630e8f74b9a261022333aab36cb206fa4f7addb",
+          "kbc_ebe274f816c93d4eb8466395b9c50d44c4bbe6bb",
+          "kbc_d6d4cdc1aba17d978754d4abdcadb8fce646a5d0",
+          "kbc_ff4e7367f0ee87d018d15dcbdd2759b2c7968695",
+          "kbc_802d469ed6d9fd7a4e62eb337c5383f24cc0a1cc",
+          "kbc_5fbfab9ccb57223a281b8e07a173206522269849",
+          "kbc_f1aa0fe917d59037025bcde15a444151286bf3fc",
+          "kbc_f3b54fb5453600fffbdab04247317df2ac73c297"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_d31eb198b25bd6b0cadcc4b3814dd361572a21a8",
+          "kbc_4984a54c9ca2622d81e3f60e7c40ebba96a99494",
+          "kbc_11a639ae31b7c67ba0889c05d9bfc892b6852ae3",
+          "kbc_7433062ffb3d78e85244254f57565404f96d56d9",
+          "kbc_e630e8f74b9a261022333aab36cb206fa4f7addb",
+          "kbc_ebe274f816c93d4eb8466395b9c50d44c4bbe6bb",
+          "kbc_d6d4cdc1aba17d978754d4abdcadb8fce646a5d0",
+          "kbc_ff4e7367f0ee87d018d15dcbdd2759b2c7968695",
+          "kbc_802d469ed6d9fd7a4e62eb337c5383f24cc0a1cc",
+          "kbc_5fbfab9ccb57223a281b8e07a173206522269849",
+          "kbc_f1aa0fe917d59037025bcde15a444151286bf3fc",
+          "kbc_f3b54fb5453600fffbdab04247317df2ac73c297"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 5042,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_7433062ffb3d78e85244254f57565404f96d56d9",
+        "kbc_d31eb198b25bd6b0cadcc4b3814dd361572a21a8",
+        "kbc_e630e8f74b9a261022333aab36cb206fa4f7addb",
+        "kbc_4984a54c9ca2622d81e3f60e7c40ebba96a99494",
+        "kbc_11a639ae31b7c67ba0889c05d9bfc892b6852ae3"
+      ]
+    }
+  },
+  {
+    "query": "老年患者用药风险",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_39debd766cc688214e091cc171a94d57cfdfb230",
+          "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a",
+          "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+          "kbc_4ee4839d4fb1812350b74f1c17c66d1bb96d2d10",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_9158bd7928288f7bd04a5eeeadde9fc7b8c5fe8c",
+          "kbc_c3de837b5d3b6a49605a0c7b3e55abb755d4209b",
+          "kbc_06c18f8503b24036dd7e95480d78aa5b691c14da"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_39debd766cc688214e091cc171a94d57cfdfb230",
+          "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a",
+          "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+          "kbc_4ee4839d4fb1812350b74f1c17c66d1bb96d2d10",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_9158bd7928288f7bd04a5eeeadde9fc7b8c5fe8c",
+          "kbc_c3de837b5d3b6a49605a0c7b3e55abb755d4209b",
+          "kbc_06c18f8503b24036dd7e95480d78aa5b691c14da"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_39debd766cc688214e091cc171a94d57cfdfb230",
+          "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a",
+          "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+          "kbc_4ee4839d4fb1812350b74f1c17c66d1bb96d2d10",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_9158bd7928288f7bd04a5eeeadde9fc7b8c5fe8c",
+          "kbc_c3de837b5d3b6a49605a0c7b3e55abb755d4209b",
+          "kbc_06c18f8503b24036dd7e95480d78aa5b691c14da"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4251,
+      "extra_bytes": 0,
+      "triggered": true,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_39debd766cc688214e091cc171a94d57cfdfb230"
+      ]
+    }
+  },
+  {
+    "query": "妊娠期间用药如何评估",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_c6934ef76c3436bb0810d7f03011abf7f0273361",
+          "kbc_6054a68aff2d2f8b97d7cbdbcf9010e0d7788b27",
+          "kbc_4ee4839d4fb1812350b74f1c17c66d1bb96d2d10",
+          "kbc_7ccd04766de17021a8a3b244f4ad75d7a412d437",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_d20a919429a3e9df93e8f5f21780c79a271223cc",
+          "kbc_a7ac0c29bbb9e5f8861e3442fae805e77169da4d",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_b60ea0c4dd9650c4518ce80cac30eb785574c97f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_c6934ef76c3436bb0810d7f03011abf7f0273361",
+          "kbc_6054a68aff2d2f8b97d7cbdbcf9010e0d7788b27",
+          "kbc_4ee4839d4fb1812350b74f1c17c66d1bb96d2d10",
+          "kbc_7ccd04766de17021a8a3b244f4ad75d7a412d437",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_d20a919429a3e9df93e8f5f21780c79a271223cc",
+          "kbc_a7ac0c29bbb9e5f8861e3442fae805e77169da4d",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_b60ea0c4dd9650c4518ce80cac30eb785574c97f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_c6934ef76c3436bb0810d7f03011abf7f0273361",
+          "kbc_6054a68aff2d2f8b97d7cbdbcf9010e0d7788b27",
+          "kbc_4ee4839d4fb1812350b74f1c17c66d1bb96d2d10",
+          "kbc_7ccd04766de17021a8a3b244f4ad75d7a412d437",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_d20a919429a3e9df93e8f5f21780c79a271223cc",
+          "kbc_a7ac0c29bbb9e5f8861e3442fae805e77169da4d",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_b60ea0c4dd9650c4518ce80cac30eb785574c97f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4725,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c6934ef76c3436bb0810d7f03011abf7f0273361",
+        "kbc_6054a68aff2d2f8b97d7cbdbcf9010e0d7788b27",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a"
+      ]
+    }
+  },
+  {
+    "query": "肝功能异常的用药原则",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_dd94b965f3b60db6e38eae675d18fe50facf0c3d",
+          "kbc_da050712ca4191481671734cd64651075d550772",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+          "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_b0f9b992e0229531e3c33823ce51522fe49085e5",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_d20a919429a3e9df93e8f5f21780c79a271223cc"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_dd94b965f3b60db6e38eae675d18fe50facf0c3d",
+          "kbc_da050712ca4191481671734cd64651075d550772",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+          "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_b0f9b992e0229531e3c33823ce51522fe49085e5",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_d20a919429a3e9df93e8f5f21780c79a271223cc"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_dd94b965f3b60db6e38eae675d18fe50facf0c3d",
+          "kbc_da050712ca4191481671734cd64651075d550772",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+          "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_b0f9b992e0229531e3c33823ce51522fe49085e5",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_d20a919429a3e9df93e8f5f21780c79a271223cc"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 5140,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_dd94b965f3b60db6e38eae675d18fe50facf0c3d",
+        "kbc_da050712ca4191481671734cd64651075d550772",
+        "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+        "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281"
+      ]
+    }
+  },
+  {
+    "query": "过敏反应如何处置",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_a0bca16335698ca8cc16bd847504ccb4ed69b223",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_a962b24abe9c00000a4fd775c4b4f947474f7bbf",
+          "kbc_5fd9c26aeee6085f0607c2ea0ffbc8c9a5523481",
+          "kbc_4ddf61f8c1cdbaa93d5763580c72418fda369002",
+          "kbc_0165423611b1edd4ce1e5e83a82a6f1f7d52c1bd",
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_bcb76d547b5766f7d337e8d616100604451f0e7b",
+          "kbc_7e3ed7b173a6cb9d5a0ce876606c189b861b2b3d",
+          "kbc_a674197f23ffd1550beba035bb655d9d364cb792",
+          "kbc_7849bebe9c47435723e0918a16c132db176f1921",
+          "kbc_b60ea0c4dd9650c4518ce80cac30eb785574c97f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_a0bca16335698ca8cc16bd847504ccb4ed69b223",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_a962b24abe9c00000a4fd775c4b4f947474f7bbf",
+          "kbc_5fd9c26aeee6085f0607c2ea0ffbc8c9a5523481",
+          "kbc_4ddf61f8c1cdbaa93d5763580c72418fda369002",
+          "kbc_0165423611b1edd4ce1e5e83a82a6f1f7d52c1bd",
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_bcb76d547b5766f7d337e8d616100604451f0e7b",
+          "kbc_7e3ed7b173a6cb9d5a0ce876606c189b861b2b3d",
+          "kbc_a674197f23ffd1550beba035bb655d9d364cb792",
+          "kbc_7849bebe9c47435723e0918a16c132db176f1921",
+          "kbc_b60ea0c4dd9650c4518ce80cac30eb785574c97f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_a0bca16335698ca8cc16bd847504ccb4ed69b223",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_a962b24abe9c00000a4fd775c4b4f947474f7bbf",
+          "kbc_5fd9c26aeee6085f0607c2ea0ffbc8c9a5523481",
+          "kbc_4ddf61f8c1cdbaa93d5763580c72418fda369002",
+          "kbc_0165423611b1edd4ce1e5e83a82a6f1f7d52c1bd",
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_bcb76d547b5766f7d337e8d616100604451f0e7b",
+          "kbc_7e3ed7b173a6cb9d5a0ce876606c189b861b2b3d",
+          "kbc_a674197f23ffd1550beba035bb655d9d364cb792",
+          "kbc_7849bebe9c47435723e0918a16c132db176f1921",
+          "kbc_b60ea0c4dd9650c4518ce80cac30eb785574c97f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4493,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_5fd9c26aeee6085f0607c2ea0ffbc8c9a5523481",
+        "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+        "kbc_4ddf61f8c1cdbaa93d5763580c72418fda369002",
+        "kbc_a962b24abe9c00000a4fd775c4b4f947474f7bbf",
+        "kbc_a0bca16335698ca8cc16bd847504ccb4ed69b223"
+      ]
+    }
+  },
+  {
+    "query": "多发性骨髓瘤的治疗背景",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+          "kbc_c89108ae81fd48f2b053dbdba365eb61688df275",
+          "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+          "kbc_59623895be586d1f21f0aad8b53bf080e2c34be8",
+          "kbc_5757582f75208efc049c35d0ee0847df6a41d836",
+          "kbc_4e9c40d49ef594bf61c83b943b957cf43485877b",
+          "kbc_3536477206df1033cf8c475c1d8f3464b3bd840c",
+          "kbc_de8f819ca6229810fede2298856ae59112063e34",
+          "kbc_43d923867669406b208c9c847483008a39dec3e7",
+          "kbc_3c5214d97e3d2b02e19d2dc47c9c81325d705376"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+          "kbc_c89108ae81fd48f2b053dbdba365eb61688df275",
+          "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+          "kbc_59623895be586d1f21f0aad8b53bf080e2c34be8",
+          "kbc_5757582f75208efc049c35d0ee0847df6a41d836",
+          "kbc_4e9c40d49ef594bf61c83b943b957cf43485877b",
+          "kbc_3536477206df1033cf8c475c1d8f3464b3bd840c",
+          "kbc_de8f819ca6229810fede2298856ae59112063e34",
+          "kbc_43d923867669406b208c9c847483008a39dec3e7",
+          "kbc_3c5214d97e3d2b02e19d2dc47c9c81325d705376"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+          "kbc_c89108ae81fd48f2b053dbdba365eb61688df275",
+          "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+          "kbc_59623895be586d1f21f0aad8b53bf080e2c34be8",
+          "kbc_5757582f75208efc049c35d0ee0847df6a41d836",
+          "kbc_4e9c40d49ef594bf61c83b943b957cf43485877b",
+          "kbc_3536477206df1033cf8c475c1d8f3464b3bd840c",
+          "kbc_de8f819ca6229810fede2298856ae59112063e34",
+          "kbc_43d923867669406b208c9c847483008a39dec3e7",
+          "kbc_3c5214d97e3d2b02e19d2dc47c9c81325d705376"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4419,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_e5a61282e5c93f07476068efd1634aae0609cc13",
+        "kbc_5ad9b64f0c17b2f0bc2bcde31ea131e81f0d9b39",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_50fe1448021b76c65917471c2f37cd19e69d0ff0",
+        "kbc_c89108ae81fd48f2b053dbdba365eb61688df275"
+      ]
+    }
+  },
+  {
+    "query": "免疫治疗概述一下有哪些方案",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_c159af45158eea79ec67f26769d13c1859349e21",
+          "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_af7f2cc1744b08a3d6e09df7b12d534bcd2b1d71",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_fe680474a97f1035a754e1c930d1621aad28a99f",
+          "kbc_41d61e4c64c1f28eb2441ea9aafb6564f2f4fa86",
+          "kbc_e5b931ccd8d3212b0cf117db57bc30c90dcdd3d0",
+          "kbc_d6c8700e2c4e3b4ddd13c555a81df36bc8ca28df",
+          "kbc_1370e483e40dddc5aed0db991b8d53f572eb65cd",
+          "kbc_503953d0d658ff23c76ca3124d4f64ebfa76cb9a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_c159af45158eea79ec67f26769d13c1859349e21",
+          "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_af7f2cc1744b08a3d6e09df7b12d534bcd2b1d71",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_fe680474a97f1035a754e1c930d1621aad28a99f",
+          "kbc_41d61e4c64c1f28eb2441ea9aafb6564f2f4fa86",
+          "kbc_e5b931ccd8d3212b0cf117db57bc30c90dcdd3d0",
+          "kbc_d6c8700e2c4e3b4ddd13c555a81df36bc8ca28df",
+          "kbc_1370e483e40dddc5aed0db991b8d53f572eb65cd",
+          "kbc_503953d0d658ff23c76ca3124d4f64ebfa76cb9a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_c159af45158eea79ec67f26769d13c1859349e21",
+          "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_af7f2cc1744b08a3d6e09df7b12d534bcd2b1d71",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_fe680474a97f1035a754e1c930d1621aad28a99f",
+          "kbc_41d61e4c64c1f28eb2441ea9aafb6564f2f4fa86",
+          "kbc_e5b931ccd8d3212b0cf117db57bc30c90dcdd3d0",
+          "kbc_d6c8700e2c4e3b4ddd13c555a81df36bc8ca28df",
+          "kbc_1370e483e40dddc5aed0db991b8d53f572eb65cd",
+          "kbc_503953d0d658ff23c76ca3124d4f64ebfa76cb9a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4497,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c159af45158eea79ec67f26769d13c1859349e21",
+        "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+        "kbc_af7f2cc1744b08a3d6e09df7b12d534bcd2b1d71",
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+        "kbc_0d4e06700a66beee7faecf87ad18a955843f4e41"
+      ]
+    }
+  },
+  {
+    "query": "静脉输液的注意点",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_6cb0564833bba753574207ab5b90a38626ca777e",
+          "kbc_53113be2035db947f0ed2ed4c659e1d4fdaa4de6",
+          "kbc_d8e688ae9c2b12845cddcc10658636610bc30836",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_f1aa26820383f92c4e6545b2847fdfbf5636cfd2",
+          "kbc_28a4611c353d399913b33205d552f5b423cff284",
+          "kbc_7f770af86ebc9491abc592978ad9917a6d786fab",
+          "kbc_5aa724e4fd059ac9465e1ff9b94b77239aec80dd",
+          "kbc_040e5673e96e49764c9e6dd5de972f7e9f8775e8",
+          "kbc_9277759d132ed6e0039c14a4869b253575b8f795",
+          "kbc_0c7457c1c645bd94e7a7c58e59b5009ffaf3220a",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_6cb0564833bba753574207ab5b90a38626ca777e",
+          "kbc_53113be2035db947f0ed2ed4c659e1d4fdaa4de6",
+          "kbc_d8e688ae9c2b12845cddcc10658636610bc30836",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_f1aa26820383f92c4e6545b2847fdfbf5636cfd2",
+          "kbc_28a4611c353d399913b33205d552f5b423cff284",
+          "kbc_7f770af86ebc9491abc592978ad9917a6d786fab",
+          "kbc_5aa724e4fd059ac9465e1ff9b94b77239aec80dd",
+          "kbc_040e5673e96e49764c9e6dd5de972f7e9f8775e8",
+          "kbc_9277759d132ed6e0039c14a4869b253575b8f795",
+          "kbc_0c7457c1c645bd94e7a7c58e59b5009ffaf3220a",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_6cb0564833bba753574207ab5b90a38626ca777e",
+          "kbc_53113be2035db947f0ed2ed4c659e1d4fdaa4de6",
+          "kbc_d8e688ae9c2b12845cddcc10658636610bc30836",
+          "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+          "kbc_f1aa26820383f92c4e6545b2847fdfbf5636cfd2",
+          "kbc_28a4611c353d399913b33205d552f5b423cff284",
+          "kbc_7f770af86ebc9491abc592978ad9917a6d786fab",
+          "kbc_5aa724e4fd059ac9465e1ff9b94b77239aec80dd",
+          "kbc_040e5673e96e49764c9e6dd5de972f7e9f8775e8",
+          "kbc_9277759d132ed6e0039c14a4869b253575b8f795",
+          "kbc_0c7457c1c645bd94e7a7c58e59b5009ffaf3220a",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3918,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_6cb0564833bba753574207ab5b90a38626ca777e",
+        "kbc_53113be2035db947f0ed2ed4c659e1d4fdaa4de6",
+        "kbc_d8e688ae9c2b12845cddcc10658636610bc30836",
+        "kbc_7b4b88044fe19b5e8513dfa1efb7280336322218",
+        "kbc_f1aa26820383f92c4e6545b2847fdfbf5636cfd2"
+      ]
+    }
+  },
+  {
+    "query": "感染诊断依据是什么",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_7aa1bbe4af9d82107f95c53f7b236c4b863eb6fe",
+          "kbc_6f6eb1f2cf3ae16052ba0426f31f74035dd96807",
+          "kbc_72c3343efd64adb755b61ae4c3a4b520bafb5b6b",
+          "kbc_99e812b4286d8503f5571f634e968a8dfa0a8045",
+          "kbc_0bd547c56b1bd250b0ed4e28ebba8d5236055ec1",
+          "kbc_1d0d22f3fed34dbc18d67e07672087f266735579",
+          "kbc_500f913091efbde93f38edf38b8e9e3544b9db63",
+          "kbc_458be219052fad97c7eb1500a6879c475c0531aa",
+          "kbc_40bf4a48a1e531bcf3911cdea9c9f6dd71ee56ef",
+          "kbc_ed885068a17a8162dc28c317dacbbd1e58326544",
+          "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+          "kbc_4e3ca3b1a439c72dfee3db0c9e75c7b94d93ce42"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_7aa1bbe4af9d82107f95c53f7b236c4b863eb6fe",
+          "kbc_6f6eb1f2cf3ae16052ba0426f31f74035dd96807",
+          "kbc_72c3343efd64adb755b61ae4c3a4b520bafb5b6b",
+          "kbc_99e812b4286d8503f5571f634e968a8dfa0a8045",
+          "kbc_0bd547c56b1bd250b0ed4e28ebba8d5236055ec1",
+          "kbc_1d0d22f3fed34dbc18d67e07672087f266735579",
+          "kbc_500f913091efbde93f38edf38b8e9e3544b9db63",
+          "kbc_458be219052fad97c7eb1500a6879c475c0531aa",
+          "kbc_40bf4a48a1e531bcf3911cdea9c9f6dd71ee56ef",
+          "kbc_ed885068a17a8162dc28c317dacbbd1e58326544",
+          "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+          "kbc_4e3ca3b1a439c72dfee3db0c9e75c7b94d93ce42"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_7aa1bbe4af9d82107f95c53f7b236c4b863eb6fe",
+          "kbc_6f6eb1f2cf3ae16052ba0426f31f74035dd96807",
+          "kbc_72c3343efd64adb755b61ae4c3a4b520bafb5b6b",
+          "kbc_99e812b4286d8503f5571f634e968a8dfa0a8045",
+          "kbc_0bd547c56b1bd250b0ed4e28ebba8d5236055ec1",
+          "kbc_1d0d22f3fed34dbc18d67e07672087f266735579",
+          "kbc_500f913091efbde93f38edf38b8e9e3544b9db63",
+          "kbc_458be219052fad97c7eb1500a6879c475c0531aa",
+          "kbc_40bf4a48a1e531bcf3911cdea9c9f6dd71ee56ef",
+          "kbc_ed885068a17a8162dc28c317dacbbd1e58326544",
+          "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+          "kbc_4e3ca3b1a439c72dfee3db0c9e75c7b94d93ce42"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4139,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_7aa1bbe4af9d82107f95c53f7b236c4b863eb6fe",
+        "kbc_6f6eb1f2cf3ae16052ba0426f31f74035dd96807",
+        "kbc_72c3343efd64adb755b61ae4c3a4b520bafb5b6b",
+        "kbc_99e812b4286d8503f5571f634e968a8dfa0a8045",
+        "kbc_0bd547c56b1bd250b0ed4e28ebba8d5236055ec1"
+      ]
+    }
+  },
+  {
+    "query": "疼痛控制的方法",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_9568e9a3fbf4c0182817058ecdf8e96ecbddb994",
+          "kbc_8507375fcc3577052a9deaca43f76b686e7a8e15",
+          "kbc_b1d781e095dcfc9569977cc34c0d639ff37e766a",
+          "kbc_5757582f75208efc049c35d0ee0847df6a41d836",
+          "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+          "kbc_2d7a0e0b4f6e71a0613a200514b224ec8cb8a7fa",
+          "kbc_6f8061cded459ddf404116e29ae454fb4f3e062a",
+          "kbc_e28a70906af8f6c5a18dd2853acb95358e85ca20",
+          "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+          "kbc_2391dfcb6d92b9c911c2e70b2c6f7e4674108885"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_9568e9a3fbf4c0182817058ecdf8e96ecbddb994",
+          "kbc_8507375fcc3577052a9deaca43f76b686e7a8e15",
+          "kbc_b1d781e095dcfc9569977cc34c0d639ff37e766a",
+          "kbc_5757582f75208efc049c35d0ee0847df6a41d836",
+          "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+          "kbc_2d7a0e0b4f6e71a0613a200514b224ec8cb8a7fa",
+          "kbc_6f8061cded459ddf404116e29ae454fb4f3e062a",
+          "kbc_e28a70906af8f6c5a18dd2853acb95358e85ca20",
+          "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+          "kbc_2391dfcb6d92b9c911c2e70b2c6f7e4674108885"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_9568e9a3fbf4c0182817058ecdf8e96ecbddb994",
+          "kbc_8507375fcc3577052a9deaca43f76b686e7a8e15",
+          "kbc_b1d781e095dcfc9569977cc34c0d639ff37e766a",
+          "kbc_5757582f75208efc049c35d0ee0847df6a41d836",
+          "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+          "kbc_2d7a0e0b4f6e71a0613a200514b224ec8cb8a7fa",
+          "kbc_6f8061cded459ddf404116e29ae454fb4f3e062a",
+          "kbc_e28a70906af8f6c5a18dd2853acb95358e85ca20",
+          "kbc_c6b64e7142995727d014c936944eabcea20e7c1f",
+          "kbc_2391dfcb6d92b9c911c2e70b2c6f7e4674108885"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4164,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_9568e9a3fbf4c0182817058ecdf8e96ecbddb994",
+        "kbc_8507375fcc3577052a9deaca43f76b686e7a8e15",
+        "kbc_b1d781e095dcfc9569977cc34c0d639ff37e766a"
+      ]
+    }
+  },
+  {
+    "query": "营养支持的原则",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+          "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+          "kbc_a6103dfe85080d68f311c667562d3dc1c4f6bcad",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_99b7182e5a4005a9bd50c097784b910a2d8eb9b2",
+          "kbc_acb5574e9cb07a1901aec8063dec6d59b91cf8cf",
+          "kbc_d51fee3b7ae844d98b7c4dd9e589a9865021c01b",
+          "kbc_e27cdb475ac73fe0871818ee16ca3b20c50a6bad",
+          "kbc_ba4561c34fa47f38ab8d0acaca9cc633a4fee240"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+          "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+          "kbc_a6103dfe85080d68f311c667562d3dc1c4f6bcad",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_99b7182e5a4005a9bd50c097784b910a2d8eb9b2",
+          "kbc_acb5574e9cb07a1901aec8063dec6d59b91cf8cf",
+          "kbc_d51fee3b7ae844d98b7c4dd9e589a9865021c01b",
+          "kbc_e27cdb475ac73fe0871818ee16ca3b20c50a6bad",
+          "kbc_ba4561c34fa47f38ab8d0acaca9cc633a4fee240"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+          "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+          "kbc_a6103dfe85080d68f311c667562d3dc1c4f6bcad",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_99b7182e5a4005a9bd50c097784b910a2d8eb9b2",
+          "kbc_acb5574e9cb07a1901aec8063dec6d59b91cf8cf",
+          "kbc_d51fee3b7ae844d98b7c4dd9e589a9865021c01b",
+          "kbc_e27cdb475ac73fe0871818ee16ca3b20c50a6bad",
+          "kbc_ba4561c34fa47f38ab8d0acaca9cc633a4fee240"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4878,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+        "kbc_035aa67983bedabcf706cf66280bad94404c741f",
+        "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+        "kbc_799e35c10be275b27c2e33dbd62f2daf19af0040",
+        "kbc_a6103dfe85080d68f311c667562d3dc1c4f6bcad"
+      ]
+    }
+  },
+  {
+    "query": "艾沙妥昔单抗说明书背景下如何选择骨髓瘤治疗",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+          "kbc_122c524a7796e7b5a30df69036a447a4d53a8034",
+          "kbc_17f448057f109d1d81985461620c4a12c2699318",
+          "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+          "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+          "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+          "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4",
+          "kbc_05922b6c9aa69e2bacbebcb27293c77173234b0e",
+          "kbc_1829d826c6463bb7ece3a625f0c32504f8f9b892",
+          "kbc_4d0bfd146ad9c90bbc3c39e3c2a6f73d8591f4e9",
+          "kbc_1c1210cba7f48a7610a50d4f93be77fca1ac3d40",
+          "kbc_332eaf23e4639cd03483e1449cb70fadb357db28"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+          "kbc_122c524a7796e7b5a30df69036a447a4d53a8034",
+          "kbc_17f448057f109d1d81985461620c4a12c2699318",
+          "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+          "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+          "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+          "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4",
+          "kbc_05922b6c9aa69e2bacbebcb27293c77173234b0e",
+          "kbc_1829d826c6463bb7ece3a625f0c32504f8f9b892",
+          "kbc_4d0bfd146ad9c90bbc3c39e3c2a6f73d8591f4e9",
+          "kbc_1c1210cba7f48a7610a50d4f93be77fca1ac3d40",
+          "kbc_332eaf23e4639cd03483e1449cb70fadb357db28"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+          "kbc_122c524a7796e7b5a30df69036a447a4d53a8034",
+          "kbc_17f448057f109d1d81985461620c4a12c2699318",
+          "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+          "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+          "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+          "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4",
+          "kbc_05922b6c9aa69e2bacbebcb27293c77173234b0e",
+          "kbc_1829d826c6463bb7ece3a625f0c32504f8f9b892",
+          "kbc_4d0bfd146ad9c90bbc3c39e3c2a6f73d8591f4e9",
+          "kbc_1c1210cba7f48a7610a50d4f93be77fca1ac3d40",
+          "kbc_332eaf23e4639cd03483e1449cb70fadb357db28"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 2208,
+      "extra_bytes": 63,
+      "triggered": true,
+      "read_ids": [
+        "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+        "kbc_122c524a7796e7b5a30df69036a447a4d53a8034",
+        "kbc_17f448057f109d1d81985461620c4a12c2699318",
+        "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+        "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+        "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4"
+      ]
+    }
+  },
+  {
+    "query": "塔奎妥单抗说明书概述一下治疗策略",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+          "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+          "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+          "kbc_732b043e6cdacfc7340ea67da8031619872f6181",
+          "kbc_c0dc6644e8b8aeb0be105eb6499037ee8dc5a9e1",
+          "kbc_d997181196025a7094445d05f01c04735707367c",
+          "kbc_a2159a6781c5f81e3f6a0ee639b638710e927561",
+          "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+          "kbc_d9cdf8b19416f547a89c8e44047f0902d62488d1",
+          "kbc_d15f5a3eb79f39d6d4347e0a983b7857249248e7",
+          "kbc_389bf84fb3765595a3667daf561698770ade74c2"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+          "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+          "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+          "kbc_732b043e6cdacfc7340ea67da8031619872f6181",
+          "kbc_c0dc6644e8b8aeb0be105eb6499037ee8dc5a9e1",
+          "kbc_d997181196025a7094445d05f01c04735707367c",
+          "kbc_a2159a6781c5f81e3f6a0ee639b638710e927561",
+          "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+          "kbc_d9cdf8b19416f547a89c8e44047f0902d62488d1",
+          "kbc_d15f5a3eb79f39d6d4347e0a983b7857249248e7",
+          "kbc_389bf84fb3765595a3667daf561698770ade74c2"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+          "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+          "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+          "kbc_732b043e6cdacfc7340ea67da8031619872f6181",
+          "kbc_c0dc6644e8b8aeb0be105eb6499037ee8dc5a9e1",
+          "kbc_d997181196025a7094445d05f01c04735707367c",
+          "kbc_a2159a6781c5f81e3f6a0ee639b638710e927561",
+          "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+          "kbc_d9cdf8b19416f547a89c8e44047f0902d62488d1",
+          "kbc_d15f5a3eb79f39d6d4347e0a983b7857249248e7",
+          "kbc_389bf84fb3765595a3667daf561698770ade74c2"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 2375,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+        "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+        "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+        "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+        "kbc_732b043e6cdacfc7340ea67da8031619872f6181"
+      ]
+    }
+  },
+  {
+    "query": "头孢噻肟钠说明书能否解释耐药机制",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_f1ce5b1e560f024156d89577018b876512d5d5d4",
+          "kbc_a2e4ddad9147cb1c8ffd7f7bc8c6092e75853d2c",
+          "kbc_607dce35d53d8ff500865601b6ca3b439b00543c",
+          "kbc_0f7f8760800e60ab34eb03979b588b0cc77175b5",
+          "kbc_487b7ceb2645aa71220ad27d65d0a6fdf967fbd2",
+          "kbc_154498d50e52ca9cbb28d8ea4cdee4da035325a7",
+          "kbc_6e2b4c4b1ff3fcce93c9bbd211a4d4d6ffb2c6f5",
+          "kbc_9debf7054227a364096ab0ef5084a0fa31d0f4ba",
+          "kbc_8a2a39c7abfdea31a701b07371ba82466819823c",
+          "kbc_134c7907e4990a9c25657bbf73e77783b3a2343a",
+          "kbc_c69b9319f8faff47154825c02fc361bed2c2d38e",
+          "kbc_e4fc6a109f4808e80c24e9e12da84374ad54e20b"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_f1ce5b1e560f024156d89577018b876512d5d5d4",
+          "kbc_a2e4ddad9147cb1c8ffd7f7bc8c6092e75853d2c",
+          "kbc_607dce35d53d8ff500865601b6ca3b439b00543c",
+          "kbc_0f7f8760800e60ab34eb03979b588b0cc77175b5",
+          "kbc_487b7ceb2645aa71220ad27d65d0a6fdf967fbd2",
+          "kbc_154498d50e52ca9cbb28d8ea4cdee4da035325a7",
+          "kbc_6e2b4c4b1ff3fcce93c9bbd211a4d4d6ffb2c6f5",
+          "kbc_9debf7054227a364096ab0ef5084a0fa31d0f4ba",
+          "kbc_8a2a39c7abfdea31a701b07371ba82466819823c",
+          "kbc_134c7907e4990a9c25657bbf73e77783b3a2343a",
+          "kbc_c69b9319f8faff47154825c02fc361bed2c2d38e",
+          "kbc_e4fc6a109f4808e80c24e9e12da84374ad54e20b"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_f1ce5b1e560f024156d89577018b876512d5d5d4",
+          "kbc_a2e4ddad9147cb1c8ffd7f7bc8c6092e75853d2c",
+          "kbc_607dce35d53d8ff500865601b6ca3b439b00543c",
+          "kbc_0f7f8760800e60ab34eb03979b588b0cc77175b5",
+          "kbc_487b7ceb2645aa71220ad27d65d0a6fdf967fbd2",
+          "kbc_154498d50e52ca9cbb28d8ea4cdee4da035325a7",
+          "kbc_6e2b4c4b1ff3fcce93c9bbd211a4d4d6ffb2c6f5",
+          "kbc_9debf7054227a364096ab0ef5084a0fa31d0f4ba",
+          "kbc_8a2a39c7abfdea31a701b07371ba82466819823c",
+          "kbc_134c7907e4990a9c25657bbf73e77783b3a2343a",
+          "kbc_c69b9319f8faff47154825c02fc361bed2c2d38e",
+          "kbc_e4fc6a109f4808e80c24e9e12da84374ad54e20b"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 647,
+      "extra_bytes": 86,
+      "triggered": true,
+      "read_ids": [
+        "kbc_f1ce5b1e560f024156d89577018b876512d5d5d4",
+        "kbc_a2e4ddad9147cb1c8ffd7f7bc8c6092e75853d2c",
+        "kbc_607dce35d53d8ff500865601b6ca3b439b00543c",
+        "kbc_0f7f8760800e60ab34eb03979b588b0cc77175b5",
+        "kbc_487b7ceb2645aa71220ad27d65d0a6fdf967fbd2",
+        "kbc_427463b6294b7a1cf0f0518da86b33ac8df82941",
+        "kbc_8227fbf6d7cfe0be395135744376dbbe1cb4451b"
+      ]
+    }
+  },
+  {
+    "query": "地塞米松磷酸钠说明书有哪些循证依据",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_da2a7987d74870ccf32c4ebe3a8bf28842043808",
+          "kbc_1dbdddabb9782d233f3a8b9e982f6f3d78705f70",
+          "kbc_aa5f3c9b4412b832e4072e2f3c14a5984b55684c",
+          "kbc_4b768caadc3ae43d7a96675dfe416da1182ed887",
+          "kbc_c16bcb4efaf3a71f38138898a109fe6a1f6ad76c",
+          "kbc_c285ae688d0eceff218b19da9d0eb1fc01535e02",
+          "kbc_0dc76691c2d54592b023e07f8d73d94dff228fdd",
+          "kbc_36e6521ac4070188145a3eb9ba4171a765bbe6e4",
+          "kbc_70a332e41e86bbcdc3f7ad050ab32905ba4d3a32",
+          "kbc_8eef09b63721e38062cb61033fd19b4ae0f793b8",
+          "kbc_909c651db89df1087fee4704cd493e994d90b556",
+          "kbc_a989d06427d1ed7f54b49e37138e95249682422a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_da2a7987d74870ccf32c4ebe3a8bf28842043808",
+          "kbc_1dbdddabb9782d233f3a8b9e982f6f3d78705f70",
+          "kbc_aa5f3c9b4412b832e4072e2f3c14a5984b55684c",
+          "kbc_4b768caadc3ae43d7a96675dfe416da1182ed887",
+          "kbc_c16bcb4efaf3a71f38138898a109fe6a1f6ad76c",
+          "kbc_c285ae688d0eceff218b19da9d0eb1fc01535e02",
+          "kbc_0dc76691c2d54592b023e07f8d73d94dff228fdd",
+          "kbc_36e6521ac4070188145a3eb9ba4171a765bbe6e4",
+          "kbc_70a332e41e86bbcdc3f7ad050ab32905ba4d3a32",
+          "kbc_8eef09b63721e38062cb61033fd19b4ae0f793b8",
+          "kbc_909c651db89df1087fee4704cd493e994d90b556",
+          "kbc_a989d06427d1ed7f54b49e37138e95249682422a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_da2a7987d74870ccf32c4ebe3a8bf28842043808",
+          "kbc_1dbdddabb9782d233f3a8b9e982f6f3d78705f70",
+          "kbc_aa5f3c9b4412b832e4072e2f3c14a5984b55684c",
+          "kbc_4b768caadc3ae43d7a96675dfe416da1182ed887",
+          "kbc_c16bcb4efaf3a71f38138898a109fe6a1f6ad76c",
+          "kbc_c285ae688d0eceff218b19da9d0eb1fc01535e02",
+          "kbc_0dc76691c2d54592b023e07f8d73d94dff228fdd",
+          "kbc_36e6521ac4070188145a3eb9ba4171a765bbe6e4",
+          "kbc_70a332e41e86bbcdc3f7ad050ab32905ba4d3a32",
+          "kbc_8eef09b63721e38062cb61033fd19b4ae0f793b8",
+          "kbc_909c651db89df1087fee4704cd493e994d90b556",
+          "kbc_a989d06427d1ed7f54b49e37138e95249682422a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 228,
+      "extra_bytes": 209,
+      "triggered": true,
+      "read_ids": [
+        "kbc_da2a7987d74870ccf32c4ebe3a8bf28842043808",
+        "kbc_1dbdddabb9782d233f3a8b9e982f6f3d78705f70",
+        "kbc_aa5f3c9b4412b832e4072e2f3c14a5984b55684c",
+        "kbc_4b768caadc3ae43d7a96675dfe416da1182ed887",
+        "kbc_c16bcb4efaf3a71f38138898a109fe6a1f6ad76c",
+        "kbc_463deaeee25a4e1204cc1fe0e409998aeebb4747",
+        "kbc_f58764237c6a3e6387be6f23553cc54bc672ebda",
+        "kbc_0ef3e1bb3340f1ef02a799abf33641a6fcec581c"
+      ]
+    }
+  },
+  {
+    "query": "左乙拉西坦注射剂说明书涉及哪些研究背景",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+          "kbc_1fe9a3107372bee6f0bd6c5719ba2cf02dc1c69b",
+          "kbc_025c8113a864cb02cb77d2e72dfa91fb3190a20c",
+          "kbc_6d167fd7fc01785d183aad0ad8843fa75fffee92",
+          "kbc_55b3aceed7a5b27b4ed3430d1197734d50c9e831",
+          "kbc_9eb6f4e36f7a840ad9cad408728f3770937d9619",
+          "kbc_d42fea904c22ccfca50b4aa4e9f4a9b36f4dfb59",
+          "kbc_53b89d11b0ffbe3d36dbe7f289ca2ccce124abee",
+          "kbc_f0a3b627c0a7794d59828474c04da8bb5522d158",
+          "kbc_ba56d93cb7ca0a42edd1df9b0ba9d7bdb46d233f",
+          "kbc_c9ac24e91febc1800a69f965e950e79f5cd9c5cc",
+          "kbc_8d56ea488920c241589b23c4bddf32df7305a081"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+          "kbc_1fe9a3107372bee6f0bd6c5719ba2cf02dc1c69b",
+          "kbc_025c8113a864cb02cb77d2e72dfa91fb3190a20c",
+          "kbc_6d167fd7fc01785d183aad0ad8843fa75fffee92",
+          "kbc_55b3aceed7a5b27b4ed3430d1197734d50c9e831",
+          "kbc_9eb6f4e36f7a840ad9cad408728f3770937d9619",
+          "kbc_d42fea904c22ccfca50b4aa4e9f4a9b36f4dfb59",
+          "kbc_53b89d11b0ffbe3d36dbe7f289ca2ccce124abee",
+          "kbc_f0a3b627c0a7794d59828474c04da8bb5522d158",
+          "kbc_ba56d93cb7ca0a42edd1df9b0ba9d7bdb46d233f",
+          "kbc_c9ac24e91febc1800a69f965e950e79f5cd9c5cc",
+          "kbc_8d56ea488920c241589b23c4bddf32df7305a081"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+          "kbc_1fe9a3107372bee6f0bd6c5719ba2cf02dc1c69b",
+          "kbc_025c8113a864cb02cb77d2e72dfa91fb3190a20c",
+          "kbc_6d167fd7fc01785d183aad0ad8843fa75fffee92",
+          "kbc_55b3aceed7a5b27b4ed3430d1197734d50c9e831",
+          "kbc_9eb6f4e36f7a840ad9cad408728f3770937d9619",
+          "kbc_d42fea904c22ccfca50b4aa4e9f4a9b36f4dfb59",
+          "kbc_53b89d11b0ffbe3d36dbe7f289ca2ccce124abee",
+          "kbc_f0a3b627c0a7794d59828474c04da8bb5522d158",
+          "kbc_ba56d93cb7ca0a42edd1df9b0ba9d7bdb46d233f",
+          "kbc_c9ac24e91febc1800a69f965e950e79f5cd9c5cc",
+          "kbc_8d56ea488920c241589b23c4bddf32df7305a081"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 2598,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+        "kbc_1fe9a3107372bee6f0bd6c5719ba2cf02dc1c69b",
+        "kbc_025c8113a864cb02cb77d2e72dfa91fb3190a20c",
+        "kbc_6d167fd7fc01785d183aad0ad8843fa75fffee92",
+        "kbc_55b3aceed7a5b27b4ed3430d1197734d50c9e831"
+      ]
+    }
+  },
+  {
+    "query": "维泊妥珠单抗说明书背景下如何理解联合治疗",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_12f36bff1a8de791b0cb0deb678c495fe5abedb8",
+          "kbc_44e56c878742b610658ebd650df3f70aef4450d9",
+          "kbc_ecd5209fd75a72bab1a79ec3080827501318ffaf",
+          "kbc_95e77713e15c1b9cedc7a7ed633827070776da20",
+          "kbc_d87e2eae6f7a5e60f98c80b777f3549d19c2cb4d",
+          "kbc_d26a75ff7a267c6a673174ab081934f51d50935d",
+          "kbc_d61fde0e504aca2bde6aa4d272d295410e2c075b",
+          "kbc_e0f25754c23aff15d10544384062a936188b48cc",
+          "kbc_216fa467fde26e30e7e93f666885c94ff90b5bec",
+          "kbc_36792e3d054c2856a8cd6e8b2f92fb5a0c86bec8",
+          "kbc_916a63726c46b2ec1c4e4bf9dab63aa3f16acec8",
+          "kbc_d5fb3c0d3210d349dc1b987b718c4bac7b3ca2f9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_12f36bff1a8de791b0cb0deb678c495fe5abedb8",
+          "kbc_44e56c878742b610658ebd650df3f70aef4450d9",
+          "kbc_ecd5209fd75a72bab1a79ec3080827501318ffaf",
+          "kbc_95e77713e15c1b9cedc7a7ed633827070776da20",
+          "kbc_d87e2eae6f7a5e60f98c80b777f3549d19c2cb4d",
+          "kbc_d26a75ff7a267c6a673174ab081934f51d50935d",
+          "kbc_d61fde0e504aca2bde6aa4d272d295410e2c075b",
+          "kbc_e0f25754c23aff15d10544384062a936188b48cc",
+          "kbc_216fa467fde26e30e7e93f666885c94ff90b5bec",
+          "kbc_36792e3d054c2856a8cd6e8b2f92fb5a0c86bec8",
+          "kbc_916a63726c46b2ec1c4e4bf9dab63aa3f16acec8",
+          "kbc_d5fb3c0d3210d349dc1b987b718c4bac7b3ca2f9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_12f36bff1a8de791b0cb0deb678c495fe5abedb8",
+          "kbc_44e56c878742b610658ebd650df3f70aef4450d9",
+          "kbc_ecd5209fd75a72bab1a79ec3080827501318ffaf",
+          "kbc_95e77713e15c1b9cedc7a7ed633827070776da20",
+          "kbc_d87e2eae6f7a5e60f98c80b777f3549d19c2cb4d",
+          "kbc_d26a75ff7a267c6a673174ab081934f51d50935d",
+          "kbc_d61fde0e504aca2bde6aa4d272d295410e2c075b",
+          "kbc_e0f25754c23aff15d10544384062a936188b48cc",
+          "kbc_216fa467fde26e30e7e93f666885c94ff90b5bec",
+          "kbc_36792e3d054c2856a8cd6e8b2f92fb5a0c86bec8",
+          "kbc_916a63726c46b2ec1c4e4bf9dab63aa3f16acec8",
+          "kbc_d5fb3c0d3210d349dc1b987b718c4bac7b3ca2f9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3550,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_12f36bff1a8de791b0cb0deb678c495fe5abedb8",
+        "kbc_44e56c878742b610658ebd650df3f70aef4450d9",
+        "kbc_ecd5209fd75a72bab1a79ec3080827501318ffaf",
+        "kbc_95e77713e15c1b9cedc7a7ed633827070776da20",
+        "kbc_d87e2eae6f7a5e60f98c80b777f3549d19c2cb4d"
+      ]
+    }
+  },
+  {
+    "query": "特立妥单抗说明书概述一下免疫治疗的发展",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_332eaf23e4639cd03483e1449cb70fadb357db28",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_8d5bbaece5798962d113a50acefab1b5503d2b03",
+          "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+          "kbc_c5a45a79a49158d8c9bcbf8c298dd24e0bc81445",
+          "kbc_17a2a5e980dc85947c49ffd35f28033b41c85a8d",
+          "kbc_2b514ef3a550ee2d99e2e084f7e6bab0bb381e00",
+          "kbc_43e92785d4df882fc4e3e2ebcd8e59bf204426b0",
+          "kbc_648e9636c43dbd74c713d05244c5af8da922b33d",
+          "kbc_956883b9f2be46c9e58a7dc6e5286fca0f538c7f",
+          "kbc_9c0d9f38f0c5846bdbe5e390564d987574fbd3f7",
+          "kbc_f4939247ab95feaa840828e4b3a442c54da3aca5"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_332eaf23e4639cd03483e1449cb70fadb357db28",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_8d5bbaece5798962d113a50acefab1b5503d2b03",
+          "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+          "kbc_c5a45a79a49158d8c9bcbf8c298dd24e0bc81445",
+          "kbc_17a2a5e980dc85947c49ffd35f28033b41c85a8d",
+          "kbc_2b514ef3a550ee2d99e2e084f7e6bab0bb381e00",
+          "kbc_43e92785d4df882fc4e3e2ebcd8e59bf204426b0",
+          "kbc_648e9636c43dbd74c713d05244c5af8da922b33d",
+          "kbc_956883b9f2be46c9e58a7dc6e5286fca0f538c7f",
+          "kbc_9c0d9f38f0c5846bdbe5e390564d987574fbd3f7",
+          "kbc_f4939247ab95feaa840828e4b3a442c54da3aca5"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_332eaf23e4639cd03483e1449cb70fadb357db28",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_8d5bbaece5798962d113a50acefab1b5503d2b03",
+          "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+          "kbc_c5a45a79a49158d8c9bcbf8c298dd24e0bc81445",
+          "kbc_17a2a5e980dc85947c49ffd35f28033b41c85a8d",
+          "kbc_2b514ef3a550ee2d99e2e084f7e6bab0bb381e00",
+          "kbc_43e92785d4df882fc4e3e2ebcd8e59bf204426b0",
+          "kbc_648e9636c43dbd74c713d05244c5af8da922b33d",
+          "kbc_956883b9f2be46c9e58a7dc6e5286fca0f538c7f",
+          "kbc_9c0d9f38f0c5846bdbe5e390564d987574fbd3f7",
+          "kbc_f4939247ab95feaa840828e4b3a442c54da3aca5"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 2904,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_332eaf23e4639cd03483e1449cb70fadb357db28",
+        "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+        "kbc_8d5bbaece5798962d113a50acefab1b5503d2b03",
+        "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+        "kbc_c5a45a79a49158d8c9bcbf8c298dd24e0bc81445"
+      ]
+    }
+  },
+  {
+    "query": "阿替利珠单抗皮下注射剂说明书能否说明肿瘤治疗趋势",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_559fee1b38f4d5d5383d0e4a4a1b8f684878876f",
+          "kbc_61a392b410924a71869cefc140eee095b54f78b1",
+          "kbc_6a32d26944ab70cd1e92540d1a4a9d5c6e914906",
+          "kbc_7c4d344380c595eaf9afa421338d3f3ddb564c0b",
+          "kbc_aa3ef3bc150b3f3e80518448dbfebc491dcdfb78",
+          "kbc_533740053d4d0e5b4db5bd7477b4486676842680",
+          "kbc_4b771735b9b996b10583c6c0810f657c8f82015a",
+          "kbc_4c424b4bffcc009b9e6923ffe728fe18ec6bee31",
+          "kbc_58e4817befd51e6a80e43085236f79b8b976ca38",
+          "kbc_8875a49027cd915b96bc4389c9636f0364c57c9e",
+          "kbc_d6d9843718b4f0844f0a29082b2410010805779a",
+          "kbc_f13cbfcf17a6ecde56047ba484dc73f4998301a2"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_559fee1b38f4d5d5383d0e4a4a1b8f684878876f",
+          "kbc_61a392b410924a71869cefc140eee095b54f78b1",
+          "kbc_6a32d26944ab70cd1e92540d1a4a9d5c6e914906",
+          "kbc_7c4d344380c595eaf9afa421338d3f3ddb564c0b",
+          "kbc_aa3ef3bc150b3f3e80518448dbfebc491dcdfb78",
+          "kbc_533740053d4d0e5b4db5bd7477b4486676842680",
+          "kbc_4b771735b9b996b10583c6c0810f657c8f82015a",
+          "kbc_4c424b4bffcc009b9e6923ffe728fe18ec6bee31",
+          "kbc_58e4817befd51e6a80e43085236f79b8b976ca38",
+          "kbc_8875a49027cd915b96bc4389c9636f0364c57c9e",
+          "kbc_d6d9843718b4f0844f0a29082b2410010805779a",
+          "kbc_f13cbfcf17a6ecde56047ba484dc73f4998301a2"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_559fee1b38f4d5d5383d0e4a4a1b8f684878876f",
+          "kbc_61a392b410924a71869cefc140eee095b54f78b1",
+          "kbc_6a32d26944ab70cd1e92540d1a4a9d5c6e914906",
+          "kbc_7c4d344380c595eaf9afa421338d3f3ddb564c0b",
+          "kbc_aa3ef3bc150b3f3e80518448dbfebc491dcdfb78",
+          "kbc_533740053d4d0e5b4db5bd7477b4486676842680",
+          "kbc_4b771735b9b996b10583c6c0810f657c8f82015a",
+          "kbc_4c424b4bffcc009b9e6923ffe728fe18ec6bee31",
+          "kbc_58e4817befd51e6a80e43085236f79b8b976ca38",
+          "kbc_8875a49027cd915b96bc4389c9636f0364c57c9e",
+          "kbc_d6d9843718b4f0844f0a29082b2410010805779a",
+          "kbc_f13cbfcf17a6ecde56047ba484dc73f4998301a2"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 1623,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_559fee1b38f4d5d5383d0e4a4a1b8f684878876f",
+        "kbc_61a392b410924a71869cefc140eee095b54f78b1",
+        "kbc_6a32d26944ab70cd1e92540d1a4a9d5c6e914906",
+        "kbc_7c4d344380c595eaf9afa421338d3f3ddb564c0b",
+        "kbc_aa3ef3bc150b3f3e80518448dbfebc491dcdfb78"
+      ]
+    }
+  },
+  {
+    "query": "甲泼尼龙琥珀酸钠说明书背景下怎样判断炎症",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_f238f6bd920484cebbd8015b20e09fb342dc200a",
+          "kbc_489b67d7df22e7a583dad5054a3392c52f20f1fc",
+          "kbc_ccc6b09484fe2d21d8c3b025928f5697e92f99e2",
+          "kbc_419344ee7ee14d9664ccbeb1e6de13e1250d4e8a",
+          "kbc_8b51d7753ce3d397961f757dc434a34c23f73098",
+          "kbc_86253f793ddd85ce0c24b349e00395581819bd6d",
+          "kbc_2f490fea86745d3d1fe4928ad55cea84bb65665c",
+          "kbc_483e2b08a00704a0faf3721ec05401663cc8c8fc",
+          "kbc_29149626157dbee1d73118569d408b7786b619b5",
+          "kbc_34c124cdf5b3ec0c514a3bb5ef34a58e5b48f6c4",
+          "kbc_85c28212548f600f5fd74418136331f165857e31",
+          "kbc_daafdd7f8b47dd4419b0520c67e73babb8e5bc59"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_f238f6bd920484cebbd8015b20e09fb342dc200a",
+          "kbc_489b67d7df22e7a583dad5054a3392c52f20f1fc",
+          "kbc_ccc6b09484fe2d21d8c3b025928f5697e92f99e2",
+          "kbc_419344ee7ee14d9664ccbeb1e6de13e1250d4e8a",
+          "kbc_8b51d7753ce3d397961f757dc434a34c23f73098",
+          "kbc_86253f793ddd85ce0c24b349e00395581819bd6d",
+          "kbc_2f490fea86745d3d1fe4928ad55cea84bb65665c",
+          "kbc_483e2b08a00704a0faf3721ec05401663cc8c8fc",
+          "kbc_29149626157dbee1d73118569d408b7786b619b5",
+          "kbc_34c124cdf5b3ec0c514a3bb5ef34a58e5b48f6c4",
+          "kbc_85c28212548f600f5fd74418136331f165857e31",
+          "kbc_daafdd7f8b47dd4419b0520c67e73babb8e5bc59"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_f238f6bd920484cebbd8015b20e09fb342dc200a",
+          "kbc_489b67d7df22e7a583dad5054a3392c52f20f1fc",
+          "kbc_ccc6b09484fe2d21d8c3b025928f5697e92f99e2",
+          "kbc_419344ee7ee14d9664ccbeb1e6de13e1250d4e8a",
+          "kbc_8b51d7753ce3d397961f757dc434a34c23f73098",
+          "kbc_86253f793ddd85ce0c24b349e00395581819bd6d",
+          "kbc_2f490fea86745d3d1fe4928ad55cea84bb65665c",
+          "kbc_483e2b08a00704a0faf3721ec05401663cc8c8fc",
+          "kbc_29149626157dbee1d73118569d408b7786b619b5",
+          "kbc_34c124cdf5b3ec0c514a3bb5ef34a58e5b48f6c4",
+          "kbc_85c28212548f600f5fd74418136331f165857e31",
+          "kbc_daafdd7f8b47dd4419b0520c67e73babb8e5bc59"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 1602,
+      "extra_bytes": 152,
+      "triggered": true,
+      "read_ids": [
+        "kbc_f238f6bd920484cebbd8015b20e09fb342dc200a",
+        "kbc_489b67d7df22e7a583dad5054a3392c52f20f1fc",
+        "kbc_ccc6b09484fe2d21d8c3b025928f5697e92f99e2",
+        "kbc_419344ee7ee14d9664ccbeb1e6de13e1250d4e8a",
+        "kbc_8b51d7753ce3d397961f757dc434a34c23f73098",
+        "kbc_1a6f2c0fec56b8af16dd49ac4fca23d47e5541e4",
+        "kbc_8cdee1b50f5e51796f4092dee247ae094ff5285b",
+        "kbc_eb7916debd67d197a98b7dd788fbe6cf2eb950c6"
+      ]
+    }
+  },
+  {
+    "query": "左乙拉西坦片及口服溶液说明书能否比较癫痫治疗方案",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_dc243d124914e28fa4b1b67c5422c587716891e6",
+          "kbc_fd572c8d89f73e522f9d8916a47bb5abb63851cf",
+          "kbc_c5102fa8d275b9319d4090aa07039c366ba263fe",
+          "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+          "kbc_b9a30e07b161eed19c4da3db820b86c10a50dd3f",
+          "kbc_55b3aceed7a5b27b4ed3430d1197734d50c9e831",
+          "kbc_8e0b330698b41446095cf0d916e8ed8cac7e8f66",
+          "kbc_c25db0ad537c296c43087d67028189e160cd8fb0",
+          "kbc_18d330398912fc2c93eb4443463bb59053bb7b42",
+          "kbc_53b89d11b0ffbe3d36dbe7f289ca2ccce124abee",
+          "kbc_7dce92990d9c78842e79d5d1e059863be28baaf9",
+          "kbc_59b1b8cc5d4b7554a2887ff24125d1073b3e205f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_dc243d124914e28fa4b1b67c5422c587716891e6",
+          "kbc_fd572c8d89f73e522f9d8916a47bb5abb63851cf",
+          "kbc_c5102fa8d275b9319d4090aa07039c366ba263fe",
+          "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+          "kbc_b9a30e07b161eed19c4da3db820b86c10a50dd3f",
+          "kbc_55b3aceed7a5b27b4ed3430d1197734d50c9e831",
+          "kbc_8e0b330698b41446095cf0d916e8ed8cac7e8f66",
+          "kbc_c25db0ad537c296c43087d67028189e160cd8fb0",
+          "kbc_18d330398912fc2c93eb4443463bb59053bb7b42",
+          "kbc_53b89d11b0ffbe3d36dbe7f289ca2ccce124abee",
+          "kbc_7dce92990d9c78842e79d5d1e059863be28baaf9",
+          "kbc_59b1b8cc5d4b7554a2887ff24125d1073b3e205f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_dc243d124914e28fa4b1b67c5422c587716891e6",
+          "kbc_fd572c8d89f73e522f9d8916a47bb5abb63851cf",
+          "kbc_c5102fa8d275b9319d4090aa07039c366ba263fe",
+          "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+          "kbc_b9a30e07b161eed19c4da3db820b86c10a50dd3f",
+          "kbc_55b3aceed7a5b27b4ed3430d1197734d50c9e831",
+          "kbc_8e0b330698b41446095cf0d916e8ed8cac7e8f66",
+          "kbc_c25db0ad537c296c43087d67028189e160cd8fb0",
+          "kbc_18d330398912fc2c93eb4443463bb59053bb7b42",
+          "kbc_53b89d11b0ffbe3d36dbe7f289ca2ccce124abee",
+          "kbc_7dce92990d9c78842e79d5d1e059863be28baaf9",
+          "kbc_59b1b8cc5d4b7554a2887ff24125d1073b3e205f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 1686,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_dc243d124914e28fa4b1b67c5422c587716891e6",
+        "kbc_fd572c8d89f73e522f9d8916a47bb5abb63851cf",
+        "kbc_c5102fa8d275b9319d4090aa07039c366ba263fe",
+        "kbc_ffbd5506c9a8ffc8de4188dc598ab1437226f02e",
+        "kbc_b9a30e07b161eed19c4da3db820b86c10a50dd3f"
+      ]
+    }
+  },
+  {
+    "query": "专家共识背景下如何处理感染",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+          "kbc_90c19017ee34a7050b5398911776777aaa5d45ea",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_3ca72cdbef0aa1d6494604a19f628d5450417e49",
+          "kbc_188d19c6b70a7a05ad3d9b63cb134dd7401f6ff9",
+          "kbc_6fa9beec9b7a182fa1f687673f21bdb51605953a",
+          "kbc_59de4f47224affa0859dface70b2dd9a9201678f",
+          "kbc_adbee9d17642e75ca19fa527c8159bee584082f0",
+          "kbc_dd2a137ab13ea3ce89e0d573ae47548eb66937dd",
+          "kbc_72213c5963cfd01b5f866540b71e871f02c909e7",
+          "kbc_802d469ed6d9fd7a4e62eb337c5383f24cc0a1cc"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+          "kbc_90c19017ee34a7050b5398911776777aaa5d45ea",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_3ca72cdbef0aa1d6494604a19f628d5450417e49",
+          "kbc_188d19c6b70a7a05ad3d9b63cb134dd7401f6ff9",
+          "kbc_6fa9beec9b7a182fa1f687673f21bdb51605953a",
+          "kbc_59de4f47224affa0859dface70b2dd9a9201678f",
+          "kbc_adbee9d17642e75ca19fa527c8159bee584082f0",
+          "kbc_dd2a137ab13ea3ce89e0d573ae47548eb66937dd",
+          "kbc_72213c5963cfd01b5f866540b71e871f02c909e7",
+          "kbc_802d469ed6d9fd7a4e62eb337c5383f24cc0a1cc"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+          "kbc_90c19017ee34a7050b5398911776777aaa5d45ea",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_3ca72cdbef0aa1d6494604a19f628d5450417e49",
+          "kbc_188d19c6b70a7a05ad3d9b63cb134dd7401f6ff9",
+          "kbc_6fa9beec9b7a182fa1f687673f21bdb51605953a",
+          "kbc_59de4f47224affa0859dface70b2dd9a9201678f",
+          "kbc_adbee9d17642e75ca19fa527c8159bee584082f0",
+          "kbc_dd2a137ab13ea3ce89e0d573ae47548eb66937dd",
+          "kbc_72213c5963cfd01b5f866540b71e871f02c909e7",
+          "kbc_802d469ed6d9fd7a4e62eb337c5383f24cc0a1cc"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4028,
+      "extra_bytes": 554,
+      "triggered": true,
+      "read_ids": [
+        "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+        "kbc_90c19017ee34a7050b5398911776777aaa5d45ea",
+        "kbc_3ca72cdbef0aa1d6494604a19f628d5450417e49",
+        "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+        "kbc_6b3e6560123b76a0d0d73214d8c0d3152f1440e1",
+        "kbc_eecca383e4442eb319aa2e2af65a6825c3369533"
+      ]
+    }
+  },
+  {
+    "query": "用药专家共识概述一下风险",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a",
+          "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+          "kbc_2923bd372f0baced3b8084ac724e83fe4fab5121",
+          "kbc_829ea1132755498d97a9d42acefa978ac94638cc",
+          "kbc_72213c5963cfd01b5f866540b71e871f02c909e7"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a",
+          "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+          "kbc_2923bd372f0baced3b8084ac724e83fe4fab5121",
+          "kbc_829ea1132755498d97a9d42acefa978ac94638cc",
+          "kbc_72213c5963cfd01b5f866540b71e871f02c909e7"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a",
+          "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+          "kbc_2923bd372f0baced3b8084ac724e83fe4fab5121",
+          "kbc_829ea1132755498d97a9d42acefa978ac94638cc",
+          "kbc_72213c5963cfd01b5f866540b71e871f02c909e7"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3685,
+      "extra_bytes": 554,
+      "triggered": true,
+      "read_ids": [
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+        "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+        "kbc_6b3e6560123b76a0d0d73214d8c0d3152f1440e1"
+      ]
+    }
+  },
+  {
+    "query": "临床实践指南背景下如何评估患者",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+          "kbc_b6e010a282f2ae079a4fee67a30002ea49d93c2a",
+          "kbc_e7c98573bb16e1a4b0163f1fe7451bdb9407f378",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_3df11dbe0ec24275234eeb42cbbe4acc17e81b35",
+          "kbc_9d4d0eef1b102cc9bee0cf8f5f99ed559f01657b",
+          "kbc_10ea3c1d907cddb896186d2271afa97dd718c2c5",
+          "kbc_5d87bf3a23c69e8d2ba568424d8ce7557f1c53fc",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+          "kbc_b6e010a282f2ae079a4fee67a30002ea49d93c2a",
+          "kbc_e7c98573bb16e1a4b0163f1fe7451bdb9407f378",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_3df11dbe0ec24275234eeb42cbbe4acc17e81b35",
+          "kbc_9d4d0eef1b102cc9bee0cf8f5f99ed559f01657b",
+          "kbc_10ea3c1d907cddb896186d2271afa97dd718c2c5",
+          "kbc_5d87bf3a23c69e8d2ba568424d8ce7557f1c53fc",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+          "kbc_b6e010a282f2ae079a4fee67a30002ea49d93c2a",
+          "kbc_e7c98573bb16e1a4b0163f1fe7451bdb9407f378",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_3df11dbe0ec24275234eeb42cbbe4acc17e81b35",
+          "kbc_9d4d0eef1b102cc9bee0cf8f5f99ed559f01657b",
+          "kbc_10ea3c1d907cddb896186d2271afa97dd718c2c5",
+          "kbc_5d87bf3a23c69e8d2ba568424d8ce7557f1c53fc",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4812,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_1a71f164bea448c3343270a500a1ea310e577406",
+        "kbc_b6e010a282f2ae079a4fee67a30002ea49d93c2a"
+      ]
+    }
+  },
+  {
+    "query": "诊疗指南概述一下治疗进展",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+          "kbc_8da8bb8762554751d49191e8225df80bfd397ab7",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+          "kbc_cc32269c29c78dbdfed0f2469b377005ac1ea789",
+          "kbc_cbf03d4a879c00ec497f17c9f3d62e531f037598",
+          "kbc_794f09c4036f6ec75ee819855155a756a3fffc05",
+          "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+          "kbc_58b2f34003192ba9f2eebdab0b12922b689abdac",
+          "kbc_788fdb391e88d2f19209929c22a5a2a207f0d53b",
+          "kbc_d0a0a5b6103bd36cf24fd81e59f968b875c33746"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+          "kbc_8da8bb8762554751d49191e8225df80bfd397ab7",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+          "kbc_cc32269c29c78dbdfed0f2469b377005ac1ea789",
+          "kbc_cbf03d4a879c00ec497f17c9f3d62e531f037598",
+          "kbc_794f09c4036f6ec75ee819855155a756a3fffc05",
+          "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+          "kbc_58b2f34003192ba9f2eebdab0b12922b689abdac",
+          "kbc_788fdb391e88d2f19209929c22a5a2a207f0d53b",
+          "kbc_d0a0a5b6103bd36cf24fd81e59f968b875c33746"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+          "kbc_8da8bb8762554751d49191e8225df80bfd397ab7",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+          "kbc_cc32269c29c78dbdfed0f2469b377005ac1ea789",
+          "kbc_cbf03d4a879c00ec497f17c9f3d62e531f037598",
+          "kbc_794f09c4036f6ec75ee819855155a756a3fffc05",
+          "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+          "kbc_58b2f34003192ba9f2eebdab0b12922b689abdac",
+          "kbc_788fdb391e88d2f19209929c22a5a2a207f0d53b",
+          "kbc_d0a0a5b6103bd36cf24fd81e59f968b875c33746"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4833,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_8da8bb8762554751d49191e8225df80bfd397ab7",
+        "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+        "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+        "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e"
+      ]
+    }
+  },
+  {
+    "query": "临床重症与药学概述一下团队分工",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_d489eb61b372925d3d678b971622e31fea3ae9ec",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_2923bd372f0baced3b8084ac724e83fe4fab5121",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_3816d2a77d9cfd2c50e96e0c031c730a3bd1597f",
+          "kbc_80729bc9a4fdd8a9b41efe6185465b4463990190"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_d489eb61b372925d3d678b971622e31fea3ae9ec",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_2923bd372f0baced3b8084ac724e83fe4fab5121",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_3816d2a77d9cfd2c50e96e0c031c730a3bd1597f",
+          "kbc_80729bc9a4fdd8a9b41efe6185465b4463990190"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_d489eb61b372925d3d678b971622e31fea3ae9ec",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_2923bd372f0baced3b8084ac724e83fe4fab5121",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_3816d2a77d9cfd2c50e96e0c031c730a3bd1597f",
+          "kbc_80729bc9a4fdd8a9b41efe6185465b4463990190"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4481,
+      "extra_bytes": 0,
+      "triggered": true,
+      "read_ids": [
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_cc27722584c8143af6f76d05c4a227d8a7fdfe8a"
+      ]
+    }
+  },
+  {
+    "query": "超说明书用药背景下如何讨论证据",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_2923bd372f0baced3b8084ac724e83fe4fab5121",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_829ea1132755498d97a9d42acefa978ac94638cc",
+          "kbc_3816d2a77d9cfd2c50e96e0c031c730a3bd1597f",
+          "kbc_bc17198d5edece8d96896de821a281eae2244fbe",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_2923bd372f0baced3b8084ac724e83fe4fab5121",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_829ea1132755498d97a9d42acefa978ac94638cc",
+          "kbc_3816d2a77d9cfd2c50e96e0c031c730a3bd1597f",
+          "kbc_bc17198d5edece8d96896de821a281eae2244fbe",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_2923bd372f0baced3b8084ac724e83fe4fab5121",
+          "kbc_9b069c2c426b1902a143312a6a2673048dcdbe51",
+          "kbc_2728980ade2e2c457db0d9ae3814a890e5cb95fc",
+          "kbc_829ea1132755498d97a9d42acefa978ac94638cc",
+          "kbc_3816d2a77d9cfd2c50e96e0c031c730a3bd1597f",
+          "kbc_bc17198d5edece8d96896de821a281eae2244fbe",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3685,
+      "extra_bytes": 554,
+      "triggered": true,
+      "read_ids": [
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+        "kbc_6b3e6560123b76a0d0d73214d8c0d3152f1440e1"
+      ]
+    }
+  },
+  {
+    "query": "药物治疗背景下如何评估获益",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_32d41e31a8a1faf2a2b1867ae04389678554e0f8",
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_4cdf78456414ab382d4ca75d87b6e6512f94c06c",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_43d923867669406b208c9c847483008a39dec3e7",
+          "kbc_6b885379699bfc81321a97cef373d4abe92a0afe",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_c84a64c2c7ada482d060cc2ca616b2f29ab57afa",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_32d41e31a8a1faf2a2b1867ae04389678554e0f8",
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_4cdf78456414ab382d4ca75d87b6e6512f94c06c",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_43d923867669406b208c9c847483008a39dec3e7",
+          "kbc_6b885379699bfc81321a97cef373d4abe92a0afe",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_c84a64c2c7ada482d060cc2ca616b2f29ab57afa",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_32d41e31a8a1faf2a2b1867ae04389678554e0f8",
+          "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_4cdf78456414ab382d4ca75d87b6e6512f94c06c",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2",
+          "kbc_822694d343ea8a4b6708206bc9211fd94a798294",
+          "kbc_43d923867669406b208c9c847483008a39dec3e7",
+          "kbc_6b885379699bfc81321a97cef373d4abe92a0afe",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_c84a64c2c7ada482d060cc2ca616b2f29ab57afa",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4749,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+        "kbc_32d41e31a8a1faf2a2b1867ae04389678554e0f8",
+        "kbc_26465575beda0586561007bbaba937f1bb49da2c",
+        "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+        "kbc_4cdf78456414ab382d4ca75d87b6e6512f94c06c"
+      ]
+    }
+  },
+  {
+    "query": "安全维护管理概述一下常见问题",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_07a9d23d12bdfb3459149a154e218790409c99c6",
+          "kbc_5717cc8826483b427ca8a9564e4456b60b8b32ef",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_8c919aa55074cf3f2957c7640b741568724163a1",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_29a702e939045e5b2a1ad1ab2e7fa08bf8ad5e4e",
+          "kbc_ead3f29a50836e2ec46ca948e1444bdb7ee07ce9",
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_5db7a65905439517bd77eeb9ca025d4d65b8993f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_07a9d23d12bdfb3459149a154e218790409c99c6",
+          "kbc_5717cc8826483b427ca8a9564e4456b60b8b32ef",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_8c919aa55074cf3f2957c7640b741568724163a1",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_29a702e939045e5b2a1ad1ab2e7fa08bf8ad5e4e",
+          "kbc_ead3f29a50836e2ec46ca948e1444bdb7ee07ce9",
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_5db7a65905439517bd77eeb9ca025d4d65b8993f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_07a9d23d12bdfb3459149a154e218790409c99c6",
+          "kbc_5717cc8826483b427ca8a9564e4456b60b8b32ef",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_8c919aa55074cf3f2957c7640b741568724163a1",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_29a702e939045e5b2a1ad1ab2e7fa08bf8ad5e4e",
+          "kbc_ead3f29a50836e2ec46ca948e1444bdb7ee07ce9",
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_5db7a65905439517bd77eeb9ca025d4d65b8993f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4221,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+        "kbc_07a9d23d12bdfb3459149a154e218790409c99c6",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+        "kbc_5717cc8826483b427ca8a9564e4456b60b8b32ef"
+      ]
+    }
+  },
+  {
+    "query": "设备维护管理手册概述一下采购需求",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_8c919aa55074cf3f2957c7640b741568724163a1",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_d15f5a3eb79f39d6d4347e0a983b7857249248e7",
+          "kbc_772fef45d57152e7380f74098b593fc992cf8e71",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_8d5bbaece5798962d113a50acefab1b5503d2b03",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_41d61e4c64c1f28eb2441ea9aafb6564f2f4fa86"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_8c919aa55074cf3f2957c7640b741568724163a1",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_d15f5a3eb79f39d6d4347e0a983b7857249248e7",
+          "kbc_772fef45d57152e7380f74098b593fc992cf8e71",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_8d5bbaece5798962d113a50acefab1b5503d2b03",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_41d61e4c64c1f28eb2441ea9aafb6564f2f4fa86"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_8c919aa55074cf3f2957c7640b741568724163a1",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_d15f5a3eb79f39d6d4347e0a983b7857249248e7",
+          "kbc_772fef45d57152e7380f74098b593fc992cf8e71",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_8d5bbaece5798962d113a50acefab1b5503d2b03",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_41d61e4c64c1f28eb2441ea9aafb6564f2f4fa86"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4727,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+        "kbc_8c919aa55074cf3f2957c7640b741568724163a1",
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+      ]
+    }
+  },
+  {
+    "query": "仓储设备概述一下成本",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_c54a4373f61195ec65b27b91f24c2380d6b2eaf5",
+          "kbc_216fa467fde26e30e7e93f666885c94ff90b5bec",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_81bf3296064312e3f94faf72cdb08e876f49e5bb",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_32bc7f9a011fe4ae1d577e8647fcac449c5ad6a9",
+          "kbc_41d61e4c64c1f28eb2441ea9aafb6564f2f4fa86",
+          "kbc_af7f2cc1744b08a3d6e09df7b12d534bcd2b1d71",
+          "kbc_290fd88b7f193aec8c8e9db21f55c473706a253b",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_74b1e97ef1cd2832b7c37782cb2cc147bc82b114"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_c54a4373f61195ec65b27b91f24c2380d6b2eaf5",
+          "kbc_216fa467fde26e30e7e93f666885c94ff90b5bec",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_81bf3296064312e3f94faf72cdb08e876f49e5bb",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_32bc7f9a011fe4ae1d577e8647fcac449c5ad6a9",
+          "kbc_41d61e4c64c1f28eb2441ea9aafb6564f2f4fa86",
+          "kbc_af7f2cc1744b08a3d6e09df7b12d534bcd2b1d71",
+          "kbc_290fd88b7f193aec8c8e9db21f55c473706a253b",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_74b1e97ef1cd2832b7c37782cb2cc147bc82b114"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_c54a4373f61195ec65b27b91f24c2380d6b2eaf5",
+          "kbc_216fa467fde26e30e7e93f666885c94ff90b5bec",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_81bf3296064312e3f94faf72cdb08e876f49e5bb",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_32bc7f9a011fe4ae1d577e8647fcac449c5ad6a9",
+          "kbc_41d61e4c64c1f28eb2441ea9aafb6564f2f4fa86",
+          "kbc_af7f2cc1744b08a3d6e09df7b12d534bcd2b1d71",
+          "kbc_290fd88b7f193aec8c8e9db21f55c473706a253b",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_74b1e97ef1cd2832b7c37782cb2cc147bc82b114"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3890,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_81bf3296064312e3f94faf72cdb08e876f49e5bb",
+        "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+        "kbc_c54a4373f61195ec65b27b91f24c2380d6b2eaf5",
+        "kbc_216fa467fde26e30e7e93f666885c94ff90b5bec",
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+      ]
+    }
+  },
+  {
+    "query": "发电设备概述一下风险",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_fc71e25de3d45a5104c745ed5b5895030b012513",
+          "kbc_eb845e6b515e0c04ed4e60c18f36231c57e20392",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_af7f2cc1744b08a3d6e09df7b12d534bcd2b1d71",
+          "kbc_4e3ffdd6694fd0893dee4aa6323dc759d4772d1c",
+          "kbc_68f1cb906dd1ba6b7156e506aaa845bcccbb8caf",
+          "kbc_e99dacc0c54f77cb9891d884af572bd8bfbc27e4",
+          "kbc_41d61e4c64c1f28eb2441ea9aafb6564f2f4fa86",
+          "kbc_81bf3296064312e3f94faf72cdb08e876f49e5bb",
+          "kbc_78faf1fdafc48c1f0d807a6a99f6f3cc79f3884f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_fc71e25de3d45a5104c745ed5b5895030b012513",
+          "kbc_eb845e6b515e0c04ed4e60c18f36231c57e20392",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_af7f2cc1744b08a3d6e09df7b12d534bcd2b1d71",
+          "kbc_4e3ffdd6694fd0893dee4aa6323dc759d4772d1c",
+          "kbc_68f1cb906dd1ba6b7156e506aaa845bcccbb8caf",
+          "kbc_e99dacc0c54f77cb9891d884af572bd8bfbc27e4",
+          "kbc_41d61e4c64c1f28eb2441ea9aafb6564f2f4fa86",
+          "kbc_81bf3296064312e3f94faf72cdb08e876f49e5bb",
+          "kbc_78faf1fdafc48c1f0d807a6a99f6f3cc79f3884f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_fc71e25de3d45a5104c745ed5b5895030b012513",
+          "kbc_eb845e6b515e0c04ed4e60c18f36231c57e20392",
+          "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+          "kbc_af7f2cc1744b08a3d6e09df7b12d534bcd2b1d71",
+          "kbc_4e3ffdd6694fd0893dee4aa6323dc759d4772d1c",
+          "kbc_68f1cb906dd1ba6b7156e506aaa845bcccbb8caf",
+          "kbc_e99dacc0c54f77cb9891d884af572bd8bfbc27e4",
+          "kbc_41d61e4c64c1f28eb2441ea9aafb6564f2f4fa86",
+          "kbc_81bf3296064312e3f94faf72cdb08e876f49e5bb",
+          "kbc_78faf1fdafc48c1f0d807a6a99f6f3cc79f3884f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3854,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+        "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+        "kbc_eb845e6b515e0c04ed4e60c18f36231c57e20392",
+        "kbc_1236a9839a4079dbacf8c951bbf0cb3148d3fe30",
+        "kbc_fc71e25de3d45a5104c745ed5b5895030b012513"
+      ]
+    }
+  },
+  {
+    "query": "抗菌药物临床应用背景是什么",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_9d4d0eef1b102cc9bee0cf8f5f99ed559f01657b",
+          "kbc_3df11dbe0ec24275234eeb42cbbe4acc17e81b35",
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_9d4d0eef1b102cc9bee0cf8f5f99ed559f01657b",
+          "kbc_3df11dbe0ec24275234eeb42cbbe4acc17e81b35",
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_9d4d0eef1b102cc9bee0cf8f5f99ed559f01657b",
+          "kbc_3df11dbe0ec24275234eeb42cbbe4acc17e81b35",
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 5519,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_03de772fa0f464dc3284924cba179d50c21e6409"
+      ]
+    }
+  },
+  {
+    "query": "合理用药指南概述一下工作流程",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_38d138bad8b7e3fcedcd78dda93a0305d3a7f61d",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+          "kbc_c775784d3e2a0288e0b7ea14fce6e9cfaeaefcfe",
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_963588d7f912946f7903ae7ae6c80da98d97c250",
+          "kbc_e66770e2456edd2d986d720051c5c10199b44940",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_eaea1baca53811fe68d727c7ea7f18526848c71c",
+          "kbc_c4f095082ac4aeab8f4d4ea069d0daa36ded35ad",
+          "kbc_12083e4cc4708014db6f4e968820866d5acbe6bb",
+          "kbc_0ab806395fec09cbd5954cc32ac6ab398a22ba61"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_38d138bad8b7e3fcedcd78dda93a0305d3a7f61d",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+          "kbc_c775784d3e2a0288e0b7ea14fce6e9cfaeaefcfe",
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_963588d7f912946f7903ae7ae6c80da98d97c250",
+          "kbc_e66770e2456edd2d986d720051c5c10199b44940",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_eaea1baca53811fe68d727c7ea7f18526848c71c",
+          "kbc_c4f095082ac4aeab8f4d4ea069d0daa36ded35ad",
+          "kbc_12083e4cc4708014db6f4e968820866d5acbe6bb",
+          "kbc_0ab806395fec09cbd5954cc32ac6ab398a22ba61"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_38d138bad8b7e3fcedcd78dda93a0305d3a7f61d",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+          "kbc_c775784d3e2a0288e0b7ea14fce6e9cfaeaefcfe",
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_963588d7f912946f7903ae7ae6c80da98d97c250",
+          "kbc_e66770e2456edd2d986d720051c5c10199b44940",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_eaea1baca53811fe68d727c7ea7f18526848c71c",
+          "kbc_c4f095082ac4aeab8f4d4ea069d0daa36ded35ad",
+          "kbc_12083e4cc4708014db6f4e968820866d5acbe6bb",
+          "kbc_0ab806395fec09cbd5954cc32ac6ab398a22ba61"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3555,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_38d138bad8b7e3fcedcd78dda93a0305d3a7f61d",
+        "kbc_c775784d3e2a0288e0b7ea14fce6e9cfaeaefcfe",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03"
+      ]
+    }
+  },
+  {
+    "query": "肺炎诊疗背景下如何开展教育",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_8a2d0e221a6d533013faed61d67a318b2ace5c6c",
+          "kbc_dfa690d27058f2c1a2dc2f7a92c0e4310c1f2799",
+          "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e",
+          "kbc_ab2622cd73d668881bd472a7d9a1f25be0587d46",
+          "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+          "kbc_d51ed3f8792ef2f64c81f3d8789b29fe269561ba",
+          "kbc_65218746263d6e612aa7494766fc0d67085487ab",
+          "kbc_76febabc87c5c7c1e80ae90d7e7782d06dda1002",
+          "kbc_0fb287a0c224cef9d29513bce438e2ac86d70955",
+          "kbc_1eb0991767e46e2d01b3b05af1dae3fe93d3a479",
+          "kbc_fb18e58a535909137bbb96d240f9a2da1acc9bca",
+          "kbc_12263dd123dbe3728ec30fd02c7c0ad33594e854"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_8a2d0e221a6d533013faed61d67a318b2ace5c6c",
+          "kbc_dfa690d27058f2c1a2dc2f7a92c0e4310c1f2799",
+          "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e",
+          "kbc_ab2622cd73d668881bd472a7d9a1f25be0587d46",
+          "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+          "kbc_d51ed3f8792ef2f64c81f3d8789b29fe269561ba",
+          "kbc_65218746263d6e612aa7494766fc0d67085487ab",
+          "kbc_76febabc87c5c7c1e80ae90d7e7782d06dda1002",
+          "kbc_0fb287a0c224cef9d29513bce438e2ac86d70955",
+          "kbc_1eb0991767e46e2d01b3b05af1dae3fe93d3a479",
+          "kbc_fb18e58a535909137bbb96d240f9a2da1acc9bca",
+          "kbc_12263dd123dbe3728ec30fd02c7c0ad33594e854"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_8a2d0e221a6d533013faed61d67a318b2ace5c6c",
+          "kbc_dfa690d27058f2c1a2dc2f7a92c0e4310c1f2799",
+          "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e",
+          "kbc_ab2622cd73d668881bd472a7d9a1f25be0587d46",
+          "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+          "kbc_d51ed3f8792ef2f64c81f3d8789b29fe269561ba",
+          "kbc_65218746263d6e612aa7494766fc0d67085487ab",
+          "kbc_76febabc87c5c7c1e80ae90d7e7782d06dda1002",
+          "kbc_0fb287a0c224cef9d29513bce438e2ac86d70955",
+          "kbc_1eb0991767e46e2d01b3b05af1dae3fe93d3a479",
+          "kbc_fb18e58a535909137bbb96d240f9a2da1acc9bca",
+          "kbc_12263dd123dbe3728ec30fd02c7c0ad33594e854"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4176,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_8a2d0e221a6d533013faed61d67a318b2ace5c6c",
+        "kbc_dfa690d27058f2c1a2dc2f7a92c0e4310c1f2799",
+        "kbc_ab2622cd73d668881bd472a7d9a1f25be0587d46",
+        "kbc_e7470c685a51b6eba3235cdd34a88c4d1b8d63ea",
+        "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e"
+      ]
+    }
+  },
+  {
+    "query": "反流性疾病概述一下流行病学",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_a36d08479825154898db4b52c52792504a433216",
+          "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+          "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+          "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+          "kbc_15fcecae5337edf0310bbae2b1032a8b5b169bd9",
+          "kbc_e5e3eb172e3154c8e0059acd14a5a937b1106aa9",
+          "kbc_67d8f4954686d50de971b7f21a9448ca92a78e22",
+          "kbc_84eb81255283af140fb99d9a8b5880ed539886ee",
+          "kbc_6c4a565e84a68bb409c37dfc5f6a053196412808",
+          "kbc_50b46391a8737179669ec79ad5eb0364596a2d44",
+          "kbc_cc1bc20257ee91bc43cb484b9ba1975a58fb0681",
+          "kbc_4ed1ea68fbed7792614ddcccf892986eb50a11a4"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_a36d08479825154898db4b52c52792504a433216",
+          "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+          "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+          "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+          "kbc_15fcecae5337edf0310bbae2b1032a8b5b169bd9",
+          "kbc_e5e3eb172e3154c8e0059acd14a5a937b1106aa9",
+          "kbc_67d8f4954686d50de971b7f21a9448ca92a78e22",
+          "kbc_84eb81255283af140fb99d9a8b5880ed539886ee",
+          "kbc_6c4a565e84a68bb409c37dfc5f6a053196412808",
+          "kbc_50b46391a8737179669ec79ad5eb0364596a2d44",
+          "kbc_cc1bc20257ee91bc43cb484b9ba1975a58fb0681",
+          "kbc_4ed1ea68fbed7792614ddcccf892986eb50a11a4"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_a36d08479825154898db4b52c52792504a433216",
+          "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+          "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+          "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+          "kbc_15fcecae5337edf0310bbae2b1032a8b5b169bd9",
+          "kbc_e5e3eb172e3154c8e0059acd14a5a937b1106aa9",
+          "kbc_67d8f4954686d50de971b7f21a9448ca92a78e22",
+          "kbc_84eb81255283af140fb99d9a8b5880ed539886ee",
+          "kbc_6c4a565e84a68bb409c37dfc5f6a053196412808",
+          "kbc_50b46391a8737179669ec79ad5eb0364596a2d44",
+          "kbc_cc1bc20257ee91bc43cb484b9ba1975a58fb0681",
+          "kbc_4ed1ea68fbed7792614ddcccf892986eb50a11a4"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3389,
+      "extra_bytes": 0,
+      "triggered": true,
+      "read_ids": [
+        "kbc_a36d08479825154898db4b52c52792504a433216",
+        "kbc_33a193b394e4041d9bb5061a52e30090cd3ee59a",
+        "kbc_e2443f2e8b62d4a07df9936d86b5d31ad2666fe8",
+        "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+        "kbc_15fcecae5337edf0310bbae2b1032a8b5b169bd9"
+      ]
+    }
+  },
+  {
+    "query": "药学服务背景下如何安排人员",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+          "kbc_0448f11f9abdd136c507359a002793888ff2664a",
+          "kbc_ff196f000de05149f259fbc8ecd6e373d562990d",
+          "kbc_cc2f8ae8ea2e3ba7afe721feb5e590f5ce740334",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_62612bf4ee225c6882b8e8db31b5be1746e78db4",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_24f83fcfde311bca90c07326334b2a251223f17e",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_332eaf23e4639cd03483e1449cb70fadb357db28",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+          "kbc_0448f11f9abdd136c507359a002793888ff2664a",
+          "kbc_ff196f000de05149f259fbc8ecd6e373d562990d",
+          "kbc_cc2f8ae8ea2e3ba7afe721feb5e590f5ce740334",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_62612bf4ee225c6882b8e8db31b5be1746e78db4",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_24f83fcfde311bca90c07326334b2a251223f17e",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_332eaf23e4639cd03483e1449cb70fadb357db28",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+          "kbc_0448f11f9abdd136c507359a002793888ff2664a",
+          "kbc_ff196f000de05149f259fbc8ecd6e373d562990d",
+          "kbc_cc2f8ae8ea2e3ba7afe721feb5e590f5ce740334",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_62612bf4ee225c6882b8e8db31b5be1746e78db4",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_24f83fcfde311bca90c07326334b2a251223f17e",
+          "kbc_44897480973f0d391f645157dbf0090fea3ccded",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_332eaf23e4639cd03483e1449cb70fadb357db28",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 5165,
+      "extra_bytes": 342,
+      "triggered": true,
+      "read_ids": [
+        "kbc_cc2f8ae8ea2e3ba7afe721feb5e590f5ce740334",
+        "kbc_26e4a6170fa8f1d8cfd929d1ff37f54035865efd",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_0448f11f9abdd136c507359a002793888ff2664a",
+        "kbc_ff196f000de05149f259fbc8ecd6e373d562990d",
+        "kbc_da3ddd01fe318110ee70d04a7e3e7d9203e265fe"
+      ]
+    }
+  },
+  {
+    "query": "患者管理概述一下随访流程",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_9a5615afc41bc32cc58e4cf860ec82f16faabeb3",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_520aac3f071127efe5e15a4ebe9b4e76f18d4b28",
+          "kbc_8c919aa55074cf3f2957c7640b741568724163a1",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_eb311bd6733caf0d8037dab216ab12d020805d15",
+          "kbc_20547525e6b7f32cf1207eaa2854dee62edc3287",
+          "kbc_c80a50a19e5ed60e41671ad53af49cc6d3330825",
+          "kbc_d8c5a36b1b7ef2f61a8d4b1a9fe74199c84c9429",
+          "kbc_49c29b0a685ac4b826e8459da7e410fcf988a858"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_9a5615afc41bc32cc58e4cf860ec82f16faabeb3",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_520aac3f071127efe5e15a4ebe9b4e76f18d4b28",
+          "kbc_8c919aa55074cf3f2957c7640b741568724163a1",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_eb311bd6733caf0d8037dab216ab12d020805d15",
+          "kbc_20547525e6b7f32cf1207eaa2854dee62edc3287",
+          "kbc_c80a50a19e5ed60e41671ad53af49cc6d3330825",
+          "kbc_d8c5a36b1b7ef2f61a8d4b1a9fe74199c84c9429",
+          "kbc_49c29b0a685ac4b826e8459da7e410fcf988a858"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_9a5615afc41bc32cc58e4cf860ec82f16faabeb3",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+          "kbc_520aac3f071127efe5e15a4ebe9b4e76f18d4b28",
+          "kbc_8c919aa55074cf3f2957c7640b741568724163a1",
+          "kbc_7459fa4ed2d93d30b00bf924ecaff415d32c8fce",
+          "kbc_eb311bd6733caf0d8037dab216ab12d020805d15",
+          "kbc_20547525e6b7f32cf1207eaa2854dee62edc3287",
+          "kbc_c80a50a19e5ed60e41671ad53af49cc6d3330825",
+          "kbc_d8c5a36b1b7ef2f61a8d4b1a9fe74199c84c9429",
+          "kbc_49c29b0a685ac4b826e8459da7e410fcf988a858"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4575,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a649862398868dd5687c508add9eda8118665384",
+        "kbc_9a5615afc41bc32cc58e4cf860ec82f16faabeb3",
+        "kbc_520aac3f071127efe5e15a4ebe9b4e76f18d4b28",
+        "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2",
+        "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a"
+      ]
+    }
+  },
+  {
+    "query": "肿瘤治疗指南背景下如何评价研究",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+          "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+          "kbc_6811f4d607546c6a986f111e2718a70b9215cffd",
+          "kbc_cc32269c29c78dbdfed0f2469b377005ac1ea789",
+          "kbc_fc71e25de3d45a5104c745ed5b5895030b012513",
+          "kbc_794f09c4036f6ec75ee819855155a756a3fffc05",
+          "kbc_8da8bb8762554751d49191e8225df80bfd397ab7",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+          "kbc_491b25e5d61e6499211ca5b60b64b12d8d1e7ade",
+          "kbc_788fdb391e88d2f19209929c22a5a2a207f0d53b",
+          "kbc_e9b152d9a34d379e9a28e7f05c2e82fdca026f81"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+          "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+          "kbc_6811f4d607546c6a986f111e2718a70b9215cffd",
+          "kbc_cc32269c29c78dbdfed0f2469b377005ac1ea789",
+          "kbc_fc71e25de3d45a5104c745ed5b5895030b012513",
+          "kbc_794f09c4036f6ec75ee819855155a756a3fffc05",
+          "kbc_8da8bb8762554751d49191e8225df80bfd397ab7",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+          "kbc_491b25e5d61e6499211ca5b60b64b12d8d1e7ade",
+          "kbc_788fdb391e88d2f19209929c22a5a2a207f0d53b",
+          "kbc_e9b152d9a34d379e9a28e7f05c2e82fdca026f81"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+          "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+          "kbc_6811f4d607546c6a986f111e2718a70b9215cffd",
+          "kbc_cc32269c29c78dbdfed0f2469b377005ac1ea789",
+          "kbc_fc71e25de3d45a5104c745ed5b5895030b012513",
+          "kbc_794f09c4036f6ec75ee819855155a756a3fffc05",
+          "kbc_8da8bb8762554751d49191e8225df80bfd397ab7",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+          "kbc_491b25e5d61e6499211ca5b60b64b12d8d1e7ade",
+          "kbc_788fdb391e88d2f19209929c22a5a2a207f0d53b",
+          "kbc_e9b152d9a34d379e9a28e7f05c2e82fdca026f81"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4221,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a8690623018e88c66f8e50b06dee1243f559f596",
+        "kbc_84837c4513273264c028bd075f59e62609c6f56f",
+        "kbc_cc32269c29c78dbdfed0f2469b377005ac1ea789",
+        "kbc_6811f4d607546c6a986f111e2718a70b9215cffd",
+        "kbc_fc71e25de3d45a5104c745ed5b5895030b012513"
+      ]
+    }
+  },
+  {
+    "query": "高血压防治指南背景下如何设计科普",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_1ce953ef08392a4d82597a2c7692bf2fb9592dcc",
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+          "kbc_eecfbbf72c5ef6c1d7b443b2a186d2303e9eee54",
+          "kbc_09e1c8158ec9d887abcf24c21bdddf0ff84fa494",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+          "kbc_b64629aa805093e3abd09aeff4ffa1897f4255a2",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_f2a23395d63e1a39c0f5278dc8bf41b1c61a0fae",
+          "kbc_20d4437a17c505e5e38dae1ae52ae5849d7c34c5",
+          "kbc_b6e010a282f2ae079a4fee67a30002ea49d93c2a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_1ce953ef08392a4d82597a2c7692bf2fb9592dcc",
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+          "kbc_eecfbbf72c5ef6c1d7b443b2a186d2303e9eee54",
+          "kbc_09e1c8158ec9d887abcf24c21bdddf0ff84fa494",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+          "kbc_b64629aa805093e3abd09aeff4ffa1897f4255a2",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_f2a23395d63e1a39c0f5278dc8bf41b1c61a0fae",
+          "kbc_20d4437a17c505e5e38dae1ae52ae5849d7c34c5",
+          "kbc_b6e010a282f2ae079a4fee67a30002ea49d93c2a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_1ce953ef08392a4d82597a2c7692bf2fb9592dcc",
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+          "kbc_eecfbbf72c5ef6c1d7b443b2a186d2303e9eee54",
+          "kbc_09e1c8158ec9d887abcf24c21bdddf0ff84fa494",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+          "kbc_b64629aa805093e3abd09aeff4ffa1897f4255a2",
+          "kbc_faf7f61d309ed342d09930f9fe1a22b6718f6057",
+          "kbc_f2a23395d63e1a39c0f5278dc8bf41b1c61a0fae",
+          "kbc_20d4437a17c505e5e38dae1ae52ae5849d7c34c5",
+          "kbc_b6e010a282f2ae079a4fee67a30002ea49d93c2a"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4144,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_1ce953ef08392a4d82597a2c7692bf2fb9592dcc",
+        "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+        "kbc_eecfbbf72c5ef6c1d7b443b2a186d2303e9eee54",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f"
+      ]
+    }
+  },
+  {
+    "query": "糖尿病防治指南概述一下健康教育",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_1d0cdcd3e908635776a343bdde3851e24b8ee28b",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_b6e010a282f2ae079a4fee67a30002ea49d93c2a",
+          "kbc_4885d66e12928299f6d26f5dfba82f9a58fc5b6e",
+          "kbc_e66770e2456edd2d986d720051c5c10199b44940",
+          "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e",
+          "kbc_ef2c6458d0378306fe3669a5cf08cab9dc170f39",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+          "kbc_eecfbbf72c5ef6c1d7b443b2a186d2303e9eee54",
+          "kbc_1370e483e40dddc5aed0db991b8d53f572eb65cd",
+          "kbc_ef6e4accc35cca1906cf022fe79aef7eef51710e"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_1d0cdcd3e908635776a343bdde3851e24b8ee28b",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_b6e010a282f2ae079a4fee67a30002ea49d93c2a",
+          "kbc_4885d66e12928299f6d26f5dfba82f9a58fc5b6e",
+          "kbc_e66770e2456edd2d986d720051c5c10199b44940",
+          "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e",
+          "kbc_ef2c6458d0378306fe3669a5cf08cab9dc170f39",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+          "kbc_eecfbbf72c5ef6c1d7b443b2a186d2303e9eee54",
+          "kbc_1370e483e40dddc5aed0db991b8d53f572eb65cd",
+          "kbc_ef6e4accc35cca1906cf022fe79aef7eef51710e"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_1d0cdcd3e908635776a343bdde3851e24b8ee28b",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_b6e010a282f2ae079a4fee67a30002ea49d93c2a",
+          "kbc_4885d66e12928299f6d26f5dfba82f9a58fc5b6e",
+          "kbc_e66770e2456edd2d986d720051c5c10199b44940",
+          "kbc_8f6d209ddfeef930bff45dd717f7c0ccc1044a0e",
+          "kbc_ef2c6458d0378306fe3669a5cf08cab9dc170f39",
+          "kbc_2e8775da265f016bd1894285013658fe05db5e42",
+          "kbc_eecfbbf72c5ef6c1d7b443b2a186d2303e9eee54",
+          "kbc_1370e483e40dddc5aed0db991b8d53f572eb65cd",
+          "kbc_ef6e4accc35cca1906cf022fe79aef7eef51710e"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4356,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_1d0cdcd3e908635776a343bdde3851e24b8ee28b",
+        "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+        "kbc_4885d66e12928299f6d26f5dfba82f9a58fc5b6e",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_b6e010a282f2ae079a4fee67a30002ea49d93c2a"
+      ]
+    }
+  },
+  {
+    "query": "根据艾沙妥昔单抗说明书概述一下患者教育",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+          "kbc_a16f7c9e33cb0451a5bb97101eea6e16b219e72d",
+          "kbc_17f448057f109d1d81985461620c4a12c2699318",
+          "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+          "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+          "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+          "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4",
+          "kbc_122c524a7796e7b5a30df69036a447a4d53a8034",
+          "kbc_05922b6c9aa69e2bacbebcb27293c77173234b0e",
+          "kbc_1829d826c6463bb7ece3a625f0c32504f8f9b892",
+          "kbc_1c1210cba7f48a7610a50d4f93be77fca1ac3d40",
+          "kbc_4d0bfd146ad9c90bbc3c39e3c2a6f73d8591f4e9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+          "kbc_a16f7c9e33cb0451a5bb97101eea6e16b219e72d",
+          "kbc_17f448057f109d1d81985461620c4a12c2699318",
+          "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+          "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+          "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+          "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4",
+          "kbc_122c524a7796e7b5a30df69036a447a4d53a8034",
+          "kbc_05922b6c9aa69e2bacbebcb27293c77173234b0e",
+          "kbc_1829d826c6463bb7ece3a625f0c32504f8f9b892",
+          "kbc_1c1210cba7f48a7610a50d4f93be77fca1ac3d40",
+          "kbc_4d0bfd146ad9c90bbc3c39e3c2a6f73d8591f4e9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+          "kbc_a16f7c9e33cb0451a5bb97101eea6e16b219e72d",
+          "kbc_17f448057f109d1d81985461620c4a12c2699318",
+          "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+          "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+          "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+          "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4",
+          "kbc_122c524a7796e7b5a30df69036a447a4d53a8034",
+          "kbc_05922b6c9aa69e2bacbebcb27293c77173234b0e",
+          "kbc_1829d826c6463bb7ece3a625f0c32504f8f9b892",
+          "kbc_1c1210cba7f48a7610a50d4f93be77fca1ac3d40",
+          "kbc_4d0bfd146ad9c90bbc3c39e3c2a6f73d8591f4e9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 2225,
+      "extra_bytes": 63,
+      "triggered": true,
+      "read_ids": [
+        "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+        "kbc_17f448057f109d1d81985461620c4a12c2699318",
+        "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+        "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+        "kbc_db8ae7a91e39ca2355c76e455d58cd0ad7e4a9a4"
+      ]
+    }
+  },
+  {
+    "query": "根据塔奎妥单抗说明书背景下如何解释治疗选择",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_389bf84fb3765595a3667daf561698770ade74c2",
+          "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+          "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+          "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+          "kbc_732b043e6cdacfc7340ea67da8031619872f6181",
+          "kbc_c0dc6644e8b8aeb0be105eb6499037ee8dc5a9e1",
+          "kbc_d997181196025a7094445d05f01c04735707367c",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+          "kbc_a2159a6781c5f81e3f6a0ee639b638710e927561",
+          "kbc_d9cdf8b19416f547a89c8e44047f0902d62488d1",
+          "kbc_77580238c74f6012ae007b54ef9d831605d0ed02"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_389bf84fb3765595a3667daf561698770ade74c2",
+          "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+          "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+          "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+          "kbc_732b043e6cdacfc7340ea67da8031619872f6181",
+          "kbc_c0dc6644e8b8aeb0be105eb6499037ee8dc5a9e1",
+          "kbc_d997181196025a7094445d05f01c04735707367c",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+          "kbc_a2159a6781c5f81e3f6a0ee639b638710e927561",
+          "kbc_d9cdf8b19416f547a89c8e44047f0902d62488d1",
+          "kbc_77580238c74f6012ae007b54ef9d831605d0ed02"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_389bf84fb3765595a3667daf561698770ade74c2",
+          "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+          "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+          "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+          "kbc_732b043e6cdacfc7340ea67da8031619872f6181",
+          "kbc_c0dc6644e8b8aeb0be105eb6499037ee8dc5a9e1",
+          "kbc_d997181196025a7094445d05f01c04735707367c",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+          "kbc_a2159a6781c5f81e3f6a0ee639b638710e927561",
+          "kbc_d9cdf8b19416f547a89c8e44047f0902d62488d1",
+          "kbc_77580238c74f6012ae007b54ef9d831605d0ed02"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 1878,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_389bf84fb3765595a3667daf561698770ade74c2",
+        "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+        "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+        "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+        "kbc_732b043e6cdacfc7340ea67da8031619872f6181"
+      ]
+    }
+  },
+  {
+    "query": "概述一下药物的不良反应监测流程",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_7c138d7b6c8ff736eaeb863ade3ee2edcb02740b",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2",
+          "kbc_1a9388342cbc4aea5cd3b1b92f4ba1f0f10d1707",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_7c138d7b6c8ff736eaeb863ade3ee2edcb02740b",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2",
+          "kbc_1a9388342cbc4aea5cd3b1b92f4ba1f0f10d1707",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_7c138d7b6c8ff736eaeb863ade3ee2edcb02740b",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2",
+          "kbc_1a9388342cbc4aea5cd3b1b92f4ba1f0f10d1707",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_536ffb79a16065762c3b269b71a3b3fe944e1dd1",
+          "kbc_c5ecbb15e7f6d60fd78d482c479c7247f61b26ef",
+          "kbc_7b17fb4e1b3af4e96d6d5b6108ba6f435fc6438f"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 5077,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_5ca21ac8da122a26bb428aeba082131de2cba7ae",
+        "kbc_92fec0a14221047bbdd276e1d2463dfc8d201720",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+        "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b"
+      ]
+    }
+  },
+  {
+    "query": "背景资料中有哪些证据缺口",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_11abd0eabab7c5be43043fe944b4179605161afc",
+          "kbc_449c54e4570dd9497f66e6bc1b89f0aa245533cb",
+          "kbc_75e82a8078df63ca7ba88ada11338cd5fa50f832",
+          "kbc_bcb033c6dd6b82e0d96ce607a64549c507898310",
+          "kbc_e602d46ac9f0cab9c0f6a256fd7d2e895b20a5e1",
+          "kbc_3a3bb27a00f9bfba84e3acee6bc62b15cea9d1e7",
+          "kbc_23d9743bf31fe1cb4c01f0ccf9d4ac67f3f0f9bf",
+          "kbc_27d0e8491ec72b7febef25690ff8327baafb31f3",
+          "kbc_808a23c4b4b97707f3f9fef00cf44dcf05bdc15d",
+          "kbc_ef2c6458d0378306fe3669a5cf08cab9dc170f39",
+          "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+          "kbc_c6a55e2e37ed247b7ee6a82b13f80912e84957f9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_11abd0eabab7c5be43043fe944b4179605161afc",
+          "kbc_449c54e4570dd9497f66e6bc1b89f0aa245533cb",
+          "kbc_75e82a8078df63ca7ba88ada11338cd5fa50f832",
+          "kbc_bcb033c6dd6b82e0d96ce607a64549c507898310",
+          "kbc_e602d46ac9f0cab9c0f6a256fd7d2e895b20a5e1",
+          "kbc_3a3bb27a00f9bfba84e3acee6bc62b15cea9d1e7",
+          "kbc_23d9743bf31fe1cb4c01f0ccf9d4ac67f3f0f9bf",
+          "kbc_27d0e8491ec72b7febef25690ff8327baafb31f3",
+          "kbc_808a23c4b4b97707f3f9fef00cf44dcf05bdc15d",
+          "kbc_ef2c6458d0378306fe3669a5cf08cab9dc170f39",
+          "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+          "kbc_c6a55e2e37ed247b7ee6a82b13f80912e84957f9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_11abd0eabab7c5be43043fe944b4179605161afc",
+          "kbc_449c54e4570dd9497f66e6bc1b89f0aa245533cb",
+          "kbc_75e82a8078df63ca7ba88ada11338cd5fa50f832",
+          "kbc_bcb033c6dd6b82e0d96ce607a64549c507898310",
+          "kbc_e602d46ac9f0cab9c0f6a256fd7d2e895b20a5e1",
+          "kbc_3a3bb27a00f9bfba84e3acee6bc62b15cea9d1e7",
+          "kbc_23d9743bf31fe1cb4c01f0ccf9d4ac67f3f0f9bf",
+          "kbc_27d0e8491ec72b7febef25690ff8327baafb31f3",
+          "kbc_808a23c4b4b97707f3f9fef00cf44dcf05bdc15d",
+          "kbc_ef2c6458d0378306fe3669a5cf08cab9dc170f39",
+          "kbc_c3e25d487c72beddd6624d76b56d25c9c2185fab",
+          "kbc_c6a55e2e37ed247b7ee6a82b13f80912e84957f9"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 2318,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_e602d46ac9f0cab9c0f6a256fd7d2e895b20a5e1",
+        "kbc_11abd0eabab7c5be43043fe944b4179605161afc",
+        "kbc_449c54e4570dd9497f66e6bc1b89f0aa245533cb",
+        "kbc_75e82a8078df63ca7ba88ada11338cd5fa50f832",
+        "kbc_bcb033c6dd6b82e0d96ce607a64549c507898310"
+      ]
+    }
+  },
+  {
+    "query": "指南中的概述是否说明研究方法",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_11a639ae31b7c67ba0889c05d9bfc892b6852ae3",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_ef2c6458d0378306fe3669a5cf08cab9dc170f39",
+          "kbc_adaf11459fd27804a4d7a36ea4fc4fe6b8dec9ad",
+          "kbc_7aa1bbe4af9d82107f95c53f7b236c4b863eb6fe",
+          "kbc_ebe274f816c93d4eb8466395b9c50d44c4bbe6bb",
+          "kbc_288d0ac7ddc2b070d2b55e3f9201a7be4939667e",
+          "kbc_1c67bbc0e7b63acd85c234cd2d4fba0e7449bca8"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_11a639ae31b7c67ba0889c05d9bfc892b6852ae3",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_ef2c6458d0378306fe3669a5cf08cab9dc170f39",
+          "kbc_adaf11459fd27804a4d7a36ea4fc4fe6b8dec9ad",
+          "kbc_7aa1bbe4af9d82107f95c53f7b236c4b863eb6fe",
+          "kbc_ebe274f816c93d4eb8466395b9c50d44c4bbe6bb",
+          "kbc_288d0ac7ddc2b070d2b55e3f9201a7be4939667e",
+          "kbc_1c67bbc0e7b63acd85c234cd2d4fba0e7449bca8"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_11a639ae31b7c67ba0889c05d9bfc892b6852ae3",
+          "kbc_c89a5560d5e1a30ea314a776c5e05434f2b71612",
+          "kbc_ef2c6458d0378306fe3669a5cf08cab9dc170f39",
+          "kbc_adaf11459fd27804a4d7a36ea4fc4fe6b8dec9ad",
+          "kbc_7aa1bbe4af9d82107f95c53f7b236c4b863eb6fe",
+          "kbc_ebe274f816c93d4eb8466395b9c50d44c4bbe6bb",
+          "kbc_288d0ac7ddc2b070d2b55e3f9201a7be4939667e",
+          "kbc_1c67bbc0e7b63acd85c234cd2d4fba0e7449bca8"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4443,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_06347ddc2b6c8325c96ccfad1412216b19bef446",
+        "kbc_e0bf18d4a8dae6d30ab07558561bcad9f0bd0d03",
+        "kbc_11a639ae31b7c67ba0889c05d9bfc892b6852ae3"
+      ]
+    }
+  },
+  {
+    "query": "专家共识背景下如何开展临床研究",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_72213c5963cfd01b5f866540b71e871f02c909e7",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+          "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_3ca72cdbef0aa1d6494604a19f628d5450417e49",
+          "kbc_9f1da383bb0cffdbca93519d9822178c179d4e14",
+          "kbc_90c19017ee34a7050b5398911776777aaa5d45ea",
+          "kbc_570ecff22af0e8936feaf6632e4766ac63fab718",
+          "kbc_88c6c60bbf98f32fc09f57c8e5413895a722bc5a",
+          "kbc_6fa9beec9b7a182fa1f687673f21bdb51605953a",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_367e54fe51178c29b489466bb705668405333d06"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_72213c5963cfd01b5f866540b71e871f02c909e7",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+          "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_3ca72cdbef0aa1d6494604a19f628d5450417e49",
+          "kbc_9f1da383bb0cffdbca93519d9822178c179d4e14",
+          "kbc_90c19017ee34a7050b5398911776777aaa5d45ea",
+          "kbc_570ecff22af0e8936feaf6632e4766ac63fab718",
+          "kbc_88c6c60bbf98f32fc09f57c8e5413895a722bc5a",
+          "kbc_6fa9beec9b7a182fa1f687673f21bdb51605953a",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_367e54fe51178c29b489466bb705668405333d06"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_72213c5963cfd01b5f866540b71e871f02c909e7",
+          "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+          "kbc_eecca383e4442eb319aa2e2af65a6825c3369533",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_3ca72cdbef0aa1d6494604a19f628d5450417e49",
+          "kbc_9f1da383bb0cffdbca93519d9822178c179d4e14",
+          "kbc_90c19017ee34a7050b5398911776777aaa5d45ea",
+          "kbc_570ecff22af0e8936feaf6632e4766ac63fab718",
+          "kbc_88c6c60bbf98f32fc09f57c8e5413895a722bc5a",
+          "kbc_6fa9beec9b7a182fa1f687673f21bdb51605953a",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb",
+          "kbc_367e54fe51178c29b489466bb705668405333d06"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4390,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_72213c5963cfd01b5f866540b71e871f02c909e7",
+        "kbc_db8678680011dede6080b906f8bfe9a03b7baee9",
+        "kbc_3ca72cdbef0aa1d6494604a19f628d5450417e49",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+        "kbc_eecca383e4442eb319aa2e2af65a6825c3369533"
+      ]
+    }
+  },
+  {
+    "query": "说明书内容是否可以用于健康教育",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+          "kbc_9277759d132ed6e0039c14a4869b253575b8f795",
+          "kbc_17a2a5e980dc85947c49ffd35f28033b41c85a8d",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_288d0ac7ddc2b070d2b55e3f9201a7be4939667e",
+          "kbc_d15f5a3eb79f39d6d4347e0a983b7857249248e7",
+          "kbc_7cd3a1b7ccacfeaa091bb9966ff4e489616baa4a",
+          "kbc_c5a45a79a49158d8c9bcbf8c298dd24e0bc81445"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+          "kbc_9277759d132ed6e0039c14a4869b253575b8f795",
+          "kbc_17a2a5e980dc85947c49ffd35f28033b41c85a8d",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_288d0ac7ddc2b070d2b55e3f9201a7be4939667e",
+          "kbc_d15f5a3eb79f39d6d4347e0a983b7857249248e7",
+          "kbc_7cd3a1b7ccacfeaa091bb9966ff4e489616baa4a",
+          "kbc_c5a45a79a49158d8c9bcbf8c298dd24e0bc81445"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+          "kbc_9277759d132ed6e0039c14a4869b253575b8f795",
+          "kbc_17a2a5e980dc85947c49ffd35f28033b41c85a8d",
+          "kbc_4710c5cdd631e10e3dd503c05ba2a0401ea2a2b1",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_288d0ac7ddc2b070d2b55e3f9201a7be4939667e",
+          "kbc_d15f5a3eb79f39d6d4347e0a983b7857249248e7",
+          "kbc_7cd3a1b7ccacfeaa091bb9966ff4e489616baa4a",
+          "kbc_c5a45a79a49158d8c9bcbf8c298dd24e0bc81445"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3295,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a6b9033bca91c8efa332d9ea69d0aa27fc39e552",
+        "kbc_17a2a5e980dc85947c49ffd35f28033b41c85a8d",
+        "kbc_9277759d132ed6e0039c14a4869b253575b8f795",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c"
+      ]
+    }
+  },
+  {
+    "query": "药物相互作用概述一下基础机制",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+          "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+          "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42",
+          "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_eb4c211ffc6e95ed3684c38b4f8e831875190f6b",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_f609106e800844aeff9ce94f72d79fcb6853eba2",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_18eac03fdaca17d1e5b619625560699ecbdaa217",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_547e6cdc86a5a4e66911ada333754fcfa5ed6ba2"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3998,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_a3b4f028c0c9b944e4b9b4517e28943d2885971b",
+        "kbc_29cab646deca2a3dd309c8e4909ca9efa688bc1c",
+        "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+        "kbc_04b8df5a880203f3125e0315a1dd7044fd30de1f",
+        "kbc_d80383f1c200e18760f45f0f03f12fa31686ec42"
+      ]
+    }
+  },
+  {
+    "query": "老年用药背景下如何设计随访",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_d631394a6742342ae6a524a463c20883f9ea39c6",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_b2bdbe8db18e71ce2fe81178deed29357543ca75",
+          "kbc_c6934ef76c3436bb0810d7f03011abf7f0273361",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_d631394a6742342ae6a524a463c20883f9ea39c6",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_b2bdbe8db18e71ce2fe81178deed29357543ca75",
+          "kbc_c6934ef76c3436bb0810d7f03011abf7f0273361",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+          "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+          "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+          "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+          "kbc_130008b0b41f86f115ebb544df4ee082559ca76a",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_d631394a6742342ae6a524a463c20883f9ea39c6",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_b2bdbe8db18e71ce2fe81178deed29357543ca75",
+          "kbc_c6934ef76c3436bb0810d7f03011abf7f0273361",
+          "kbc_2c2eb84a42455e5fcb7e1eb6ef8121d20c9d4d83",
+          "kbc_d2fd7d87c21349a15ff5454474abee842c3a09fb"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 4697,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_1215febea30494ace35ac5d2db3d6a90e7964b57",
+        "kbc_03de772fa0f464dc3284924cba179d50c21e6409",
+        "kbc_27af6109d27bcf3d659b56f52f2b11a2b90cf281",
+        "kbc_68ca8ccd5c6b15b3b23f1a75be8c811747c52e7c",
+        "kbc_130008b0b41f86f115ebb544df4ee082559ca76a"
+      ]
+    }
+  },
+  {
+    "query": "用法用量研究背景有哪些限制",
+    "ordinary": true,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_73fbab0a08708c853ab068caa040eb2c0238be83",
+          "kbc_67ef563d403906676d65f4e98aaa20f11c106705",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_db9d1f2aab5e24ad8a358c65887135c46c645372",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_f091057c2ab779876a970cdd946748a4cd09f88a",
+          "kbc_9debf7054227a364096ab0ef5084a0fa31d0f4ba",
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_27d0e8491ec72b7febef25690ff8327baafb31f3",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_be9fb688ac7f176cac2702cb3854809dffa7a61e",
+          "kbc_07acecd35c3f8ef337ab908a4ebe3a46faf22789"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_73fbab0a08708c853ab068caa040eb2c0238be83",
+          "kbc_67ef563d403906676d65f4e98aaa20f11c106705",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_db9d1f2aab5e24ad8a358c65887135c46c645372",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_f091057c2ab779876a970cdd946748a4cd09f88a",
+          "kbc_9debf7054227a364096ab0ef5084a0fa31d0f4ba",
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_27d0e8491ec72b7febef25690ff8327baafb31f3",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_be9fb688ac7f176cac2702cb3854809dffa7a61e",
+          "kbc_07acecd35c3f8ef337ab908a4ebe3a46faf22789"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_73fbab0a08708c853ab068caa040eb2c0238be83",
+          "kbc_67ef563d403906676d65f4e98aaa20f11c106705",
+          "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+          "kbc_db9d1f2aab5e24ad8a358c65887135c46c645372",
+          "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+          "kbc_f091057c2ab779876a970cdd946748a4cd09f88a",
+          "kbc_9debf7054227a364096ab0ef5084a0fa31d0f4ba",
+          "kbc_a649862398868dd5687c508add9eda8118665384",
+          "kbc_27d0e8491ec72b7febef25690ff8327baafb31f3",
+          "kbc_f94ec72858d3eb9b9944dd35923136661a2eacff",
+          "kbc_be9fb688ac7f176cac2702cb3854809dffa7a61e",
+          "kbc_07acecd35c3f8ef337ab908a4ebe3a46faf22789"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 3090,
+      "extra_bytes": 0,
+      "triggered": false,
+      "read_ids": [
+        "kbc_73fbab0a08708c853ab068caa040eb2c0238be83",
+        "kbc_3f49c187dad6f89c39abd32889f5ba9caf56f075",
+        "kbc_67ef563d403906676d65f4e98aaa20f11c106705",
+        "kbc_a230d2fd3d3805ff8487cd6423f056c18e68fce5",
+        "kbc_db9d1f2aab5e24ad8a358c65887135c46c645372"
+      ]
+    }
+  },
+  {
+    "query": "艾沙妥昔单抗的适应症是什么",
+    "ordinary": false,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_685d450503ba69b9fd910b038040cc425622e0f5",
+          "kbc_17f448057f109d1d81985461620c4a12c2699318",
+          "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+          "kbc_5fd9c26aeee6085f0607c2ea0ffbc8c9a5523481",
+          "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+          "kbc_57a8f9ecf017c5a980b8b3b8a7ca31b06a6adb5e",
+          "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+          "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+          "kbc_30107b7a408505d2c4a486d01de92ba53f28822e",
+          "kbc_33f47f8079d8e5ddcec455fd936be98b1d755ac6",
+          "kbc_bc43ec10b02628751a558d1cb3f2393c07a013fb",
+          "kbc_bf63674529a0c3e85f294f72e5211b44fc12f3aa"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_ab73a0f4a4a0ac8675795f96e70ee27e2eb500e1",
+          "kbc_c94efd9a9ba83f5c71565ce42a7a94438db868b2",
+          "kbc_685d450503ba69b9fd910b038040cc425622e0f5",
+          "kbc_17f448057f109d1d81985461620c4a12c2699318",
+          "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+          "kbc_5fd9c26aeee6085f0607c2ea0ffbc8c9a5523481",
+          "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+          "kbc_57a8f9ecf017c5a980b8b3b8a7ca31b06a6adb5e",
+          "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+          "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+          "kbc_30107b7a408505d2c4a486d01de92ba53f28822e",
+          "kbc_33f47f8079d8e5ddcec455fd936be98b1d755ac6"
+        ],
+        "named_count": 2,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_ab73a0f4a4a0ac8675795f96e70ee27e2eb500e1",
+          "kbc_c94efd9a9ba83f5c71565ce42a7a94438db868b2",
+          "kbc_685d450503ba69b9fd910b038040cc425622e0f5",
+          "kbc_17f448057f109d1d81985461620c4a12c2699318",
+          "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+          "kbc_5fd9c26aeee6085f0607c2ea0ffbc8c9a5523481",
+          "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+          "kbc_57a8f9ecf017c5a980b8b3b8a7ca31b06a6adb5e",
+          "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+          "kbc_93d48bf90c03b720c10ad00da381a2ac0c767f9a",
+          "kbc_30107b7a408505d2c4a486d01de92ba53f28822e",
+          "kbc_33f47f8079d8e5ddcec455fd936be98b1d755ac6"
+        ],
+        "named_count": 2,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 1937,
+      "extra_bytes": 323,
+      "triggered": true,
+      "read_ids": [
+        "kbc_ab73a0f4a4a0ac8675795f96e70ee27e2eb500e1",
+        "kbc_c94efd9a9ba83f5c71565ce42a7a94438db868b2",
+        "kbc_685d450503ba69b9fd910b038040cc425622e0f5",
+        "kbc_17f448057f109d1d81985461620c4a12c2699318",
+        "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+        "kbc_d71ba12a25b117c5381059506570654834690b59",
+        "kbc_e76e586c0e5874a5c1e4101943f6e599febabab8"
+      ]
+    }
+  },
+  {
+    "query": "塔奎妥单抗适应症",
+    "ordinary": false,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_d910bb24f200c1da80cc516fdc64cf220725403e",
+          "kbc_0064be42b662bfbd88a316de54735fe2e8e94ff5",
+          "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+          "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+          "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+          "kbc_732b043e6cdacfc7340ea67da8031619872f6181",
+          "kbc_c0dc6644e8b8aeb0be105eb6499037ee8dc5a9e1",
+          "kbc_d997181196025a7094445d05f01c04735707367c",
+          "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+          "kbc_a2159a6781c5f81e3f6a0ee639b638710e927561",
+          "kbc_8ab579a2e7dcec13033dd5e418c8ca2e710d864a",
+          "kbc_d9cdf8b19416f547a89c8e44047f0902d62488d1"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_6066d2d41468e39b8405f6f3e2bd74ffa6e53791",
+          "kbc_e1bf3d44c453522135d2d7e63891f739e45d49be",
+          "kbc_d910bb24f200c1da80cc516fdc64cf220725403e",
+          "kbc_0064be42b662bfbd88a316de54735fe2e8e94ff5",
+          "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+          "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+          "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+          "kbc_732b043e6cdacfc7340ea67da8031619872f6181",
+          "kbc_c0dc6644e8b8aeb0be105eb6499037ee8dc5a9e1",
+          "kbc_d997181196025a7094445d05f01c04735707367c",
+          "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+          "kbc_a2159a6781c5f81e3f6a0ee639b638710e927561"
+        ],
+        "named_count": 2,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_6066d2d41468e39b8405f6f3e2bd74ffa6e53791",
+          "kbc_e1bf3d44c453522135d2d7e63891f739e45d49be",
+          "kbc_d910bb24f200c1da80cc516fdc64cf220725403e",
+          "kbc_0064be42b662bfbd88a316de54735fe2e8e94ff5",
+          "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+          "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+          "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+          "kbc_732b043e6cdacfc7340ea67da8031619872f6181",
+          "kbc_c0dc6644e8b8aeb0be105eb6499037ee8dc5a9e1",
+          "kbc_d997181196025a7094445d05f01c04735707367c",
+          "kbc_21c944401eaa6200b2dee32571c1dc922e64d9de",
+          "kbc_a2159a6781c5f81e3f6a0ee639b638710e927561"
+        ],
+        "named_count": 2,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 867,
+      "extra_bytes": 96,
+      "triggered": true,
+      "read_ids": [
+        "kbc_6066d2d41468e39b8405f6f3e2bd74ffa6e53791",
+        "kbc_e1bf3d44c453522135d2d7e63891f739e45d49be",
+        "kbc_d910bb24f200c1da80cc516fdc64cf220725403e",
+        "kbc_0064be42b662bfbd88a316de54735fe2e8e94ff5",
+        "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+        "kbc_31cc128192290aa9b11b7ea31b26777f6fb427e5"
+      ]
+    }
+  },
+  {
+    "query": "塔奎妥单抗的适应症和禁忌分别是什么",
+    "ordinary": false,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_d910bb24f200c1da80cc516fdc64cf220725403e",
+          "kbc_0064be42b662bfbd88a316de54735fe2e8e94ff5",
+          "kbc_9b1ddf76cac73a3df7323098d186efc1d6af4c58",
+          "kbc_e2809aa551bf54aabc6a6bd413ce1f5ba09ff47a",
+          "kbc_08e4d3585919141b328f27b889747cc57a9ece6d",
+          "kbc_a3574b6c60df0b271b66b4f730e88d0afaf7f0e8",
+          "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+          "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+          "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+          "kbc_732b043e6cdacfc7340ea67da8031619872f6181",
+          "kbc_c0dc6644e8b8aeb0be105eb6499037ee8dc5a9e1",
+          "kbc_d997181196025a7094445d05f01c04735707367c"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_6066d2d41468e39b8405f6f3e2bd74ffa6e53791",
+          "kbc_e1bf3d44c453522135d2d7e63891f739e45d49be",
+          "kbc_d910bb24f200c1da80cc516fdc64cf220725403e",
+          "kbc_0064be42b662bfbd88a316de54735fe2e8e94ff5",
+          "kbc_9b1ddf76cac73a3df7323098d186efc1d6af4c58",
+          "kbc_e2809aa551bf54aabc6a6bd413ce1f5ba09ff47a",
+          "kbc_08e4d3585919141b328f27b889747cc57a9ece6d",
+          "kbc_a3574b6c60df0b271b66b4f730e88d0afaf7f0e8",
+          "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+          "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934",
+          "kbc_5ed4d3b1e3a6e1e5815f4a031e2810818ff686ff",
+          "kbc_732b043e6cdacfc7340ea67da8031619872f6181"
+        ],
+        "named_count": 2,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_3891b342c6f25da9252dc95d6800fe41edbbd02c",
+          "kbc_6066d2d41468e39b8405f6f3e2bd74ffa6e53791",
+          "kbc_d910bb24f200c1da80cc516fdc64cf220725403e",
+          "kbc_0064be42b662bfbd88a316de54735fe2e8e94ff5",
+          "kbc_e1bf3d44c453522135d2d7e63891f739e45d49be",
+          "kbc_9b1ddf76cac73a3df7323098d186efc1d6af4c58",
+          "kbc_e2809aa551bf54aabc6a6bd413ce1f5ba09ff47a",
+          "kbc_08e4d3585919141b328f27b889747cc57a9ece6d",
+          "kbc_a3574b6c60df0b271b66b4f730e88d0afaf7f0e8",
+          "kbc_c7cc93c21dcc1e717232d1812ed41081e0cd53fd",
+          "kbc_26e0d450288c695e16d2292abd8530b59c2712b1",
+          "kbc_54dd74156866b8e1f46f5faa6f2326c64e2d6934"
+        ],
+        "named_count": 4,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 516,
+      "extra_bytes": 96,
+      "triggered": true,
+      "read_ids": [
+        "kbc_3891b342c6f25da9252dc95d6800fe41edbbd02c",
+        "kbc_6066d2d41468e39b8405f6f3e2bd74ffa6e53791",
+        "kbc_d910bb24f200c1da80cc516fdc64cf220725403e",
+        "kbc_0064be42b662bfbd88a316de54735fe2e8e94ff5",
+        "kbc_e1bf3d44c453522135d2d7e63891f739e45d49be",
+        "kbc_31cc128192290aa9b11b7ea31b26777f6fb427e5"
+      ]
+    }
+  },
+  {
+    "query": "艾沙妥昔单抗的适应症和用法用量有哪些",
+    "ordinary": false,
+    "ranking": {
+      "without_locator": {
+        "ids": [
+          "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+          "kbc_57a8f9ecf017c5a980b8b3b8a7ca31b06a6adb5e",
+          "kbc_685d450503ba69b9fd910b038040cc425622e0f5",
+          "kbc_ef26ecd115eff3d01e1db43a656eda76aa99b189",
+          "kbc_b1612b1479bd74c625477cfb4b0a0df068bcc400",
+          "kbc_2ce99837afb2f20acda9222f0814b30bf90dc453",
+          "kbc_d631a1b0a466eea7ef6e58dfdcd9efbb43ad2878",
+          "kbc_17f448057f109d1d81985461620c4a12c2699318",
+          "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+          "kbc_5fd9c26aeee6085f0607c2ea0ffbc8c9a5523481",
+          "kbc_9f42b87da7e7f29b2f0f50d294e14679de9fcbc5",
+          "kbc_bf63674529a0c3e85f294f72e5211b44fc12f3aa"
+        ],
+        "named_count": 0,
+        "status": "degraded"
+      },
+      "old": {
+        "ids": [
+          "kbc_ab73a0f4a4a0ac8675795f96e70ee27e2eb500e1",
+          "kbc_c94efd9a9ba83f5c71565ce42a7a94438db868b2",
+          "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+          "kbc_57a8f9ecf017c5a980b8b3b8a7ca31b06a6adb5e",
+          "kbc_685d450503ba69b9fd910b038040cc425622e0f5",
+          "kbc_ef26ecd115eff3d01e1db43a656eda76aa99b189",
+          "kbc_b1612b1479bd74c625477cfb4b0a0df068bcc400",
+          "kbc_2ce99837afb2f20acda9222f0814b30bf90dc453",
+          "kbc_d631a1b0a466eea7ef6e58dfdcd9efbb43ad2878",
+          "kbc_17f448057f109d1d81985461620c4a12c2699318",
+          "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26",
+          "kbc_5fd9c26aeee6085f0607c2ea0ffbc8c9a5523481"
+        ],
+        "named_count": 2,
+        "status": "degraded"
+      },
+      "new": {
+        "ids": [
+          "kbc_658ae745f613d4d1cf78f22cc1cbd7342d133625",
+          "kbc_8330a5329946dc4ce9d335d3252e3e9667329658",
+          "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+          "kbc_57a8f9ecf017c5a980b8b3b8a7ca31b06a6adb5e",
+          "kbc_685d450503ba69b9fd910b038040cc425622e0f5",
+          "kbc_ef26ecd115eff3d01e1db43a656eda76aa99b189",
+          "kbc_b1612b1479bd74c625477cfb4b0a0df068bcc400",
+          "kbc_2ce99837afb2f20acda9222f0814b30bf90dc453",
+          "kbc_d631a1b0a466eea7ef6e58dfdcd9efbb43ad2878",
+          "kbc_c94efd9a9ba83f5c71565ce42a7a94438db868b2",
+          "kbc_17f448057f109d1d81985461620c4a12c2699318",
+          "kbc_07564c46cd1d6bf037c8ce3f08028f0d6b89fe26"
+        ],
+        "named_count": 4,
+        "status": "degraded"
+      }
+    },
+    "reading": {
+      "initial_bytes": 2236,
+      "extra_bytes": 0,
+      "triggered": true,
+      "read_ids": [
+        "kbc_658ae745f613d4d1cf78f22cc1cbd7342d133625",
+        "kbc_8330a5329946dc4ce9d335d3252e3e9667329658",
+        "kbc_5aa8c4fdf73bc8b4dcd4d7d36063a5771b11b66e",
+        "kbc_57a8f9ecf017c5a980b8b3b8a7ca31b06a6adb5e",
+        "kbc_685d450503ba69b9fd910b038040cc425622e0f5"
+      ]
+    }
+  }
+]

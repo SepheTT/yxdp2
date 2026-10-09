@@ -1,0 +1,802 @@
+{
+  "scope": [
+    "scripts/acceptance/offline_manifest.json",
+    "scripts/test-all.sh: backend/tests + infra/hmac-proxy"
+  ],
+  "scan": "AST clock-expression/assignment propagation plus textual within/seconds/timeit/deadline scan; only performance gates changed",
+  "assertions": [
+    {
+      "file": "backend/tests/integration/test_default_agent_kb_retrieval_deadline_pg.py",
+      "test": "test_pg_statement_is_cancelled_and_connection_remains_usable",
+      "original_line": 26,
+      "assertion": "assertLess",
+      "threshold_expression": "0.5",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/integration/test_label_catalog_pg.py",
+      "test": "test_three_open_run_transactions_read_same_two_cards",
+      "original_line": 198,
+      "assertion": "assertLess",
+      "threshold_expression": "3",
+      "decision": "preserve_semantics",
+      "reason": "must return while a conflicting transaction remains open; bounded nonblocking/lock contract"
+    },
+    {
+      "file": "backend/tests/integration/test_label_catalog_pg.py",
+      "test": "test_legacy_exclusive_document_lock_has_real_blocker_and_bounded_failure",
+      "original_line": 244,
+      "assertion": "assertLess",
+      "threshold_expression": "3",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/integration/test_startup_ddl_lock.py",
+      "test": "test_c_reader_does_not_block_latest_initialization",
+      "original_line": 165,
+      "assertion": "assertLess",
+      "threshold_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "must return while a conflicting transaction remains open; bounded nonblocking/lock contract"
+    },
+    {
+      "file": "backend/tests/integration/test_startup_ddl_lock.py",
+      "test": "test_f_full_initialization_reports_lock_timeout_for_missing_column",
+      "original_line": 229,
+      "assertion": "assertLess",
+      "threshold_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_authoring_form_pg.py",
+      "test": "test_form_missing_index_defers_and_stops_dependent_startup_work",
+      "original_line": 357,
+      "assertion": "assertLess",
+      "threshold_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "per-call bounded return/lock-recovery contract, not a throughput benchmark"
+    },
+    {
+      "file": "backend/tests/unit/test_bounded_optional_rerank.py",
+      "test": "test_timeout_never_mutates_candidates_or_queues_another_inference",
+      "original_line": 23,
+      "assertion": "assertLess",
+      "threshold_expression": "0.5",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_document_retrieval_diagnostics_service.py",
+      "test": "test_preview_uses_one_authoritative_embedding_and_exact_scope",
+      "original_line": 155,
+      "assertion": "assertLess",
+      "threshold_expression": "3.6",
+      "decision": "preserve_semantics",
+      "reason": "per-call bounded return/lock-recovery contract, not a throughput benchmark"
+    },
+    {
+      "file": "backend/tests/unit/test_document_retrieval_gateway.py",
+      "test": "test_smaller_caller_deadline_is_forwarded_without_widening",
+      "original_line": 2958,
+      "assertion": "assertAlmostEqual",
+      "threshold_expression": "caller_deadline",
+      "decision": "preserve_semantics",
+      "reason": "deadline propagation, cancellation, or budget ceiling; do not select a successful retry"
+    },
+    {
+      "file": "backend/tests/unit/test_document_retrieval_gateway.py",
+      "test": "test_smaller_caller_deadline_is_forwarded_without_widening",
+      "original_line": 2963,
+      "assertion": "assertGreater",
+      "threshold_expression": "1900",
+      "decision": "preserve_semantics",
+      "reason": "deadline propagation, cancellation, or budget ceiling; do not select a successful retry"
+    },
+    {
+      "file": "backend/tests/unit/test_document_retrieval_gateway.py",
+      "test": "test_smaller_caller_deadline_is_forwarded_without_widening",
+      "original_line": 2964,
+      "assertion": "assertLessEqual",
+      "threshold_expression": "2000",
+      "decision": "preserve_semantics",
+      "reason": "deadline propagation, cancellation, or budget ceiling; do not select a successful retry"
+    },
+    {
+      "file": "backend/tests/unit/test_document_retrieval_gateway.py",
+      "test": "test_linearrag_deadline_meta_becomes_fail_closed_gateway_limitation",
+      "original_line": 3007,
+      "assertion": "assertAlmostEqual",
+      "threshold_expression": "caller_deadline",
+      "decision": "preserve_semantics",
+      "reason": "deadline propagation, cancellation, or budget ceiling; do not select a successful retry"
+    },
+    {
+      "file": "backend/tests/unit/test_document_retrieval_gateway.py",
+      "test": "test_real_postgres_slow_scope_is_cancelled_and_timeout_restored",
+      "original_line": 3329,
+      "assertion": "assertGreaterEqual",
+      "threshold_expression": "0.1",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_document_retrieval_gateway.py",
+      "test": "test_real_postgres_slow_scope_is_cancelled_and_timeout_restored",
+      "original_line": 3330,
+      "assertion": "assertLess",
+      "threshold_expression": "0.8",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_document_retrieval_gateway.py",
+      "test": "test_semantic_activation_clamps_embedding_to_remaining_deadline",
+      "original_line": 3628,
+      "assertion": "assertLess",
+      "threshold_expression": "0.35",
+      "decision": "preserve_semantics",
+      "reason": "deadline propagation, cancellation, or budget ceiling; do not select a successful retry"
+    },
+    {
+      "file": "backend/tests/unit/test_document_retrieval_gateway.py",
+      "test": "test_linearrag_smaller_deadline_stops_without_fallback_overrun",
+      "original_line": 3668,
+      "assertion": "assertLess",
+      "threshold_expression": "0.35",
+      "decision": "preserve_semantics",
+      "reason": "deadline propagation, cancellation, or budget ceiling; do not select a successful retry"
+    },
+    {
+      "file": "backend/tests/unit/test_enhanced_source_deadline.py",
+      "test": "test_unit_validation_sql_cancels_before_tool_deadline_with_known_consumption",
+      "original_line": 61,
+      "assertion": "assertLess",
+      "threshold_expression": "0.9",
+      "decision": "preserve_semantics",
+      "reason": "deadline propagation, cancellation, or budget ceiling; do not select a successful retry"
+    },
+    {
+      "file": "backend/tests/unit/test_enhanced_source_deadline.py",
+      "test": "test_actual_invocation_deadline_bounds_embedding_and_submits_early",
+      "original_line": 77,
+      "assertion": "assertLess",
+      "threshold_expression": "time.monotonic() + 2.01",
+      "decision": "preserve_semantics",
+      "reason": "deadline propagation, cancellation, or budget ceiling; do not select a successful retry"
+    },
+    {
+      "file": "backend/tests/unit/test_enhanced_source_deadline.py",
+      "test": "test_actual_invocation_deadline_bounds_embedding_and_submits_early",
+      "original_line": 78,
+      "assertion": "assertGreater",
+      "threshold_expression": "time.monotonic() + 1.8",
+      "decision": "preserve_semantics",
+      "reason": "deadline propagation, cancellation, or budget ceiling; do not select a successful retry"
+    },
+    {
+      "file": "backend/tests/unit/test_general_workflow_v2_runtime.py",
+      "test": "test_a_node_that_exceeds_its_ceiling_does_not_block_the_coordinator",
+      "original_line": 778,
+      "assertion": "assertLess",
+      "threshold_expression": "4.0",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_general_workflow_v2_runtime.py",
+      "test": "test_a_child_that_overruns_the_skill_ceiling_is_not_reported_as_success",
+      "original_line": 1187,
+      "assertion": "assertLess",
+      "threshold_expression": "4.0",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_heartbeat_skip_locked.py",
+      "test": "test_locked_row_is_skipped_without_waiting_then_beats_after_release",
+      "original_line": 40,
+      "assertion": "assertLess",
+      "threshold_expression": "0.3",
+      "decision": "preserve_semantics",
+      "reason": "must return while a conflicting transaction remains open; bounded nonblocking/lock contract"
+    },
+    {
+      "file": "backend/tests/unit/test_lexical_generic_term_scoring.py",
+      "test": "test_batched_provider_preserves_before_top12",
+      "original_line": 76,
+      "assertion": "assertLess",
+      "threshold_expression": "4.0",
+      "decision": "warm_once_min_of_three",
+      "reason": "warm retrieval throughput gate sensitive to concurrent scheduling/IO"
+    },
+    {
+      "file": "backend/tests/unit/test_lexical_generic_term_scoring.py",
+      "test": "test_300_document_performance_and_bounded_scoring_without_disk_sort",
+      "original_line": 107,
+      "assertion": "assertLess",
+      "threshold_expression": "2.5",
+      "decision": "warm_once_min_of_three",
+      "reason": "warm retrieval throughput gate sensitive to concurrent scheduling/IO"
+    },
+    {
+      "file": "backend/tests/unit/test_lexical_generic_term_scoring.py",
+      "test": "test_large_toast_vectors_return_bounded_candidates_within_4_seconds",
+      "original_line": 135,
+      "assertion": "assertLess",
+      "threshold_expression": "4.0",
+      "decision": "warm_once_min_of_three",
+      "reason": "warm retrieval throughput gate sensitive to concurrent scheduling/IO"
+    },
+    {
+      "file": "backend/tests/unit/test_material_batch_lock_pg.py",
+      "test": "test_external_lock_timeout_is_explained_and_host_transaction_recovers",
+      "original_line": 184,
+      "assertion": "assertLess",
+      "threshold_expression": "3",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_material_batch_lock_pg.py",
+      "test": "test_failed_attempt_receipt_writes_rollback_and_cancel_during_backoff",
+      "original_line": 256,
+      "assertion": "assertLess",
+      "threshold_expression": "0.35 if cancel else 0.65",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_material_batch_lock_pg.py",
+      "test": "test_worker_persists_terminal_failure_even_with_cancel_or_expired_deadline",
+      "original_line": 299,
+      "assertion": "assertLess",
+      "threshold_expression": "0.8 if scenario == 'deadline' else 3",
+      "decision": "preserve_semantics",
+      "reason": "deadline propagation, cancellation, or budget ceiling; do not select a successful retry"
+    },
+    {
+      "file": "backend/tests/unit/test_patient_record_facts_speed.py",
+      "test": "test_timeout_remaining_work_resumes",
+      "original_line": 149,
+      "assertion": "assertLess",
+      "threshold_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "deadline propagation, cancellation, or budget ceiling; do not select a successful retry"
+    },
+    {
+      "file": "backend/tests/unit/test_run_side_connection_locks_pg.py",
+      "test": "test_draft_external_row_lock_times_out_once_then_report_can_continue",
+      "original_line": 140,
+      "assertion": "assertLess",
+      "threshold_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_run_side_connection_locks_pg.py",
+      "test": "test_standalone_draft_fk_failure_returns_without_retry",
+      "original_line": 150,
+      "assertion": "assertLess",
+      "threshold_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "per-call bounded return/lock-recovery contract, not a throughput benchmark"
+    },
+    {
+      "file": "backend/tests/unit/test_run_side_connection_locks_pg.py",
+      "test": "test_heartbeat_skips_lock_and_terminal_side_write_fails_bounded",
+      "original_line": 183,
+      "assertion": "assertLess",
+      "threshold_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_run_side_connection_locks_pg.py",
+      "test": "test_heartbeat_skips_lock_and_terminal_side_write_fails_bounded",
+      "original_line": 189,
+      "assertion": "assertLess",
+      "threshold_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_run_side_connection_locks_pg.py",
+      "test": "test_host_exception_releases_locks_before_durable_failure_writer",
+      "original_line": 270,
+      "assertion": "assertLess",
+      "threshold_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "must return while a conflicting transaction remains open; bounded nonblocking/lock contract"
+    },
+    {
+      "file": "backend/tests/unit/test_search_skill_kb_tool_builder.py",
+      "test": "test_default_agent_returns_raw_candidates_and_allows_one_search",
+      "original_line": 156,
+      "assertion": "assertLessEqual",
+      "threshold_expression": "before + 8.01",
+      "decision": "preserve_semantics",
+      "reason": "per-call bounded return/lock-recovery contract, not a throughput benchmark"
+    },
+    {
+      "file": "backend/tests/unit/test_source_qa_parallel_retrieval.py",
+      "test": "test_channels_receive_same_total_with_shortened_lexical",
+      "original_line": 110,
+      "assertion": "assertGreater",
+      "threshold_expression": "cutoff",
+      "decision": "preserve_semantics",
+      "reason": "per-call bounded return/lock-recovery contract, not a throughput benchmark"
+    },
+    {
+      "file": "backend/tests/unit/test_source_qa_parallel_retrieval.py",
+      "test": "test_no_unbounded_executor_join_or_late_trace_mutation",
+      "original_line": 125,
+      "assertion": "assertLess",
+      "threshold_expression": "0.5",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_startup_ddl_lock_pileup.py",
+      "test": "test_required_user_ddl_times_out_logs_and_next_start_retries",
+      "original_line": 70,
+      "assertion": "assertLess",
+      "threshold_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "timeout/cancellation must bound the individual call; minimum would mask a contract violation"
+    },
+    {
+      "file": "backend/tests/unit/test_startup_ddl_lock_pileup.py",
+      "test": "test_busy_owner_defers_service_without_running_schema_changes",
+      "original_line": 143,
+      "assertion": "assertLess",
+      "threshold_expression": "1",
+      "decision": "preserve_semantics",
+      "reason": "must return while a conflicting transaction remains open; bounded nonblocking/lock contract"
+    }
+  ],
+  "bounded_wait_assertions": [
+    {
+      "file": "backend/tests/integration/test_agent_runtime_phase6_pg.py",
+      "test": "test_dispatch_and_reconciliation_join_same_prepare_for_twenty_races",
+      "line": 1114,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/integration/test_agent_runtime_phase6_pg.py",
+      "test": "test_expired_running_read_settles_before_worker_and_late_result_cannot_replace_receipt",
+      "line": 3162,
+      "timeout_expression": "3",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/integration/test_label_catalog_pg.py",
+      "test": "test_three_open_run_transactions_read_same_two_cards",
+      "line": 195,
+      "timeout_expression": "3",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/integration/test_label_catalog_pg.py",
+      "test": "test_legacy_exclusive_document_lock_has_real_blocker_and_bounded_failure",
+      "line": 230,
+      "timeout_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_authoring_analysis.py",
+      "test": "test_parallel_same_attempt_one_model_and_different_attempt_conflict",
+      "line": 319,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_authoring_analysis.py",
+      "test": "test_parallel_same_attempt_one_model_and_different_attempt_conflict",
+      "line": 324,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_authoring_analysis.py",
+      "test": "blocked",
+      "line": 319,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_authoring_form_analysis_pg.py",
+      "test": "test_running_target_conflicts_and_same_attempt_is_idempotent",
+      "line": 410,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_batch_check_s3s4_pg.py",
+      "test": "test_live_running_child_is_waited_for_and_never_reset",
+      "line": 230,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_batch_check_s3s4_pg.py",
+      "test": "test_cancel_running_child_and_late_success_do_not_start_next_item",
+      "line": 249,
+      "timeout_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_batch_child_budget.py",
+      "test": "test_timeout_partial_parent_summary_and_continue_only_unfinished",
+      "line": 232,
+      "timeout_expression": "3",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_bounded_optional_rerank.py",
+      "test": "test_timeout_never_mutates_candidates_or_queues_another_inference",
+      "line": 29,
+      "timeout_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_distillation_lifecycle_service.py",
+      "test": "test_version_committed_while_reconciliation_waits_is_observed",
+      "line": 718,
+      "timeout_expression": "3",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_distillation_worker.py",
+      "test": "test_new_attempt_claims_only_with_producer_committed_identity_old_attempt_writes_nothing",
+      "line": 384,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_distillation_worker.py",
+      "test": "test_new_attempt_claims_only_with_producer_committed_identity_old_attempt_writes_nothing",
+      "line": 419,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_distillation_worker.py",
+      "test": "test_worker_attempt_guard_rejects_write_after_producer_supersedes_identity",
+      "line": 464,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_distillation_worker.py",
+      "test": "test_worker_attempt_guard_rejects_write_after_producer_supersedes_identity",
+      "line": 469,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_distillation_worker.py",
+      "test": "synced_load_state",
+      "line": 384,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_distillation_worker.py",
+      "test": "mid_pipeline",
+      "line": 464,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_distillation_worker.py",
+      "test": "producer",
+      "line": 469,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_source_session_linearization.py",
+      "test": "test_new_parse_commits_first_new_session_pins_new_source",
+      "line": 240,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_source_session_linearization.py",
+      "test": "test_new_parse_commits_first_new_session_pins_new_source",
+      "line": 215,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_source_session_linearization.py",
+      "test": "test_new_parse_commits_first_new_session_pins_new_source",
+      "line": 206,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_source_session_linearization.py",
+      "test": "test_session_commits_first_it_pins_old_source_and_remains_valid",
+      "line": 308,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_source_session_linearization.py",
+      "test": "test_session_commits_first_it_pins_old_source_and_remains_valid",
+      "line": 294,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_source_session_linearization.py",
+      "test": "test_session_commits_first_it_pins_old_source_and_remains_valid",
+      "line": 279,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_source_session_linearization.py",
+      "test": "parse_worker",
+      "line": 206,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_source_session_linearization.py",
+      "test": "chat_worker",
+      "line": 215,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_source_session_linearization.py",
+      "test": "chat_worker",
+      "line": 279,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_document_source_session_linearization.py",
+      "test": "parse_worker",
+      "line": 294,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_library_document_knowledge_linearization.py",
+      "test": "_run_contending_pair",
+      "line": 222,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_library_document_knowledge_linearization.py",
+      "test": "_run_contending_pair",
+      "line": 205,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_library_document_knowledge_linearization.py",
+      "test": "_run_contending_pair",
+      "line": 196,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_library_document_knowledge_linearization.py",
+      "test": "first",
+      "line": 196,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_library_document_knowledge_linearization.py",
+      "test": "second",
+      "line": 205,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_material_batch_lock_pg.py",
+      "test": "test_old_secondary_connection_waits_on_primary_gate_transaction",
+      "line": 84,
+      "timeout_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_material_batch_lock_pg.py",
+      "test": "test_background_intermittent_lock_retries_real_read_and_gate_without_partial_receipts",
+      "line": 206,
+      "timeout_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_ppi_v7.py",
+      "test": "retrieval",
+      "line": 142,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_ppi_v7.py",
+      "test": "build",
+      "line": 142,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_ppi_v7.py",
+      "test": "search",
+      "line": 142,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_ppi_v7_pg.py",
+      "test": "test_six_overlap_private_response_cost_deliveries_order_and_resume",
+      "line": 50,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_ppi_v7_pg.py",
+      "test": "test_cancel_waits_for_live_provider_calls_and_keeps_actual_cost_and_response",
+      "line": 164,
+      "timeout_expression": "5",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_ppi_v7_pg.py",
+      "test": "test_cancel_waits_for_live_provider_calls_and_keeps_actual_cost_and_response",
+      "line": 150,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_ppi_v7_pg.py",
+      "test": "run",
+      "line": 50,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_ppi_v7_pg.py",
+      "test": "run",
+      "line": 150,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_ppi_v7_pg.py",
+      "test": "provider",
+      "line": 150,
+      "timeout_expression": "10",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_run_side_connection_locks_pg.py",
+      "test": "test_legacy_fk_wait_and_terminating_one_writer_does_not_release_host",
+      "line": 87,
+      "timeout_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_run_side_connection_locks_pg.py",
+      "test": "test_legacy_fk_wait_and_terminating_one_writer_does_not_release_host",
+      "line": 90,
+      "timeout_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_run_side_connection_locks_pg.py",
+      "test": "test_legacy_stream_finish_reblocks_after_execution_returns",
+      "line": 241,
+      "timeout_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_source_qa_parallel_retrieval.py",
+      "test": "test_overlap_and_no_connection_in_worker",
+      "line": 35,
+      "timeout_expression": "1",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_source_qa_parallel_retrieval.py",
+      "test": "test_overlap_and_no_connection_in_worker",
+      "line": 39,
+      "timeout_expression": "1",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_source_qa_parallel_retrieval.py",
+      "test": "semantic",
+      "line": 35,
+      "timeout_expression": "1",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_source_qa_parallel_retrieval.py",
+      "test": "lexical",
+      "line": 39,
+      "timeout_expression": "1",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_startup_ddl_lock_pileup.py",
+      "test": "test_multiple_services_serialize_across_commits",
+      "line": 127,
+      "timeout_expression": "2",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    },
+    {
+      "file": "backend/tests/unit/test_startup_ddl_lock_pileup.py",
+      "test": "test_multiple_services_serialize_across_commits",
+      "line": 128,
+      "timeout_expression": "0.1",
+      "decision": "preserve_semantics",
+      "reason": "bounded synchronization/deadline handshake; remeasurement would change the scenario"
+    }
+  ]
+}

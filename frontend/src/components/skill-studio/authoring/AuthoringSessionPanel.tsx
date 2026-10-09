@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { AuthoringBundleAssets } from "./AuthoringBundleAssets";
 import { Button } from "@/components/ui/button";
 import {
   applyGeneralAuthoringSession,
@@ -292,6 +293,7 @@ export function AuthoringSessionPanel({
         </header>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3">
+          <AuthoringBundleAssets session={session} disabled={busy !== null || candidateDirty || briefDirty} onChange={onSessionChange} />
           {renderCandidate
             ? renderCandidate(session, {
               onDirtyChange: setCandidateDirty,

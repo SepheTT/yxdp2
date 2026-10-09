@@ -1,0 +1,20 @@
+test_300_document_performance_and_bounded_scoring_without_disk_sort (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_300_document_performance_and_bounded_scoring_without_disk_sort) ... ok
+test_batched_provider_preserves_before_top12 (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_batched_provider_preserves_before_top12) ... ok
+test_large_toast_vectors_return_bounded_candidates_within_4_seconds (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_large_toast_vectors_return_bounded_candidates_within_4_seconds) ... ok
+test_original_bigrams_preserve_drug_and_clause_hits_from_before_top12 (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_original_bigrams_preserve_drug_and_clause_hits_from_before_top12) ... ok
+test_title_document_frequency_removes_generic_admission_terms_only (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_title_document_frequency_removes_generic_admission_terms_only) ... ok
+test_twelve_real_queries_preserve_before_top12_ids_and_order (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_twelve_real_queries_preserve_before_top12_ids_and_order) ... ok
+test_wrong_version_inactive_hidden_and_helper_rows_never_admitted (tests.unit.test_lexical_generic_term_scoring.LargeScopeRecallTests.test_wrong_version_inactive_hidden_and_helper_rows_never_admitted) ... ok
+test_expired_deadline_is_explicit (tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests.test_expired_deadline_is_explicit) ... ok
+test_later_batch_timeout_retains_completed_candidates_with_stage (tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests.test_later_batch_timeout_retains_completed_candidates_with_stage) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_parallel_later_batch_retains_partial_lexical_hits (tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests.test_parallel_later_batch_retains_partial_lexical_hits) ... ok
+test_real_statement_cancel_has_explicit_stage_and_restores_connection (tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests.test_real_statement_cancel_has_explicit_stage_and_restores_connection) ... ok
+test_serial_sql_failure_returns_explicit_stage (tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests.test_serial_sql_failure_returns_explicit_stage) ... ok
+test_sql_exception_is_not_silently_empty (tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests.test_sql_exception_is_not_silently_empty) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 116.317s
+
+OK
