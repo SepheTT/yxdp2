@@ -34,6 +34,16 @@ class FormAssemblerTests(unittest.TestCase):
                 version = dict(logic_notes=fixture['body'], authoring_meta_json=json.dumps({'form_source': {'assembler_version': assembler.ASSEMBLER_VERSION}}))
                 self.assertTrue(_build_system_prompt(version).startswith(fixture['body'] + '\n\n'))
 
+    def test_blank_optional_sections_omit_headings_but_filled_bytes_are_unchanged(self):
+        raw = '  步骤\r\n\r\n```\r\n x\r\n```\r\n '
+        form = AuthoringFormInput(name='能力', purpose='用途', input='输入', output='输出',
+                                  steps=raw, checks='', basis=' \r\n ', notes='\n\n')
+        body = assembler.assemble_body(form)
+        self.assertIn('## 处理步骤\n' + raw, body)
+        for title in ('检查项和判断规则', '依据资料说明', '注意事项和举例'):
+            self.assertNotIn('## ' + title, body)
+        self.assertEqual(form.steps, raw)
+
     def test_paths_do_not_rename_or_accept_reserved_hidden_names(self):
         for name in ('../a', '/a', 'a/b', '.env', 'SKILL.md', 'config.yaml', 'secrets.txt', 'a\\b', ' a.md'):
             with self.subTest(name=name), self.assertRaises(ValueError):

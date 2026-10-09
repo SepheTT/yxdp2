@@ -8,7 +8,7 @@ import { EvidenceFloorPanel } from "./EvidenceFloorPanel";
 import { AlertTriangle, FileText } from "lucide-react";
 import type { SkillRunDetail } from "@/lib/api";
 import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
-import { skillRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
+import { type KnowledgeSourceOwner, skillRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { RunReportTableBatch } from "@/components/RunReportTableBatch";
 import { StructuredResultPreview } from "@/components/shared/StructuredResultPreview";
@@ -31,7 +31,7 @@ function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
 }
 
-export function RunResultRenderer({ detail }: { detail: SkillRunDetail }) {
+export function RunResultRenderer({ detail, sourceOwner }: { detail: SkillRunDetail; sourceOwner?: KnowledgeSourceOwner | null }) {
   const analysis = getSkillRunAnalysisResult(detail);
   const output = analysis.output;
   const artifacts = getGeneralRunArtifacts(detail);
@@ -102,7 +102,7 @@ export function RunResultRenderer({ detail }: { detail: SkillRunDetail }) {
 
       <AnswerSourcesWithPreview
         grounding={detail.knowledge_grounding}
-        owner={skillRunKnowledgeSourceOwner(detail.run_id)}
+        owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}
       />
 
       {warnings.length > 0 ? (

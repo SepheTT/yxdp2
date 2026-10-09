@@ -89,6 +89,7 @@ class UpdateAuthoringFormRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)
     form: AuthoringForm
+    preview_run_id: FileId | None = None
 
 
 class PrepareAuthoringFormRequest(BaseModel):
