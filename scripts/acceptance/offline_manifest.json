@@ -258,5 +258,11 @@
   "创建能力样例表头、三类输入合同与依赖分层": [
     "tests.unit.test_authoring_dependencies",
     "tests.unit.test_authoring_dependencies_pg"
+  ],
+  "创建能力填写页 PR3 DOM 保存恢复和清单核对": [
+    "tests.unit.test_authoring_form_frontend"
+  ],
+  "创建能力填写页脚本原文件上传边界 PR3": [
+    "tests.unit.test_authoring_form_upload"
   ]
 }
