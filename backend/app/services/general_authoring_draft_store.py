@@ -720,6 +720,9 @@ class GeneralAuthoringDraftStore:
                 raise DraftConflict("revision_conflict")
             if current.get("current_valid_snapshot") is None:
                 raise DraftConflict("candidate_invalid")
+            if (current.get("operation") == "revise" and (current.get("base") or {}).get("runtime_mode") == "deep_agent"
+                    and not current.get("bundle_asset_state")):
+                raise DraftConflict("asset_session_reopen_required")
             from app.services.authoring_form_assembler import validate_form_source
             errors = validate_form_source(current, current['current_valid_snapshot'])
             if errors:

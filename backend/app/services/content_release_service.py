@@ -136,7 +136,7 @@ def list_content_release_candidates(conn: Any) -> dict[str, Any]:
         conn,
         """SELECT s.skill_id,s.skill_name,s.skill_code,s.execution_profile,s.skill_kind,
                   sv.skill_version_id,sv.version_label,sv.runtime_mode,sv.runtime_adapter,
-                  sv.compiled_dsl_json
+                  sv.compiled_dsl_json,sv.snapshot_digest
            FROM skills s
            JOIN skill_versions sv ON sv.skill_id=s.skill_id AND sv.is_published=1
            WHERE s.status='published' AND s.replaced_by_skill_id IS NULL
@@ -144,12 +144,38 @@ def list_content_release_candidates(conn: Any) -> dict[str, Any]:
     )
     skills: list[dict[str, Any]] = []
     workflows: list[dict[str, Any]] = []
+    general: list[dict[str, Any]] = []
     seen_skills: set[str] = set()
     for row in skill_rows:
         skill_id = str(row.get("skill_id") or "")
         if not skill_id or skill_id in seen_skills:
             continue
         definition = loads_json(row.get("compiled_dsl_json"), {}) or {}
+        if (row.get("execution_profile") == "general_flexible"
+                and row.get("runtime_mode") in {"default", "deep_agent"}):
+            selection = dict(family="general_skill", skill_id=skill_id,
+                             skill_version_id=row["skill_version_id"], required=True)
+            candidate = dict(family="general_skill", asset_key=f"skill:{row['skill_code']}",
+                             label=row["skill_name"], detail=row["version_label"], selection=selection,
+                             snapshot_digest=row.get("snapshot_digest"), dependencies=[])
+            try:
+                closure, _ = _resolve_general_release_closure(conn, selection, exported_at=utc_now_iso())
+                candidate["content_hash"] = next(a.manifest["content_hash"] for a in closure if a.manifest["family"] == "general_skill")
+                for asset in closure:
+                    manifest = asset.manifest
+                    if manifest["family"] == "general_skill":
+                        continue
+                    payload = json.loads(asset.files[manifest["payload_prefix"] + ("/workflow.json" if manifest["family"] == "general_workflow_v2" else "/asset.json")])
+                    candidate["dependencies"].append(dict(asset_key=manifest["asset_key"], family=manifest["family"],
+                        label=payload.get("doc_title") or payload.get("skill", {}).get("skill_name") or "自动批量",
+                        source_refs=manifest["source_identity"], content_hash=manifest["content_hash"],
+                        source_sha256=payload.get("source_sha256")))
+            except ContentReleaseError as exc:
+                candidate["unavailable_reason"] = "版本或所需资料未满足发布条件，请核对发布快照和绑定资料。"
+                candidate["error_code"] = exc.code
+            general.append(candidate)
+            seen_skills.add(skill_id)
+            continue
         is_workflow_v2 = (
             str(row.get("runtime_mode") or "") == "workflow"
             and isinstance(definition, dict)
@@ -235,20 +261,14 @@ def list_content_release_candidates(conn: Any) -> dict[str, Any]:
                ORDER BY d.updated_at DESC""",
         )
     ]
-    try:
-        commit = subprocess.run(
-            ["git", "-C", str(get_settings().repo_root), "rev-parse", "HEAD"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=3,
-        ).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        commit = ""
+    from app.services.content_deployment_service import CONTENT_RELEASE_SCHEMA_CAPABILITIES, current_build_git_commit
+    commit = current_build_git_commit()
     return {
         "source_environment_key": get_settings().content_environment_key,
         "suggested_target_git_commit": commit if re.fullmatch(r"[0-9a-f]{40}", commit) else None,
+        "schema_capabilities": sorted(CONTENT_RELEASE_SCHEMA_CAPABILITIES),
         "groups": [
+            {"family": "general_skill", "label": "普通能力（含所需资料和自动批量）", "items": general},
             {"family": "clinical_method_bundle", "label": "临床 Skill", "items": skills},
             {"family": "general_workflow_v2", "label": "Workflow V2", "items": workflows},
             {"family": "uploaded_knowledge", "label": "上传知识库", "items": uploaded},

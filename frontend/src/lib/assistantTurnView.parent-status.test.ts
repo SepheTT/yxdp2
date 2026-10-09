@@ -110,6 +110,25 @@ for (const history of [false, true]) {
   }
 }
 
+for (const history of [false, true]) {
+  for (const [code, hint] of [
+    ["agent_tool_deadline_expired_after_dispatch", "查资料超时"],
+    ["agent_source_read_consumption_unknown", "资料读取未完成"],
+    ["agent_finalizer_host_state_invalid", "资料读取未完成"],
+    ["completion_default_tasks_open", "任务未能正常收尾"],
+  ]) {
+    test(`source failure terminal keeps plain Chinese hint; history=${history}, code=${code}`, () => {
+      const result = JSON.stringify({contract_version:"pi_default_agent_terminal/v1",run_id:runId,status:"failed",error_code:code});
+      const projected = view(progress("failed"), message(result, "UNPUBLISHED CANDIDATE"), history);
+      assert.equal(projected.status, "failed");
+      assert.equal(projected.primaryContent.kind, "failure");
+      assert.equal(projected.bodies.length, 0);
+      assert.ok(projected.summary?.includes(hint));
+      assert.doesNotMatch(projected.summary || "", /UNPUBLISHED/);
+    });
+  }
+}
+
 test("legacy no-activity and direct Skill contracts remain unchanged", () => {
   const legacy = progress("running"); delete legacy.activity;
   assert.equal(view(legacy).status, "failed");

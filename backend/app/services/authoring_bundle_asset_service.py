@@ -1,4 +1,4 @@
-"""Host-only binary inheritance helpers (BIN-PR1; no product entry point).
+"""Host-only binary inheritance helpers and frozen session state.
 
 Callers must resolve the exact version and authorize/require active library files
 before freezing them. These dataclasses are not model or public request schemas;
@@ -7,7 +7,7 @@ LocalPackageUpload/import owner. SKILL.md bytes come from that caller's serializ
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 import os
@@ -304,7 +304,37 @@ class FrozenBundle:
     def summary(self) -> dict[str, Any]:
         return dict(schema_version=SCHEMA_VERSION, asset_revision=self.asset_revision,
                     baseline=dict(skill_id=self.skill_id, version_id=self.version_id, source_kind=self.source_kind,
-                                  manifest_digest=self.manifest_digest), files=[f.summary() for f in self.files])
+                    manifest_digest=self.manifest_digest), files=[f.summary() for f in self.files])
+
+    def state(self) -> dict[str, Any]:
+        """Private Redis state, never part of a candidate or public response."""
+        return json.loads(json.dumps({**asdict(self), 'root': str(self.root), 'schema_version': SCHEMA_VERSION}))
+
+
+def restore_bundle(state: Mapping[str, Any]) -> FrozenBundle:
+    if state.get('schema_version') != SCHEMA_VERSION:
+        raise BundleAssetError('asset_session_reopen_required')
+    return FrozenBundle(Path(state['root']), tuple(state['root_identity']), state['skill_id'], state['version_id'],
+                        state['source_kind'], tuple(BundleAsset(**{**f, 'source_identity': tuple(f['source_identity'])})
+                                                   for f in state['files']),
+                        tuple(tuple(f) for f in state['text_projection']), state['manifest_digest'], state['asset_revision'])
+
+
+def validate_text_candidate(summary: Mapping[str, Any], candidate: Mapping[str, Any]) -> None:
+    """Same host path guard for manual PUT, agent tools and final apply."""
+    spec = candidate.get('skill_spec') or {}
+    if spec.get('runtime_mode') != 'deep_agent':
+        raise BundleAssetError('asset_runtime_change_requires_new_session')
+    entries = {f['path']: f for f in summary['files']}
+    text_files = spec.get('bundle_files') or []
+    validate_paths([f['path'] for f in text_files])
+    for f in text_files:
+        path = f['path']
+        if path in CONTROL_FILES or (path in entries and not entries[path]['editable']):
+            raise BundleAssetError('asset_candidate_readonly', path)
+        if _editable_text(path, f['content'].encode('utf-8')) is None:
+            raise BundleAssetError('asset_candidate_text_invalid', path)
+    validate_paths(list(set(entries) | {f['path'] for f in text_files}))
 
 
 def freeze_bundle(root: Path, *, skill_id: str, version_id: str, source_kind: str = 'exact_version_bundle',

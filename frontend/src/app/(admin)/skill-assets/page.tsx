@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ContentGeneralValidation } from "@/components/content-release/ContentGeneralValidation";
 import {
   activateContentDeployment,
   createContentRelease,
@@ -47,6 +48,7 @@ import {
   installContentDeployment,
   preflightContentDeployment,
   preflightContentRelease,
+  prepareContentGeneralBatch,
   reconcileContentRestoreEvidence,
   retryContentDeploymentSmoke,
   runContentWorkflowValidation,
@@ -64,8 +66,9 @@ const RELEASE_STORAGE_KEY = "yxdp2:last-content-release";
 const STEPS = ["上传发布包", "自动检查", "安装与建索引", "院内验证", "正式启用"];
 
 const FAMILY_LABELS: Record<string, string> = {
-  clinical_method_bundle: "临床 Skill",
-  general_workflow_v2: "Workflow V2",
+  general_skill: "普通能力",
+  clinical_method_bundle: "临床能力",
+  general_workflow_v2: "批量与流程能力",
   uploaded_knowledge: "上传知识库",
   distilled_knowledge: "蒸馏知识库",
 };
@@ -79,6 +82,8 @@ const STATUS_LABELS: Record<string, string> = {
   install_failed: "安装未完成",
   validation_required: "等待院内验证",
   validation_failed: "院内验证未通过",
+  publish_failed: "单对象发布未完成",
+  batch_prepare_failed: "单对象已发布，批量准备未完成",
   ready_to_activate: "验证完成，可正式启用",
   activating: "正在启用",
   activated_pending_smoke: "正在执行启用后检查",
@@ -164,7 +169,11 @@ function ItemStatus({ item }: { item: ContentDeploymentItem }) {
           <span className="truncate text-sm font-medium">{FAMILY_LABELS[item.family] || item.family}</span>
           <Badge variant={passed ? "success" : failed ? "destructive" : "secondary"}>{passed ? "通过" : failed ? "未通过" : "待完成"}</Badge>
         </div>
-        <div className="mt-1 truncate text-xs text-muted-foreground">{item.asset_key}</div>
+        <div className="mt-1 break-all text-xs text-muted-foreground">{item.asset_key}</div>
+        {item.target_refs.skill_version_id ? <p className="mt-1 break-all text-xs text-muted-foreground">目标版本：{String(item.target_refs.skill_version_id)}</p> : null}
+        {item.target_refs.kb_doc_id ? <p className="mt-1 break-all text-xs text-muted-foreground">目标资料：{String(item.target_refs.kb_doc_id)}</p> : null}
+        {item.proof_refs.run_id ? <p className="mt-1 break-all text-xs text-muted-foreground">验证运行：{String(item.proof_refs.run_id)}</p> : null}
+        {Boolean(item.target_refs.publication) ? <p className="mt-1 text-xs text-muted-foreground">{(item.target_refs.publication as {stage?: string}).stage === "published" ? (item.family === "general_skill" ? "单对象已正式发布" : "批量已正式发布") : "发布尚未完成"}</p> : null}
         {item.error_detail ? <p className="mt-1 break-words text-xs text-destructive">{item.error_detail}</p> : null}
       </div>
     </div>
@@ -314,6 +323,7 @@ export default function ContentReleasePage() {
       if (clinicalItems.length && clinicalFile) testFileId = (await uploadSandboxFiles([clinicalFile]))[0] || null;
       for (const item of next.items) {
         if (item.status === "validated") continue;
+        if (item.family === "general_skill" || item.target_refs.source_payload) continue;
         let proofRunId: string | null = null;
         if (item.family === "clinical_method_bundle") {
           const versionId = String(item.target_refs.skill_version_id || "");
@@ -356,7 +366,7 @@ export default function ContentReleasePage() {
           source_environment_key: candidates.source_environment_key,
           target_environment_key: targetEnvironment.trim(),
           target_git_commit_sha: targetCommit,
-          target_schema_capabilities: ["content_release_v1"],
+          target_schema_capabilities: ["content_release_v1", ...(selectedCandidates.some(item => item.family === "general_skill") ? ["content_release_general_skills_v1"] : [])],
           selections: selectedCandidates.map((item) => item.selection),
         }, crypto.randomUUID());
       }
@@ -404,6 +414,8 @@ export default function ContentReleasePage() {
       ? "preflight"
       : deployment.allowed_actions.includes("install")
         ? "install"
+        : deployment.allowed_actions.includes("prepare_batch") && deployment.items.filter(i => i.family === "general_skill").every(i => i.status === "validated")
+          ? "prepare_batch"
         : deployment.allowed_actions.includes("validate")
           ? "validate"
           : deployment.allowed_actions.includes("activate")
@@ -417,8 +429,8 @@ export default function ContentReleasePage() {
                   : "wait";
 
   const evidenceTitle = STEPS[viewedStep - 1];
-  const statusLabel = deployment ? STATUS_LABELS[deployment.status] || deployment.status : "尚未上传发布包";
-  const isFailed = Boolean(deployment?.error_code) || Boolean(deployment?.blockers?.length) || ["install_failed", "validation_failed", "activated_degraded", "restore_required"].includes(deployment?.status || "");
+  const statusLabel = deployment ? STATUS_LABELS[deployment.error_code || ""] || STATUS_LABELS[deployment.status] || deployment.status : "尚未上传发布包";
+  const isFailed = Boolean(deployment?.error_code) || Boolean(deployment?.blockers?.length) || ["install_failed", "validation_failed", "publish_failed", "batch_prepare_failed", "activated_degraded", "restore_required"].includes(deployment?.status || "");
   const isDone = deployment?.status === "activated";
 
   return (
@@ -428,7 +440,7 @@ export default function ContentReleasePage() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2"><PackageOpen className="size-5 text-primary" /><h1 className="text-2xl font-semibold tracking-tight">内容发布</h1></div>
-            <p className="mt-1 text-sm text-muted-foreground">将 Skill、Workflow 与知识资产以可校验发布包送入封闭院内环境。</p>
+            <p className="mt-1 text-sm text-muted-foreground">将能力与所需资料打包，送入目标环境，验证后启用。</p>
           </div>
           <div className="inline-flex rounded-md border border-border bg-muted/40 p-1" aria-label="工作模式">
             <Button size="sm" variant={mode === "deploy" ? "default" : "ghost"} onClick={() => setMode("deploy")}>院内部署</Button>
@@ -446,15 +458,18 @@ export default function ContentReleasePage() {
                 <div><Label htmlFor="source-asset-query">查找资产</Label><Input id="source-asset-query" className="mt-1.5" value={sourceQuery} onChange={(event) => setSourceQuery(event.target.value)} placeholder="输入名称、code 或资产标识；已选资产始终保留" /></div>
                 {visibleCandidateGroups.map((group) => (
                   <div key={group.family}>
-                    <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-medium">{group.label}</h3><span className="text-xs text-muted-foreground">可选 {group.items.length}</span></div>
+                    <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-medium">{FAMILY_LABELS[group.family] || group.label}</h3><span className="text-xs text-muted-foreground">可选 {group.items.length}</span></div>
                     <div className="grid gap-2 md:grid-cols-2">
                       {group.visibleItems.map((item) => (
                         <label key={item.asset_key} className="flex cursor-pointer items-start gap-3 rounded-md border border-border px-3 py-3 hover:bg-muted/40">
-                          <Checkbox checked={selectedAssets.has(item.asset_key)} onCheckedChange={(checked) => {
+                          <Checkbox disabled={Boolean(item.unavailable_reason)} checked={selectedAssets.has(item.asset_key)} onCheckedChange={(checked) => {
                             setSelectedAssets((previous) => { const next = new Set(previous); if (checked === true) next.add(item.asset_key); else next.delete(item.asset_key); return next; });
                             setSourceRelease(null);
                           }} />
-                          <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.label}</span><span className="block truncate text-xs text-muted-foreground">{item.detail || item.asset_key}</span></span>
+                          <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.label}</span><span className="block break-all text-xs text-muted-foreground">{item.detail || item.asset_key} · 版本 {item.selection.skill_version_id || item.selection.version_id || "-"}</span>
+                            {item.unavailable_reason ? <span className="block text-xs text-destructive">{item.unavailable_reason}</span> : null}
+                            {item.family === "general_skill" ? <span className="block text-xs text-muted-foreground">内容校验值 {shortHash(item.content_hash)} · 所需资料和自动批量一起入包</span> : null}
+                          </span>
                         </label>
                       ))}
                       {!group.visibleItems.length ? <div className="rounded-md border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">{group.items.length ? "输入关键词查找，或查看已选资产" : "没有符合发布条件的资产"}</div> : null}
@@ -470,6 +485,8 @@ export default function ContentReleasePage() {
                   <div><Label htmlFor="target-env">院内环境标识</Label><Input id="target-env" className="mt-1.5" value={targetEnvironment} onChange={(event) => { setTargetEnvironment(event.target.value); setSourceRelease(null); }} placeholder="例如 hospital-a-prod" /></div>
                   <div><Label htmlFor="target-commit">目标应用 Git SHA</Label><Input id="target-commit" className="mt-1.5 font-mono text-xs" value={targetCommit} onChange={(event) => { setTargetCommit(event.target.value.trim()); setSourceRelease(null); }} /></div>
                   <div className="rounded-md bg-muted/45 px-3 py-2 text-sm">已选 <strong>{selectedCandidates.length}</strong> 项 · 来源 {candidates?.source_environment_key || "-"}</div>
+                  {selectedCandidates.filter(i => i.family === "general_skill").map(item => <details key={item.asset_key} className="rounded-md border p-3 text-xs"><summary>{item.label}：核对随包资料和自动批量（{item.dependencies?.length || 0} 项）</summary><p className="mt-2 break-all">发布快照校验值：{item.snapshot_digest}</p>{item.dependencies?.map(dep => <p className="mt-2 break-all" key={dep.asset_key}>{dep.label} · {dep.source_refs.skill_version_id || dep.source_refs.doc_id} · 校验值 {dep.source_sha256 || dep.content_hash}</p>)}</details>)}
+                  {selectedCandidates.some(i => i.family === "general_skill") ? <p className="text-xs text-muted-foreground">目标环境须支持普通能力内容发布；自动检查会核对是否兼容。</p> : null}
                   <Button className="w-full" onClick={() => void buildSourceRelease()} disabled={Boolean(busy)}>{busy === "source-export" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <FileCheck2 className="mr-2 size-4" />}生成完整发布包</Button>
                   {sourceRelease?.download_ready ? <div className="grid grid-cols-2 gap-2"><Button variant="outline" onClick={() => void downloadContentAsset(`/skill-assets/content-releases/${sourceRelease.release_id}/download`, `yxdp2-content-release-${sourceRelease.release_id}.zip`)}><Download className="mr-2 size-4" />ZIP</Button><Button variant="outline" onClick={() => void downloadContentAsset(`/skill-assets/content-releases/${sourceRelease.release_id}/checksum`, `yxdp2-content-release-${sourceRelease.release_id}.zip.sha256`)}><Download className="mr-2 size-4" />SHA256</Button></div> : null}
                 </div>
@@ -495,7 +512,13 @@ export default function ContentReleasePage() {
                   {viewedStep === 1 ? <div className="space-y-3"><Label htmlFor="package-file">内容发布 ZIP</Label><Input id="package-file" type="file" accept="application/zip,.zip" onChange={(event) => setPackageFile(event.target.files?.[0] || null)} /><p className="text-sm text-muted-foreground">上传时会先检查路径穿越、压缩炸弹、清单和逐文件哈希；失败不会创建 Skill 或知识文档。</p></div> : null}
                   {viewedStep === 2 ? <div className="space-y-3"><div className="grid gap-2 sm:grid-cols-2"><div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">目标环境</div><div className="mt-1 break-all text-sm font-medium">{deployment?.target_environment_key || "-"}</div></div><div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">目标状态</div><div className="mt-1 font-mono text-sm">{shortHash(deployment?.desired_state_hash)}</div></div></div><div><Label htmlFor="backup-receipt">增量备份回执（首包无需）</Label><Input id="backup-receipt" className="mt-1.5" type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readJsonFile(file).then(setBackupReceipt).catch((caught) => setError(errorText(caught))); }} /></div>{currentAction === "install" ? <label className="flex items-start gap-3 rounded-md border border-border p-4"><Checkbox checked={maintenanceConfirmed} onCheckedChange={(value) => setMaintenanceConfirmed(Boolean(value))} /><span><span className="block text-sm font-medium">已确认维护窗口和必要备份</span><span className="mt-1 block text-xs text-muted-foreground">确认后才允许进入暂存安装。</span></span></label> : null}{deployment?.blockers.map((blocker) => <Alert key={blocker.code} variant="destructive"><AlertTriangle className="size-4" /><AlertTitle>{blocker.code}</AlertTitle><AlertDescription>{blocker.detail}</AlertDescription></Alert>)}</div> : null}
                   {viewedStep === 3 ? <div className="space-y-3"><label className="flex items-start gap-3 rounded-md border border-border p-4"><Checkbox checked={maintenanceConfirmed} onCheckedChange={(value) => setMaintenanceConfirmed(Boolean(value))} /><span><span className="block text-sm font-medium">已确认维护窗口和必要备份</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">从安装开始阻断新的业务写入；知识索引完成前不会进入正式启用。</span></span></label>{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}</div> : null}
-                  {viewedStep === 4 ? <div className="space-y-3"><div><Label htmlFor="clinical-file">临床验证 PDF</Label><Input id="clinical-file" className="mt-1.5" type="file" accept="application/pdf,.pdf" onChange={(event) => setClinicalFile(event.target.files?.[0] || null)} /><p className="mt-1.5 text-xs text-muted-foreground">只用于目标版本 full Sandbox。请使用脱敏样例，不要上传真实患者资料。</p></div>{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}</div> : null}
+                  {viewedStep === 4 ? <div className="space-y-3">
+                    {deployment?.items.some(i => i.family === "clinical_method_bundle") ? <div><Label htmlFor="clinical-file">临床验证 PDF</Label><Input id="clinical-file" className="mt-1.5" type="file" accept="application/pdf,.pdf" onChange={(event) => setClinicalFile(event.target.files?.[0] || null)} /><p className="mt-1.5 text-xs text-muted-foreground">请使用脱敏样例。</p></div> : null}
+                    {deployment?.items.map(item => <div key={`${deployment.deployment_id}:${item.asset_key}:${item.target_refs.skill_version_id || "pending"}`}><ItemStatus item={item} />
+                      {(item.family === "general_skill" || (item.family === "general_workflow_v2" && Boolean(item.target_refs.source_payload))) ? <ContentGeneralValidation deploymentId={deployment.deployment_id} item={item} disabled={Boolean(busy)} onChange={next => { setDeployment(next); setViewedStep(next.ui_step); }} /> : null}
+                    </div>)}
+                    {currentAction === "prepare_batch" ? <p className="rounded-md border p-3 text-sm">单对象验证已通过。下一步会正式发布该单对象版本，再生成绑定此版本的批量能力；批量验证通过后才能完成启用。</p> : null}
+                  </div> : null}
                   {viewedStep === 5 ? <div className="space-y-3">{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}{deployment?.receipt ? <div className="rounded-md border border-emerald-600/30 bg-emerald-500/5 p-4"><div className="flex items-center gap-2 text-sm font-medium text-emerald-700"><ShieldCheck className="size-4" />部署回执已生成</div><div className="mt-2 font-mono text-xs text-muted-foreground">{String(deployment.receipt.receipt_hash || "")}</div></div> : null}{deployment?.status === "restore_required" ? <div className="space-y-3 rounded-md border border-amber-500/35 bg-amber-500/5 p-4"><div className="text-sm font-medium">恢复后对账</div>{(["handoff", "backup_receipt", "restore_result"] as const).map((key) => <div key={key}><Label>{key === "handoff" ? "恢复交接" : key === "backup_receipt" ? "备份回执" : "宿主机恢复结果"}</Label><Input className="mt-1" type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readJsonFile(file).then((value) => setRecoveryFiles((previous) => ({ ...previous, [key]: value }))).catch((caught) => setError(errorText(caught))); }} /></div>)}<Button variant="outline" onClick={() => void reconcileRestore()} disabled={Boolean(busy)}>上传并验证恢复证据</Button></div> : null}</div> : null}
                 </div>
               </section>
@@ -504,14 +527,15 @@ export default function ContentReleasePage() {
                 <div className="border-b border-border px-5 py-4"><h2 className="font-semibold">检查结论</h2><p className="mt-1 text-sm text-muted-foreground">服务端持久状态决定下一步。</p></div>
                 <div className="flex flex-1 flex-col p-5">
                   <div className={`rounded-md border p-4 ${isFailed ? "border-destructive/35 bg-destructive/5" : isDone ? "border-emerald-600/35 bg-emerald-500/5" : "border-border bg-muted/35"}`}>
-                    <div className="flex items-start gap-3">{isFailed ? <AlertTriangle className="mt-0.5 size-5 text-destructive" /> : isDone ? <CheckCircle2 className="mt-0.5 size-5 text-emerald-600" /> : <ShieldCheck className="mt-0.5 size-5 text-primary" />}<div><div className="font-medium">{statusLabel}</div><p className="mt-1 break-words text-sm leading-6 text-muted-foreground">{deployment?.error_detail || (isDone ? "四类资产已启用，启用后 smoke 与回执均已完成。" : deployment?.status === "activated_degraded" ? "可以重试启用后检查，或下载恢复交接文件退出维护窗口。" : "完成左侧证据要求后，系统只开放一个可执行的下一步。")}</p></div></div>
+                    <div className="flex items-start gap-3">{isFailed ? <AlertTriangle className="mt-0.5 size-5 text-destructive" /> : isDone ? <CheckCircle2 className="mt-0.5 size-5 text-emerald-600" /> : <ShieldCheck className="mt-0.5 size-5 text-primary" />}<div><div className="font-medium">{statusLabel}</div><p className="mt-1 break-words text-sm leading-6 text-muted-foreground">{deployment?.error_detail || (isDone ? "本次内容已启用，启用后检查与回执均已完成。" : deployment?.status === "activated_degraded" ? "可以重试启用后检查，或下载恢复交接文件退出维护窗口。" : "完成左侧证据要求后，系统只开放一个可执行的下一步。")}</p></div></div>
                   </div>
                   {viewedStep !== currentStep ? <Button className="mt-auto" onClick={() => setViewedStep(currentStep)}>回到当前第 {currentStep} 步</Button> : (
                     <div className="mt-auto space-y-2 pt-5">
                       {currentAction === "upload" ? <Button className="w-full" onClick={() => void uploadPackage()} disabled={!packageFile || Boolean(busy)}>{busy === "upload" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Upload className="mr-2 size-4" />}上传并登记发布包</Button> : null}
                       {currentAction === "preflight" ? <Button className="w-full" onClick={() => void preflight()} disabled={Boolean(busy)}>{busy === "preflight" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldCheck className="mr-2 size-4" />}开始自动检查</Button> : null}
                       {currentAction === "install" ? <Button className="w-full" onClick={() => void install()} disabled={!maintenanceConfirmed || Boolean(busy)}>{busy === "install" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <PackageOpen className="mr-2 size-4" />}安装到暂存区</Button> : null}
-                      {currentAction === "validate" ? <Button className="w-full" onClick={() => void validateAll()} disabled={Boolean(busy)}>{busy === "validate" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <FileCheck2 className="mr-2 size-4" />}开始院内验证</Button> : null}
+                      {currentAction === "validate" ? <Button className="w-full" onClick={() => void validateAll()} disabled={Boolean(busy)}>{busy === "validate" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <FileCheck2 className="mr-2 size-4" />}核对资料与临床验证</Button> : null}
+                      {currentAction === "prepare_batch" && deployment ? <Button className="w-full" disabled={Boolean(busy)} onClick={() => void run("prepare-batch", () => prepareContentGeneralBatch(deployment.deployment_id))}>发布单对象并准备批量</Button> : null}
                       {currentAction === "activate" && deployment ? <Button className="w-full" onClick={() => void run("activate", () => activateContentDeployment(deployment.deployment_id))} disabled={Boolean(busy)}>{busy === "activate" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <CheckCircle2 className="mr-2 size-4" />}正式启用</Button> : null}
                       {currentAction === "smoke" && deployment ? <Button className="w-full" onClick={() => void run("smoke", () => retryContentDeploymentSmoke(deployment.deployment_id))} disabled={Boolean(busy)}><RefreshCw className="mr-2 size-4" />重试启用后检查</Button> : null}
                       {deployment?.allowed_actions.includes("restore_handoff") ? <Button className="w-full" variant="destructive" onClick={() => void downloadContentAsset(`/skill-assets/content-deployments/${deployment.deployment_id}/restore-handoff`, "restore-handoff.json", "POST")}><RotateCcw className="mr-2 size-4" />下载恢复交接文件</Button> : null}

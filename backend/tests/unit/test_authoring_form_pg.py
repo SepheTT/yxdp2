@@ -268,16 +268,19 @@ class AuthoringFormPGTests(unittest.TestCase):
                                           (saved['form_draft_id'],)).fetchone()['generation_json'], anchor)
 
     def test_list_paginates_owner_summaries_and_filters_finished(self):
-        saved = [self.create({'purpose': 'secret text'}, request_id=str(uuid4())) for _ in range(4)]
+        saved = [self.create({'name': '识别名称', 'processing': 'table', 'purpose': 'secret text'}, request_id=str(uuid4())) for _ in range(4)]
         with self.connection() as conn:
             conn.execute("UPDATE authoring_form_drafts SET state='published' WHERE form_draft_id=%s", (saved[0]['form_draft_id'],))
         self.client().delete(self.path(saved[1]) + '?expected_revision=0')
         first = self.client().get('/api/v1/general-authoring/forms?page_size=1').json()['data']
         second = self.client().get('/api/v1/general-authoring/forms?page_size=1&page=2').json()['data']
+        self.assertEqual(first['items'][0]['name'], '识别名称')
+        self.assertEqual(first['items'][0]['processing'], 'table')
+        self.assertNotIn('secret text', str(first))
         self.assertEqual(first['total'], 2)
         self.assertEqual(len(first['items']), 1)
         self.assertNotEqual(first['items'][0]['form_draft_id'], second['items'][0]['form_draft_id'])
-        self.assertEqual(set(first['items'][0]), {'form_draft_id', 'schema_version', 'revision', 'state', 'created_at', 'updated_at'})
+        self.assertEqual(set(first['items'][0]), {'form_draft_id', 'schema_version', 'revision', 'state', 'created_at', 'updated_at', 'name', 'processing'})
         for query in ('page=0', 'page_size=101', 'page_size=0'):
             self.assertEqual(self.client().get('/api/v1/general-authoring/forms?' + query).status_code, 422)
 

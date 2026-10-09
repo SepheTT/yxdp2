@@ -99,6 +99,10 @@ def authoring_readiness(conn, *, store: GeneralAuthoringDraftStore | None = None
 
 def _reason_code(exc: Exception) -> str:
     value = str(exc).strip()
+    if getattr(exc, "code", "").startswith("asset_"):
+        return exc.code
+    if value.startswith("asset_"):
+        return value.split(":", 1)[0]
     known = {
         "draft_store_unavailable",
         "route_unavailable",
@@ -111,6 +115,7 @@ def _reason_code(exc: Exception) -> str:
         "runtime_route_unavailable",
         "deep_agent_preflight_failed",
         "candidate_invalid",
+        "base_version_conflict",
         "authoring_model_unqualified",
     }
     if value in known:
@@ -591,6 +596,7 @@ def _authoring_meta(draft: dict[str, Any]) -> dict[str, Any]:
         except ValueError:
             pass  # An unspecified list is a launch-time gap, never guessed columns.
     return {
+        **({"bundle_assets": draft["bundle_assets"]} if draft.get("bundle_assets") else {}),
         **({"brief": draft["brief"], "coverage": draft.get("coverage")} if draft.get("brief") else {}),
         **({"table_batch_intent": {"draft_id": draft['draft_id'] + '_table'}}
            if (draft.get('brief') or {}).get('choices', {}).get('object') == 'table'
@@ -783,42 +789,20 @@ def _normalized_draft_tools(spec):
 
 def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:
     from app.services.local_skill_package_service import (
-        LocalPackageUpload,
         import_local_skill_package,
         materialize_local_skill_package,
     )
     from app.services.skill_service import _run_deep_agent_preflight
 
     spec = dict(draft.get("skill_spec") or {})
-    bundle_files = [dict(item) for item in (spec.get("bundle_files") or [])]
-    _validate_bundle_files(bundle_files)
-    skill_md = "\n".join([
-        "---",
-        f"name: {draft['display_name']}",
-        "execution_profile: general_flexible",
-        "runtime_mode: deep_agent",
-        f"execution_protocol: {spec.get('execution_protocol') or 'code_block_v1'}",
-        "---",
-        "",
-        str(spec.get("system_prompt") or "").strip(),
-        "",
-    ])
-    if draft.get('form_source'):
-        from app.services.authoring_form_assembler import serialize_form_skill_md
-        skill_md = serialize_form_skill_md(draft['display_name'], spec['system_prompt'])
-    uploads = [LocalPackageUpload(filename="SKILL.md", relative_path="SKILL.md", content=skill_md.encode("utf-8"))]
-    uploads.extend(
-        LocalPackageUpload(
-            filename=PurePosixPath(str(item["path"])).name,
-            relative_path=str(item["path"]),
-            content=str(item.get("content") or "").encode("utf-8"),
-        )
-        for item in bundle_files
-    )
+    uploads, composed = _deep_agent_package_uploads(draft)
     package_id: str | None = None
     try:
         imported = import_local_skill_package(conn, owner_user_id=user_id, files=uploads)
         package_id = str(imported["package_id"])
+        if composed:
+            _verify_staged_bundle(conn, package_id, composed)
+            draft["bundle_assets"] = composed.summary()
         result = materialize_local_skill_package(
             conn,
             package_id=package_id,
@@ -890,7 +874,10 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
         status, error_text = _run_deep_agent_preflight(conn, version_id, dict(version or {}))
         if status != "ready":
             raise ValueError(f"deep_agent_preflight_failed:{error_text or 'unknown'}")
-        return {"skill_id": skill_id, "version_id": version_id}
+        if draft.get("bundle_asset_state"):
+            from app.services.authoring_bundle_asset_service import _load_baseline, restore_bundle
+            _load_baseline(restore_bundle(draft["bundle_asset_state"]))
+        return {"skill_id": skill_id, "version_id": version_id, **({"_package_id": package_id} if draft.get("bundle_asset_state") else {})}
     except Exception:
         if package_id:
             package_root = get_settings().uploads_dir / "skill_packages" / package_id
@@ -938,6 +925,7 @@ def _session_draft_payload(session: dict[str, Any]) -> dict[str, Any]:
         },
         "general_authoring_session_id": str(session.get("session_id") or ""),
         **({'form_source': session['form_source']} if session.get('form_source') else {}),
+        **({"bundle_asset_state": session["bundle_asset_state"]} if session.get("bundle_asset_state") else {}),
         **({"brief": session["brief"], "coverage": session.get("coverage")} if session.get("brief") else {}),
     }
 
@@ -1214,45 +1202,65 @@ def _stage_deep_agent_package(
     always creates a *new* Skill, which would violate the revise contract.  The
     staged directory is new, so the baseline version's bundle is never touched.
     """
-    from app.services.local_skill_package_service import LocalPackageUpload, import_local_skill_package
+    from app.services.local_skill_package_service import import_local_skill_package
 
-    spec = dict(draft.get("skill_spec") or {})
-    bundle_files = [dict(item) for item in (spec.get("bundle_files") or [])]
-    _validate_bundle_files(bundle_files)
-    skill_md = "\n".join([
-        "---",
-        f"name: {draft['display_name']}",
-        "execution_profile: general_flexible",
-        "runtime_mode: deep_agent",
-        f"execution_protocol: {spec.get('execution_protocol') or 'code_block_v1'}",
-        "---",
-        "",
-        str(spec.get("system_prompt") or "").strip(),
-        "",
-    ])
+    uploads, composed = _deep_agent_package_uploads(draft)
+    imported = import_local_skill_package(conn, owner_user_id=user_id, files=uploads)
+    package_id = str(imported["package_id"])
+    try:
+        bundle_root = _verify_staged_bundle(conn, package_id, composed)
+        if composed:
+            draft['_staged_package_id'] = package_id
+            draft['bundle_assets'] = composed.summary()
+        return package_id, bundle_root
+    except Exception:
+        _cleanup_authoring_package(package_id)
+        raise
+
+
+def _cleanup_authoring_package(package_id):
+    shutil.rmtree(get_settings().uploads_dir / 'skill_packages' / package_id, ignore_errors=True)
+
+
+def _verify_staged_bundle(conn, package_id, composed):
+    from pathlib import Path
+    from app.services.authoring_bundle_asset_service import verify_readback
+    row = fetch_one(conn, 'SELECT bundle_root_path FROM skill_packages WHERE package_id = %s', (package_id,))
+    root = str((row or {}).get('bundle_root_path') or '').strip()
+    if not root:
+        raise ValueError('invalid_draft')
+    if composed:
+        verify_readback(Path(root), composed)
+    return root
+
+
+def _deep_agent_package_uploads(draft):
+    """Unique package entry for create/stage; form serialization stays byte exact."""
+    from app.services.local_skill_package_service import LocalPackageUpload
+    from app.services.authoring_bundle_asset_service import compose_bundle, restore_bundle
+    import yaml
+    spec = dict(draft.get('skill_spec') or {})
+    text_files = [dict(f) for f in spec.get('bundle_files') or []]
+    _validate_bundle_files(text_files)
+    header = dict(name=draft['display_name'], execution_profile='general_flexible', runtime_mode='deep_agent',
+                  execution_protocol=spec.get('execution_protocol') or 'code_block_v1')
+    skill_md = '---\n' + yaml.safe_dump(header, allow_unicode=True, sort_keys=False) + '---\n\n' + str(spec.get('system_prompt') or '').strip() + '\n'
     if draft.get('form_source'):
         from app.services.authoring_form_assembler import serialize_form_skill_md
         skill_md = serialize_form_skill_md(draft['display_name'], spec['system_prompt'])
-    uploads = [LocalPackageUpload(filename="SKILL.md", relative_path="SKILL.md", content=skill_md.encode("utf-8"))]
-    uploads.extend(
-        LocalPackageUpload(
-            filename=PurePosixPath(str(item["path"])).name,
-            relative_path=str(item["path"]),
-            content=str(item.get("content") or "").encode("utf-8"),
-        )
-        for item in bundle_files
-    )
-    imported = import_local_skill_package(conn, owner_user_id=user_id, files=uploads)
-    package_id = str(imported["package_id"])
-    row = fetch_one(
-        conn,
-        "SELECT bundle_root_path FROM skill_packages WHERE package_id = %s",
-        (package_id,),
-    )
-    bundle_root = str((row or {}).get("bundle_root_path") or "").strip()
-    if not bundle_root:
-        raise ValueError("invalid_draft")
-    return package_id, bundle_root
+    composed = None
+    if draft.get('bundle_asset_state'):
+        frozen = restore_bundle(draft['bundle_asset_state'])
+        composed = compose_bundle(frozen, skill_md=skill_md.encode('utf-8'),
+            text_files={f['path']: f['content'] for f in text_files},
+            declarations=dict(execution_protocol=header['execution_protocol'], agent_policy=_new_deep_agent_policy(spec),
+                input_schema=_input_schema(spec.get('input_schema') or {}), output_schema=_output_schema(spec),
+                tool_runtime_tools=spec.get('tool_runtime_tools') or [], skill_config=_draft_skill_config(draft),
+                template=spec.get('template'), material_plan=spec.get('material_plan'), evidence_required=spec.get('evidence_required', False)))
+        files = composed.files
+    else:
+        files = {'SKILL.md': skill_md.encode('utf-8'), **{f['path']: f['content'].encode('utf-8') for f in text_files}}
+    return [LocalPackageUpload(filename=PurePosixPath(p).name, relative_path=p, content=b) for p,b in files.items()], composed
 
 
 def _revise_default_skill(conn, *, draft: dict[str, Any], base: dict[str, Any], is_admin: bool, user_id: str) -> dict[str, str]:
@@ -1312,6 +1320,8 @@ def _revise_deep_agent_skill(
     package_id: str | None = None
     try:
         package_id, bundle_root = _stage_deep_agent_package(conn, draft=draft, user_id=user_id)
+        if draft.get("bundle_assets"):
+            meta["bundle_assets"] = draft["bundle_assets"]
         version_id = create_skill_version(
             conn,
             skill_id,
@@ -1349,7 +1359,10 @@ def _revise_deep_agent_skill(
         status, error_text = _run_deep_agent_preflight(conn, version_id, dict(version or {}))
         if status != "ready":
             raise ValueError(f"deep_agent_preflight_failed:{error_text or 'unknown'}")
-        return {"skill_id": skill_id, "version_id": version_id}
+        if draft.get("bundle_asset_state"):
+            from app.services.authoring_bundle_asset_service import _load_baseline, restore_bundle
+            _load_baseline(restore_bundle(draft["bundle_asset_state"]))
+        return {"skill_id": skill_id, "version_id": version_id, **({"_package_id": package_id} if draft.get("bundle_asset_state") else {})}
     except Exception:
         if package_id:
             package_root = get_settings().uploads_dir / "skill_packages" / package_id
@@ -1369,17 +1382,34 @@ def _revise_deep_agent_skill(
         raise
 
 
-def apply_session_candidate(
+def apply_session_candidate(conn, *, session, user_id, is_admin):
+    draft = _session_draft_payload(session)
+    try:
+        return _apply_session_candidate(conn, session=session, user_id=user_id, is_admin=is_admin, draft=draft)
+    except Exception:
+        if draft.get('_staged_package_id'):
+            try:
+                base = session.get('base') or {}
+                committed = _find_existing_revise_apply(conn, draft_id=draft['draft_id'], skill_id=base.get('skill_id', ''), user_id=user_id, is_admin=is_admin)
+                if not committed:
+                    _cleanup_authoring_package(draft['_staged_package_id'])
+            except Exception:
+                # Unknown commit outcome: retain bytes for durable replay.
+                pass
+        raise
+
+
+def _apply_session_candidate(
     conn,
     *,
     session: dict[str, Any],
     user_id: str,
     is_admin: bool,
+    draft: dict[str, Any],
 ) -> dict[str, str]:
     """Single transaction: create or revise, always unpublished, never publish."""
     from app.services.general_authoring_session_service import session_workflow_format
 
-    draft = _session_draft_payload(session)
     object_type = str(session.get("object_type") or "")
     operation = str(session.get("operation") or "create")
     workflow_format = session_workflow_format(session) if object_type == "workflow" else ""
@@ -1388,33 +1418,38 @@ def apply_session_candidate(
             {'file_id': r.get('file_id'), 'role': r.get('role'), 'display_name': r.get('display_name')}
             for r in draft.get('resources') or [] if isinstance(r, dict) and r.get('file_id')],
             user_id=user_id, is_admin=is_admin)
-    if object_type == "workflow":
-        # The write boundary re-runs the same host validator the turns used, so
-        # a stale session or a contract change cannot slip a graph past Apply.
-        from app.services.general_authoring_session_service import validate_candidate_for_session
+    def validate():
+        if object_type == "workflow":
+            # The write boundary re-runs the same host validator the turns used, so
+            # a stale session or a contract change cannot slip a graph past Apply.
+            from app.services.general_authoring_session_service import validate_candidate_for_session
 
-        blocking = validate_candidate_for_session(
-            conn,
-            session=session,
-            candidate=session.get("current_valid_snapshot") or {},
-            user_id=user_id,
-            is_admin=is_admin,
-        )
-        if blocking:
-            raise ValueError("candidate_invalid: " + "; ".join(blocking))
-    if object_type == "skill":
-        # The write boundary re-runs the host validator instead of trusting the
-        # Redis snapshot: a revise session's revision 1 is a projection that no
-        # turn has validated, and a stale session could outlive a contract change.
-        from app.services.general_authoring_session_service import validate_candidate_for_session
+            blocking = validate_candidate_for_session(
+                conn,
+                session=session,
+                candidate=session.get("current_valid_snapshot") or {},
+                user_id=user_id,
+                is_admin=is_admin,
+            )
+            if blocking:
+                raise ValueError("candidate_invalid: " + "; ".join(blocking))
+        if object_type == "skill":
+            # The write boundary re-runs the host validator instead of trusting the
+            # Redis snapshot: a revise session's revision 1 is a projection that no
+            # turn has validated, and a stale session could outlive a contract change.
+            from app.services.general_authoring_session_service import validate_candidate_for_session
 
-        blocking = validate_candidate_for_session(conn, session=session, candidate=draft,
-            user_id=user_id, is_admin=is_admin)
-        if blocking:
-            raise ValueError("candidate_invalid: " + "; ".join(blocking))
+            blocking = validate_candidate_for_session(conn, session=session, candidate=(session.get("current_valid_snapshot") or {}) if draft.get("bundle_asset_state") else draft,
+                user_id=user_id, is_admin=is_admin)
+            if blocking:
+                raise ValueError("candidate_invalid: " + "; ".join(blocking))
+    # Preserve existing validation ordering for every other runtime. Only a
+    # frozen binary revise may recover its durable result before source checks.
+    if not draft.get('bundle_asset_state'):
+        validate()
     base_for_replay = session.get("base") if isinstance(session.get("base"), dict) else {}
     with conn.transaction():
-        if session.get('form_source'):
+        if session.get('form_source') or draft.get("bundle_asset_state"):
             execute(conn, 'SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (draft['draft_id'],))
         if operation == "revise":
             # A revise commits its Version on an existing Skill, so the replay
@@ -1445,6 +1480,8 @@ def apply_session_candidate(
                     is_admin=is_admin,
                 ),
             }
+        if draft.get('bundle_asset_state'):
+            validate()
         if not _runtime_model_ready(conn):
             raise ValueError("runtime_route_unavailable")
         if operation == "create":
@@ -1461,7 +1498,7 @@ def apply_session_candidate(
                 result = _apply_default_skill(conn, draft=draft, user_id=user_id, is_admin=is_admin)
         else:
             base = session.get("base") if isinstance(session.get("base"), dict) else {}
-            _assert_baseline_unchanged(conn, base=base, user_id=user_id, is_admin=is_admin)
+            _assert_baseline_unchanged(conn, base=base, user_id=user_id, is_admin=is_admin, bundle_asset_state=session.get("bundle_asset_state"))
             # revise never writes skill-level bindings: they are shared with the
             # currently published version.
             if object_type == "workflow":
@@ -1486,7 +1523,7 @@ def apply_session_candidate(
     }
 
 
-def _assert_baseline_unchanged(conn, *, base: dict[str, Any], user_id: str, is_admin: bool) -> None:
+def _assert_baseline_unchanged(conn, *, base: dict[str, Any], user_id: str, is_admin: bool, bundle_asset_state=None) -> None:
     """Re-check the baseline right before Apply; never auto-rebase."""
     from app.services.general_authoring_session_service import (
         AuthoringError,
@@ -1501,8 +1538,15 @@ def _assert_baseline_unchanged(conn, *, base: dict[str, Any], user_id: str, is_a
             user_id=user_id,
             is_admin=is_admin,
         )
-    except AuthoringError:
+    except AuthoringError as exc:
+        if exc.reason_code.startswith("asset_"):
+            raise
         raise ValueError("base_version_conflict") from None
+    if base.get('runtime_mode') == 'deep_agent':
+        if not bundle_asset_state:
+            raise ValueError('asset_session_reopen_required')
+        if projected.get('bundle_asset_state') != bundle_asset_state:
+            raise ValueError('asset_baseline_drift')
     if projected["base"]["snapshot_hash"] != str(base.get("snapshot_hash") or ""):
         raise ValueError("base_version_conflict")
 

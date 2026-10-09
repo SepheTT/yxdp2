@@ -344,6 +344,8 @@ def project_general_batch_content(payload: Mapping[str, Any]) -> dict:
             or skill.get("domain_engine") != "general" or version.get("runtime_mode") != "workflow"):
         _fail("batch_profile_unsupported")
     version["authoring_meta"] = _project_meta(_object(version.get("authoring_meta"), "authoring_meta"), {})
+    if isinstance(version.get("authoring_bundle"), dict) and isinstance(version["authoring_bundle"].get("authoring_meta"), dict):
+        version["authoring_bundle"]["authoring_meta"] = _project_meta(version["authoring_bundle"]["authoring_meta"], {})
     output = _object(version.get("output_schema"), "output_schema")
     if "skill_meta" in output:
         output["skill_meta"] = _inventory(_object(output["skill_meta"], "skill_meta"), _SKILL_META_CONTENT,

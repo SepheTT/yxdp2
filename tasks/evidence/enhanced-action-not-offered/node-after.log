@@ -1,0 +1,184 @@
+TAP version 13
+# Subtest: bounded parent request rejects ordinary tools before any executor sees a call
+ok 1 - bounded parent request rejects ordinary tools before any executor sees a call
+  ---
+  duration_ms: 25.087583
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from closed task
+ok 2 - controlled dispatch leaves action validation to Host when tool is offered: query from closed task
+  ---
+  duration_ms: 1.017958
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from read/explain/stop
+ok 3 - controlled dispatch leaves action validation to Host when tool is offered: query from read/explain/stop
+  ---
+  duration_ms: 1.518
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: find from read/explain/stop
+ok 4 - controlled dispatch leaves action validation to Host when tool is offered: find from read/explain/stop
+  ---
+  duration_ms: 1.058125
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: query from query
+ok 5 - controlled dispatch leaves action validation to Host when tool is offered: query from query
+  ---
+  duration_ms: 1.251834
+  type: 'test'
+  ...
+# Subtest: controlled dispatch leaves action validation to Host when tool is offered: review from review/stop
+ok 6 - controlled dispatch leaves action validation to Host when tool is offered: review from review/stop
+  ---
+  duration_ms: 0.337167
+  type: 'test'
+  ...
+# Subtest: v23 reasoning-only-length is an incomplete review; no partial tools or transport retries
+ok 7 - v23 reasoning-only-length is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 1.36025
+  type: 'test'
+  ...
+# Subtest: v23 tool-length is an incomplete review; no partial tools or transport retries
+ok 8 - v23 tool-length is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 1.265958
+  type: 'test'
+  ...
+# Subtest: v23 drop is an incomplete review; no partial tools or transport retries
+ok 9 - v23 drop is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 2.95325
+  type: 'test'
+  ...
+# Subtest: v23 error is an incomplete review; no partial tools or transport retries
+ok 10 - v23 error is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 1.163125
+  type: 'test'
+  ...
+# Subtest: v23 http is an incomplete review; no partial tools or transport retries
+ok 11 - v23 http is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.609
+  type: 'test'
+  ...
+# Subtest: v23 network is an incomplete review; no partial tools or transport retries
+ok 12 - v23 network is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.401958
+  type: 'test'
+  ...
+# Subtest: v23 malformed-tool is an incomplete review; no partial tools or transport retries
+ok 13 - v23 malformed-tool is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 0.455667
+  type: 'test'
+  ...
+# Subtest: v23 missing-verdict is an incomplete review; no partial tools or transport retries
+ok 14 - v23 missing-verdict is an incomplete review; no partial tools or transport retries
+  ---
+  duration_ms: 14.544917
+  type: 'test'
+  ...
+# Subtest: v23 complete main decision survives omitted optional feedback
+ok 15 - v23 complete main decision survives omitted optional feedback
+  ---
+  duration_ms: 15.524542
+  type: 'test'
+  ...
+# Subtest: v23 complete main decision survives valid optional feedback
+ok 16 - v23 complete main decision survives valid optional feedback
+  ---
+  duration_ms: 12.136333
+  type: 'test'
+  ...
+# Subtest: v23 complete main decision survives malformed optional feedback
+ok 17 - v23 complete main decision survives malformed optional feedback
+  ---
+  duration_ms: 13.0795
+  type: 'test'
+  ...
+# Subtest: custom provider exposes one synthetic identity and maps audit receipt to responseId
+ok 18 - custom provider exposes one synthetic identity and maps audit receipt to responseId
+  ---
+  duration_ms: 0.711375
+  type: 'test'
+  ...
+# Subtest: default-agent requests carry the synthetic model output budget
+ok 19 - default-agent requests carry the synthetic model output budget
+  ---
+  duration_ms: 0.291583
+  type: 'test'
+  ...
+# Subtest: controlled default-agent request can disable parallel tool calls
+ok 20 - controlled default-agent request can disable parallel tool calls
+  ---
+  duration_ms: 0.40725
+  type: 'test'
+  ...
+# Subtest: isolated completion review can require a tool call
+ok 21 - isolated completion review can require a tool call
+  ---
+  duration_ms: 0.807417
+  type: 'test'
+  ...
+# Subtest: beforeRequest receives the exact validated payload and can stop network dispatch
+ok 22 - beforeRequest receives the exact validated payload and can stop network dispatch
+  ---
+  duration_ms: 0.562333
+  type: 'test'
+  ...
+# Subtest: beforeRequest returned payload is the exact validated network dispatch
+ok 23 - beforeRequest returned payload is the exact validated network dispatch
+  ---
+  duration_ms: 0.789875
+  type: 'test'
+  ...
+# Subtest: deferred handle remains stable until one fetch and cancel use the same request identity
+ok 24 - deferred handle remains stable until one fetch and cancel use the same request identity
+  ---
+  duration_ms: 1.349208
+  type: 'test'
+  ...
+# Subtest: malformed or unknown Python SSE fails closed without a fabricated audit receipt
+ok 25 - malformed or unknown Python SSE fails closed without a fabricated audit receipt
+  ---
+  duration_ms: 0.404459
+  type: 'test'
+  ...
+# Subtest: v2 parent decision accepts native semantic choice
+ok 26 - v2 parent decision accepts native semantic choice
+  ---
+  duration_ms: 11.620292
+  type: 'test'
+  ...
+# Subtest: v2 parent decision fails malformed choice without a recovery call
+ok 27 - v2 parent decision fails malformed choice without a recovery call
+  ---
+  duration_ms: 7.187042
+  type: 'test'
+  ...
+# Subtest: parent decision preserves upstream error and audit identity
+ok 28 - parent decision preserves upstream error and audit identity
+  ---
+  duration_ms: 0.781125
+  type: 'test'
+  ...
+# Subtest: parent decision preserves upstream aborted and audit identity
+ok 29 - parent decision preserves upstream aborted and audit identity
+  ---
+  duration_ms: 0.185625
+  type: 'test'
+  ...
+1..29
+# tests 29
+# suites 0
+# pass 29
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 595.248333

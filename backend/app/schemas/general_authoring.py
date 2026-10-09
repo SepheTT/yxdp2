@@ -5,7 +5,7 @@ import json
 import re
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, RootModel, field_validator, model_validator, model_serializer
+from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, RootModel, field_validator, model_validator, model_serializer
 
 
 from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS, validate_authoring_message
@@ -280,7 +280,7 @@ class SkillDraftSpec(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def validate_runtime_shape(self) -> "SkillDraftSpec":
+    def validate_runtime_shape(self, info: ValidationInfo) -> "SkillDraftSpec":
         from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
         from app.services.material_blocks.templates import normalize_material_config
         config = normalize_material_config({'template':self.template, 'material_plan':self.material_plan},
@@ -308,7 +308,7 @@ class SkillDraftSpec(BaseModel):
                 raise ValueError("deep_agent skill requires execution_protocol")
             if self.prompt_template:
                 raise ValueError("deep_agent skill cannot contain prompt_template")
-            if not self.bundle_files:
+            if not self.bundle_files and not (info.context or {}).get("inherited_bundle"):
                 raise ValueError("deep_agent skill requires at least one bundle file")
             total_bytes = sum(len(item.content.encode("utf-8")) for item in self.bundle_files)
             if total_bytes > 1_048_576:

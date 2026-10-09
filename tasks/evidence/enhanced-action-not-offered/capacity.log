@@ -1,0 +1,6 @@
+2026-10-09T10:00:17Z node pg_stat_activity=64
+2026-10-09T10:01:17Z node pg_stat_activity=65
+2026-10-09T10:02:17Z node pg_stat_activity=57
+2026-10-09T10:06:11Z node pg_stat_activity=52
+2026-10-09T10:07:51Z platform pg_stat_activity=55
+2026-10-09T10:18:09Z test-all pg_stat_activity=56

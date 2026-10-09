@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FileText, Upload, X } from "lucide-react";
 import { Header } from "@/components/layout/header";
@@ -10,19 +11,33 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
-import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type LibraryFile } from "@/lib/api";
+import { getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type LibraryFile } from "@/lib/api";
 import { availabilityBadge } from "@/lib/document-availability";
 import { AssetRoleDialog, AssetRoleSelect, type UploadedAsset } from "./AssetRoleDialog";
 import { ChecksReview } from "./ChecksReview";
 import { DirectoryPreview } from "./DirectoryPreview";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
+import { TrialCompare } from "./TrialCompare";
 import { SectionFields } from "./SectionFields";
 import { assetPath, processingOptions, sections } from "./form-content";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { workflowChildFormHref, workflowSavedVersionHref, workflowParentFormHref, workflowCardEditingHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
+import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
+import { WorkflowCardDraftPreview } from "./workflow-cards/WorkflowCardDraftPreview";
+import { useWorkflowReturn } from "./workflow-cards/use-workflow-return";
 import { formError, useAuthoringForm } from "./use-authoring-form";
 
-export function FormPage() {
+import { WorkflowSavedCardPage } from "./workflow-cards/WorkflowSavedCardPage";
+
+export function FormPage({ savedVersion }: { savedVersion?: { skillId: string; versionId: string } }) {
+  return savedVersion ? <WorkflowSavedCardPage key={`${savedVersion.skillId}:${savedVersion.versionId}`} {...savedVersion} /> : <FormEntryPage />;
+}
+function FormEntryPage() {
+  const router = useRouter();
   const state = useAuthoringForm();
+  const returning = useWorkflowReturn(state.draft, state.save, href => router.push(href));
   const { form, prepared, busy, loading, dirty, conflict } = state;
+  const [publishing, setPublishing] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [resumeOpen, setResumeOpen] = useState(false);
   const [files, setFiles] = useState<Record<string, LibraryFile>>({});
@@ -33,7 +48,8 @@ export function FormPage() {
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
   const formRef = useRef(form); formRef.current = form;
-  const disabled = loading || conflict || !!state.loadFailedId;
+  const disabled = loading || conflict || !!state.loadFailedId || publishing || returning.busy;
+  const workflow = form.mode === "workflow";
   const referenceIds = form.basis_file_ids.join("|");
   const assetIds = form.assets.map(item => item.file_id).join("|");
 
@@ -54,7 +70,7 @@ export function FormPage() {
 
   useEffect(() => { setPreviewPath(null); }, [form]);
 
-  function update(next: Partial<AbilityAuthoringFormInput>) { state.change({ ...formRef.current, ...next }); }
+  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant">>) { state.change({ ...formRef.current, ...next }); }
   async function upload(list: FileList | null) {
     if (!list?.length) return;
     setUploading(true); setUploadError(null);
@@ -77,14 +93,14 @@ export function FormPage() {
   }
   const preview = previewPath === "SKILL.md" ? prepared?.preview?.body
     : prepared?.preview?.bundle_files.find(item => item.path === previewPath)?.content;
-  const missing = sections.filter(item => item.required && !form[item.key].trim());
+  const missing = workflow ? [] : sections.filter(item => item.required && !form[item.key].trim());
 
   return <>
     <Header breadcrumbs={[{ label: "能力", href: "/skills" }, { label: "创建能力" }]} />
     <Main className="min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="text-xl font-semibold">创建能力</h1><p className="mt-1 text-sm text-muted-foreground">把你的工作方法写下来，随时保存、回来继续。</p></div>
-        <Button variant="outline" disabled={busy || loading || uploading || pending.length > 0} onClick={() => setResumeOpen(true)}>继续填写</Button>
+        <div><h1 className="text-xl font-semibold">{workflow ? "把几个能力串成流程" : "创建能力"}</h1><p className="mt-1 text-sm text-muted-foreground">把你的工作方法写下来，随时保存、回来继续。</p></div>
+        <Button variant="outline" disabled={busy || loading || uploading || pending.length > 0 || publishing} onClick={() => setResumeOpen(true)}>继续填写</Button>
       </div>
       {loading && <p role="status">正在加载保存的填写内容…</p>}
       {state.error && <div role="alert" className="space-y-3 rounded-md border p-4 text-sm">
@@ -95,11 +111,28 @@ export function FormPage() {
           }}>重新加载服务器内容</Button><p className="text-xs text-muted-foreground">不重新加载时，可以继续查看、复制本页原文。</p>
         </div>}
       </div>}
-      <Card><CardHeader><CardTitle className="text-base">处理什么</CardTitle><p className="text-sm text-muted-foreground">先选这次工作面对的材料，原文由你填写。</p></CardHeader>
+      <Tabs value={workflow ? "workflow" : "ability"} onValueChange={mode => void state.switchMode(mode as "ability" | "workflow")}>
+        <TabsList className="grid h-auto w-full grid-cols-2 sm:max-w-lg">
+          <TabsTrigger value="ability" disabled={busy || disabled || uploading || pending.length > 0}>能力 · 做一件事</TabsTrigger>
+          <TabsTrigger value="workflow" disabled={busy || disabled || uploading || pending.length > 0 || !!returning.childContext}>流程 · 串几个步骤</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {returning.childContext && <Card><CardContent className="space-y-3 pt-6"><p className="text-sm">为原流程创建能力。生成后仍是未发布稿；发布成功后回填原来的那一步。</p>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || !returning.parent} onClick={() => void returning.finish("cancel")}>取消新建并返回流程</Button>
+          {state.generated && <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || dirty || !returning.parent} onClick={() => void returning.finish("complete", state.generated!.version_id)}>已发布，返回流程</Button>}
+          <Button variant="outline" asChild><a href={workflowParentFormHref(returning.childContext.parentId)}>回原流程查看</a></Button>
+          {!returning.parent && <Button variant="outline" disabled={returning.busy} onClick={returning.retry}>重新读取原流程</Button>}
+        </div></CardContent></Card>}
+      {returning.error && <p role="alert" className="rounded-md border p-4 text-sm">{returning.error}</p>}
+      {workflow && state.draft && Object.values(state.draft.workflow_return_contexts || {}).filter(c => c.state === "pending" && form.cards.steps.some(s => s.step_id === c.step_id)).map(c => <Card key={c.context_id}><CardContent className="flex flex-wrap items-center gap-3 pt-6">
+        <p className="flex-1 text-sm">步骤 {form.cards.steps.findIndex(s => s.step_id === c.step_id) + 1} 的新能力尚未返回。</p>
+        <Button variant="outline" disabled={busy || disabled || dirty} onClick={() => router.push(workflowChildFormHref(state.draft!.form_draft_id, c.context_id, c.child_form_draft_id))}>继续创建这个能力</Button>
+      </CardContent></Card>)}
+      {!workflow && <Card><CardHeader><CardTitle className="text-base">处理什么</CardTitle><p className="text-sm text-muted-foreground">先选这次工作面对的材料，原文由你填写。</p></CardHeader>
         <CardContent className="space-y-4">
           <div role="radiogroup" aria-label="处理什么" className="grid min-w-0 gap-3 md:grid-cols-3">
             {processingOptions.map((option, index) => <Button key={option.key} role="radio" aria-checked={(form.processing || "material") === option.key}
-              disabled={disabled} variant="outline" className={`h-auto min-w-0 items-start whitespace-normal p-4 text-left ${form.processing === option.key ? "border-primary bg-secondary" : ""}`}
+              disabled={disabled} variant="outline" className={`h-auto min-w-0 items-start justify-start whitespace-normal p-4 text-left ${form.processing === option.key ? "border-primary bg-secondary" : ""}`}
               tabIndex={(form.processing || "material") === option.key ? 0 : -1}
               onKeyDown={event => {
                 if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
@@ -110,7 +143,7 @@ export function FormPage() {
                 event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
               }}
               onClick={() => { if (form.processing !== option.key) update({ processing: option.key }); }}>
-              <span><span className="block font-medium">{option.title}</span><span className="mt-2 block text-xs font-normal leading-5 text-muted-foreground">{option.hint}</span></span>
+              <span className="w-full min-w-0"><span className="block font-medium">{option.title}</span><span className="mt-2 block text-xs font-normal leading-5 text-muted-foreground">{option.hint}</span></span>
             </Button>)}
           </div>
           {form.processing === "encounter" && <div className="space-y-2"><label htmlFor="record-report" className="text-sm">病历检查侧重</label>
@@ -120,14 +153,15 @@ export function FormPage() {
               </SelectContent></Select>
           </div>}
         </CardContent>
-      </Card>
+      </Card>}
       <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-4">
-          <Card><CardContent className="pt-6"><label htmlFor="ability-name" className="mb-2 block text-sm font-medium">能力名称</label>
+          <Card><CardContent className="pt-6"><label htmlFor="ability-name" className="mb-2 block text-sm font-medium">{workflow ? "流程名称" : "能力名称"}</label>
             <Input id="ability-name" readOnly={disabled} value={form.name} onChange={event => { if (!disabled) update({ name: event.target.value }); }} placeholder="起一个容易辨认的名字" />
-            <p className="mt-2 text-xs text-muted-foreground">可以先用“未命名能力”保存。</p></CardContent></Card>
-          <SectionFields form={form} disabled={disabled} onChange={(key, value) => update({ [key]: value })}
-            checks={<ChecksReview prepared={prepared} raw={form.checks} table={form.processing === "table"} busy={busy} disabled={disabled}
+            <p className="mt-2 text-xs text-muted-foreground">可以先保存原文，以后再补齐。</p></CardContent></Card>
+          <SectionFields form={form} disabled={disabled}
+            stepsSlot={workflow ? <WorkflowCardForm cards={form.cards} disabled={disabled || busy || uploading || pending.length > 0} onChange={cards => state.change({ ...form, cards })} onCreateAbility={id => void returning.create(id)} /> : undefined} onChange={(key, value) => update({ [key]: value })}
+            checks={!workflow && <ChecksReview prepared={prepared} raw={form.checks} table={form.processing === "table"} busy={busy} disabled={disabled}
               reviewed={state.reviewed} onReview={state.setReviewed} onPrepare={options => void state.prepare(options)} />}
             basis={<div className="space-y-3 border-t pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm">知识库中的指南 / 共识 / 说明书</p>
@@ -151,8 +185,8 @@ export function FormPage() {
                 const path = assetPath(asset.role, names[asset.file_id] || "待确认");
                 const verified = prepared?.preview?.bundle_files.some(item => item.path === path);
                 return <div key={asset.file_id} className="grid min-w-0 gap-2 rounded-md border p-3 sm:grid-cols-[minmax(0,1fr)_144px_auto]">
-                  <div className="min-w-0"><p className="break-all text-sm font-medium">{names[asset.file_id] || "文件信息暂不可用"}</p>
-                    <p className="mt-1 break-all text-xs text-muted-foreground">{external ? "保存在文件库，尚未进入目录" : verified ? `放入：${path}` : `预定落点：${path} · 待服务器核对`}</p></div>
+                  <div className="min-w-0"><p title={names[asset.file_id]} className="truncate text-sm font-medium">{names[asset.file_id] || "文件信息暂不可用"}</p>
+                    <p title={path} className="mt-1 truncate text-xs text-muted-foreground">{external ? "保存在文件库，尚未进入目录" : verified ? `放入：${path}` : `预定落点：${path} · 待服务器核对`}</p></div>
                   <AssetRoleSelect disabled={disabled} role={asset.role} name={names[asset.file_id] || asset.file_id}
                     onChange={role => update({ assets: form.assets.map(item => item.file_id === asset.file_id ? { ...item, role } : item) })} />
                   <Button variant="ghost" size="sm" disabled={disabled} aria-label={`移除文件 ${names[asset.file_id] || asset.file_id}`}
@@ -164,17 +198,30 @@ export function FormPage() {
           </Card>
         </div>
         <aside className="min-w-0 space-y-4 lg:sticky lg:top-20">
-          <DirectoryPreview form={form} prepared={prepared} names={names} busy={busy} disabled={disabled} onPreview={openPreview} />
-          {!!prepared?.issues.length && <Card><CardHeader><CardTitle className="text-base">需要核对</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
+          {workflow ? <WorkflowCardDraftPreview form={form} prepared={prepared} onFocus={(stepId, field) => {
+            const control = field?.startsWith("inputs.") ? `input-${field.slice(7)}` : field === "skill_ref" ? "skill" : field;
+            const target = stepId ? document.getElementById(`step-${stepId}-${control || ""}`) || document.getElementById(`step-${stepId}`)?.querySelector<HTMLElement>("textarea,button") : document.getElementById(field === "output_fields" ? "workflow-output-primary" : field === "name" ? "ability-name" : `form-${field || "purpose"}`);
+            target?.scrollIntoView({ block: "center", behavior: "smooth" }); target?.focus();
+          }} /> : <DirectoryPreview form={form} prepared={prepared} names={names} busy={busy} disabled={disabled} onPreview={openPreview} />}
+          {!workflow && !!prepared?.issues.length && <Card><CardHeader><CardTitle className="text-base">需要核对</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
             {prepared.issues.map((issue, index) => <p key={index} className="break-words">{issue.code === "form_contract_unavailable" ? "当前选择的处理方式暂不可用，请调整选择后重新核对。" : "message_template" in issue ? issue.message_template : "流程卡片需要调整，请检查后重新核对。"}</p>)}</CardContent></Card>}
         </aside>
       </div>
+      {!workflow && state.generated && <TrialCompare key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
+        stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? id => returning.finish("complete", id) : undefined} />}
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4 shadow-sm">
         <div role="status" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
           <p>{busy ? "正在处理…" : dirty ? "有未保存的修改" : state.draft ? "已保存" : "填写后会自动保存，也可以手动保存"}</p>
           {missing.length > 0 && <p>以后生成前需要填写：{missing.map(item => item.title).join("、")}。现在可以先保存。</p>}
         </div>
-        <Button disabled={busy || disabled || uploading || pending.length > 0 || (!dirty && !!state.draft)} onClick={() => void state.save()}>保存草稿</Button>
+        <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || (!dirty && !!state.draft)} onClick={() => void state.save()}>保存草稿</Button>
+        {workflow && state.generated && !state.generationStale && <Button disabled={busy || disabled || dirty} onClick={() => router.push(withStudioReturnTo(workflowSavedVersionHref(state.generated!.skill_id, state.generated!.version_id), workflowCardEditingHref(state.generated!.skill_id, state.generated!.version_id)))}>打开已保存版本</Button>}
+        {(!state.generated || state.generationStale) && (prepared?.prepared_hash && !dirty
+          ? <Button disabled={busy || disabled || uploading || pending.length > 0 || missing.length > 0 || !!prepared.issues.length
+              || (!workflow && prepared.checks_status !== "empty" && !state.reviewed)} onClick={() => void state.generate().then(result => {
+                if (result && workflow) router.push(withStudioReturnTo(workflowSavedVersionHref(result.skill_id, result.version_id), workflowCardEditingHref(result.skill_id, result.version_id)));
+              })}>生成草稿</Button>
+          : <Button disabled={busy || disabled || uploading || pending.length > 0 || missing.length > 0} onClick={() => void state.prepare()}>核对并准备草稿</Button>)}
       </div>
     </Main>
     <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly maxFiles={100} excludeFileIds={new Set(form.basis_file_ids)} onClose={() => setPickerOpen(false)}

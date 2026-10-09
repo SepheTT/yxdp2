@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CheckCircle2, CircleDashed, Loader2, MessageSquare, Play, XCircle } from "lucide-react";
@@ -667,8 +668,8 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
           data-testid="workflow-v2-toolbar"
           className="flex w-full flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-3 py-2"
         >
-          <Button size="icon" variant="ghost" asChild aria-label="返回能力中心">
-            <Link href="/my-skills"><ArrowLeft className="size-4" aria-hidden="true" /></Link>
+          <Button size="icon" variant="ghost" asChild aria-label={searchParams.get("returnTo") ? "返回步骤填写" : "返回能力中心"}>
+            <Link href={searchParams.get("returnTo") ? normalizeStudioReturnHref(searchParams.get("returnTo")) : "/my-skills"}><ArrowLeft className="size-4" aria-hidden="true" /></Link>
           </Button>
           <h1 className="min-w-0 truncate text-base font-semibold">{workflowName}</h1>
 

@@ -1,0 +1,368 @@
+{
+  "read_only_pg": true,
+  "base_head": "2d9a867343cc13ac47047ecb5e4639188083897d",
+  "run_id": "agent_run_33e0077cb9286e0200d7cbaa18770dbe998c9b27ba3d9c16",
+  "session_id": "agent_chat_73c45c99ac53506fb9abd5008a6e926a",
+  "failed_round": 16,
+  "phase": "find",
+  "offered_tools": [
+    "task_create",
+    "task_get",
+    "task_list",
+    "task_update",
+    "create_rich_artifact",
+    "document_source_quote",
+    "execute_command",
+    "list_files",
+    "list_skills",
+    "read_file",
+    "request_skill_selection",
+    "run_skill",
+    "web_fetch",
+    "web_search",
+    "write_file"
+  ],
+  "offered_controlled_actions": [
+    "explain",
+    "read",
+    "stop"
+  ],
+  "last_protocol_error": {
+    "code": "agent_controlled_repeated_read_request",
+    "details": {
+      "action": "find",
+      "request_hash": "58f2032634cf84c033eedcb0d8bdae9388007a6adb220a93cea095fa6fc84eec"
+    },
+    "instruction": "This exact reading request already ran; repeating it cannot add evidence. Change the keyword or use a still-unread Host-issued read_ref from read_refs. Do not resend the same request. If the requested evidence remains unavailable, submit a supported partial answer with explicit gaps through Explain/Review, or Stop. A failed lookup does not establish absence in the document.",
+    "rejected_action": "find",
+    "retry_permitted": false,
+    "side_effect_committed": false,
+    "current_allowed_actions": [
+      "explain",
+      "read",
+      "stop"
+    ]
+  },
+  "rejected_tool": "document_source_quote",
+  "rejected_action": null,
+  "rejected_action_limitation": "Gateway clears error content before persistence; no original rejected args found in durable messages/events/access logs. Exact action cannot be recovered.",
+  "model_audits": [
+    {
+      "audit_call_id": "llma_431decf8af1f4b12b3b48af5cc02a023",
+      "logical_call_id": "d1bb7acc-0449-450e-931e-209c5271f098",
+      "elapsed_ms": 4527,
+      "status_code": 200,
+      "prompt_tokens": 9557,
+      "completion_tokens": 99,
+      "created_at": "2026-10-09 17:42:32.227832+08:00"
+    },
+    {
+      "audit_call_id": "llma_353e162347244cb6ae40e0f9309c3382",
+      "logical_call_id": "2af44334-e055-4c4b-9585-c1d10e304491",
+      "elapsed_ms": 1465,
+      "status_code": 200,
+      "prompt_tokens": 9841,
+      "completion_tokens": 40,
+      "created_at": "2026-10-09 17:42:33.802720+08:00"
+    },
+    {
+      "audit_call_id": "llma_67b5d77256684c6ba3cc078fa37b99e7",
+      "logical_call_id": "6ddf81ec-f1b7-43ff-8445-ac1912fd0c38",
+      "elapsed_ms": 1910,
+      "status_code": 200,
+      "prompt_tokens": 10067,
+      "completion_tokens": 68,
+      "created_at": "2026-10-09 17:42:35.815500+08:00"
+    },
+    {
+      "audit_call_id": "llma_3e2fbef4dc4544dc9340a0d896f616a3",
+      "logical_call_id": "e0581f17-64e0-421e-8015-d648e1c95b03",
+      "elapsed_ms": 6117,
+      "status_code": 200,
+      "prompt_tokens": 32572,
+      "completion_tokens": 98,
+      "created_at": "2026-10-09 17:42:53.027199+08:00"
+    },
+    {
+      "audit_call_id": "llma_77838f51904e4e6b9bcef131fe55b2ce",
+      "logical_call_id": "27ae1f31-3fd8-4634-b279-fd2fd7a76499",
+      "elapsed_ms": 11211,
+      "status_code": 200,
+      "prompt_tokens": 37879,
+      "completion_tokens": 99,
+      "created_at": "2026-10-09 17:43:06.488107+08:00"
+    },
+    {
+      "audit_call_id": "llma_b635664c9ebe400e90125c88645cc77a",
+      "logical_call_id": "7ef3c507-4449-48d5-9817-bfc526c732ff",
+      "elapsed_ms": 5979,
+      "status_code": 200,
+      "prompt_tokens": 36060,
+      "completion_tokens": 71,
+      "created_at": "2026-10-09 17:43:13.756878+08:00"
+    },
+    {
+      "audit_call_id": "llma_fde68b57089a4705953a7144ed1af146",
+      "logical_call_id": "7ac2498f-fad6-4371-ae3c-94f6401c6447",
+      "elapsed_ms": 23829,
+      "status_code": 200,
+      "prompt_tokens": 39227,
+      "completion_tokens": 99,
+      "created_at": "2026-10-09 17:43:48.200183+08:00"
+    },
+    {
+      "audit_call_id": "llma_2a97da47b7c6496d8241b81c34cd011e",
+      "logical_call_id": "0063f1ab-74bf-47d9-bd78-13312cc083ff",
+      "elapsed_ms": 6338,
+      "status_code": 200,
+      "prompt_tokens": 40070,
+      "completion_tokens": 71,
+      "created_at": "2026-10-09 17:43:56.914246+08:00"
+    },
+    {
+      "audit_call_id": "llma_3b88bf391c1b49c6bb892f0e617ad6aa",
+      "logical_call_id": "dab12689-63bb-4c50-af0e-3bf44b82a07b",
+      "elapsed_ms": 12222,
+      "status_code": 200,
+      "prompt_tokens": 40364,
+      "completion_tokens": 98,
+      "created_at": "2026-10-09 17:44:19.654738+08:00"
+    },
+    {
+      "audit_call_id": "llma_2ceca5cb7da5471489d8b386759b8cdf",
+      "logical_call_id": "6eec690a-9d44-4977-b33f-25318cd1c6a8",
+      "elapsed_ms": 8519,
+      "status_code": 200,
+      "prompt_tokens": 39945,
+      "completion_tokens": 99,
+      "created_at": "2026-10-09 17:44:30.571775+08:00"
+    },
+    {
+      "audit_call_id": "llma_de08be9e5ccc469fb7a3be0585b50724",
+      "logical_call_id": "a32567b4-4051-4376-a7e7-26c9b17175b1",
+      "elapsed_ms": 22076,
+      "status_code": 200,
+      "prompt_tokens": 40283,
+      "completion_tokens": 71,
+      "created_at": "2026-10-09 17:44:55.099642+08:00"
+    },
+    {
+      "audit_call_id": "llma_ffb956e66e2940e5af35463e1238b8cf",
+      "logical_call_id": "872da06f-e568-406c-a82a-a3ffbf9830c0",
+      "elapsed_ms": 93053,
+      "status_code": 200,
+      "prompt_tokens": 40882,
+      "completion_tokens": 98,
+      "created_at": "2026-10-09 17:46:38.200073+08:00"
+    },
+    {
+      "audit_call_id": "llma_8b394514f241491bbf36641d6d82bfe7",
+      "logical_call_id": "711b0660-daa8-4e07-8fc7-56a1d74ee922",
+      "elapsed_ms": 43770,
+      "status_code": 200,
+      "prompt_tokens": 40464,
+      "completion_tokens": 99,
+      "created_at": "2026-10-09 17:47:24.645174+08:00"
+    },
+    {
+      "audit_call_id": "llma_3194d1061a0b40d5acc9a0ca92a5bf9f",
+      "logical_call_id": "42fa9a57-d017-4e5e-a550-4d7fe5268aba",
+      "elapsed_ms": 6736,
+      "status_code": 200,
+      "prompt_tokens": 40805,
+      "completion_tokens": 99,
+      "created_at": "2026-10-09 17:47:34.055350+08:00"
+    },
+    {
+      "audit_call_id": "llma_2e6db040252f4c61937d553d6f051c09",
+      "logical_call_id": "8dc5a6fd-4fdf-43f6-acef-40e8ee3ad71c",
+      "elapsed_ms": 4997,
+      "status_code": 200,
+      "prompt_tokens": 40909,
+      "completion_tokens": 99,
+      "created_at": "2026-10-09 17:47:41.664775+08:00"
+    },
+    {
+      "audit_call_id": "llma_d63c2f9161a74a308b48ef7f3bda73f6",
+      "logical_call_id": "f68119f5-4dcb-4b3d-aa72-6bd036a3f6a3",
+      "elapsed_ms": 25095,
+      "status_code": 200,
+      "prompt_tokens": 41001,
+      "completion_tokens": 71,
+      "created_at": "2026-10-09 17:48:08.482371+08:00"
+    }
+  ],
+  "committed_actions": [
+    {
+      "seq": 20,
+      "tool_name": "task_create",
+      "action": null,
+      "keyword": null,
+      "response_id": "llma_431decf8af1f4b12b3b48af5cc02a023"
+    },
+    {
+      "seq": 36,
+      "tool_name": "task_update",
+      "action": null,
+      "keyword": null,
+      "response_id": "llma_353e162347244cb6ae40e0f9309c3382"
+    },
+    {
+      "seq": 52,
+      "tool_name": "document_source_quote",
+      "action": "query",
+      "keyword": null,
+      "response_id": "llma_67b5d77256684c6ba3cc078fa37b99e7"
+    },
+    {
+      "seq": 75,
+      "tool_name": "document_source_quote",
+      "action": "find",
+      "keyword": "心动过缓",
+      "response_id": "llma_3e2fbef4dc4544dc9340a0d896f616a3"
+    },
+    {
+      "seq": 98,
+      "tool_name": "document_source_quote",
+      "action": "find",
+      "keyword": "窦性停搏",
+      "response_id": "llma_77838f51904e4e6b9bcef131fe55b2ce"
+    },
+    {
+      "seq": 121,
+      "tool_name": "document_source_quote",
+      "action": "query",
+      "keyword": null,
+      "response_id": "llma_b635664c9ebe400e90125c88645cc77a"
+    },
+    {
+      "seq": 144,
+      "tool_name": "document_source_quote",
+      "action": "find",
+      "keyword": "房室传导阻滞",
+      "response_id": "llma_fde68b57089a4705953a7144ed1af146"
+    },
+    {
+      "seq": 167,
+      "tool_name": "document_source_quote",
+      "action": "query",
+      "keyword": null,
+      "response_id": "llma_2a97da47b7c6496d8241b81c34cd011e"
+    },
+    {
+      "seq": 190,
+      "tool_name": "document_source_quote",
+      "action": "find",
+      "keyword": "心动过缓",
+      "response_id": "llma_3b88bf391c1b49c6bb892f0e617ad6aa"
+    },
+    {
+      "seq": 213,
+      "tool_name": "document_source_quote",
+      "action": "find",
+      "keyword": "严重心动过缓",
+      "response_id": "llma_2ceca5cb7da5471489d8b386759b8cdf"
+    },
+    {
+      "seq": 236,
+      "tool_name": "document_source_quote",
+      "action": "query",
+      "keyword": null,
+      "response_id": "llma_de08be9e5ccc469fb7a3be0585b50724"
+    },
+    {
+      "seq": 259,
+      "tool_name": "document_source_quote",
+      "action": "find",
+      "keyword": "心动过缓",
+      "response_id": "llma_ffb956e66e2940e5af35463e1238b8cf"
+    },
+    {
+      "seq": 282,
+      "tool_name": "document_source_quote",
+      "action": "find",
+      "keyword": "心率低于60",
+      "response_id": "llma_8b394514f241491bbf36641d6d82bfe7"
+    },
+    {
+      "seq": 305,
+      "tool_name": "document_source_quote",
+      "action": "find",
+      "keyword": "心率低于60",
+      "response_id": "llma_3194d1061a0b40d5acc9a0ca92a5bf9f"
+    },
+    {
+      "seq": 328,
+      "tool_name": "document_source_quote",
+      "action": "find",
+      "keyword": "窦性停搏",
+      "response_id": "llma_2e6db040252f4c61937d553d6f051c09"
+    }
+  ],
+  "duration_ms": 341479,
+  "model_elapsed_ms_sum": 277844,
+  "tool_elapsed_ms_sum": 46540,
+  "status": "failed",
+  "error_code": "agent_controlled_action_not_offered",
+  "adopted_documents": 0,
+  "remaining_elapsed_ms": 17095,
+  "last_completion_budget": {
+    "remaining_reads": 3,
+    "remaining_tools": 3,
+    "local_model_calls": 13,
+    "parent_model_round": 15,
+    "remaining_local_models": 3,
+    "remaining_parent_models": 33,
+    "local_start_parent_round": 2,
+    "parent_finish_model_reserve": 1
+  },
+  "last_action_costs": {
+    "find": [
+      4,
+      4,
+      2
+    ],
+    "read": [
+      3,
+      3,
+      1
+    ],
+    "stop": [
+      1,
+      1,
+      0
+    ],
+    "query": [
+      3,
+      3,
+      1
+    ],
+    "review": [
+      1,
+      1,
+      0
+    ],
+    "revise": [
+      2,
+      2,
+      0
+    ],
+    "select": [
+      1,
+      1,
+      0
+    ],
+    "explain": [
+      2,
+      2,
+      0
+    ]
+  },
+  "last_query_no_progress_count": 2,
+  "last_reading_budget": {
+    "action_count": 9,
+    "consumed_bytes": 12795
+  },
+  "model_name": "qwen3.8-27b",
+  "model_task_name": "default_agent_turn_v1"
+}
