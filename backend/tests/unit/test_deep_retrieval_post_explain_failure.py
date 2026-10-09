@@ -19,6 +19,11 @@ class PostExplainDispatchTests(unittest.TestCase):
             text=True, timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('# tests 4', result.stdout)
-        self.assertIn('# pass 4', result.stdout)
-        self.assertIn('# skipped 0', result.stdout)
+        # Check the four regressions by name; runner totals change as other suites add tests.
+        for name in ('oversized local tool carrier reaches Host projection before transport validation',
+                     'transport text limit remains enforced after Host projection=false',
+                     'transport text limit remains enforced after Host projection=true',
+                     'oversized frozen carrier dispatches the unchanged isolated review and preserves rejection'):
+            self.assertIn('✔ ' + name, result.stdout, result.stdout)
+        self.assertNotIn('✖', result.stdout, result.stdout)
+        self.assertRegex(result.stdout, r'(?m)^(#|ℹ) fail 0$', result.stdout)
