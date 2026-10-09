@@ -313,5 +313,8 @@
   ],
   "深度检索动作越界恢复、受控反馈与证据审查": [
     "tests.unit.test_enhanced_action_not_offered"
+  ],
+  "AI批注PR5能力模式原文高亮安全与离线前端": [
+    "tests.unit.test_authoring_annotations_frontend"
   ]
 }
