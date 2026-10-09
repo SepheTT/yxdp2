@@ -1,0 +1,9 @@
+{
+  "backend/app/services/material_blocks/transaction.py": "00d0c9f135ab1cbb6ad5f1f04ff33247314136e18193b14a9f0aa9cde4b278f6",
+  "backend/app/services/workflow_item_dispatch.py": "dc42f10ca96c3ff3dba3dd01ccc77eebb759ee1db5e554ee078ac97c5db63e1b",
+  "backend/app/services/record_per_object_fanout.py": "6dd47d93fd611efea607b85b8587584445504c79b3d49ee76e07dd46950e182a",
+  "backend/app/services/runtime_limits.py": "131acbf77c4c1a016e3eb2e85f0114f230f62d828fff191aaba98dea5d9b5f7e",
+  "backend/app/services/tool_runtime/bound_document_input.py": "b33392731022a874213da99f89ec115b616c149b898db9c12fb1b20ca93eab2a",
+  "backend/tests/unit/test_per_object_fanout_budget_context.py": "eae5f1b9774a5e8c541025385d5c021553457766493d0aabc278da32b9ef388d",
+  "scripts/acceptance/offline_manifest.json": "72eae37313ce52ab8036f4b58e42832b6d52cc040ca32d6bceb49e057f2d7b56"
+}

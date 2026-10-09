@@ -1,0 +1,562 @@
+test_prefetch_lock_retry_and_real_dispatch_use_frozen_budget (tests.unit.test_per_object_fanout_budget_context.FanoutBudgetPathPG.test_prefetch_lock_retry_and_real_dispatch_use_frozen_budget) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+Exception ignored in: <function ConnectionPool.__del__ at 0x10bea42c0>
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py", line 122, in __del__
+    gather(*workers, timeout=5.0, timeout_hint=hint)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/_acompat.py", line 152, in gather
+    t.join(timeout)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/threading.py", line 1116, in join
+    raise RuntimeError("cannot join current thread")
+RuntimeError: cannot join current thread
+ok
+test_shared_worker_retries_real_postgres_lock_with_parent_loop (tests.unit.test_per_object_fanout_budget_context.FanoutBudgetPathPG.test_shared_worker_retries_real_postgres_lock_with_parent_loop) ... ok
+test_legacy_without_runtime_freeze_keeps_existing_dispatch (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_legacy_without_runtime_freeze_keeps_existing_dispatch) ... ok
+test_new_freeze_q_matches_dispatch_policy_and_s1_time (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_new_freeze_q_matches_dispatch_policy_and_s1_time) ... ok
+test_non_fanout_record_keeps_serial_q (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_non_fanout_record_keeps_serial_q) ... ok
+test_old_frozen_values_unchanged_even_if_current_policy_changes (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_old_frozen_values_unchanged_even_if_current_policy_changes) ... ok
+test_active_loop_in_worker_supplies_lock_time_without_new_budget (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_active_loop_in_worker_supplies_lock_time_without_new_budget) ... ok
+test_bound_reader_uses_own_loop_deadline_without_material_envelope (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_bound_reader_uses_own_loop_deadline_without_material_envelope) ... ok
+test_each_submission_has_separate_context_and_restores_parent (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_each_submission_has_separate_context_and_restores_parent) ... ok
+test_missing_budget_still_fails_after_one_lock_attempt (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_missing_budget_still_fails_after_one_lock_attempt) ... ok
+test_worker_gets_parent_material_budget_and_retries_transient_lock (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_worker_gets_parent_material_budget_and_retries_transient_lock) ... ok
+test_old_schema_seed_idempotence_and_no_reader_lock_pileup (tests.unit.test_runtime_limits_derived.CapacityMigrationTests.test_old_schema_seed_idempotence_and_no_reader_lock_pileup) ... ok
+test_capacity_validation (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_capacity_validation) ... ok
+test_check_object_scale_bounds_and_concurrency (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_check_object_scale_bounds_and_concurrency) ... ok
+test_complete_request_input_below_equal_above (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_complete_request_input_below_equal_above) ... ok
+test_cumulative_boundary_is_independent_of_single_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_cumulative_boundary_is_independent_of_single_capacity) ... ok
+test_explicit_cumulative_loop_still_uses_derived_limit (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_explicit_cumulative_loop_still_uses_derived_limit) ... ok
+test_missing_unknown_and_known_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_missing_unknown_and_known_capacity) ... ok
+test_numbered_prose_never_declares_completion (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_numbered_prose_never_declares_completion) ... ok
+test_old_freeze_remains_and_record_input_follows_model (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_old_freeze_remains_and_record_input_follows_model) ... ok
+test_output_below_equal_above_model_capacity (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_output_below_equal_above_model_capacity) ... ok
+test_parent_deadline_is_shared_with_child_loop (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_parent_deadline_is_shared_with_child_loop) ... ok
+test_pi_new_capacity_and_old_contract_are_independent (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_pi_new_capacity_and_old_contract_are_independent) ... ok
+test_pi_whole_workflow_uses_the_same_graph_budget_and_existing_grant (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_pi_whole_workflow_uses_the_same_graph_budget_and_existing_grant) ... ok
+test_ppi_saved_not_applicable_is_done_but_unstarted_skip_is_missing (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_ppi_saved_not_applicable_is_done_but_unstarted_skip_is_missing) ... ok
+test_real_successful_long_loop_usage_has_no_new_cumulative_stop (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_real_successful_long_loop_usage_has_no_new_cumulative_stop) ... ok
+test_schema_ceiling_does_not_enlarge_legacy_material_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_schema_ceiling_does_not_enlarge_legacy_material_budget) ... ok
+test_table_ledger_success_does_not_hide_missing_checks (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_table_ledger_success_does_not_hide_missing_checks) ... ok
+test_text_completion_preserves_the_evidence_floor_and_omissions (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_text_completion_preserves_the_evidence_floor_and_omissions) ... ok
+test_text_omission_does_not_claim_clinical_completion (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_text_omission_does_not_claim_clinical_completion) ... ok
+test_three_stops_preserve_qualified_item_and_export_denominator (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_three_stops_preserve_qualified_item_and_export_denominator) ... ok
+test_unbounded_object_count_and_concurrency_are_clamped_by_budget (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unbounded_object_count_and_concurrency_are_clamped_by_budget) ... ok
+test_unknown_new_pi_freeze_keeps_sixty_thousand_input_guard (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_unknown_new_pi_freeze_keeps_sixty_thousand_input_guard) ... ok
+test_workflow_cost_counts_iterations_and_parallel_work (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_workflow_cost_counts_iterations_and_parallel_work) ... ok
+test_workflow_uses_critical_path_not_sum_of_parallel_nodes (tests.unit.test_runtime_limits_derived.RuntimeLimitsTests.test_workflow_uses_critical_path_not_sum_of_parallel_nodes) ... ok
+test_concurrent_children_share_atomic_cumulative_limit_and_usage (tests.unit.test_runtime_limits_derived.SharedInputPoolTests.test_concurrent_children_share_atomic_cumulative_limit_and_usage) ... ok
+test_capacity_limit_rejects_before_dispatch (tests.unit.test_record_per_object_fanout.FanoutContracts.test_capacity_limit_rejects_before_dispatch) ... ok
+test_child_reference_restored_only_in_original_child_registry (tests.unit.test_record_per_object_fanout.FanoutContracts.test_child_reference_restored_only_in_original_child_registry) ... ok
+test_context_or_sibling_row_cannot_replace_object_original (tests.unit.test_record_per_object_fanout.FanoutContracts.test_context_or_sibling_row_cannot_replace_object_original) ... ok
+test_narrative_char_scope_excludes_same_unit_neighbor (tests.unit.test_record_per_object_fanout.FanoutContracts.test_narrative_char_scope_excludes_same_unit_neighbor) ... ok
+test_new_marker_opt_in_and_legacy_unchanged (tests.unit.test_record_per_object_fanout.FanoutContracts.test_new_marker_opt_in_and_legacy_unchanged) ... ok
+test_physical_rows_keep_header_and_target_without_sibling_body (tests.unit.test_record_per_object_fanout.FanoutContracts.test_physical_rows_keep_header_and_target_without_sibling_body) ... ok
+test_real_owner_enrichment_retains_all_occurrences_rows_and_shared_fields (tests.unit.test_record_per_object_fanout.FanoutContracts.test_real_owner_enrichment_retains_all_occurrences_rows_and_shared_fields) ... ok
+test_same_name_same_unit_without_row_or_char_identity_is_manual (tests.unit.test_record_per_object_fanout.FanoutContracts.test_same_name_same_unit_without_row_or_char_identity_is_manual) ... ok
+test_unknown_row_offsets_preserve_physical_unit_without_fabrication (tests.unit.test_record_per_object_fanout.FanoutContracts.test_unknown_row_offsets_preserve_physical_unit_without_fabrication) ... ok
+test_arbitrary_preclaim_failures_close_objects_without_failing_parent (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_arbitrary_preclaim_failures_close_objects_without_failing_parent) ... ok
+test_bound_guidelines_pass_all_children_and_parent_adoption (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_bound_guidelines_pass_all_children_and_parent_adoption) ... ok
+test_budget_expired_recovery_preserves_completed_objects (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_budget_expired_recovery_preserves_completed_objects) ... ok
+test_called_count_excludes_unclaimed_child_and_retains_prior_started_attempt (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_called_count_excludes_unclaimed_child_and_retains_prior_started_attempt) ... ok
+test_child_quota_error_is_local_and_retains_success (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_child_quota_error_is_local_and_retains_success) ... ok
+test_child_tampering_and_foreign_object_are_rejected (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_child_tampering_and_foreign_object_are_rejected) ... ok
+test_continue_completed_parent_does_not_queue (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_continue_completed_parent_does_not_queue) ... ok
+test_continue_refuses_changed_exact_version (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_continue_refuses_changed_exact_version) ... ok
+test_continue_surface_retries_only_failed_object_through_original_worker (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_continue_surface_retries_only_failed_object_through_original_worker) ... ok
+test_draft_trial_children_execute_without_ready_status (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_draft_trial_children_execute_without_ready_status) ... ok
+test_failed_object_retry_preserves_successes_and_attempt_history (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_failed_object_retry_preserves_successes_and_attempt_history) ... ok
+test_formal_draft_still_rejected_before_execution (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_formal_draft_still_rejected_before_execution) ... ok
+test_formal_published_not_ready_still_rejected (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_formal_published_not_ready_still_rejected) ... ok
+test_identity_failure_fails_parent (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_identity_failure_fails_parent) ... Streamed deep_agent execution failed for run_id=4eaf2ef7-d438-48e9-83f4-b8c319b8c0c1
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/deep_agent_tool_runtime_service.py", line 4161, in run_tool_runtime_agent
+    result = run_object_fanout(record_input, table_rows, version_meta,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py", line 509, in run
+    dispatch_items(rows,concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 61, in dispatch_items
+    check()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py", line 402, in check
+    authority()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py", line 394, in authority
+    revalidate(conn,record_input.context)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 105, in revalidate
+    current,version,run=start_run_context(conn,context['general_run_id'],context.get('qa_run_id'),lock=lock)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 82, in start_run_context
+    raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+fastapi.exceptions.HTTPException: 409: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/skill_run_service.py", line 1149, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/skill_run_service.py", line 876, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/general_run_lifecycle_service.py", line 459, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/general_task_service.py", line 5394, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/deep_agent_tool_runtime_service.py", line 6288, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+public run-stream error for run_id=4eaf2ef7-d438-48e9-83f4-b8c319b8c0c1
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/deep_agent_tool_runtime_service.py", line 4161, in run_tool_runtime_agent
+    result = run_object_fanout(record_input, table_rows, version_meta,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py", line 509, in run
+    dispatch_items(rows,concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 61, in dispatch_items
+    check()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py", line 402, in check
+    authority()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py", line 394, in authority
+    revalidate(conn,record_input.context)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 105, in revalidate
+    current,version,run=start_run_context(conn,context['general_run_id'],context.get('qa_run_id'),lock=lock)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 82, in start_run_context
+    raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+fastapi.exceptions.HTTPException: 409: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/skill_run_service.py", line 895, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/skill_run_service.py", line 876, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/skill_run_service.py", line 1149, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/skill_run_service.py", line 876, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/general_run_lifecycle_service.py", line 459, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/general_task_service.py", line 5394, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/deep_agent_tool_runtime_service.py", line 6288, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+ok
+test_non_streamed_entry_uses_same_fanout (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_non_streamed_entry_uses_same_fanout) ... ok
+test_normative_conclusion_without_reference_stays_manual (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_normative_conclusion_without_reference_stays_manual) ... ok
+test_one_object_failure_isolated_and_other_objects_complete (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_one_object_failure_isolated_and_other_objects_complete) ... ok
+test_parent_cancel_keeps_sealed_results_and_denominator (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_parent_cancel_keeps_sealed_results_and_denominator) ... ok
+test_quota_classification_survives_interrupted_child_result (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_quota_classification_survives_interrupted_child_result) ... ok
+test_reference_revocation_keeps_child_parent_and_sibling_results (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results) ... ok
+test_success_recovery_rebuilds_without_model_calls (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_success_recovery_rebuilds_without_model_calls) ... ok
+test_synthetic_fanout_cannot_satisfy_real_publish_gate (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_synthetic_fanout_cannot_satisfy_real_publish_gate) ... ok
+test_terminal_preview_cancel_cleans_residue_and_preserves_live_writer (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_terminal_preview_cancel_cleans_residue_and_preserves_live_writer) ... ok
+test_three_objects_independent_same_version_and_12_pairs (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_three_objects_independent_same_version_and_12_pairs) ... ok
+test_timeout_retains_live_child_and_other_successes (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_timeout_retains_live_child_and_other_successes) ... ok
+test_trial_child_rechecks_current_admin_permission (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_trial_child_rechecks_current_admin_permission) ... ok
+test_both_projections_are_identical_and_identity_free (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_both_projections_are_identical_and_identity_free) ... ok
+test_classification_and_search_candidates_never_become_citable (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_classification_and_search_candidates_never_become_citable) ... ok
+test_expected_medications_never_shrinks_to_visible_budget (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_expected_medications_never_shrinks_to_visible_budget) ... ok
+test_fragment_reassembly_bounded_reads_and_dedup (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_fragment_reassembly_bounded_reads_and_dedup) ... ok
+test_labs_put_listed_terms_then_abnormal_then_the_rest (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_labs_put_listed_terms_then_abnormal_then_the_rest) ... ok
+test_long_labelless_original_is_dropped_when_another_source_has_the_label (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_long_labelless_original_is_dropped_when_another_source_has_the_label) ... ok
+test_long_original_windows_are_centred_on_labels_after_every_selection_path (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_long_original_windows_are_centred_on_labels_after_every_selection_path) ... ok
+test_long_unit_original_is_centred_on_the_item_label (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_long_unit_original_is_centred_on_the_item_label) ... ok
+test_model_cannot_supply_identity_or_another_tools_parameters (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_model_cannot_supply_identity_or_another_tools_parameters) ... ok
+test_only_same_consumer_receipts_are_marked (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_only_same_consumer_receipts_are_marked) ... ok
+test_original_continuation_reassembles_and_only_delivered_sources_activate (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_original_continuation_reassembles_and_only_delivered_sources_activate) ... ok
+test_permission_error_is_not_material_gap (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_permission_error_is_not_material_gap) ... ok
+test_publication_recheck_failure_does_not_activate_staged_receipts (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_publication_recheck_failure_does_not_activate_staged_receipts) ... ok
+test_record_centre_ids_with_colons_become_gate_safe_fact_ids (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_record_centre_ids_with_colons_become_gate_safe_fact_ids) ... ok
+test_redaction_does_not_publish_patient_text (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_redaction_does_not_publish_patient_text) ... ok
+test_repeated_values_cannot_crowd_out_other_basics (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_repeated_values_cannot_crowd_out_other_basics) ... ok
+test_seven_blocks_full_json_budgets_gaps_and_original_linkage (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_seven_blocks_full_json_budgets_gaps_and_original_linkage) ... ok
+test_short_windows_and_long_windows_without_labels_are_unchanged (tests.unit.test_patient_record_material_blocks.AssemblyTests.test_short_windows_and_long_windows_without_labels_are_unchanged) ... ok
+test_batches_qa_and_kb_share_limits (tests.unit.test_patient_record_material_blocks.BudgetTests.test_batches_qa_and_kb_share_limits) ... ok
+test_first_input_trims_declared_blocks_before_attached_files (tests.unit.test_patient_record_material_blocks.BudgetTests.test_first_input_trims_declared_blocks_before_attached_files) ... ok
+test_retry_nested_attempts_and_missing_usage (tests.unit.test_patient_record_material_blocks.BudgetTests.test_retry_nested_attempts_and_missing_usage) ... ok
+test_catalog_generated_and_save_validation_uses_same_definition (tests.unit.test_patient_record_material_blocks.DeclarationTests.test_catalog_generated_and_save_validation_uses_same_definition) ... ok
+test_positive_dependency_input_and_smaller_limits (tests.unit.test_patient_record_material_blocks.DeclarationTests.test_positive_dependency_input_and_smaller_limits) ... ok
+test_unknown_input_budget_cycles_profiles_and_identity_fail_closed (tests.unit.test_patient_record_material_blocks.DeclarationTests.test_unknown_input_budget_cycles_profiles_and_identity_fail_closed) ... ok
+test_bad_issue_text_or_basis_is_dropped_but_identity_failure_is_not (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_bad_issue_text_or_basis_is_dropped_but_identity_failure_is_not) ... ok
+test_computation_block_order_catalog_and_notes_stay_with_declared_blocks (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_computation_block_order_catalog_and_notes_stay_with_declared_blocks) ... ok
+test_evidence_draft_survives_topics_and_shape_failure_until_limits_exhausted (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_evidence_draft_survives_topics_and_shape_failure_until_limits_exhausted) ... ok
+test_evidence_error_is_explained_and_a_corrected_draft_passes (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_evidence_error_is_explained_and_a_corrected_draft_passes) ... ok
+test_foreign_fact_is_dropped_but_invalid_ranges_and_gate_still_fail (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_foreign_fact_is_dropped_but_invalid_ranges_and_gate_still_fail) ... ok
+test_forged_fact_and_all_dependent_issues_are_removed (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_forged_fact_and_all_dependent_issues_are_removed) ... ok
+test_format_failure_is_repaired_and_all_forged_issues_are_disclosed (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_format_failure_is_repaired_and_all_forged_issues_are_disclosed) ... ok
+test_input_cumulative_time_caps_end_in_a_bounded_report (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_input_cumulative_time_caps_end_in_a_bounded_report) ... ok
+test_kb_excerpt_with_pdf_line_breaks_still_matches_what_the_model_saw (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_kb_excerpt_with_pdf_line_breaks_still_matches_what_the_model_saw) ... ok
+test_kb_visible_excerpt_only_and_undelivered_rejected (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_kb_visible_excerpt_only_and_undelivered_rejected) ... ok
+test_latest_identity_or_mixed_evidence_and_ledger_shape_error_cannot_be_salvaged (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_latest_identity_or_mixed_evidence_and_ledger_shape_error_cannot_be_salvaged) ... ok
+test_legacy_forgery_still_fails (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_legacy_forgery_still_fails) ... ok
+test_malformed_gaps_allow_issue_salvage_after_repeated_drafts (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_malformed_gaps_allow_issue_salvage_after_repeated_drafts) ... ok
+test_model_names_topics_then_writes_the_report_without_tools (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_model_names_topics_then_writes_the_report_without_tools) ... ok
+test_no_medications_na_and_cancellation_permission_not_success (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_no_medications_na_and_cancellation_permission_not_success) ... ok
+test_operational_kb_failures_are_told_to_the_model_and_others_still_fail (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_operational_kb_failures_are_told_to_the_model_and_others_still_fail) ... ok
+test_planned_calls_send_schema_and_computed_durations_are_matched (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_planned_calls_send_schema_and_computed_durations_are_matched) ... ok
+test_planned_check_offers_no_tools_and_ignores_supplement_requests (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_planned_check_offers_no_tools_and_ignores_supplement_requests) ... ok
+test_prefetch_citable_and_ledger_checked (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_prefetch_citable_and_ledger_checked) ... ok
+test_prefetch_kb_timeout_becomes_a_gap (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_prefetch_kb_timeout_becomes_a_gap) ... ok
+test_quota_stops_material_runtime_after_first_model_call (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_quota_stops_material_runtime_after_first_model_call) ... ok
+test_repeated_topics_after_lookup_stop_before_budget_exhaustion (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_repeated_topics_after_lookup_stop_before_budget_exhaustion) ... ok
+test_report_call_sees_the_same_materials_and_slim_guidelines (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_report_call_sees_the_same_materials_and_slim_guidelines) ... ok
+test_report_format_repair_keeps_report_phase_in_system_prompt (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_report_format_repair_keeps_report_phase_in_system_prompt) ... ok
+test_report_inside_one_markdown_fence_is_accepted (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_report_inside_one_markdown_fence_is_accepted) ... ok
+test_report_phase_replaces_topics_instruction_and_keeps_kb_receipt_citable (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_report_phase_replaces_topics_instruction_and_keeps_kb_receipt_citable) ... ok
+test_report_round_shrinks_declared_materials_to_fit_looked_up_guidelines (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_report_round_shrinks_declared_materials_to_fit_looked_up_guidelines) ... ok
+test_salvage_disclosure_uses_plain_fallback_for_unmapped_reasons (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_salvage_disclosure_uses_plain_fallback_for_unmapped_reasons) ... ok
+test_salvage_uses_latest_raw_draft_and_must_pass_revalidation (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_salvage_uses_latest_raw_draft_and_must_pass_revalidation) ... ok
+test_template_report_phase_removes_template_topics_instruction (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_template_report_phase_removes_template_topics_instruction) ... ok
+test_topics_again_after_the_lookup_get_a_plain_instruction (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_topics_again_after_the_lookup_get_a_plain_instruction) ... ok
+test_transport_refusal_does_not_activate_prepared_sources (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_transport_refusal_does_not_activate_prepared_sources) ... ok
+test_unsalvageable_latest_evidence_failure_survives_topics_and_shape_failure (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_unsalvageable_latest_evidence_failure_survives_topics_and_shape_failure) ... ok
+test_unverified_issue_is_dropped_after_repairs_and_ledger_is_remapped (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_unverified_issue_is_dropped_after_repairs_and_ledger_is_remapped) ... ok
+test_zero_judgement_verified_facts_all_not_checked (tests.unit.test_patient_record_material_blocks.RuntimeTests.test_zero_judgement_verified_facts_all_not_checked) ... ok
+test_nested_structured_http_retry_budget_and_usage (tests.unit.test_patient_record_material_blocks.TransportBudgetTests.test_nested_structured_http_retry_budget_and_usage) ... ok
+test_outer_http_retries_count_and_refuse_before_post (tests.unit.test_patient_record_material_blocks.TransportBudgetTests.test_outer_http_retries_count_and_refuse_before_post) ... ok
+test_exact_version_requirements_reach_material_runtime_on_real_launch_path (tests.unit.test_patient_record_material_blocks_pg.MaterialPG.test_exact_version_requirements_reach_material_runtime_on_real_launch_path) ... ok
+test_prefetch_not_completed_persists_and_reopens_both_startup_paths (tests.unit.test_patient_record_material_blocks_pg.MaterialPG.test_prefetch_not_completed_persists_and_reopens_both_startup_paths) ... ok
+test_save_rejects_bad_declarations_before_insert_and_preserves_exact_plan (tests.unit.test_patient_record_material_blocks_pg.MaterialPG.test_save_rejects_bad_declarations_before_insert_and_preserves_exact_plan) ... ok
+test_not_completed_report_never_qualifies_as_trial_proof (tests.unit.test_patient_record_material_blocks_pg.NotCompletedTrialPG.test_not_completed_report_never_qualifies_as_trial_proof) ... ok
+test_background_intermittent_lock_retries_real_read_and_gate_without_partial_receipts (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_background_intermittent_lock_retries_real_read_and_gate_without_partial_receipts) ... ok
+test_existing_progress_callback_can_commit_between_database_operations (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_existing_progress_callback_can_commit_between_database_operations) ... ok
+test_external_lock_timeout_is_explained_and_host_transaction_recovers (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_external_lock_timeout_is_explained_and_host_transaction_recovers) ... ok
+test_failed_attempt_receipt_writes_rollback_and_cancel_during_backoff (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_failed_attempt_receipt_writes_rollback_and_cancel_during_backoff) ... ok
+test_host_read_still_checks_live_actor_and_frozen_revision (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_host_read_still_checks_live_actor_and_frozen_revision) ... ok
+test_idle_host_read_keeps_receipts_uncommitted_until_caller_decides (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_idle_host_read_keeps_receipts_uncommitted_until_caller_decides) ... ok
+test_next_batch_read_uses_host_without_committing_or_releasing_freeze (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_next_batch_read_uses_host_without_committing_or_releasing_freeze) ... ok
+test_old_secondary_connection_waits_on_primary_gate_transaction (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_old_secondary_connection_waits_on_primary_gate_transaction) ... ok
+test_three_real_pg_material_batches_complete_on_one_connection (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_three_real_pg_material_batches_complete_on_one_connection) ... ok
+test_worker_persists_terminal_failure_even_with_cancel_or_expired_deadline (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_worker_persists_terminal_failure_even_with_cancel_or_expired_deadline) ... General task 0ef5fa4b-a74f-488a-a2e8-72c125a54004 failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/transaction.py", line 95, in retry_locked
+    return operation()
+           ^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 189, in read
+    return ToolDispatchResult({'ok':True,**execute_general_tool(host,run_ctx.run_id,tool.name,args)})
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 64, in execute_general_tool
+    else:context,version,run=contexts.new_qa_context(conn,run_id)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 96, in new_qa_context
+    context,version,run=start_run_context(conn,run_id,lock=True)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 76, in start_run_context
+    version,run=authorized_version(conn,bound['encounter_id'],bound['version_id'],user,lock=lock)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 34, in authorized_version
+    version=access.version(conn,version_id,user,lock=lock)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_access.py", line 23, in version
+    row = fetch_one(conn, f"""
+          ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.LockNotAvailable: canceling statement due to lock timeout
+CONTEXT:  while locking tuple (1,10) in relation "encounter_versions"
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/general_task_service.py", line 5675, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_material_batch_lock_pg.py", line 288, in execute
+    return self.run_synthetic_batches(conn,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_material_batch_lock_pg.py", line 159, in run_synthetic_batches
+    result, steps = run_record_agent(conn=host,run_id=self.run_id,context=self.context,
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/runtime.py", line 447, in run_record_agent
+    medication_batches.enumerate_medications(preparation)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/medication_batches.py", line 34, in enumerate_medications
+    for row, payload in preparation.rows('patient_record_medication_list', {'detail': True}):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/assembly.py", line 212, in rows
+    payload = self.call(name, {**params, 'cursor': cursor})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/assembly.py", line 190, in call
+    result = self.dispatch(name, params)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/registry.py", line 261, in dispatch
+    return executor(args)
+           ^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 190, in execute
+    return retry_locked(host, read)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/transaction.py", line 90, in retry_locked
+    raise RuntimeError('PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: '
+RuntimeError: PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: 病历正在被系统整理/占用，请稍后重试；本项未完成（cancelled；锁等待尝试1次）
+General task 0ef5fa4b-a74f-488a-a2e8-72c125a54004 failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/transaction.py", line 95, in retry_locked
+    return operation()
+           ^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 189, in read
+    return ToolDispatchResult({'ok':True,**execute_general_tool(host,run_ctx.run_id,tool.name,args)})
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 64, in execute_general_tool
+    else:context,version,run=contexts.new_qa_context(conn,run_id)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 96, in new_qa_context
+    context,version,run=start_run_context(conn,run_id,lock=True)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 76, in start_run_context
+    version,run=authorized_version(conn,bound['encounter_id'],bound['version_id'],user,lock=lock)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 34, in authorized_version
+    version=access.version(conn,version_id,user,lock=lock)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_access.py", line 23, in version
+    row = fetch_one(conn, f"""
+          ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.LockNotAvailable: canceling statement due to lock timeout
+CONTEXT:  while locking tuple (1,10) in relation "encounter_versions"
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/general_task_service.py", line 5675, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_material_batch_lock_pg.py", line 288, in execute
+    return self.run_synthetic_batches(conn,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_material_batch_lock_pg.py", line 159, in run_synthetic_batches
+    result, steps = run_record_agent(conn=host,run_id=self.run_id,context=self.context,
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/runtime.py", line 447, in run_record_agent
+    medication_batches.enumerate_medications(preparation)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/medication_batches.py", line 34, in enumerate_medications
+    for row, payload in preparation.rows('patient_record_medication_list', {'detail': True}):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/assembly.py", line 212, in rows
+    payload = self.call(name, {**params, 'cursor': cursor})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/assembly.py", line 190, in call
+    result = self.dispatch(name, params)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/registry.py", line 261, in dispatch
+    return executor(args)
+           ^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 190, in execute
+    return retry_locked(host, read)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/transaction.py", line 90, in retry_locked
+    raise RuntimeError('PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: '
+RuntimeError: PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: 病历正在被系统整理/占用，请稍后重试；本项未完成（time_cap；锁等待尝试1次）
+
+  test_worker_persists_terminal_failure_even_with_cancel_or_expired_deadline (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_worker_persists_terminal_failure_even_with_cancel_or_expired_deadline) (scenario='deadline') ... FAIL
+test_page_cursors_share_projection_but_other_scopes_and_calls_do_not (tests.unit.test_material_large_record_batches.FrozenProjectionCacheTests.test_page_cursors_share_projection_but_other_scopes_and_calls_do_not) ... ok
+test_250_orders_full_delivery_merged_numbering_and_exact_receipts (tests.unit.test_material_large_record_batches.LargeRecordTests.test_250_orders_full_delivery_merged_numbering_and_exact_receipts) ... ok
+test_adaptive_batch_split_keeps_global_span_and_limits_numeric_authority_to_visible_inputs (tests.unit.test_material_large_record_batches.LargeRecordTests.test_adaptive_batch_split_keeps_global_span_and_limits_numeric_authority_to_visible_inputs) ... ok
+test_batch_draft_rounds_are_unique_in_existing_storage (tests.unit.test_material_large_record_batches.LargeRecordTests.test_batch_draft_rounds_are_unique_in_existing_storage) ... ok
+test_batch_scope_screening_without_math_uses_confirmed_requirement (tests.unit.test_material_large_record_batches.LargeRecordTests.test_batch_scope_screening_without_math_uses_confirmed_requirement) ... ok
+test_batch_source_bound_math_is_prepared_once_and_merged_without_local_spans (tests.unit.test_material_large_record_batches.LargeRecordTests.test_batch_source_bound_math_is_prepared_once_and_merged_without_local_spans) ... ok
+test_batch_whole_drug_groups_have_citable_spans_without_per_drug_lookup (tests.unit.test_material_large_record_batches.LargeRecordTests.test_batch_whole_drug_groups_have_citable_spans_without_per_drug_lookup) ... ok
+test_cancelled_run_keeps_all_250_rows_and_stops_transport (tests.unit.test_material_large_record_batches.LargeRecordTests.test_cancelled_run_keeps_all_250_rows_and_stops_transport) ... ok
+test_existing_l7_plan_without_per_drug_lookup_also_batches (tests.unit.test_material_large_record_batches.LargeRecordTests.test_existing_l7_plan_without_per_drug_lookup_also_batches) ... ok
+test_fact_rename_cannot_collide_with_an_existing_batch_fact_id (tests.unit.test_material_large_record_batches.LargeRecordTests.test_fact_rename_cannot_collide_with_an_existing_batch_fact_id) ... ok
+test_frozen_identity_failure_cannot_become_successful_missing_material (tests.unit.test_material_large_record_batches.LargeRecordTests.test_frozen_identity_failure_cannot_become_successful_missing_material) ... ok
+test_indivisible_input_failure_is_an_explicit_single_row_gap (tests.unit.test_material_large_record_batches.LargeRecordTests.test_indivisible_input_failure_is_an_explicit_single_row_gap) ... ok
+test_input_limit_adaptively_subdivides_without_losing_originals (tests.unit.test_material_large_record_batches.LargeRecordTests.test_input_limit_adaptively_subdivides_without_losing_originals) ... ok
+test_one_failed_batch_preserves_other_batches_and_names_every_unchecked_order (tests.unit.test_material_large_record_batches.LargeRecordTests.test_one_failed_batch_preserves_other_batches_and_names_every_unchecked_order) ... ok
+test_other_batch_fact_cannot_be_used_as_model_evidence (tests.unit.test_material_large_record_batches.LargeRecordTests.test_other_batch_fact_cannot_be_used_as_model_evidence) ... ok
+test_repeated_shared_issue_is_deduplicated_and_all_verdicts_remap (tests.unit.test_material_large_record_batches.LargeRecordTests.test_repeated_shared_issue_is_deduplicated_and_all_verdicts_remap) ... ok
+test_same_drug_larger_than_target_still_covers_every_order (tests.unit.test_material_large_record_batches.LargeRecordTests.test_same_drug_larger_than_target_still_covers_every_order) ... ok
+test_same_drug_span_is_computed_for_whole_encounter_before_split (tests.unit.test_material_large_record_batches.LargeRecordTests.test_same_drug_span_is_computed_for_whole_encounter_before_split) ... ok
+test_shared_background_deduplicates_and_kb_receipts_survive_merge (tests.unit.test_material_large_record_batches.LargeRecordTests.test_shared_background_deduplicates_and_kb_receipts_survive_merge) ... ok
+test_small_record_uses_single_existing_report (tests.unit.test_material_large_record_batches.LargeRecordTests.test_small_record_uses_single_existing_report) ... ok
+test_admission_sql_failure_rolls_back_partial_child_and_continues (tests.unit.test_per_object_context_txn.ObjectSQLIsolationPG.test_admission_sql_failure_rolls_back_partial_child_and_continues) ... ok
+test_child_claim_lock_allows_qa_receipt_foreign_key (tests.unit.test_per_object_context_txn.ObjectSQLIsolationPG.test_child_claim_lock_allows_qa_receipt_foreign_key) ... ok
+test_each_registration_releases_version_lock_and_rolls_back_its_sql_error (tests.unit.test_per_object_context_txn.ObjectSQLIsolationPG.test_each_registration_releases_version_lock_and_rolls_back_its_sql_error) ... ok
+test_real_executor_closes_error_before_child_claim (tests.unit.test_per_object_context_txn.ObjectSQLIsolationPG.test_real_executor_closes_error_before_child_claim) ... ok
+test_registration_sql_error_preserves_prior_committed_state (tests.unit.test_per_object_context_txn.ObjectSQLIsolationPG.test_registration_sql_error_preserves_prior_committed_state) ... ok
+test_sql_preparation_failure_closes_child_and_parent_admits_next_object (tests.unit.test_per_object_context_txn.ObjectSQLIsolationPG.test_sql_preparation_failure_closes_child_and_parent_admits_next_object) ... Tool runtime execution failed for run 7399dc73-fc76-4f3d-929c-c753f6a23de4
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/deep_agent_tool_runtime_service.py", line 4146, in run_tool_runtime_agent
+    record_input = input_adapter(conn=host_conn, run_id=run_id,
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/bound_document_input.py", line 135, in __init__
+    self._prefetch_scoped_originals(tokens)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_context_txn.py", line 117, in prepare
+    a.conn.execute('SELECT 1/0')  # Real PG aborted transaction, before any model call.
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.DivisionByZero: division by zero
+ok
+test_known_late_table_row_traverses_only_until_object_window (tests.unit.test_per_object_context_txn.ScopedPreparation.test_known_late_table_row_traverses_only_until_object_window) ... ok
+test_large_original_is_bounded_with_readback_and_unsent_tail_not_evidence (tests.unit.test_per_object_context_txn.ScopedPreparation.test_large_original_is_bounded_with_readback_and_unsent_tail_not_evidence) ... ok
+test_long_unknown_unit_continuation_does_not_read_entire_encounter (tests.unit.test_per_object_context_txn.ScopedPreparation.test_long_unknown_unit_continuation_does_not_read_entire_encounter) ... ok
+test_arbitrary_start_and_future_errors_do_not_cancel_siblings (tests.unit.test_per_object_failure_isolation.SharedDispatchIsolation.test_arbitrary_start_and_future_errors_do_not_cancel_siblings) ... ok
+test_parent_identity_and_failure_persistence_are_not_isolated (tests.unit.test_per_object_failure_isolation.SharedDispatchIsolation.test_parent_identity_and_failure_persistence_are_not_isolated) ... ok
+test_model_can_correct_tool_parameters_in_same_child (tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_model_can_correct_tool_parameters_in_same_child) ... ok
+test_old_inherited_identity_stage_does_not_block_valid_parent_retry (tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_old_inherited_identity_stage_does_not_block_valid_parent_retry) ... ok
+test_real_parent_identity_error_still_terminates (tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_real_parent_identity_error_still_terminates) ... Streamed deep_agent execution failed for run_id=d40f3a68-1bc3-4ed9-bbee-3370f2b05a3e
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/deep_agent_tool_runtime_service.py", line 4161, in run_tool_runtime_agent
+    result = run_object_fanout(record_input, table_rows, version_meta,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py", line 509, in run
+    dispatch_items(rows,concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 61, in dispatch_items
+    check()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py", line 402, in check
+    authority()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py", line 394, in authority
+    revalidate(conn,record_input.context)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 105, in revalidate
+    current,version,run=start_run_context(conn,context['general_run_id'],context.get('qa_run_id'),lock=lock)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 82, in start_run_context
+    raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+fastapi.exceptions.HTTPException: 409: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/skill_run_service.py", line 1149, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/skill_run_service.py", line 876, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/general_run_lifecycle_service.py", line 459, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/general_task_service.py", line 5394, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/deep_agent_tool_runtime_service.py", line 6288, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+public run-stream error for run_id=d40f3a68-1bc3-4ed9-bbee-3370f2b05a3e
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/deep_agent_tool_runtime_service.py", line 4161, in run_tool_runtime_agent
+    result = run_object_fanout(record_input, table_rows, version_meta,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py", line 509, in run
+    dispatch_items(rows,concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 61, in dispatch_items
+    check()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py", line 402, in check
+    authority()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py", line 394, in authority
+    revalidate(conn,record_input.context)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 105, in revalidate
+    current,version,run=start_run_context(conn,context['general_run_id'],context.get('qa_run_id'),lock=lock)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 82, in start_run_context
+    raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+fastapi.exceptions.HTTPException: 409: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/skill_run_service.py", line 895, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/skill_run_service.py", line 876, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/skill_run_service.py", line 1149, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/skill_run_service.py", line 876, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/general_run_lifecycle_service.py", line 459, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/general_task_service.py", line 5394, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/deep_agent_tool_runtime_service.py", line 6288, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+ok
+test_recovered_terminal_child_without_local_future_is_isolated (tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_recovered_terminal_child_without_local_future_is_isolated) ... ok
+test_unadoptable_cached_child_retries_only_that_object (tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_unadoptable_cached_child_retries_only_that_object) ... ok
+test_unknown_and_misclassified_identity_child_failures_leave_partial_parent (tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG.test_unknown_and_misclassified_identity_child_failures_leave_partial_parent) ... Tool runtime execution failed for run 53a80e0d-9c95-40cf-abf1-bf7ad1c7ae85
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/deep_agent_tool_runtime_service.py", line 4146, in run_tool_runtime_agent
+    record_input = input_adapter(conn=host_conn, run_id=run_id,
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/bound_document_input.py", line 135, in __init__
+    self._prefetch_scoped_originals(tokens)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_failure_isolation.py", line 60, in prepare
+    if a.object_scope['object']['entry_id']=='o1':raise error
+                                                  ^^^^^^^^^^^
+RuntimeError: unknown_object_exception
+ok
+test_call_skill_table_is_authorable_legacy_execution_stays_valid (tests.unit.test_workflow_s4_convergence.AuthoringTests.test_call_skill_table_is_authorable_legacy_execution_stays_valid) ... ok
+test_catalog_retains_render_contracts_but_disables_old_selection (tests.unit.test_workflow_s4_convergence.AuthoringTests.test_catalog_retains_render_contracts_but_disables_old_selection) ... ok
+test_fixed_ppi_nodes_cannot_be_saved_as_new (tests.unit.test_workflow_s4_convergence.AuthoringTests.test_fixed_ppi_nodes_cannot_be_saved_as_new) ... ok
+test_recursive_gate_blocks_direct_models_retrieval_and_writes (tests.unit.test_workflow_s4_convergence.AuthoringTests.test_recursive_gate_blocks_direct_models_retrieval_and_writes) ... ok
+test_cancel_before_admission_starts_nothing (tests.unit.test_workflow_s4_convergence.DispatchTests.test_cancel_before_admission_starts_nothing) ... ok
+test_cancel_signals_every_active_child_and_never_refills (tests.unit.test_workflow_s4_convergence.DispatchTests.test_cancel_signals_every_active_child_and_never_refills) ... ok
+test_control_failure_stops_admission_and_cancels_siblings (tests.unit.test_workflow_s4_convergence.DispatchTests.test_control_failure_stops_admission_and_cancels_siblings) ... ok
+test_middle_failure_does_not_stop_later_items (tests.unit.test_workflow_s4_convergence.DispatchTests.test_middle_failure_does_not_stop_later_items) ... ok
+test_successes_are_skipped_without_a_new_attempt (tests.unit.test_workflow_s4_convergence.DispatchTests.test_successes_are_skipped_without_a_new_attempt) ... ok
+test_timeout_leaves_noncooperating_child_unfinished_and_continues (tests.unit.test_workflow_s4_convergence.DispatchTests.test_timeout_leaves_noncooperating_child_unfinished_and_continues) ... ok
+test_long_cells_have_internal_links_and_recoverable_full_content (tests.unit.test_workflow_s4_convergence.ExportTests.test_long_cells_have_internal_links_and_recoverable_full_content) ... ok
+test_scope_and_tools_are_rendered_without_changing_projection (tests.unit.test_workflow_s4_convergence.ExportTests.test_scope_and_tools_are_rendered_without_changing_projection) ... ok
+
+======================================================================
+FAIL: test_worker_persists_terminal_failure_even_with_cancel_or_expired_deadline (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_worker_persists_terminal_failure_even_with_cancel_or_expired_deadline) (scenario='deadline')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_material_batch_lock_pg.py", line 299, in test_worker_persists_terminal_failure_even_with_cancel_or_expired_deadline
+    self.assertLess(time.monotonic()-before, .8 if scenario=='deadline' else 3)
+AssertionError: 0.8825007090345025 not less than 0.8
+
+----------------------------------------------------------------------
+Ran 195 tests in 102.277s
+
+FAILED (failures=1)

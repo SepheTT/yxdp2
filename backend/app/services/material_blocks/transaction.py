@@ -1,5 +1,5 @@
 """Planned material reads and report gates share the host's freeze transaction."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 import time
 
@@ -12,16 +12,30 @@ LOCK_WAIT_MS = RUN_SIDE_LOCK_WAIT_MS
 
 
 @contextmanager
-def material_connection_scope(conn, cancelled=None):
+def material_connection_scope(conn, cancelled=None, *, budget=None):
     """Select the host connection without owning its transaction lifecycle."""
     token = HOST_CONNECTION.set(conn)
     cancel_token = CANCELLED.set(cancelled) if cancelled is not None else None
     try:
-        yield
+        with budget.activate() if budget is not None else nullcontext():
+            yield
     finally:
         HOST_CONNECTION.reset(token)
         if cancel_token is not None:
             CANCELLED.reset(cancel_token)
+
+
+def _lock_budget():
+    # Generic bound readers have a ToolLoopBudget, not a material model-call
+    # envelope. Use that exact clock/deadline; never create a fresh allowance.
+    from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
+    from app.services.material_blocks.run_budget import ACTIVE
+    loop = ACTIVE_TOOL_LOOP_BUDGET.get()
+    if loop is not None:
+        return loop, loop.remaining
+    material = ACTIVE.get()
+    return material, lambda: (material.limits['max_run_seconds'] -
+        (material.clock()-material.started)) if material is not None else 0
 
 
 @contextmanager
@@ -30,13 +44,12 @@ def bounded_lock_wait(conn):
         yield
         return
     try:
-        from app.services.material_blocks.run_budget import ACTIVE
-        budget = ACTIVE.get()
+        budget, remaining_seconds = _lock_budget()
         wait_ms = LOCK_WAIT_MS
         if budget is not None:
             # Final omission/report checks must still run after budget expiry,
             # but must not obtain a new one-second grace period for a lock.
-            remaining = budget.limits['max_run_seconds'] - (budget.clock()-budget.started)
+            remaining = remaining_seconds()
             wait_ms = max(1, min(wait_ms, int(remaining*1000)))
         # A savepoint isolates a timed-out statement without committing the
         # caller's writes or releasing its frozen-version lock. Successful
@@ -61,12 +74,9 @@ def retry_locked(conn, operation):
     original run clock is shared by batches; backoff is cancel-aware. Without
     an active run budget there is no authority to keep retrying indefinitely.
     """
-    from app.services.material_blocks.run_budget import ACTIVE
-    budget = ACTIVE.get()
+    budget, remaining = _lock_budget()
     attempt = 0
     last_error = None
-    def remaining():
-        return budget.limits['max_run_seconds'] - (budget.clock()-budget.started) if budget else 0
     def stop_reason():
         if CANCELLED.get()():
             return 'cancelled'

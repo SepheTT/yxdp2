@@ -1,0 +1,10 @@
+{
+  "remote_head": "cfcdbc4224c56a971fb3d91baa6625cd31ad9235",
+  "baseline_task_sources_unchanged": {
+    "backend/app/services/workflow_item_dispatch.py": true,
+    "backend/app/services/material_blocks/transaction.py": true,
+    "backend/app/services/runtime_limits.py": true,
+    "backend/app/services/record_per_object_fanout.py": true,
+    "backend/app/services/tool_runtime/bound_document_input.py": true
+  }
+}

@@ -1,0 +1,150 @@
+test_worker_persists_terminal_failure_even_with_cancel_or_expired_deadline (tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG.test_worker_persists_terminal_failure_even_with_cancel_or_expired_deadline) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+General task 6af2c73e-bfc9-49ec-82f0-b65cd218a259 failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/transaction.py", line 95, in retry_locked
+    return operation()
+           ^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 189, in read
+    return ToolDispatchResult({'ok':True,**execute_general_tool(host,run_ctx.run_id,tool.name,args)})
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 64, in execute_general_tool
+    else:context,version,run=contexts.new_qa_context(conn,run_id)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 96, in new_qa_context
+    context,version,run=start_run_context(conn,run_id,lock=True)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 76, in start_run_context
+    version,run=authorized_version(conn,bound['encounter_id'],bound['version_id'],user,lock=lock)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 34, in authorized_version
+    version=access.version(conn,version_id,user,lock=lock)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_access.py", line 23, in version
+    row = fetch_one(conn, f"""
+          ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.LockNotAvailable: canceling statement due to lock timeout
+CONTEXT:  while locking tuple (0,3) in relation "encounter_versions"
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/general_task_service.py", line 5675, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_material_batch_lock_pg.py", line 288, in execute
+    return self.run_synthetic_batches(conn,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_material_batch_lock_pg.py", line 159, in run_synthetic_batches
+    result, steps = run_record_agent(conn=host,run_id=self.run_id,context=self.context,
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/runtime.py", line 447, in run_record_agent
+    medication_batches.enumerate_medications(preparation)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/medication_batches.py", line 34, in enumerate_medications
+    for row, payload in preparation.rows('patient_record_medication_list', {'detail': True}):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/assembly.py", line 212, in rows
+    payload = self.call(name, {**params, 'cursor': cursor})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/assembly.py", line 190, in call
+    result = self.dispatch(name, params)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/registry.py", line 261, in dispatch
+    return executor(args)
+           ^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 190, in execute
+    return retry_locked(host, read)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/transaction.py", line 90, in retry_locked
+    raise RuntimeError('PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: '
+RuntimeError: PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: 病历正在被系统整理/占用，请稍后重试；本项未完成（cancelled；锁等待尝试1次）
+General task 6af2c73e-bfc9-49ec-82f0-b65cd218a259 failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/transaction.py", line 95, in retry_locked
+    return operation()
+           ^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 189, in read
+    return ToolDispatchResult({'ok':True,**execute_general_tool(host,run_ctx.run_id,tool.name,args)})
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 64, in execute_general_tool
+    else:context,version,run=contexts.new_qa_context(conn,run_id)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 96, in new_qa_context
+    context,version,run=start_run_context(conn,run_id,lock=True)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 76, in start_run_context
+    version,run=authorized_version(conn,bound['encounter_id'],bound['version_id'],user,lock=lock)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_run_context.py", line 34, in authorized_version
+    version=access.version(conn,version_id,user,lock=lock)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/patient_record_access.py", line 23, in version
+    row = fetch_one(conn, f"""
+          ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.LockNotAvailable: canceling statement due to lock timeout
+CONTEXT:  while locking tuple (0,3) in relation "encounter_versions"
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/general_task_service.py", line 5675, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_material_batch_lock_pg.py", line 288, in execute
+    return self.run_synthetic_batches(conn,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_material_batch_lock_pg.py", line 159, in run_synthetic_batches
+    result, steps = run_record_agent(conn=host,run_id=self.run_id,context=self.context,
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/runtime.py", line 447, in run_record_agent
+    medication_batches.enumerate_medications(preparation)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/medication_batches.py", line 34, in enumerate_medications
+    for row, payload in preparation.rows('patient_record_medication_list', {'detail': True}):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/assembly.py", line 212, in rows
+    payload = self.call(name, {**params, 'cursor': cursor})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/assembly.py", line 190, in call
+    result = self.dispatch(name, params)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/registry.py", line 261, in dispatch
+    return executor(args)
+           ^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/patient_record_tool_catalog.py", line 190, in execute
+    return retry_locked(host, read)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/material_blocks/transaction.py", line 90, in retry_locked
+    raise RuntimeError('PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: '
+RuntimeError: PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT: 病历正在被系统整理/占用，请稍后重试；本项未完成（time_cap；锁等待尝试1次）
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.715s
+
+OK

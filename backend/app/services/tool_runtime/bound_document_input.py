@@ -100,7 +100,7 @@ class BoundDocumentInput(RecordSkillInput):
             MATERIAL_CACHE.reset(cache)
         if conn is not None and self.delivery.expected:
             from app.services.material_blocks.label_catalog import freeze
-            with material_connection_scope(conn, cancelled):
+            with material_connection_scope(conn, cancelled, budget=loop_budget):
                 freeze(conn,run_id,context['user_id'],list(self.delivery.expected.values()))
         # The ordinary directory endpoint is also the default prefetch source.
         for level in (() if self.object_scope is not None else ('documents','sections')):
@@ -147,7 +147,7 @@ class BoundDocumentInput(RecordSkillInput):
         # Supplemental file permissions/roles remain with their domain owner.
         if conn is not None and not (self.per_object and self.object_scope is None):
             from app.services.material_blocks import supplements
-            with material_connection_scope(conn,cancelled):
+            with material_connection_scope(conn,cancelled, budget=loop_budget):
                 self.materials = supplements.prepare(conn,run_id)
             if self.materials:
                 payload = dict(prepared_materials=self.materials)
@@ -389,7 +389,7 @@ class BoundDocumentInput(RecordSkillInput):
             name = 'read_skill_kb_section'
             args = dict(source_kind='record', **{k:objects[0]['locations'][0][k]
                         for k in ('page_no','unit_id')})
-        with material_connection_scope(self.conn,self.cancelled):
+        with material_connection_scope(self.conn,self.cancelled, budget=self.loop_budget):
             result = self.tool_set.dispatch(name,dict(args))
         payload = result.payload
         if payload.get('source_kind') == 'record' or name.startswith('patient_record_'):

@@ -1,0 +1,185 @@
+test_legacy_without_runtime_freeze_keeps_existing_dispatch (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_legacy_without_runtime_freeze_keeps_existing_dispatch) ... ERROR
+test_new_freeze_q_matches_dispatch_policy_and_s1_time (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_new_freeze_q_matches_dispatch_policy_and_s1_time) ... ERROR
+test_non_fanout_record_keeps_serial_q (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_non_fanout_record_keeps_serial_q) ... ok
+test_old_frozen_values_unchanged_even_if_current_policy_changes (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_old_frozen_values_unchanged_even_if_current_policy_changes) ... ERROR
+test_active_loop_in_worker_supplies_lock_time_without_new_budget (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_active_loop_in_worker_supplies_lock_time_without_new_budget) ... FAIL
+test_bound_reader_uses_own_loop_deadline_without_material_envelope (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_bound_reader_uses_own_loop_deadline_without_material_envelope) ... FAIL
+test_each_submission_has_separate_context_and_restores_parent (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_each_submission_has_separate_context_and_restores_parent) ... FAIL
+test_missing_budget_still_fails_after_one_lock_attempt (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_missing_budget_still_fails_after_one_lock_attempt) ... ok
+test_worker_gets_parent_material_budget_and_retries_transient_lock (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_worker_gets_parent_material_budget_and_retries_transient_lock) ... FAIL
+
+======================================================================
+ERROR: test_legacy_without_runtime_freeze_keeps_existing_dispatch (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_legacy_without_runtime_freeze_keeps_existing_dispatch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 155, in test_legacy_without_runtime_freeze_keeps_existing_dispatch
+    self.assertEqual(fanout.dispatch_concurrency(None), 3)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'app.services.record_per_object_fanout' has no attribute 'dispatch_concurrency'
+
+======================================================================
+ERROR: test_new_freeze_q_matches_dispatch_policy_and_s1_time (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_new_freeze_q_matches_dispatch_policy_and_s1_time)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 132, in test_new_freeze_q_matches_dispatch_policy_and_s1_time
+    self.assertEqual(frozen['concurrency'], fanout.CONCURRENCY)
+                                            ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'app.services.record_per_object_fanout' has no attribute 'CONCURRENCY'
+
+======================================================================
+ERROR: test_old_frozen_values_unchanged_even_if_current_policy_changes (tests.unit.test_per_object_fanout_budget_context.FanoutConcurrencyTests.test_old_frozen_values_unchanged_even_if_current_policy_changes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 146, in test_old_frozen_values_unchanged_even_if_current_policy_changes
+    with patch.object(fanout, 'CONCURRENCY', 7):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1446, in __enter__
+    original, local = self.get_original()
+                      ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1419, in get_original
+    raise AttributeError(
+AttributeError: <module 'app.services.record_per_object_fanout' from '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/record_per_object_fanout.py'> does not have the attribute 'CONCURRENCY'
+
+======================================================================
+FAIL: test_active_loop_in_worker_supplies_lock_time_without_new_budget (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_active_loop_in_worker_supplies_lock_time_without_new_budget)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 115, in test_active_loop_in_worker_supplies_lock_time_without_new_budget
+    self.assertEqual(sorted(self.dispatch(worker)), [0,1,2])
+                            ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 31, in dispatch
+    dispatch_items(range(count), concurrency=3, start=start, observe=observe,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 96, in dispatch_items
+    drain(True)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 42, in drain
+    completed = observe(task, stopping)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 29, in observe
+    results.append(task.future.result())
+                   ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/_base.py", line 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 54, in dispatch_items
+    drain()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 42, in drain
+    completed = observe(task, stopping)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 29, in observe
+    results.append(task.future.result())
+                   ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/_base.py", line 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 109, in worker
+    self.assertIs(ACTIVE_TOOL_LOOP_BUDGET.get(), loop)
+AssertionError: None is not <app.services.tool_loop_budget.ToolLoopBudget object at 0x117afc890>
+
+======================================================================
+FAIL: test_bound_reader_uses_own_loop_deadline_without_material_envelope (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_bound_reader_uses_own_loop_deadline_without_material_envelope)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 100, in test_bound_reader_uses_own_loop_deadline_without_material_envelope
+    self.assertTrue(reader._dispatch('patient_record_read_original', {}) .payload['ok'])
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/tool_runtime/bound_document_input.py", line 393, in _dispatch
+    result = self.tool_set.dispatch(name,dict(args))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 91, in dispatch
+    self.assertIs(ACTIVE_TOOL_LOOP_BUDGET.get(), loop)
+AssertionError: None is not <app.services.tool_loop_budget.ToolLoopBudget object at 0x117bce390>
+
+======================================================================
+FAIL: test_each_submission_has_separate_context_and_restores_parent (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_each_submission_has_separate_context_and_restores_parent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 63, in test_each_submission_has_separate_context_and_restores_parent
+    self.assertEqual(sorted(self.dispatch(worker)), [0,1,2])
+                            ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 31, in dispatch
+    dispatch_items(range(count), concurrency=3, start=start, observe=observe,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 96, in dispatch_items
+    drain(True)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 42, in drain
+    completed = observe(task, stopping)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 29, in observe
+    results.append(task.future.result())
+                   ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/_base.py", line 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 54, in dispatch_items
+    drain()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 42, in drain
+    completed = observe(task, stopping)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 29, in observe
+    results.append(task.future.result())
+                   ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/_base.py", line 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 58, in worker
+    self.assertEqual(marker.get(), 'parent')
+AssertionError: None != 'parent'
+
+======================================================================
+FAIL: test_worker_gets_parent_material_budget_and_retries_transient_lock (tests.unit.test_per_object_fanout_budget_context.MaterialBudgetContextTests.test_worker_gets_parent_material_budget_and_retries_transient_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 51, in test_worker_gets_parent_material_budget_and_retries_transient_lock
+    self.assertEqual(self.dispatch(worker), [2]*3)
+                     ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 31, in dispatch
+    dispatch_items(range(count), concurrency=3, start=start, observe=observe,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 96, in dispatch_items
+    drain(True)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 42, in drain
+    completed = observe(task, stopping)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 29, in observe
+    results.append(task.future.result())
+                   ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/_base.py", line 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 54, in dispatch_items
+    drain()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/app/services/workflow_item_dispatch.py", line 42, in drain
+    completed = observe(task, stopping)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 29, in observe
+    results.append(task.future.result())
+                   ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/_base.py", line 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-fanoutfix/backend/tests/unit/test_per_object_fanout_budget_context.py", line 40, in worker
+    self.assertIs(ACTIVE.get(), parent)
+AssertionError: None is not <app.services.material_blocks.run_budget.RunBudget object at 0x1176ec650>
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.011s
+
+FAILED (failures=4, errors=3)

@@ -370,6 +370,9 @@
     "tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests",
     "tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_generic_scope_query_reaches_retrieval_but_q12_still_clarifies"
   ],
+  "逐对象并发预算上下文与冻结派发同源": [
+    "tests.unit.test_per_object_fanout_budget_context"
+  ],
   "深度检索复核预留形状精确字节分解": [
     "tests.unit.test_deep_retrieval_reviewer_reserve"
   ],
