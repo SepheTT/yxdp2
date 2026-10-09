@@ -1,6 +1,8 @@
 """Native Default Agent Query/Find/Open/select tool implementation."""
 from __future__ import annotations
 
+from app.retrieval.deadline import RetrievalDeadlineExceeded
+
 from app.services.agent_composable_delivery_service import source_coverage
 
 
@@ -988,6 +990,7 @@ def controlled_execution_failure_result(conn: Any, invocation: dict[str, Any], e
         context=context, phase=str((invocation.get("args_json") or {}).get("action") or "query"),
         publication_status=STATUS_RETRIEVAL_FAILED, failure_kind=error_code,
         prior=prior, budget=budget, policy=policy,
+        retrieval_failure_details=invocation.get("_host_query_diagnostics"),
     )
     if audit is not None:
         result["_host_source_read_consumption"] = audit
@@ -1754,6 +1757,8 @@ def _measurement_remaining_seconds(invocation: dict[str, Any]) -> float:
         if not isinstance(deadline, datetime) or deadline.tzinfo is None:
             raise ValueError("invalid deadline")
         remaining = (deadline - datetime.now(timezone.utc)).total_seconds()
+        if "_host_source_work_deadline" in invocation:
+            remaining -= 1.0  # Receipt persistence/transport retain one second (the observed overrun was 0.6s).
     except (TypeError, ValueError) as exc:
         raise AgentControlledExcerptToolError(
             "agent_controlled_input_measurement_deadline_invalid", status_code=409,
@@ -2681,6 +2686,7 @@ def _fixed_terminal(
     model_input_bytes: int | None = None,
     model_input_budget_exhausted: bool = False,
     current_host_state: dict[str, Any] | None = None,
+    retrieval_failure_details: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     resolved_policy = policy or controlled_contract_policy(LEGACY_CONTRACT_VERSION)
     previous = current_host_state if current_host_state is not None else ((prior[-1].get("_host_state") or {}) if prior else {})
@@ -2726,6 +2732,9 @@ def _fixed_terminal(
     )
     trace["model_input_budget_exhausted"] = bool(model_input_budget_exhausted)
     result["retrieval_meta"]["reading_trace"] = trace
+    if retrieval_failure_details:
+        result["retrieval_meta"].update({key: retrieval_failure_details[key]
+            for key in ("deadline_stage", "limitations") if key in retrieval_failure_details})
     resolved_model_input = int(
         model_input_bytes
         if model_input_bytes is not None
@@ -3988,7 +3997,10 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 query_started + max(0.0, (deadline - datetime.now(timezone.utc)).total_seconds())
                 if isinstance(deadline, datetime) else None
             )
-            diagnostics = {"stage": "embedding"}
+            work_deadline = invocation.get("_host_source_work_deadline")
+            if work_deadline is not None:
+                deadline_monotonic = min(deadline_monotonic, work_deadline) if deadline_monotonic is not None else work_deadline
+            diagnostics = {"stage": "embedding", "submission_reserve_ms": 2000}
             invocation["_host_query_diagnostics"] = diagnostics
             retrieval_kwargs, retrieval_policy = _controlled_retrieval_kwargs(
                 question, context, deadline_monotonic=deadline_monotonic,
@@ -4008,6 +4020,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             diagnostics.update({key: meta.get(key) for key in (
                 "gateway_elapsed_ms", "reranker_elapsed_ms", "postprocess_elapsed_ms",
                 "retrieval_status", "deadline_stage", "reranker_skipped_reason",
+                "parent_hydration_ms", "hydration_ms", "limitations",
             )})
             diagnostics.update(stage="unit_validation", retrieval_elapsed_ms=round((time.monotonic()-query_started)*1000, 1))
             retrieval_status = str(meta.get("retrieval_status") or "")
@@ -4027,11 +4040,19 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     context=context,
                     phase="query",
                     publication_status=STATUS_RETRIEVAL_FAILED,
-                    failure_kind="query_" + str(meta.get("retrieval_status") or "unknown"),
+                    failure_kind=("retrieval_deadline_exceeded" if meta.get("deadline_exceeded") else "query_" + str(meta.get("retrieval_status") or "unknown")),
+                    retrieval_failure_details=meta,
                     prior=prior,
                     budget=budget,
                     policy=policy,
                 )
+            from app.services.document_source_reading_service import query_scope_resolver
+            resolve_query_scope = query_scope_resolver(conn, scope_contexts, auth)
+            source_budget = invocation.get("_host_source_deadline_budget")
+            if source_budget is not None:
+                source_budget.stage = "unit_validation"
+                source_budget.check()
+            validation_started = time.monotonic()
             grouped: dict[str, list[dict[str, Any]]] = {doc_id: [] for doc_id in doc_ids}
             # MAX_QUERY_UNITS is a turn-wide model visibility bound.  Applying
             # it independently per document multiplied retained context and
@@ -4065,6 +4086,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     _merge_scoped_budget(budget, target_budget)
                 reads.append(empty_read)
             for document_context in scope_contexts:
+                if source_budget is not None:
+                    source_budget.check()
                 candidate_group = grouped.get(
                     str(document_context.get("source_document_id") or ""), []
                 )
@@ -4077,6 +4100,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     context=document_context,
                     authorization_context=auth,
                     candidates=list(candidate_group),
+                    resolve_fn=resolve_query_scope,
                     accepted_retrieval_statuses=accepted_retrieval_statuses,
                 )
                 structurally_unusable_candidate_count += max(
@@ -4108,6 +4132,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         accepted_retrieval_statuses=accepted_retrieval_statuses,
                         conn=conn,
                         authorization_context=auth,
+                        resolve_fn=resolve_query_scope,
                         max_units=MAX_QUERY_UNITS - sum(len(item.get("citeable_units") or []) for item in reads),
                     )
                 if len(scope_contexts) > 1:
@@ -4169,6 +4194,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         context=document_context,
                         authorization_context=auth,
                         authorization_binding_id=binding_id,
+                        resolve_fn=resolve_query_scope,
                     )
                     browse_start["_document_context"] = document_context
                     browse_starts.append(browse_start)
@@ -4231,16 +4257,29 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     merged[key] = list(previous.get(key) or []) + list(state.get(key) or [])
                 merged["query_no_progress_count"] = 0 if fresh_units else int(previous.get("query_no_progress_count") or 0) + 1
                 state = merged
+            diagnostics["unit_validation_elapsed_ms"] = round((time.monotonic() - validation_started) * 1000, 1)
+            availability_started = time.monotonic()
+            diagnostics["stage"] = "source_availability"
+            if source_budget is not None:
+                source_budget.stage = "source_availability"
+                source_budget.check()
             # The fixed-document entry promises one exact version. Surface
             # its already persisted exclusions rather than sending the model
             # into repeated searches for units the projection cannot contain.
             from app.services.document_composable_chat_service import BINDING_KEY
             if BINDING_KEY in context or policy.get("delivery_obligation"):
+                # Recheck current ACL/version after the source reads, using one
+                # fresh batch rather than reloading all scope data per document.
+                resolve_availability_scope = query_scope_resolver(conn, scope_contexts, auth)
                 state["source_availability"] = [
                     read_bound_projection_availability(
                         conn, context=item, authorization_context=auth,
+                        resolve_fn=resolve_availability_scope,
                     ) for item in scope_contexts
                 ]
+            if source_budget is not None:
+                source_budget.check()
+            diagnostics["availability_elapsed_ms"] = round((time.monotonic() - availability_started) * 1000, 1)
             diagnostics.update(stage="result_budget", validated_elapsed_ms=round((time.monotonic()-query_started)*1000, 1))
             query_incomplete = {
                 "candidate_limit_truncated": bool(read.get("candidate_limit_truncated")),
@@ -5172,6 +5211,19 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 ),
                 failure_details=exc.details,
             )
+    except RetrievalDeadlineExceeded as exc:
+        from app.services.source_read_lifecycle_service import read_complete
+        read_complete()  # Only this cooperative, fully unwound read has known consumption.
+        diagnostics = invocation.setdefault("_host_query_diagnostics", {})
+        if "validation_started" in locals() and "unit_validation_elapsed_ms" not in diagnostics:
+            diagnostics["unit_validation_elapsed_ms"] = round((time.monotonic() - validation_started) * 1000, 1)
+        if "availability_started" in locals():
+            diagnostics["availability_elapsed_ms"] = round((time.monotonic() - availability_started) * 1000, 1)
+        diagnostics.update(deadline_stage=exc.stage, retrieval_status="failed",
+                           limitations=["retrieval_deadline_exceeded"])
+        return _fixed_terminal(context=context, phase=action,
+            publication_status=STATUS_RETRIEVAL_FAILED, failure_kind="retrieval_deadline_exceeded",
+            prior=prior, budget=budget, policy=policy, retrieval_failure_details=diagnostics)
     except DocumentSourceReadingError as exc:
         failure = exc.code
     except Exception as exc:  # fail closed without exposing exception text
@@ -5221,8 +5273,25 @@ def _excerpt_adoption_identity(publication: Any) -> str | None:
 def _execute_with_measurement_failure(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
     from app.services.source_read_lifecycle_service import CURRENT, carrier
     token = CURRENT.set(carrier(invocation))
+    receipt_conn = conn
     try:
+        if invocation.get("deadline_at") is not None:
+            from app.services.document_retrieval_gateway import _DeadlineBudget, _deadline_connection
+            remaining = _measurement_remaining_seconds(invocation)
+            # Two seconds cover input measurement, receipt transaction and transport.
+            work_deadline = time.monotonic() + max(0.0, remaining - 2.0)
+            source_budget = _DeadlineBudget(work_deadline, stage="source_read")
+            invocation["_host_source_deadline_budget"] = source_budget
+            conn = _deadline_connection(conn, source_budget)
+            invocation["_host_source_work_deadline"] = work_deadline
         return _execute_controlled_excerpt_tool(conn, invocation)
+    except RetrievalDeadlineExceeded as exc:
+        invocation.setdefault("_host_query_diagnostics", {}).update(
+            deadline_stage=exc.stage, retrieval_status="failed", limitations=["retrieval_deadline_exceeded"])
+        from app.services.source_read_lifecycle_service import read_complete
+        read_complete()  # No background work remains; all consumption is synchronously accounted.
+        result = controlled_execution_failure_result(receipt_conn, invocation, "retrieval_deadline_exceeded")
+        return result or {"ok": False, "status": "failed", "error": "retrieval_deadline_exceeded"}
     except AgentControlledExcerptToolError as exc:
         if not exc.code.startswith("agent_controlled_input_measurement_"):
             raise
