@@ -4439,6 +4439,8 @@ export async function createSkillPlatformDraft(
 export type AuthoringFormAssetRole = "input_sample" | "output_sample" | "template" | "reference" | "script" | "readme";
 export type AuthoringFormState = "editing" | "generated" | "applied" | "published" | "archived";
 export type AuthoringFormInput = {
+  processing?: "material" | "table" | "encounter";
+  record_variant?: "general_record_check" | "medication_review";
   name: string;
   purpose: string;
   input: string;
@@ -4458,7 +4460,39 @@ export type AuthoringFormSummary = {
   created_at: string;
   updated_at: string;
 };
-export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput };
+export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared };
+export type AuthoringFormApplyResult = {
+  skill_id: string; version_id: string; editor_kind?: string; editor_url: string;
+};
+export type AuthoringFormPrepared = {
+  source_revision: number;
+  source_hash?: string;
+  assembler_version?: string;
+  catalog_revision?: string;
+  prepared_hash?: string;
+  checks: Array<{ check_id: string; label: string; instruction: string; source_quote: string; no_concern_basis_roles?: string[] }>;
+  checks_status?: "empty" | "organized" | "failed";
+  checks_error?: string | null;
+  checks_review_hash?: string;
+  issues: Array<{ code: string; field_keys: string[]; asset_id: string | null; message_template: string; owner_ref: string }>;
+  notices?: string[];
+  preview?: { body: string; skill_md: string; bundle_files: Array<{ path: string; content: string }> };
+  external_assets?: Array<{ file_id: string; role: AuthoringFormAssetRole; name: string; status: "library_only"; message: string }>;
+  candidate?: Record<string, unknown> | null;
+  apply_result?: AuthoringFormApplyResult | null;
+};
+export type PrepareAuthoringFormRequest = {
+  expected_revision: number; retry_checks?: boolean; no_concern_reference_check_ids?: string[];
+};
+export type GenerateAuthoringFormRequest = {
+  expected_revision: number; prepared_hash: string; checks_review_hash: string; review_mode?: "organized" | "raw_only";
+};
+export function prepareAuthoringForm(formDraftId: string, payload: PrepareAuthoringFormRequest): Promise<AuthoringFormPrepared> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/prepare`, { method: "POST", body: JSON.stringify(payload) });
+}
+export function generateAuthoringForm(formDraftId: string, payload: GenerateAuthoringFormRequest): Promise<AuthoringFormApplyResult> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/generate`, { method: "POST", body: JSON.stringify(payload) });
+}
 export type AuthoringFormList = { items: AuthoringFormSummary[]; total: number; page: number; page_size: number };
 export type CreateAuthoringFormRequest = { create_request_id: string; form?: Partial<AuthoringFormInput> };
 export type UpdateAuthoringFormRequest = { expected_revision: number; form: AuthoringFormInput };

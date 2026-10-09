@@ -242,5 +242,9 @@
   ],
   "创建能力批注合同、UTF-16定位与宿主固定规则": [
     "tests.unit.test_authoring_annotations"
+  ],
+  "用户原文确定性编译 PR2 与三类处理合同幂等恢复": [
+    "tests.unit.test_authoring_form_assembler",
+    "tests.unit.test_authoring_form_compile_pg"
   ]
 }

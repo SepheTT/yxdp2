@@ -28,6 +28,10 @@ def _project(row: dict, *, detail: bool = True) -> dict:
         result[key] = row[key].isoformat()
     if detail:
         result['form'] = row['form_json']
+        from app.services.authoring_form_compile_service import _generation, project_generation
+        generation = project_generation(_generation(row, row['revision']))
+        if generation is not None:
+            result['generation'] = generation
     return result
 
 
@@ -76,8 +80,17 @@ def create_form(conn, *, create_request_id: str, form: AuthoringFormInput, user_
     return _project(row)
 
 
-def get_form(conn, *, form_draft_id: str, user_id: str) -> dict:
-    return _project(_owned(conn, form_draft_id, user_id))
+def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) -> dict:
+    row = _owned(conn, form_draft_id, user_id)
+    result = _project(row)
+    from app.services.authoring_form_compile_service import _generation, _result
+    generation = _generation(row, row['revision'])
+    if generation and generation.get('started'):
+        applied = _result(conn, generation, user_id=user_id, is_admin=is_admin)
+        if applied and result.get('generation') is not None:
+            result['generation']['apply_result'] = applied
+            result['state'] = 'applied' if row['state'] != 'archived' else row['state']
+    return result
 
 
 def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20) -> dict:
