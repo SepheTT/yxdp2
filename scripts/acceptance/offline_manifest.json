@@ -258,5 +258,8 @@
   "创建能力样例表头、三类输入合同与依赖分层": [
     "tests.unit.test_authoring_dependencies",
     "tests.unit.test_authoring_dependencies_pg"
+  ],
+  "二进制继承 PR1 宿主完整清单冻结与原 bytes 合并": [
+    "tests.unit.test_authoring_bundle_assets"
   ]
 }
