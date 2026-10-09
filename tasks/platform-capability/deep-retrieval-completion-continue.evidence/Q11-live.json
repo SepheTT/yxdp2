@@ -1,0 +1,25 @@
+{
+  "completion_receipts": [],
+  "finalization_receipts": [],
+  "session_id": "948bd273-56db-4dab-a45e-7fe99e63170c",
+  "run_id": "agent_run_6971f7794b64243a49be4760d323b89624fa43fe4453468e",
+  "state": "terminal",
+  "error_code": "agent_runtime_gateway_terminal_missing",
+  "turn_seconds": 0.57613,
+  "calls": [],
+  "call_count": 0,
+  "tools": [],
+  "answer": null,
+  "artifact": null,
+  "host": [
+    {
+      "runtime_session_id": "agent_chat_60c3498ee56858aa990ce20137bffe28",
+      "state": "terminal",
+      "current_round": 1
+    }
+  ],
+  "id": "Q11",
+  "question": "比较《咽喉反流性疾病诊断与治疗专家共识》与《质子泵抑制剂优化应用专家共识》中LPRD的PPI用法和疗程建议。请分别引用各自原文，保留条件和差异。",
+  "stream_seconds": 0.6122087081894279,
+  "stream_lines": 8
+}

@@ -1,0 +1,8 @@
+{
+  "backend/app/services/agent_composable_parent_boundary_service.py": "0727d30240f6eefc81fb20f0c7fa3217505eff3caad6483c56464335a12b44eb",
+  "backend/tests/unit/test_composable_review_fix_scope.py": "bd6d5f614c344807b48420f0d8afe4801f39badeda6402bd6564ce9ed9586f9d",
+  "scripts/acceptance/offline_manifest.json": "a49a737aecca94b18a719f33e57ccfbe12700a46429ac6806f869796884d9bb0",
+  "backend/tests/unit/test_deep_retrieval_completion_continue.py": "1e67db833da2fb903fdedcdceb86c1129c6c17bd75db2eaf83472b99d608bc80",
+  "backend/tests/fixtures/deep_retrieval_completion_continue.json": "cb57a108f52f8f767efd929d88de944b27906a083b3816ef7da7f0d54700f780",
+  "tasks/platform-capability/deep-retrieval-completion-continue.report.md": "6d8630abad03305521f569bfd11cc45fd68faa2a670de762a0f7dc7d095de53f"
+}

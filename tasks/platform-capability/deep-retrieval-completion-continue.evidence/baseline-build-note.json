@@ -1,0 +1,7 @@
+{
+  "inherited_dist_difference": "Build regenerated the preexisting run_skill timeout guard to match source; unrelated generated files restored to HEAD after validation. No Node source changes.",
+  "restored_files": [
+    "agent-runtime/dist/runtime/agent-runtime.js",
+    "agent-runtime/dist/runtime/agent-runtime.js.map"
+  ]
+}

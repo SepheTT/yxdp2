@@ -1,0 +1,8 @@
+[10/10/26 03:44:22] INFO     MCP endpoint mounted at /mcp            main.py:169
+INFO:     Started server process [61310]
+INFO:     Uvicorn running on http://127.0.0.1:8012 (Press CTRL+C to quit)
+INFO:     127.0.0.1:58256 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58258 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58258 - "GET /health HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Finished server process [61310]

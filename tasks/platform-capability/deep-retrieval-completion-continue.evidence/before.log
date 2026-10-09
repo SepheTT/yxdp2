@@ -1,0 +1,51 @@
+test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies (backend.tests.unit.test_deep_retrieval_completion_continue.CompletionContinueTests.test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies) ... 
+  test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies (backend.tests.unit.test_deep_retrieval_completion_continue.CompletionContinueTests.test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies) (case='Q10') ... ERROR
+  test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies (backend.tests.unit.test_deep_retrieval_completion_continue.CompletionContinueTests.test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies) (case='Q11') ... ERROR
+test_independent_evidence_still_enters_next_task_for_both_dependency_shapes (backend.tests.unit.test_deep_retrieval_completion_continue.CompletionContinueTests.test_independent_evidence_still_enters_next_task_for_both_dependency_shapes) ... ok
+
+======================================================================
+ERROR: test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies (backend.tests.unit.test_deep_retrieval_completion_continue.CompletionContinueTests.test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies) (case='Q10')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/unit/test_deep_retrieval_completion_continue.py", line 46, in test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies
+    result = tool.execute_controlled_excerpt_tool(object(), inv)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/services/agent_controlled_excerpt_tool_service.py", line 5329, in execute_controlled_excerpt_tool
+    return _execute_composable_completion_review(conn, invocation)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/services/agent_controlled_excerpt_tool_service.py", line 332, in _execute_composable_completion_review
+    return execute(conn, invocation, args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/services/agent_composable_parent_boundary_service.py", line 215, in execute
+    _evidence_request_span(boundary, quote)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/services/agent_composable_parent_boundary_service.py", line 108, in _evidence_request_span
+    _error("closed_goal_replay")
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/services/agent_composable_parent_boundary_service.py", line 25, in _error
+    raise AgentControlledExcerptToolError("agent_composable_parent_boundary_" + code, status_code=409)
+app.services.agent_controlled_excerpt_tool_service.AgentControlledExcerptToolError: agent_composable_parent_boundary_closed_goal_replay
+
+======================================================================
+ERROR: test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies (backend.tests.unit.test_deep_retrieval_completion_continue.CompletionContinueTests.test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies) (case='Q11')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/tests/unit/test_deep_retrieval_completion_continue.py", line 46, in test_frozen_q10_nonempty_dependencies_and_q11_empty_dependencies
+    result = tool.execute_controlled_excerpt_tool(object(), inv)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/services/agent_controlled_excerpt_tool_service.py", line 5329, in execute_controlled_excerpt_tool
+    return _execute_composable_completion_review(conn, invocation)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/services/agent_controlled_excerpt_tool_service.py", line 332, in _execute_composable_completion_review
+    return execute(conn, invocation, args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/services/agent_composable_parent_boundary_service.py", line 215, in execute
+    _evidence_request_span(boundary, quote)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/services/agent_composable_parent_boundary_service.py", line 108, in _evidence_request_span
+    _error("closed_goal_replay")
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drcontinue/backend/app/services/agent_composable_parent_boundary_service.py", line 25, in _error
+    raise AgentControlledExcerptToolError("agent_composable_parent_boundary_" + code, status_code=409)
+app.services.agent_controlled_excerpt_tool_service.AgentControlledExcerptToolError: agent_composable_parent_boundary_closed_goal_replay
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.324s
+
+FAILED (errors=2)

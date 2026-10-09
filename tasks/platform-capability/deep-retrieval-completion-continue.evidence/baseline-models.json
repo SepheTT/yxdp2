@@ -1,0 +1,14 @@
+[
+  {
+    "run_id": "agent_run_c556dd4693704bc4af3b69f94ea8a4f659f7848a15939db1",
+    "model_name": "qwen3.8-27b",
+    "config_version": 57,
+    "calls": 15
+  },
+  {
+    "run_id": "agent_run_cd5b69df1e789f9f3f1caa24e686860f4ed1d95061073a07",
+    "model_name": "qwen3.8-27b",
+    "config_version": 57,
+    "calls": 11
+  }
+]

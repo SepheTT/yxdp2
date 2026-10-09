@@ -1,0 +1,48 @@
+[
+  {
+    "session_id": "agent_chat_94f46fc3be8d5b57b1461b815086c6e0",
+    "seq": 238,
+    "tool_call_id": "call_1b9b85f785b44125a786eaf9",
+    "args": {
+      "action": "completion_review",
+      "continuation": {
+        "kind": "evidence",
+        "request_quote": "区分口服与注射剂，并给出原文来源",
+        "required_result_refs": [
+          "evidence_result_1"
+        ]
+      },
+      "boundary_decision": "continue"
+    }
+  },
+  {
+    "session_id": "agent_chat_94f46fc3be8d5b57b1461b815086c6e0",
+    "seq": 249,
+    "tool_call_id": "call_1b9b85f785b44125a786eaf9",
+    "ok": false,
+    "error": "AgentControlledExcerptToolError",
+    "phase": "completion_review"
+  },
+  {
+    "session_id": "agent_chat_9149fd4b17df5eb2af8cfefdd9d4a91b",
+    "seq": 342,
+    "tool_call_id": "call_26a2b9bbd9894f38bbe06450",
+    "args": {
+      "action": "completion_review",
+      "continuation": {
+        "kind": "evidence",
+        "request_quote": "《质子泵抑制剂优化应用专家共识》中LPRD的PPI用法和疗程建议。请分别引用各自原文，保留条件和差异",
+        "required_result_refs": []
+      },
+      "boundary_decision": "continue"
+    }
+  },
+  {
+    "session_id": "agent_chat_9149fd4b17df5eb2af8cfefdd9d4a91b",
+    "seq": 353,
+    "tool_call_id": "call_26a2b9bbd9894f38bbe06450",
+    "ok": false,
+    "error": "AgentControlledExcerptToolError",
+    "phase": "completion_review"
+  }
+]

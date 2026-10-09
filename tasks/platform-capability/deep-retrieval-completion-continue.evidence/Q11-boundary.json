@@ -1,0 +1,926 @@
+[
+  {
+    "invocation_id": "01a121f3-b000-72a3-8fa4-a9a433e8355a",
+    "args": {
+      "action": "review",
+      "review_json": "{\n  \"action\": \"review\",\n  \"answer_support\": \"partial\",\n  \"applicability_boundary\": \"within_source_scope\",\n  \"segment_checks\": [\n    {\n      \"segment_id\": \"segment-1\",\n      \"source_span_ids\": [\n        \"u9s1\",\n        \"u9s2\",\n        \"u9s3\"\n      ],\n      \"verdict\": \"supported\",\n      \"support_basis\": \"source_text\"\n    },\n    {\n      \"segment_id\": \"segment-2\",\n      \"source_span_ids\": [\n        \"u10s1\",\n        \"u10s2\",\n        \"u10s3\"\n      ],\n      \"verdict\": \"supported\",\n      \"support_basis\": \"source_text\"\n    },\n    {\n      \"segment_id\": \"segment-3\",\n      \"source_span_ids\": [\n        \"u13s1\",\n        \"u13s2\"\n      ],\n      \"verdict\": \"supported\",\n      \"support_basis\": \"source_text\"\n    },\n    {\n      \"segment_id\": \"segment-4\",\n      \"source_span_ids\": [\n        \"u14s1\",\n        \"u16s1\",\n        \"u16s3\"\n      ],\n      \"verdict\": \"supported\",\n      \"support_basis\": \"source_text\"\n    }\n  ]\n}"
+    },
+    "phase": "review",
+    "boundary": {
+      "round": 14,
+      "run_id": "agent_run_c556dd4693704bc4af3b69f94ea8a4f659f7848a15939db1",
+      "attempt_id": "01a121f1-7122-72a3-8fa4-a915d5b66444",
+      "session_id": "811dfd98-d83e-4273-a4cc-1ff5e94383ac",
+      "user_request": "比较《咽喉反流性疾病诊断与治疗专家共识》与《质子泵抑制剂优化应用专家共识》中LPRD的PPI用法和疗程建议。请分别引用各自原文，保留条件和差异。",
+      "actor_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "contract_hash": "ddb08bcf5e0e1a4949b4893386a66be965c311e68758140dd6ee4755c0f3d7e4",
+      "candidate_text": "",
+      "schema_version": "default-agent-composable-parent-boundary/v2",
+      "completed_results": [
+        {
+          "status": "success",
+          "body_markdown": "资料解释\n\n## 《咽喉反流性疾病诊断与治疗专家共识》对LPRD的PPI用法与疗程\n\n该共识明确给出治疗意见：\"治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用，或标准剂量 P-CAB，疗程 8~12 周，甚至更长。[证据等级: 中等质量; 推荐级别: 弱推荐]\"（第10页）。\n\n关于用法依据，原文说明：\"PPI 是没有活性的前体药物……故起效慢，必须餐前30~60 min服用。PPI半衰期较短（90 min），每日1次的PPI只能抑制70%质子泵的活性，且PPI不能有效控制夜间酸突破。研究发现每日2次PPI在症状缓解及黏膜愈合方面明显优于每日1次的治疗。\"（第10–11页）\n\n关于疗程，原文指出：\"多数 LPRD 是一个慢性病程，故推荐疗程至少为 8 周，因为这是炎症受损的咽喉黏膜愈合和再生所需要的时间，理想情况下初始治疗时间应为 3 个月。单倍剂量 PPI 或 P-CAB 治疗无效可改用双倍剂量，一种抑酸药无效可尝试换用另一种。\"（第11页）\n\n此外，作为试验性治疗时：\"PPI 试验性治疗的方法是标准剂量 PPI 治疗 8~12 周，然后评估疗效，如果有效即可确诊，如果无效需要进行客观检查进一步明确或排除诊断。\"（第11页）；并强调\"症状消失后 PPI 或 P-CAB 应逐渐减量至停药，以防反跳性胃酸高分泌导致疾病复发。[强推荐]\"（第11页）。\n\n本次仅确认上述有来源支持的部分；原问题尚未全部得到确认。\n\n本次查证已读取 1 份资料中的 16 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。",
+          "invocation_id": "01a121f3-b000-72a3-8fa4-a9a433e8355a",
+          "request_scope": [
+            0,
+            72
+          ],
+          "publication_hash": "sha256:b7628f59786c30d952b51bcef71e242687e35bd6897da5e825c83be6398c8c30",
+          "publication_status": "published",
+          "evidence_result_ref": "evidence_result_1",
+          "local_task_start_index": 0
+        }
+      ],
+      "result_state_hash": "f248a3e55a550255fa23deb6bd9c4805add9f3de5b283b3491f7835a81f0dcf9",
+      "candidate_text_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "result_invocation_id": "01a121f3-b000-72a3-8fa4-a9a433e8355a",
+      "remaining_parent_models": 34
+    },
+    "request_scope": [
+      0,
+      72
+    ],
+    "read_units": [
+      {
+        "text": "大量研究证据表明，PPI和促胃肠动力药联合使用，可提高LPRD的治疗效果。对于内镜下表现为明显的声带水肿和弥漫性喉水肿的患者，可以尝试联合用药[198]。有文献研究发现联合用药可有效改善打嗝、餐后腹胀、恶心等症状[192,197]。国内一项最新的研究结果显示联合用药和单一PPI治疗阻塞性睡眠呼吸暂停综合征伴LPRD的临床有效率分别为73.3\\%和44.4\\%^{[252]}",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 12,
+        "child_id": "kbc_527d4d1c2b2c10e37d068b204628c880c9702ce4",
+        "chunk_id": "kbc_527d4d1c2b2c10e37d068b204628c880c9702ce4",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:f43bb038020d7579f16cd28968626086",
+        "paragraph_id": "block:dblock_5fc665a45bd585cee09695b1:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_527d4d1c2b2c10e37d068b204628c880c9702ce4",
+          "semantic_parent_id": "dsp_6be04c4ac1b88bbdf5cbbc265c6be49fdc944be8",
+          "child_order_in_parent": 6
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_125afa60ecfe5fe0a06a038a0bdf9f42",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 12,
+          "paragraph_id": "block:dblock_5fc665a45bd585cee09695b1:window:1",
+          "source_unit_id": "dsu_125afa60ecfe5fe0a06a038a0bdf9f42",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]",
+            "6.3.7 共识意见: 长期服用抗反流药, 应监控药物的不良反应, 包括肝肾功能损害、社区获得性肺炎、消化道肿瘤、骨折的风险等。[证据等级: 高质量; 推荐级别: 强推荐]"
+          ],
+          "evidence_text_hash": "sha256:2942e107ae56bfbc27b2e2d54cf8586e4a19ebcf238e820e4730141b4ce141c4",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:2942e107ae56bfbc27b2e2d54cf8586e4a19ebcf238e820e4730141b4ce141c4",
+        "semantic_parent_id": "dsp_6be04c4ac1b88bbdf5cbbc265c6be49fdc944be8",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 6
+      },
+      {
+        "text": "尽管弱酸反流与非酸反流在字面意思上存在不一致，但在文献中明确将非酸反流定义为\\mathrm{pH} \\geqslant 4的反流[133]，因此非酸反流包括弱酸反流和碱反流。事实上，绝大多数的非酸反流都是弱酸性的[134]，国外的一项研究报道反流事件到达下咽部时有75\\%是非酸的[135]，国内的一项近期研究评估了344例LPRD患者的1845次反流事件，非酸反流事件占所有反流事件的74.1\\%^{[136]}。此外，非酸反流事件还可以根据食管下段的\\mathrm{pH}分为真性非酸反流事件和假性非酸反流事件，真性非酸反流事件中的反流物在食管下段时也是非酸性的，而假性非酸反流事件中的反流物在食管下段时则是酸性的。这一分类可能有利于鉴别反流物的来源和性质，并预测抑酸治疗的有效性[137]。",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 7,
+        "child_id": "kbc_a36d08479825154898db4b52c52792504a433216",
+        "chunk_id": "kbc_a36d08479825154898db4b52c52792504a433216",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:1c497bcbdbe473522ab3c2b5c400c32f",
+        "paragraph_id": "block:dblock_d3827f67f8f3f34607f0e442:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_a36d08479825154898db4b52c52792504a433216",
+          "semantic_parent_id": "dsp_4655312b0bc6fb3ef90376414df6c868959bd6c8",
+          "child_order_in_parent": 1
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_eac366bbebede07b21934b37ccefb0bd",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 7,
+          "paragraph_id": "block:dblock_d3827f67f8f3f34607f0e442:window:1",
+          "source_unit_id": "dsu_eac366bbebede07b21934b37ccefb0bd",
+          "section_path_json": [
+            "5 诊断",
+            "5.3 共识意见: 24 小时 MII-pH 监测技术可提供反流的客观证据(食团运动方向、反流物性质和 pH 值), 是目前诊断咽喉反流的“金标准”。[证据等级: 高质量; 推荐级别: 弱推荐]",
+            "5.3.4 共识意见:弱酸反流和碱反流统称为非酸反流,是咽喉反流事件的主要形式。非酸反流又分为真性非酸反流(食管下段pH和下咽pH均≥4)和假性非酸反流(食管下段pH<4而下咽pH≥4)。[证据等级:中等质量;推荐级别:弱推荐]"
+          ],
+          "evidence_text_hash": "sha256:a557e12852ed015f76e2da4431024071c295e3865193e74234163eede22ad543",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:a557e12852ed015f76e2da4431024071c295e3865193e74234163eede22ad543",
+        "semantic_parent_id": "dsp_4655312b0bc6fb3ef90376414df6c868959bd6c8",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 1
+      },
+      {
+        "text": "针对咽喉反流性疾病(laryngopharyngeal reflux disease, LPRD), 我国曾于2016年在中华耳鼻咽喉头颈外科杂志上刊出《咽喉反流性疾病诊断与治疗专家共识(2015)》[1]。近年来, 对LPRD的流行病学、症状学、诊断方法和治疗的研究均有不少进展, 有必要更新诊疗共识意见以更好地指导临床实践。",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 1,
+        "child_id": "kbc_97661737c3432cc0138cecf9ab85fc77651c1d95",
+        "chunk_id": "kbc_97661737c3432cc0138cecf9ab85fc77651c1d95",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:de3a30916921a385db794a923696eb15",
+        "paragraph_id": "block:dblock_10935d3ae197389b9cd5c6d2:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_97661737c3432cc0138cecf9ab85fc77651c1d95",
+          "semantic_parent_id": "dsp_e465109d9144eb8eb86e11bde81ad9a2821d6f4d",
+          "child_order_in_parent": 3
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_9942d88f2e72de9ad90decb7a94339f7",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 1,
+          "paragraph_id": "block:dblock_10935d3ae197389b9cd5c6d2:window:1",
+          "source_unit_id": "dsu_9942d88f2e72de9ad90decb7a94339f7",
+          "section_path_json": [
+            "Experts consensus on diagnosis and treatment of laryngopharyngeal reflux disease(2022, revision)"
+          ],
+          "evidence_text_hash": "sha256:a4402d5acc7d81017ddd909dde940cbd336cc361ff371661ca2585567c607295",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:a4402d5acc7d81017ddd909dde940cbd336cc361ff371661ca2585567c607295",
+        "semantic_parent_id": "dsp_e465109d9144eb8eb86e11bde81ad9a2821d6f4d",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 3
+      },
+      {
+        "text": "24小时MII-pH监测诊断LPRD的病理阈值既往有多个版本，造成这一结果的主要原因是最上端的阻抗和\\mathsf{pH}监测点的固定位置不同。目前，较为先进的MII-pH监测设备可以将最上端的阻抗和\\mathsf{pH}监测点固定于下咽部，因此又称为HEMII-pH监测，可以监测真正的咽喉反流而非食管高位反流。事实上，真正的咽喉反流事件发生次数是比较少的[141]。研究认为，一次及以上咽喉反流事件(包括酸反流事件和非酸反流事件)就是异常的[126]。目前，已有越来越多的文献将一次及以上的咽喉反流事件作为诊断LPRD的病理阈值[75]。需要指出的是，有学者认为一次咽喉反流事件能否诊断LPRD还应该结合患者有无临床症状和体征[142]。",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 8,
+        "child_id": "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+        "chunk_id": "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:dbe581a961f534e9ad1ef0b880a101e0",
+        "paragraph_id": "block:dblock_a995b2cc2052434a9c88e84a:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_5817bec478f1495ca4a00b0a92926464b4da327e",
+          "semantic_parent_id": "dsp_99b2cbc8a99a4dbdf97f68d562fae5e85d69f3ce",
+          "child_order_in_parent": 1
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_8990c0486bbc051a44bf0f602fb5de58",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 8,
+          "paragraph_id": "block:dblock_a995b2cc2052434a9c88e84a:window:1",
+          "source_unit_id": "dsu_8990c0486bbc051a44bf0f602fb5de58",
+          "section_path_json": [
+            "5 诊断",
+            "5.3 共识意见: 24 小时 MII-pH 监测技术可提供反流的客观证据(食团运动方向、反流物性质和 pH 值), 是目前诊断咽喉反流的“金标准”。[证据等级: 高质量; 推荐级别: 弱推荐]",
+            "5.3.6 共识意见: MII-pH 监测的诊断标准尚不统一, 目前多数学者认为有咽喉反流症状的患者 24 小时内发现一次咽喉反流事件即为异常。[证据等级: 中等质量; 推荐级别: 弱推荐]"
+          ],
+          "evidence_text_hash": "sha256:50935f9d84e9d2e11730a703f1b7ad61517e438e1e4a5c0d7dcf5ed7f122ca07",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:50935f9d84e9d2e11730a703f1b7ad61517e438e1e4a5c0d7dcf5ed7f122ca07",
+        "semantic_parent_id": "dsp_99b2cbc8a99a4dbdf97f68d562fae5e85d69f3ce",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 1
+      },
+      {
+        "text": "汇集了13项随机对照临床试验共纳入831例LPRD\n患者的Meta 分析显示接受PPI 治疗后患者的总体\nRSI 较安慰剂组显著改善\n［187］。但另一项Meta 分析\n研究却发现对于GERD相关的慢性喉咽炎PPI组和\n安慰剂组的疗效差异无统计学意义，认为PPI 治疗\n效果不佳\n［188］。故PPI 抑酸治疗LPRD 的效果仍存\n在争议\n［189‑190］，但因其简便、无创，目前仍推荐作为\n治疗LPRD的首选药物。",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 10,
+        "child_id": "kbc_5443c340f3f31a26a84f3ff4dba3e59a0151cd63",
+        "chunk_id": "kbc_5443c340f3f31a26a84f3ff4dba3e59a0151cd63",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:47eb434dffc78a7fda4dc658fd5ccfe4",
+        "paragraph_id": "block:dblock_4db477f29d7d0571aa0162c4:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_5443c340f3f31a26a84f3ff4dba3e59a0151cd63",
+          "semantic_parent_id": "dsp_75075df2469a6dc8991730f1a5023271c435a17d",
+          "child_order_in_parent": 2
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_49d92ff082634325f6c84dca6513afd1",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 10,
+          "paragraph_id": "block:dblock_4db477f29d7d0571aa0162c4:window:1",
+          "source_unit_id": "dsu_49d92ff082634325f6c84dca6513afd1",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]"
+          ],
+          "evidence_text_hash": "sha256:127aefc28eb52c2826058c2c9515245ee901ec7abfc5766653c9928121fae7f6",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:127aefc28eb52c2826058c2c9515245ee901ec7abfc5766653c9928121fae7f6",
+        "semantic_parent_id": "dsp_75075df2469a6dc8991730f1a5023271c435a17d",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 2
+      },
+      {
+        "text": "H2RA 是最早的抑酸药物,但因其作用持续时间较短(4~8 h)且抑酸作用弱于 PPI,故将其作为二线治疗药物^{[191]}。H2RA 控制夜间酸突破更有效。",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 10,
+        "child_id": "kbc_6376dfcb7b390b9d13a7a86e8dd7aa6a027f1093",
+        "chunk_id": "kbc_6376dfcb7b390b9d13a7a86e8dd7aa6a027f1093",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:51fe775b0b209fe9e5ac687e20d35fbf",
+        "paragraph_id": "block:dblock_54f0d39d613e81cd08dcdd7b:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_6376dfcb7b390b9d13a7a86e8dd7aa6a027f1093",
+          "semantic_parent_id": "dsp_75075df2469a6dc8991730f1a5023271c435a17d",
+          "child_order_in_parent": 3
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_7b5f65388d23aa10bbbd52eee62048f7",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 10,
+          "paragraph_id": "block:dblock_54f0d39d613e81cd08dcdd7b:window:1",
+          "source_unit_id": "dsu_7b5f65388d23aa10bbbd52eee62048f7",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]"
+          ],
+          "evidence_text_hash": "sha256:d700f2d9fe11975c19c3d00a586fe0bffe28df594a5921d8ec11641dfac3f3d3",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:d700f2d9fe11975c19c3d00a586fe0bffe28df594a5921d8ec11641dfac3f3d3",
+        "semantic_parent_id": "dsp_75075df2469a6dc8991730f1a5023271c435a17d",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 3
+      },
+      {
+        "text": "促胃肠动力药可通过促进乙酰胆碱的释放而增加胃肠道运动功能和增加食管括约肌的压力。研究发现PPI可使胃排空时间延迟15\\% \\sim 40\\%[192-193]。而促胃肠动力药可减少PPI导致的胃排空时间延长[194-195]，因此PPI与促胃肠动力药联合应用，其疗效优于单纯\\mathrm{PPI}^{[196]}，可显著改善LPR的打嗝、餐后腹胀及恶心症状[192,197]，也可改善RFS量表中的声带水肿及弥漫性喉水肿体征[198]。",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 10,
+        "child_id": "kbc_261830aa4aef947a69db3184c2c2ae84e46d3443",
+        "chunk_id": "kbc_261830aa4aef947a69db3184c2c2ae84e46d3443",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:e610b1bb84191ab45a2e989927d53186",
+        "paragraph_id": "block:dblock_cdf24f5162e736f3506a13eb:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_261830aa4aef947a69db3184c2c2ae84e46d3443",
+          "semantic_parent_id": "dsp_75075df2469a6dc8991730f1a5023271c435a17d",
+          "child_order_in_parent": 4
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_64b697cea8e9afe037fcd1224dddd99a",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 10,
+          "paragraph_id": "block:dblock_cdf24f5162e736f3506a13eb:window:1",
+          "source_unit_id": "dsu_64b697cea8e9afe037fcd1224dddd99a",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]"
+          ],
+          "evidence_text_hash": "sha256:3e2f482847e7528b65d0e84389a33cf21e6bff0b655a3d12f6a8f83e28d2a290",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:3e2f482847e7528b65d0e84389a33cf21e6bff0b655a3d12f6a8f83e28d2a290",
+        "semantic_parent_id": "dsp_75075df2469a6dc8991730f1a5023271c435a17d",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 4
+      },
+      {
+        "text": "P-CAB是一种新型胃酸抑制剂，其作用机制不同于PPI，通过与钾离子竞争质子泵上结合位点可逆性抑制质子泵的泌酸功能[199]。其在胃壁细胞中高浓度聚集且解离缓慢，故具有持久强效的抗泌酸作用[200-201]。P-CAB可以同时与活性质子泵和静止质子泵结合，故起效迅速，抑酸作用更强大[202]。多项临床研究显示P-CAB在食管炎黏膜愈合率和反流症状的缓解方面不劣于\\mathrm{PPI}^{[203 - 205]}。一项针对20名日本健康成年男性的交叉研究发现每天20\\mathrm{mg}伏诺拉生的抑酸作用比每天20\\mathrm{mg}埃索美拉唑或10\\mathrm{mg}雷贝拉唑更持久[206]。近期研究发现对于难治性反流性食管炎的患者以及对PPI抵抗的患者伏诺拉生均显示出更好的有效性[207-209]，该项研究结果对LPRD的治疗也有参考价值。",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 10,
+        "child_id": "kbc_d807d45baacaabb170912b51b1f3952284759e5e",
+        "chunk_id": "kbc_d807d45baacaabb170912b51b1f3952284759e5e",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:0640d072b4ace80b01f6baed54af3bfc",
+        "paragraph_id": "block:dblock_8a410fbc22b0454e62855420:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_d807d45baacaabb170912b51b1f3952284759e5e",
+          "semantic_parent_id": "dsp_75075df2469a6dc8991730f1a5023271c435a17d",
+          "child_order_in_parent": 5
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_b661b83da46c1701f0cc0e23ac009260",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 10,
+          "paragraph_id": "block:dblock_8a410fbc22b0454e62855420:window:1",
+          "source_unit_id": "dsu_b661b83da46c1701f0cc0e23ac009260",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]"
+          ],
+          "evidence_text_hash": "sha256:5257d7dbd5c3655d6f265acc8a7dcdd7d75dad3af6a438ed7bb6915bdc674ffd",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:5257d7dbd5c3655d6f265acc8a7dcdd7d75dad3af6a438ed7bb6915bdc674ffd",
+        "semantic_parent_id": "dsp_75075df2469a6dc8991730f1a5023271c435a17d",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 5
+      },
+      {
+        "text": "6.3.1 共识意见: 治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB, 疗程 8~12 周, 甚至更长。[证据等级: 中等质量; 推荐级别: 弱推荐]",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 10,
+        "child_id": "kbc_993e7c080e73216f94329c9e2a1c0107e6ee5167",
+        "chunk_id": "kbc_993e7c080e73216f94329c9e2a1c0107e6ee5167",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "heading",
+        "candidate_id": "unit:706d8c92f22fa98280d4464f8293c015",
+        "paragraph_id": "block:dblock_e0bd661f5fd3bb69b44bd206:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_993e7c080e73216f94329c9e2a1c0107e6ee5167",
+          "semantic_parent_id": "dsp_51a318c3cda8ffe9f4bcf7b03f45e6d7eb720cb9",
+          "child_order_in_parent": 0
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_aa83b2132cd3789f80b6d20b929ae97a",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 10,
+          "paragraph_id": "block:dblock_e0bd661f5fd3bb69b44bd206:window:1",
+          "source_unit_id": "dsu_aa83b2132cd3789f80b6d20b929ae97a",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]",
+            "6.3.1 共识意见: 治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB, 疗程 8~12 周, 甚至更长。[证据等级: 中等质量; 推荐级别: 弱推荐]"
+          ],
+          "evidence_text_hash": "sha256:055f81a42bff330f378974254a4854b4877e58441492482f32feff4c9e9cb9c1",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:055f81a42bff330f378974254a4854b4877e58441492482f32feff4c9e9cb9c1",
+        "semantic_parent_id": "dsp_51a318c3cda8ffe9f4bcf7b03f45e6d7eb720cb9",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 0
+      },
+      {
+        "text": "PPI 是没有活性的前体药物，需要在胃壁细胞\n分泌小管的酸性环境下活化后才能与活性质子泵\n结合从而抑制胃酸分泌，故起效慢，必须餐前30~\n60 min服用。PPI半衰期较短（90 min），每日1次的\nPPI 只能抑制70% 质子泵的活性\n［210］，且PPI 不能有\n效控制夜间酸突破\n［211］。研究发现每日2 次PPI 在\n症状缓解及黏膜愈合方面明显优于每日1 次的治",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 10,
+        "child_id": "kbc_3e37298dfca6a6adc968bb8c779a8af27c107548",
+        "chunk_id": "kbc_3e37298dfca6a6adc968bb8c779a8af27c107548",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "_chunk_order": 131,
+        "candidate_id": "unit:624034d226117ac64ca98c536ded4223",
+        "paragraph_id": "block:dblock_7aeb18abc4a2c511a20ca8ce:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "reading_group": {
+          "citable": false,
+          "members": [
+            {
+              "locator": "block:dblock_7aeb18abc4a2c511a20ca8ce:window:1",
+              "page_no": 10,
+              "block_id": "dblock_7aeb18abc4a2c511a20ca8ce",
+              "char_end": 187,
+              "chunk_id": "kbc_3e37298dfca6a6adc968bb8c779a8af27c107548",
+              "text_hash": "sha256:9493159864609fdc2a4aa98094cb009f91e4b970cf95e5be93a69036fee12fec",
+              "char_start": 0,
+              "chunk_order": 131,
+              "source_unit_id": "dsu_c67c593d7b72e44a374f31d777ed50b4",
+              "page_order_index": 12,
+              "source_boundary_receipt_hash": "sha256:37f1d7ddb7d5e8907d8221b7104f0095f92a3197fd8d7bc46066a557a9afbc90"
+            },
+            {
+              "locator": "block:dblock_9febceac4cef70ce228decff:window:1",
+              "page_no": 11,
+              "block_id": "dblock_9febceac4cef70ce228decff",
+              "char_end": 298,
+              "chunk_id": "kbc_27772cf29eb50b62d441b8ad6e011601e29460e7",
+              "text_hash": "sha256:c3dda305761ccbee6382433b63fa657e5770878546b7ed7f9b2ebb8c4dac10a2",
+              "char_start": 187,
+              "chunk_order": 132,
+              "source_unit_id": "dsu_58b4675ead2e332d483f857158de4c3b",
+              "page_order_index": 2,
+              "source_boundary_receipt_hash": "sha256:9970ed4e7b6860ab6c01d94f287e7ca7455ba91089e520191b07ec7cc3aab49b"
+            }
+          ],
+          "complete": true,
+          "group_id": "sha256:b25deff0b5184d2c28174a0652b4d7fcffc484a4c135deae1b4fa0c8970f3f80",
+          "text_hash": "sha256:b8f0f805b4ee8dfbb8fb76e579041465133cff774dee6a545de090aa1e0d957a",
+          "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+          "schema_version": "verified-cross-page-reading/v1",
+          "source_item_id": "mineru_p10_i12",
+          "document_ir_hash": "sha256:5633cdac96cd1d16cf4b0aec5f8a32b6acb1d2d791554a2bcef6ea0db80d5006",
+          "recognition_status": "program_verified",
+          "source_file_sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80",
+          "human_review_status": "not_established",
+          "source_item_parser_text_hash": "sha256:5cc3ab345bf039795589989d01f37e74a4313fb5540eba68eaa52a83835517d4"
+        },
+        "child_identity": {
+          "child_id": "kbc_3e37298dfca6a6adc968bb8c779a8af27c107548",
+          "semantic_parent_id": "dsp_51a318c3cda8ffe9f4bcf7b03f45e6d7eb720cb9",
+          "child_order_in_parent": 1
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_c67c593d7b72e44a374f31d777ed50b4",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 10,
+          "paragraph_id": "block:dblock_7aeb18abc4a2c511a20ca8ce:window:1",
+          "source_unit_id": "dsu_c67c593d7b72e44a374f31d777ed50b4",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]",
+            "6.3.1 共识意见: 治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB, 疗程 8~12 周, 甚至更长。[证据等级: 中等质量; 推荐级别: 弱推荐]"
+          ],
+          "evidence_text_hash": "sha256:9493159864609fdc2a4aa98094cb009f91e4b970cf95e5be93a69036fee12fec",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "reading_group_id": "sha256:b25deff0b5184d2c28174a0652b4d7fcffc484a4c135deae1b4fa0c8970f3f80",
+        "evidence_text_hash": "sha256:9493159864609fdc2a4aa98094cb009f91e4b970cf95e5be93a69036fee12fec",
+        "semantic_parent_id": "dsp_51a318c3cda8ffe9f4bcf7b03f45e6d7eb720cb9",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 1
+      },
+      {
+        "text": "疗\n［212］。Shin 和Sachs\n［210］研究显示增加给药频次即\n早餐和晚餐前给药可抑制80% 的胃酸分泌。一项\nMeta 分析结果显示每日2 次PPI 治疗3~6 个月可显\n著改善LPRD患者的症状\n［187］。",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 11,
+        "child_id": "kbc_27772cf29eb50b62d441b8ad6e011601e29460e7",
+        "chunk_id": "kbc_27772cf29eb50b62d441b8ad6e011601e29460e7",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "_chunk_order": 132,
+        "candidate_id": "unit:68fb4dac23d6b2bd82522242b4d7b6b8",
+        "paragraph_id": "block:dblock_9febceac4cef70ce228decff:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "reading_group": {
+          "citable": false,
+          "members": [
+            {
+              "locator": "block:dblock_7aeb18abc4a2c511a20ca8ce:window:1",
+              "page_no": 10,
+              "block_id": "dblock_7aeb18abc4a2c511a20ca8ce",
+              "char_end": 187,
+              "chunk_id": "kbc_3e37298dfca6a6adc968bb8c779a8af27c107548",
+              "text_hash": "sha256:9493159864609fdc2a4aa98094cb009f91e4b970cf95e5be93a69036fee12fec",
+              "char_start": 0,
+              "chunk_order": 131,
+              "source_unit_id": "dsu_c67c593d7b72e44a374f31d777ed50b4",
+              "page_order_index": 12,
+              "source_boundary_receipt_hash": "sha256:37f1d7ddb7d5e8907d8221b7104f0095f92a3197fd8d7bc46066a557a9afbc90"
+            },
+            {
+              "locator": "block:dblock_9febceac4cef70ce228decff:window:1",
+              "page_no": 11,
+              "block_id": "dblock_9febceac4cef70ce228decff",
+              "char_end": 298,
+              "chunk_id": "kbc_27772cf29eb50b62d441b8ad6e011601e29460e7",
+              "text_hash": "sha256:c3dda305761ccbee6382433b63fa657e5770878546b7ed7f9b2ebb8c4dac10a2",
+              "char_start": 187,
+              "chunk_order": 132,
+              "source_unit_id": "dsu_58b4675ead2e332d483f857158de4c3b",
+              "page_order_index": 2,
+              "source_boundary_receipt_hash": "sha256:9970ed4e7b6860ab6c01d94f287e7ca7455ba91089e520191b07ec7cc3aab49b"
+            }
+          ],
+          "complete": true,
+          "group_id": "sha256:b25deff0b5184d2c28174a0652b4d7fcffc484a4c135deae1b4fa0c8970f3f80",
+          "text_hash": "sha256:b8f0f805b4ee8dfbb8fb76e579041465133cff774dee6a545de090aa1e0d957a",
+          "document_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+          "schema_version": "verified-cross-page-reading/v1",
+          "source_item_id": "mineru_p10_i12",
+          "document_ir_hash": "sha256:5633cdac96cd1d16cf4b0aec5f8a32b6acb1d2d791554a2bcef6ea0db80d5006",
+          "recognition_status": "program_verified",
+          "source_file_sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80",
+          "human_review_status": "not_established",
+          "source_item_parser_text_hash": "sha256:5cc3ab345bf039795589989d01f37e74a4313fb5540eba68eaa52a83835517d4"
+        },
+        "child_identity": {
+          "child_id": "kbc_27772cf29eb50b62d441b8ad6e011601e29460e7",
+          "semantic_parent_id": "dsp_51a318c3cda8ffe9f4bcf7b03f45e6d7eb720cb9",
+          "child_order_in_parent": 2
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_58b4675ead2e332d483f857158de4c3b",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 11,
+          "paragraph_id": "block:dblock_9febceac4cef70ce228decff:window:1",
+          "source_unit_id": "dsu_58b4675ead2e332d483f857158de4c3b",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]",
+            "6.3.1 共识意见: 治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB, 疗程 8~12 周, 甚至更长。[证据等级: 中等质量; 推荐级别: 弱推荐]"
+          ],
+          "evidence_text_hash": "sha256:c3dda305761ccbee6382433b63fa657e5770878546b7ed7f9b2ebb8c4dac10a2",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "reading_group_id": "sha256:b25deff0b5184d2c28174a0652b4d7fcffc484a4c135deae1b4fa0c8970f3f80",
+        "evidence_text_hash": "sha256:c3dda305761ccbee6382433b63fa657e5770878546b7ed7f9b2ebb8c4dac10a2",
+        "semantic_parent_id": "dsp_51a318c3cda8ffe9f4bcf7b03f45e6d7eb720cb9",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 2
+      },
+      {
+        "text": "P-CAB的抑酸作用不受胃酸分泌状态的影响，因此不受进餐影响^{[213]}。P-CAB给药4 h起效并可持续24 h^{[214]}。一项开放交叉研究显示每日1次20 mg伏诺拉生比每日2次20 mg或40 mg雷贝拉唑的抑酸作用更加强大且更持久，可全天维持胃内pH>4^{[211]}。",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 11,
+        "child_id": "kbc_82c31de2370322d205bf21ba8e651fa0336eb3f5",
+        "chunk_id": "kbc_82c31de2370322d205bf21ba8e651fa0336eb3f5",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:d291e9b8028ac0c51ff0f1a5bf8f5481",
+        "paragraph_id": "block:dblock_fa9a6a3d3ad4b67c77a7cdbd:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_82c31de2370322d205bf21ba8e651fa0336eb3f5",
+          "semantic_parent_id": "dsp_51a318c3cda8ffe9f4bcf7b03f45e6d7eb720cb9",
+          "child_order_in_parent": 3
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_001df11b6f2aec0c1769dda93a259e14",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 11,
+          "paragraph_id": "block:dblock_fa9a6a3d3ad4b67c77a7cdbd:window:1",
+          "source_unit_id": "dsu_001df11b6f2aec0c1769dda93a259e14",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]",
+            "6.3.1 共识意见: 治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB, 疗程 8~12 周, 甚至更长。[证据等级: 中等质量; 推荐级别: 弱推荐]"
+          ],
+          "evidence_text_hash": "sha256:272f8fdf12191dcc5143519c1e13aa28d6783696b520bfce412a58553c12dd61",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:272f8fdf12191dcc5143519c1e13aa28d6783696b520bfce412a58553c12dd61",
+        "semantic_parent_id": "dsp_51a318c3cda8ffe9f4bcf7b03f45e6d7eb720cb9",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 3
+      },
+      {
+        "text": "多数 LPRD 是一个慢性病程, 故推荐疗程至少为 8 周, 因为这是炎症受损的咽喉黏膜愈合和再生所需要的时间, 理想情况下初始治疗时间应为 3 个月^{[75]}。单倍剂量 PPI 或 P-CAB 治疗无效可改用双倍剂量, 一种抑酸药无效可尝试换用另一种。PPI 双倍剂量治疗可使 24 h 内胃内 pH 值 >4 的时间持续 15.6~20.4 h^{[215]}。P-CAB 双倍剂量时控制胃内 pH 值 >4 的时间明显优于单倍剂量^{[205]}。",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 11,
+        "child_id": "kbc_b1cc6fb603d3e85b6d74b8355fadd17ff4fd3da0",
+        "chunk_id": "kbc_b1cc6fb603d3e85b6d74b8355fadd17ff4fd3da0",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:595705fc0206997980fa957a3e24d826",
+        "paragraph_id": "block:dblock_9d88eeae9389086b2da078d5:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_b1cc6fb603d3e85b6d74b8355fadd17ff4fd3da0",
+          "semantic_parent_id": "dsp_51a318c3cda8ffe9f4bcf7b03f45e6d7eb720cb9",
+          "child_order_in_parent": 4
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_cd480507bb114942edaed8a8ed6db664",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 11,
+          "paragraph_id": "block:dblock_9d88eeae9389086b2da078d5:window:1",
+          "source_unit_id": "dsu_cd480507bb114942edaed8a8ed6db664",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]",
+            "6.3.1 共识意见: 治疗 LPRD 应给予标准剂量 PPI 每日 2 次、餐前 30~60 min 服用, 或标准剂量 P-CAB, 疗程 8~12 周, 甚至更长。[证据等级: 中等质量; 推荐级别: 弱推荐]"
+          ],
+          "evidence_text_hash": "sha256:c99b06df9f129c007907e1c6db7044cd61210ec6b8c0b495339c360c4261e69d",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:c99b06df9f129c007907e1c6db7044cd61210ec6b8c0b495339c360c4261e69d",
+        "semantic_parent_id": "dsp_51a318c3cda8ffe9f4bcf7b03f45e6d7eb720cb9",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 4
+      },
+      {
+        "text": "6.3.2 共识意见: PPI 试验性治疗的方法是标准剂量 PPI 治疗 8~12 周, 然后评估疗效, 如果有效即可确诊, 如果无效需要进行客观检查进一步明确或排除诊断。[证据等级: 中等质量; 推荐级别: 弱推荐]",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 11,
+        "child_id": "kbc_720dde0f1869e394d359d10a5985a7b16abdc81d",
+        "chunk_id": "kbc_720dde0f1869e394d359d10a5985a7b16abdc81d",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "heading",
+        "candidate_id": "unit:d9f1ecdcc36b70e2acefbc04700e93c1",
+        "paragraph_id": "block:dblock_9421865aa8d908d8a3c88d73:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_720dde0f1869e394d359d10a5985a7b16abdc81d",
+          "semantic_parent_id": "dsp_82d6b4fb1ff137fc635ee96efaf117e98a990054",
+          "child_order_in_parent": 0
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_d84c0ad1f6311592be7c86ff23f86744",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 11,
+          "paragraph_id": "block:dblock_9421865aa8d908d8a3c88d73:window:1",
+          "source_unit_id": "dsu_d84c0ad1f6311592be7c86ff23f86744",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]",
+            "6.3.2 共识意见: PPI 试验性治疗的方法是标准剂量 PPI 治疗 8~12 周, 然后评估疗效, 如果有效即可确诊, 如果无效需要进行客观检查进一步明确或排除诊断。[证据等级: 中等质量; 推荐级别: 弱推荐]"
+          ],
+          "evidence_text_hash": "sha256:e21b8e50d2236f75837c48cb0d87120c5f736fdc28a10602c4936499346e66d6",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:e21b8e50d2236f75837c48cb0d87120c5f736fdc28a10602c4936499346e66d6",
+        "semantic_parent_id": "dsp_82d6b4fb1ff137fc635ee96efaf117e98a990054",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 0
+      },
+      {
+        "text": "PPI是目前试验性治疗LPRD的首选药物。一项随机对照试验的Meta分析结果表明，接受PPI试验性治疗的LPRD患者的应答率及RSI评分的改善率均显著高于接受安慰剂治疗者[216]。另外多项研究发现给予PPI每日2次，治疗3个月，LPRD患者的应答率达到41\\% \\sim 100\\%[217-219]。但另有研究发现有25\\% \\sim 50\\%的LPRD患者PPI治疗后症状无明显缓解[96]。因此对于疑似LPRD患者PPI试验性治疗8~12周后应再次进行评估，症状改善者即可确诊；症状无缓解者可进一步行24小时MII-pH监测或\\mathrm{Dx - pH}监测等客观检查以及其他相关临床表现的评估，以进一步明确病因。",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 11,
+        "child_id": "kbc_679ff4ddde77bcf6fb5ea3f319d6d99afb4bd353",
+        "chunk_id": "kbc_679ff4ddde77bcf6fb5ea3f319d6d99afb4bd353",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "paragraph",
+        "candidate_id": "unit:67b424a510509db975735b7e95ba7dfe",
+        "paragraph_id": "block:dblock_8525d78e248549f1998bb13b:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_679ff4ddde77bcf6fb5ea3f319d6d99afb4bd353",
+          "semantic_parent_id": "dsp_82d6b4fb1ff137fc635ee96efaf117e98a990054",
+          "child_order_in_parent": 1
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_3e249603c8a12176a90fb547c4e68771",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 11,
+          "paragraph_id": "block:dblock_8525d78e248549f1998bb13b:window:1",
+          "source_unit_id": "dsu_3e249603c8a12176a90fb547c4e68771",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]",
+            "6.3.2 共识意见: PPI 试验性治疗的方法是标准剂量 PPI 治疗 8~12 周, 然后评估疗效, 如果有效即可确诊, 如果无效需要进行客观检查进一步明确或排除诊断。[证据等级: 中等质量; 推荐级别: 弱推荐]"
+          ],
+          "evidence_text_hash": "sha256:764e68c68774b62815da129242cadb368c32ab48e7976f23a69ff8062ca69d3e",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:764e68c68774b62815da129242cadb368c32ab48e7976f23a69ff8062ca69d3e",
+        "semantic_parent_id": "dsp_82d6b4fb1ff137fc635ee96efaf117e98a990054",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 1
+      },
+      {
+        "text": "6.3.3 共识意见: 症状消失后 PPI 或 P-CAB 应逐渐减量至停药, 以防反跳性胃酸高分泌导致疾病复发。[证据等级: 中等质量; 推荐级别: 强推荐]",
+        "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+        "page_no": 11,
+        "child_id": "kbc_53705134a8e416ffd39f8d4e071f6ce7d5311237",
+        "chunk_id": "kbc_53705134a8e416ffd39f8d4e071f6ce7d5311237",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_type": "heading",
+        "candidate_id": "unit:36d1ec634f301ef0b53532642dd7cb82",
+        "paragraph_id": "block:dblock_69e0dee9ecfcfd3f1627f443:window:1",
+        "parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+        "evidence_tier": "source_document",
+        "projection_id": "drp_19a1336beef1f2509325a5ee77c55977",
+        "child_identity": {
+          "child_id": "kbc_53705134a8e416ffd39f8d4e071f6ce7d5311237",
+          "semantic_parent_id": "dsp_8a29e8ccd0467efec45f139f0c1d241aa9eddd5e",
+          "child_order_in_parent": 0
+        },
+        "retrieval_tier": "canonical",
+        "source_unit_id": "dsu_9e4e6f91687aaef30b8b52df27288447",
+        "source_identity": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "page_no": 11,
+          "paragraph_id": "block:dblock_69e0dee9ecfcfd3f1627f443:window:1",
+          "source_unit_id": "dsu_9e4e6f91687aaef30b8b52df27288447",
+          "section_path_json": [
+            "6 治疗",
+            "6.3 共识意见:药物治疗是治疗 LPRD 的主要方法,包括 PPI、钾离子竞争性酸阻滞剂(P-CAB)、H2 受体阻滞剂(H2RA)、促胃肠动力药和胃黏膜保护剂等。[证据等级:中等质量;推荐级别:强推荐]",
+            "6.3.3 共识意见: 症状消失后 PPI 或 P-CAB 应逐渐减量至停药, 以防反跳性胃酸高分泌导致疾病复发。[证据等级: 中等质量; 推荐级别: 强推荐]"
+          ],
+          "evidence_text_hash": "sha256:664cec2cad4a706788316f4df04d372dc72c305832954dc9c63b156f87836ce4",
+          "exact_evidence_scope": {
+            "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+            "retrieval_tier": "canonical",
+            "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+            "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+          }
+        },
+        "evidence_text_hash": "sha256:664cec2cad4a706788316f4df04d372dc72c305832954dc9c63b156f87836ce4",
+        "semantic_parent_id": "dsp_8a29e8ccd0467efec45f139f0c1d241aa9eddd5e",
+        "exact_evidence_scope": {
+          "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+          "retrieval_tier": "canonical",
+          "active_parse_run_id": "prun_a3e9a8ec98ef93c5b1d086c2f25d172a",
+          "active_projection_id": "drp_19a1336beef1f2509325a5ee77c55977"
+        },
+        "child_order_in_parent": 0
+      }
+    ],
+    "execution_failure": null
+  },
+  {
+    "invocation_id": "01a121f3-bef9-72a3-8fa4-a9ae0815b2fc",
+    "args": {
+      "action": "completion_review",
+      "continuation": {
+        "kind": "evidence",
+        "request_quote": "《质子泵抑制剂优化应用专家共识》中LPRD的PPI用法和疗程建议。请分别引用各自原文，保留条件和差异",
+        "required_result_refs": []
+      },
+      "boundary_decision": "continue"
+    },
+    "phase": "completion_review",
+    "boundary": null,
+    "request_scope": [
+      0,
+      72
+    ],
+    "read_units": [],
+    "execution_failure": {
+      "run_id": "agent_run_c556dd4693704bc4af3b69f94ea8a4f659f7848a15939db1",
+      "attempt_id": "01a121f1-7122-72a3-8fa4-a915d5b66444",
+      "error_code": "AgentControlledExcerptToolError",
+      "invocation_id": "01a121f3-bef9-72a3-8fa4-a9ae0815b2fc"
+    }
+  }
+]
