@@ -1,0 +1,199 @@
+{
+  "read_only": true,
+  "target": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+  "query_preferred": [
+    "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+    "e04e3129-9586-49cf-bb99-24d54e4b171e",
+    "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+    "41731986-73bb-4c20-982d-278c1f165a75",
+    "db4b9eed-8f28-4c8c-9e59-7fe0718f9886"
+  ],
+  "target_in_query": true,
+  "target_in_first_batch": true,
+  "first_batch": [
+    {
+      "doc_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "07491404-47c4-4251-a88a-64dc93379353",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "15307166-f668-4412-81b6-51d82648b233",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "2d90336e-b5b5-43a7-b923-6b95c51b3812",
+      "exact_match": true,
+      "total_document_matches": 25
+    }
+  ],
+  "continuation_batches": [
+    [
+      "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+      "e04e3129-9586-49cf-bb99-24d54e4b171e",
+      "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+      "07491404-47c4-4251-a88a-64dc93379353",
+      "10b76404-2c27-4f68-945f-1b339fd91447",
+      "15307166-f668-4412-81b6-51d82648b233",
+      "2d90336e-b5b5-43a7-b923-6b95c51b3812"
+    ],
+    [
+      "344036e0-e763-440b-bd7f-abd652bb2b11",
+      "35467110-15af-4fbb-9218-4666b67e1561",
+      "415429c4-efa9-47ea-94bc-6c2d9ec038eb",
+      "44deb53a-04a2-4960-b8a1-a1c6865279e6",
+      "459126cb-fc83-4c22-b02d-843bc7159537",
+      "4925d0cf-b06c-4091-a35a-c1273ee2f9b1",
+      "62311f88-6ac6-42b1-b94a-987ac533a2af",
+      "65034a8e-383e-4b44-8b63-707f87c60532"
+    ],
+    [
+      "87045b86-2ba0-4017-bb1a-c193ccc14532",
+      "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "a11e5c23-eb2f-416a-8d33-93de39a709e3",
+      "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+      "b9a39b8d-e8f4-48a1-acb0-8f18e45b05b2",
+      "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+      "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6"
+    ],
+    [
+      "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+      "e04e3129-9586-49cf-bb99-24d54e4b171e",
+      "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+      "07491404-47c4-4251-a88a-64dc93379353",
+      "10b76404-2c27-4f68-945f-1b339fd91447",
+      "15307166-f668-4412-81b6-51d82648b233"
+    ]
+  ],
+  "eligible_documents": 43,
+  "distinct_documents_visited": 25,
+  "timings": [
+    {
+      "keyword": "疗程",
+      "chunks": 28365,
+      "literal_matches": 551,
+      "measurements": {
+        "before": {
+          "seconds": [
+            0.23005450004711747,
+            0.2528066250961274,
+            0.2622878330294043,
+            0.25783579191192985,
+            0.24772116704843938
+          ],
+          "median_seconds": 0.2528066250961274,
+          "matched_documents": 25,
+          "first_batch": [
+            "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+            "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+            "e04e3129-9586-49cf-bb99-24d54e4b171e",
+            "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+            "9db1470a-3de1-41d9-a100-9040d0f11433",
+            "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+            "35467110-15af-4fbb-9218-4666b67e1561",
+            "415429c4-efa9-47ea-94bc-6c2d9ec038eb"
+          ]
+        },
+        "without_document_relevance": {
+          "seconds": [
+            0.209371792152524,
+            0.20500733307562768,
+            0.2130571249872446,
+            0.2115205000154674,
+            0.21577395917847753
+          ],
+          "median_seconds": 0.2115205000154674,
+          "matched_documents": 25,
+          "first_batch": [
+            "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+            "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+            "e04e3129-9586-49cf-bb99-24d54e4b171e",
+            "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+            "07491404-47c4-4251-a88a-64dc93379353",
+            "10b76404-2c27-4f68-945f-1b339fd91447",
+            "15307166-f668-4412-81b6-51d82648b233",
+            "2d90336e-b5b5-43a7-b923-6b95c51b3812"
+          ]
+        }
+      }
+    },
+    {
+      "keyword": "治疗",
+      "chunks": 28365,
+      "literal_matches": 5014,
+      "measurements": {
+        "before": {
+          "seconds": [
+            0.3888415419496596,
+            0.3929131659679115,
+            0.4268855000846088,
+            0.44153037504293025,
+            0.39670941699296236
+          ],
+          "median_seconds": 0.39670941699296236,
+          "matched_documents": 35,
+          "first_batch": [
+            "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+            "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+            "e04e3129-9586-49cf-bb99-24d54e4b171e",
+            "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+            "41731986-73bb-4c20-982d-278c1f165a75",
+            "9db1470a-3de1-41d9-a100-9040d0f11433",
+            "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+            "0196d998-a2ee-4592-bcdc-856b2962f6b9"
+          ]
+        },
+        "without_document_relevance": {
+          "seconds": [
+            0.17374533298425376,
+            0.17349125002510846,
+            0.17247854196466506,
+            0.18732745805755258,
+            0.1823182909283787
+          ],
+          "median_seconds": 0.17374533298425376,
+          "matched_documents": 35,
+          "first_batch": [
+            "41731986-73bb-4c20-982d-278c1f165a75",
+            "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+            "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+            "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+            "e04e3129-9586-49cf-bb99-24d54e4b171e",
+            "0085b589-382d-49bf-926a-386bf7128c4c",
+            "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+            "07491404-47c4-4251-a88a-64dc93379353"
+          ]
+        }
+      }
+    }
+  ]
+}

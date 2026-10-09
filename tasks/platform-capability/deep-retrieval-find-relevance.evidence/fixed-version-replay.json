@@ -1,0 +1,198 @@
+{
+  "read_only": "on",
+  "eligible": 43,
+  "old": [
+    {
+      "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "07491404-47c4-4251-a88a-64dc93379353",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "15307166-f668-4412-81b6-51d82648b233",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "2d90336e-b5b5-43a7-b923-6b95c51b3812",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "344036e0-e763-440b-bd7f-abd652bb2b11",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+      "exact_match": true,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "415429c4-efa9-47ea-94bc-6c2d9ec038eb",
+      "exact_match": true,
+      "total_document_matches": 25
+    }
+  ],
+  "new": [
+    {
+      "doc_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "exact_match": true,
+      "relevance": 11,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+      "exact_match": true,
+      "relevance": 10,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+      "exact_match": true,
+      "relevance": 6,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9",
+      "exact_match": true,
+      "relevance": 8,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "exact_match": true,
+      "relevance": 8,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "d6c4f9e1-c172-472d-9658-a2d890ef6698",
+      "exact_match": true,
+      "relevance": 8,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "35467110-15af-4fbb-9218-4666b67e1561",
+      "exact_match": true,
+      "relevance": 7,
+      "total_document_matches": 25
+    },
+    {
+      "doc_id": "415429c4-efa9-47ea-94bc-6c2d9ec038eb",
+      "exact_match": true,
+      "relevance": 5,
+      "total_document_matches": 25
+    }
+  ],
+  "query_preferred": [
+    "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+    "e04e3129-9586-49cf-bb99-24d54e4b171e",
+    "c40b46c6-500c-4d8f-b5ad-c087056bae24",
+    "41731986-73bb-4c20-982d-278c1f165a75",
+    "db4b9eed-8f28-4c8c-9e59-7fe0718f9886"
+  ],
+  "target": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+  "literal_unit_rank": [
+    {
+      "kb_chunk_id": "kbc_ec76c681c9c4270e0466804e0f839916efd797c5",
+      "chunk_order": 88,
+      "page_no": 6,
+      "evidence_text": "根据细菌培养及药物敏感试验结果选用敏感药物。必须警惕多重耐药菌感染，依据临床进展、治疗效果及药物敏感试验结果及时调整抗菌药物。对于老年人、肝肾功能不全、妊娠或免疫功能不全患者合并胆道感染时，需依据患者不同的情况选择抗菌药物。在治疗过程中，及时观察病情变化，根据治疗反应和停药指征决定抗菌药物使用疗程及停药时机。在胆道感染得到控制后，部分患者仍需再行确定性的外科手术以清除病灶，避免感染再发。具体策略及实施方式建议由多学科医师共同评估。",
+      "evidence_text_hash": "sha256:c42435bbb6fc569076c29f9b1b3c8f60efd791067ee981ec562e4a0f0ded4058",
+      "relevance": 11
+    },
+    {
+      "kb_chunk_id": "kbc_f89a2dcd5693ee589cc556345b7ef2af2d08d8b0",
+      "chunk_order": 49,
+      "page_no": 4,
+      "evidence_text": "在胆道感染得到有效控制的前提下,抗菌药物疗程不宜过长。适时停药有助于降低细菌的耐药率及减少抗菌药物的不良反应。多项临床研究结果显示,在急性胆囊炎患者行胆囊切除术后,使用抗菌药物超过24 h并未使患者获益^{[9]}。",
+      "evidence_text_hash": "sha256:5e3a6d00a66702e1df03fd2e39588ae93ee8eb5ad969516c4df08bce381a1a22",
+      "relevance": 10
+    },
+    {
+      "kb_chunk_id": "kbc_a4227ae50f6993b283b6370380d60ae93f19ddc1",
+      "chunk_order": 47,
+      "page_no": 4,
+      "evidence_text": "四、胆道感染患者停药指征及抗菌药物疗程",
+      "evidence_text_hash": "sha256:823a8835faba3045db73409a6c10b8619559ed2407ee7c45fd92cc0fa0120978",
+      "relevance": 8
+    }
+  ],
+  "target_original_units": [
+    {
+      "kb_chunk_id": "kbc_f89a2dcd5693ee589cc556345b7ef2af2d08d8b0",
+      "doc_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "parse_run_id": "prun_b3534d248c77fb08b8aae1a2884da2a3",
+      "projection_id": "drp_a393fd243902f15c0701308bd8544d76",
+      "chunk_order": 49,
+      "page_no": 4,
+      "evidence_text": "在胆道感染得到有效控制的前提下,抗菌药物疗程不宜过长。适时停药有助于降低细菌的耐药率及减少抗菌药物的不良反应。多项临床研究结果显示,在急性胆囊炎患者行胆囊切除术后,使用抗菌药物超过24 h并未使患者获益^{[9]}。",
+      "evidence_text_hash": "sha256:5e3a6d00a66702e1df03fd2e39588ae93ee8eb5ad969516c4df08bce381a1a22",
+      "actually_read": false
+    },
+    {
+      "kb_chunk_id": "kbc_10a3e5817d237a946eab16a1c788a11431d00458",
+      "doc_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "parse_run_id": "prun_b3534d248c77fb08b8aae1a2884da2a3",
+      "projection_id": "drp_a393fd243902f15c0701308bd8544d76",
+      "chunk_order": 50,
+      "page_no": 4,
+      "evidence_text": "TG18建议在Ⅰ～Ⅱ级急性胆囊炎时，胆囊切除术后抗菌药物应用不超过24 h；Ⅲ级急性胆囊炎或急性胆管炎抗菌药物应用至感染源控制后5~7 d^{[6]}。2017版腹腔感染SIS诊治指南建议对于急性或坏疽性胆囊炎但已行胆囊切除的患者，术后应用抗菌药物不超过24 h^{[10]}。",
+      "evidence_text_hash": "sha256:048c6e860a6d78dc7a39ed9b97cec67d6270416563d0edcce1a24c42adfd1dd3",
+      "actually_read": false
+    },
+    {
+      "kb_chunk_id": "kbc_94a56277eb42191bf195e5538562eb472a2561c5",
+      "doc_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "parse_run_id": "prun_b3534d248c77fb08b8aae1a2884da2a3",
+      "projection_id": "drp_a393fd243902f15c0701308bd8544d76",
+      "chunk_order": 52,
+      "page_no": 4,
+      "evidence_text": "1. 停药指征: (1) 体温正常 72 h 以上; (2) 腹痛及腹部压痛、反跳痛等临床表现缓解或消失; (3) 血常规白细胞计数正常; (4) PCT<0.05\\mug/L; (5) Ⅲ级以上急性胆道感染患者, 血流动力学指标及重要器官功能恢复正常。",
+      "evidence_text_hash": "sha256:a52dd4351ce39d00b530d366023f9cc5d9230c5b9222f90253b561ae890a6d51",
+      "actually_read": false
+    },
+    {
+      "kb_chunk_id": "kbc_b776a951d053b8cb24298ab8eb99cfafa6835633",
+      "doc_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "parse_run_id": "prun_b3534d248c77fb08b8aae1a2884da2a3",
+      "projection_id": "drp_a393fd243902f15c0701308bd8544d76",
+      "chunk_order": 53,
+      "page_no": 4,
+      "evidence_text": "2. I、Ⅱ级急性胆囊炎患者抗菌药物治疗仅在术前或手术中使用，术后应用尽量不超过24 h。",
+      "evidence_text_hash": "sha256:a224e28584a28c593763c5eafdfd899b7ad9bdc38de28ee07701461cec751d0a",
+      "actually_read": false
+    },
+    {
+      "kb_chunk_id": "kbc_5ac1134071f0cd4552e86b3d8d6822dcc57893cb",
+      "doc_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "parse_run_id": "prun_b3534d248c77fb08b8aae1a2884da2a3",
+      "projection_id": "drp_a393fd243902f15c0701308bd8544d76",
+      "chunk_order": 54,
+      "page_no": 4,
+      "evidence_text": "3.Ⅲ级急性胆囊炎患者抗菌药物治疗至感染控制(手术切除或胆囊穿刺造瘘术)后4~7 d。",
+      "evidence_text_hash": "sha256:ecfca108aa50c19f966996381606e43284c40262c093157138a376b4e9c0012b",
+      "actually_read": false
+    },
+    {
+      "kb_chunk_id": "kbc_66827faa31142a1c1255ecc87495c77954223644",
+      "doc_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "parse_run_id": "prun_b3534d248c77fb08b8aae1a2884da2a3",
+      "projection_id": "drp_a393fd243902f15c0701308bd8544d76",
+      "chunk_order": 55,
+      "page_no": 4,
+      "evidence_text": "4. 在有效胆汁引流基础上, 急性胆管炎患者抗菌药物应用应持续至停药指征时。(推荐强度: 强, 证据等级: 低)",
+      "evidence_text_hash": "sha256:5a0ffb9300d67854311eefb118da668f4f906e56101a254a2e397f99433dd9d3",
+      "actually_read": false
+    }
+  ]
+}

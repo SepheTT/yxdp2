@@ -1,0 +1,17 @@
+[
+  {
+    "name": "private-redis",
+    "pid": 99868,
+    "exit_code": 0
+  },
+  {
+    "name": "temporary-worker",
+    "pid": 99870,
+    "exit_code": -15
+  },
+  {
+    "name": "temporary-backend",
+    "pid": 99871,
+    "exit_code": -15
+  }
+]

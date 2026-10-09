@@ -1,0 +1,33 @@
+{
+  "head": "3b0a5e2dc8e186abe98e8f35dc06528292c46a20",
+  "ports": [
+    8016,
+    8116,
+    6416
+  ],
+  "runtime_schema": "agent_runtime_drfind_cost_20261010",
+  "model_capture": "disabled",
+  "source_hashes": {
+    "backend/app/services/document_retrieval_gateway.py": "8111b977aac3920716fbd24a930cebb46ed725e16ba3f52fd5153fc1d61b02d7",
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": "06a688bdb84ece50df864e4bdc3aa7c5081f059990b3d9f38abafca80b954cba",
+    "agent-runtime/dist-drfind-cost/server.js": "04f6121b6e6455d9d65726bd4e8fb1e6a70aad2e6ce71d7c5291857cc32a2d31"
+  },
+  "processes": [
+    {
+      "name": "private-redis",
+      "pid": 3852
+    },
+    {
+      "name": "temporary-worker",
+      "pid": 3853
+    },
+    {
+      "name": "temporary-backend",
+      "pid": 3854
+    },
+    {
+      "name": "temporary-runtime",
+      "pid": 3863
+    }
+  ]
+}

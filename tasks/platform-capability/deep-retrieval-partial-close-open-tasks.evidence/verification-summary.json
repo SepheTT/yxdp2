@@ -1,0 +1,26 @@
+{
+  "python": {
+    "exit_code": 0,
+    "seconds": 2.784588098526001,
+    "tests": 136
+  },
+  "node": {
+    "exit_code": 0,
+    "seconds": 39.41751718521118,
+    "tests": 287,
+    "pass": 287,
+    "fail": 0,
+    "skipped": 0
+  },
+  "platform": {
+    "exit_code": 0,
+    "seconds": 581.6575870513916,
+    "tests": 2319
+  },
+  "all": {
+    "exit_code": 0,
+    "seconds": 1079.3704640865326,
+    "tests": 14598,
+    "skipped": 114
+  }
+}

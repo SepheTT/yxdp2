@@ -1,0 +1,8 @@
+{
+  "removed_owned_links": [
+    "backend/.venv",
+    "frontend/node_modules",
+    "agent-runtime/node_modules"
+  ],
+  "compiler_outputs_restored": 2
+}
