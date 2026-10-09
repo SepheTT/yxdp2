@@ -523,7 +523,18 @@ export default function UploadDialog({
                 >
                   医疗文献
                 </button>
-                <button type="button" className="rounded-sm px-3 py-1.5 text-caption-light" onClick={() => setDocType("drug_label")} disabled={uploading} aria-pressed={docType === "drug_label"}>药品说明书</button>
+                <button
+                  type="button"
+                  className={cn(
+                    "rounded-[6px] px-4 py-2 text-sm font-medium transition-colors",
+                    docType === "drug_label" ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                  )}
+                  onClick={() => setDocType("drug_label")}
+                  disabled={uploading}
+                  aria-pressed={docType === "drug_label"}
+                >
+                  药品说明书
+                </button>
               </div>
             )}
           </div>
