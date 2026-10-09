@@ -353,5 +353,8 @@
   "深度检索A4泛指范围与具体来源边界": [
     "tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests",
     "tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_generic_scope_query_reaches_retrieval_but_q12_still_clarifies"
+  ],
+  "深度检索复核预留形状精确字节分解": [
+    "tests.unit.test_deep_retrieval_reviewer_reserve"
   ]
 }

@@ -1,0 +1,54 @@
+test_admission_date_merge_candidates_and_transaction_agree (tests.unit.test_patient_record_m5a.M5ATests.test_admission_date_merge_candidates_and_transaction_agree) ... ok
+test_appended_confirmation_hospital_and_source_appear_in_all_encounter_reads (tests.unit.test_patient_record_m5a.M5ATests.test_appended_confirmation_hospital_and_source_appear_in_all_encounter_reads) ... ok
+test_both_hospitals_unconfirmed_can_merge (tests.unit.test_patient_record_m5a.M5ATests.test_both_hospitals_unconfirmed_can_merge) ... ok
+test_candidates_identity_conflicts_namespaces_and_void (tests.unit.test_patient_record_m5a.M5ATests.test_candidates_identity_conflicts_namespaces_and_void) ... ok
+test_concurrent_merge_one_winner_and_transaction_rollback (tests.unit.test_patient_record_m5a.M5ATests.test_concurrent_merge_one_winner_and_transaction_rollback) ... ok
+test_default_readable_processing_failure_void_restore_and_explicit_resolution (tests.unit.test_patient_record_m5a.M5ATests.test_default_readable_processing_failure_void_restore_and_explicit_resolution) ... ERROR
+
+======================================================================
+ERROR: test_default_readable_processing_failure_void_restore_and_explicit_resolution (tests.unit.test_patient_record_m5a.M5ATests.test_default_readable_processing_failure_void_restore_and_explicit_resolution)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/pathlib.py", line 1116, in mkdir
+    os.mkdir(self, mode)
+FileNotFoundError: [Errno 2] No such file or directory: '/Users/ryan/.yxdp2/storage-rebuilt-20260923/document-ir/652c713c-9029-4992-89c1-fbc300f08075/468e2b1d-5db8-43a7-8c79-d478cfdaf62c/complete-transcription'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/pathlib.py", line 1116, in mkdir
+    os.mkdir(self, mode)
+FileNotFoundError: [Errno 2] No such file or directory: '/Users/ryan/.yxdp2/storage-rebuilt-20260923/document-ir/652c713c-9029-4992-89c1-fbc300f08075/468e2b1d-5db8-43a7-8c79-d478cfdaf62c'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/tests/unit/test_patient_record_m5a.py", line 78, in test_default_readable_processing_failure_void_restore_and_explicit_resolution
+    old, run, gid = self.create_facts()
+                    ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/tests/unit/test_patient_record_structure_storage.py", line 31, in create
+    for b in batches: parse.process_batch(b['batch_id'])
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/app/services/patient_record_processing.py", line 371, in process_batch
+    publish_batch(job,result)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/app/services/patient_record_processing.py", line 305, in publish_batch
+    artifact,sha = _artifact(root,payload)
+                   ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/app/services/patient_record_processing.py", line 265, in _artifact
+    path.parent.mkdir(parents=True,exist_ok=True)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/pathlib.py", line 1120, in mkdir
+    self.parent.mkdir(parents=True, exist_ok=True)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/pathlib.py", line 1120, in mkdir
+    self.parent.mkdir(parents=True, exist_ok=True)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/pathlib.py", line 1116, in mkdir
+    os.mkdir(self, mode)
+PermissionError: [Errno 1] Operation not permitted: '/Users/ryan/.yxdp2/storage-rebuilt-20260923/document-ir/652c713c-9029-4992-89c1-fbc300f08075'
+
+----------------------------------------------------------------------
+Ran 6 tests in 6.184s
+
+FAILED (errors=1)
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.

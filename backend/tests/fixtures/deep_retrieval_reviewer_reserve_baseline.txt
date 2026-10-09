@@ -1,0 +1,131 @@
+def _maximum_reviewer_input_bytes(
+    *,
+    invocation: dict[str, Any],
+    context: dict[str, Any],
+    host_state: dict[str, Any],
+    projection: dict[str, Any],
+    policy: dict[str, Any],
+) -> int:
+    """Measure a valid worst-case reviewer request over the actual workset.
+
+    The bound is derived from the explanation schema's real character and
+    segment limits and from the exact Host serialization prefixes/suffixes.
+    It is therefore a reserve for this workset, not a guessed byte constant.
+    """
+
+    read_units = [
+        dict(item)
+        for item in host_state.get("read_units") or []
+        if isinstance(item, dict) and str(item.get("candidate_id") or "")
+    ]
+    if not read_units:
+        return 0
+    # The public candidate contract accepts arbitrary JSON strings.  With
+    # ``ensure_ascii=False`` a C0 control character is still serialized as the
+    # six-byte ``\u0000`` escape, which is a conservative per-codepoint bound
+    # for serializable Unicode (and covers four-byte non-BMP text, quotes,
+    # backslashes, and newlines).  Measure that value through the real builder
+    # instead of reserving for one representative natural-language character.
+    worst_json_character = "\x00"
+    refs = sorted(
+        {str(item["candidate_id"]) for item in read_units},
+        key=lambda value: (_json_bytes(value), value),
+        reverse=True,
+    )
+    frozen = dict(invocation.get("frozen_target_json") or {})
+    question = str(
+        frozen.get("execution_request") or frozen.get("current_user_message") or ""
+    )
+
+    def distribute_counts(item_count: int, slot_count: int, segment_count: int) -> list[int]:
+        """Maximise long-ref occurrences while citing every selected ref once."""
+
+        counts = [1] * item_count
+        remaining_slots = slot_count - item_count
+        for index in range(item_count):
+            added = min(segment_count - 1, remaining_slots)
+            counts[index] += added
+            remaining_slots -= added
+            if remaining_slots == 0:
+                break
+        return counts
+
+    def arrange_refs(selected: list[str], counts: list[int], segment_count: int) -> list[list[str]]:
+        """Realise the bounded occurrence counts without duplicates per segment."""
+
+        rows: list[list[str]] = [[] for _ in range(segment_count)]
+        ordered = sorted(
+            zip(selected, counts),
+            key=lambda item: (item[1], _json_bytes(item[0]), item[0]),
+            reverse=True,
+        )
+        for ref, count in ordered:
+            choices = sorted(
+                range(segment_count),
+                key=lambda index: (len(rows[index]), index),
+            )
+            placed = 0
+            for index in choices:
+                if len(rows[index]) >= 4:
+                    continue
+                rows[index].append(ref)
+                placed += 1
+                if placed == count:
+                    break
+            if placed != count:
+                raise ValueError("limited_explanation_budget_shape_invalid")
+        if any(not row or len(row) > 4 for row in rows):
+            raise ValueError("limited_explanation_budget_shape_invalid")
+        return rows
+
+    maximum = 0
+    # The schema's structural space is deliberately small.  Measure every
+    # possible segment count and every possible number of distinct cited refs
+    # through the production candidate/context builders.  For a fixed distinct
+    # count, the longest refs are selected and their remaining legal
+    # occurrences are assigned to the longest values first.  This covers both
+    # the six-segment/24-ref edge and the repeated-long-ref edge when fewer
+    # units are available.
+    for segment_count in range(1, MAX_SEGMENTS + 1):
+        total_chars = min(MAX_TOTAL_CHARS, segment_count * MAX_SEGMENT_CHARS)
+        base_chars, extra_chars = divmod(total_chars, segment_count)
+        segment_sizes = [
+            base_chars + (1 if index < extra_chars else 0)
+            for index in range(segment_count)
+        ]
+        slot_count = min(segment_count * 4, len(refs) * segment_count)
+        for distinct_count in range(1, min(slot_count, len(refs)) + 1):
+            selected = refs[:distinct_count]
+            occurrence_count = min(slot_count, distinct_count * segment_count)
+            counts = distribute_counts(distinct_count, occurrence_count, segment_count)
+            rows = arrange_refs(selected, counts, segment_count)
+            segments = [
+                {
+                    "text": worst_json_character * segment_sizes[index],
+                    "evidence_refs": rows[index],
+                }
+                for index in range(segment_count)
+            ]
+            candidate = build_explanation_candidate(
+                question=question,
+                segments=segments,
+                read_units=read_units,
+            )
+            review_context = build_isolated_review_context(
+                context=context,
+                question=question,
+                candidate=candidate,
+                read_units=read_units,
+                revision_index=int(host_state.get("revision_index") or 0),
+                include_read_workset=bool(policy.get("review_workset_v2")),
+                include_execution_contract=bool(policy.get("review_execution_v1")),
+                tool_contract_version=str(policy["tool_contract_version"]),
+                conversation_record=_frozen_conversation_record(invocation, policy),
+                source_coverage=source_coverage(host_state, delivery_requirement=context.get("delivery_requirement")) if policy.get("delivery_obligation") else None,
+            )
+            maximum = max(
+                maximum,
+                _next_model_input_bytes({"reviewer_context": review_context}, projection),
+            )
+    return maximum
+

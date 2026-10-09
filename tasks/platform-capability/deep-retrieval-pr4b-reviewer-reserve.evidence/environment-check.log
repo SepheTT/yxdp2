@@ -1,0 +1,212 @@
+test_audit_reports_blank_missing_and_cross_page_table_without_body (tests.unit.test_kb_page_coverage.PageCoverageAuditTests.test_audit_reports_blank_missing_and_cross_page_table_without_body) ... ok
+test_real_test_database_page_failure_upsert (tests.unit.test_kb_page_coverage.PageCoverageAuditTests.test_real_test_database_page_failure_upsert) ... ok
+test_current_admission_keeps_source_bound_table_despite_native_text_difference (tests.unit.test_kb_page_coverage.PageCoverageTests.test_current_admission_keeps_source_bound_table_despite_native_text_difference) ... ok
+test_empty_provider_slot_is_failed_but_true_blank_is_not (tests.unit.test_kb_page_coverage.PageCoverageTests.test_empty_provider_slot_is_failed_but_true_blank_is_not) ... PDF page coverage retry failed: page=2
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/app/services/document_parse_orchestrator_service.py", line 813, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: empty response
+ok
+test_failed_page_receipt_is_persisted (tests.unit.test_kb_page_coverage.PageCoverageTests.test_failed_page_receipt_is_persisted) ... PDF page coverage retry failed: page=2
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/app/services/document_parse_orchestrator_service.py", line 813, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: still lost
+ok
+test_fast_strategy_never_transmits_for_page_repair (tests.unit.test_kb_page_coverage.PageCoverageTests.test_fast_strategy_never_transmits_for_page_repair) ... ok
+test_final_ir_loss_is_warned_even_when_raw_parse_had_content (tests.unit.test_kb_page_coverage.PageCoverageTests.test_final_ir_loss_is_warned_even_when_raw_parse_had_content) ... PDF page coverage retry failed: page=2
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/app/services/document_parse_orchestrator_service.py", line 813, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: still lost
+ok
+test_image_content_unit_does_not_require_text (tests.unit.test_kb_page_coverage.PageCoverageTests.test_image_content_unit_does_not_require_text) ... ok
+test_legacy_alignment_quarantine_is_detected_after_filtering (tests.unit.test_kb_page_coverage.PageCoverageTests.test_legacy_alignment_quarantine_is_detected_after_filtering) ... PDF page coverage retry failed: page=2
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/app/services/document_parse_orchestrator_service.py", line 813, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: no recovery
+ok
+test_merged_table_counts_every_physical_fragment (tests.unit.test_kb_page_coverage.PageCoverageTests.test_merged_table_counts_every_physical_fragment) ... ok
+test_nearly_blank_scan_is_blank_but_nonempty_image_vector_and_annotation_are_not (tests.unit.test_kb_page_coverage.PageCoverageTests.test_nearly_blank_scan_is_blank_but_nonempty_image_vector_and_annotation_are_not) ... ok
+test_ocr_page_limit_cannot_be_bypassed_by_coverage_repair (tests.unit.test_kb_page_coverage.PageCoverageTests.test_ocr_page_limit_cannot_be_bypassed_by_coverage_repair) ... ok
+test_pdf_page_omitted_entirely_is_retried_without_page_shift (tests.unit.test_kb_page_coverage.PageCoverageTests.test_pdf_page_omitted_entirely_is_retried_without_page_shift) ... ok
+test_post_ir_repair_rebuilds_all_derived_layers (tests.unit.test_kb_page_coverage.PageCoverageTests.test_post_ir_repair_rebuilds_all_derived_layers) ... ok
+test_retry_recovers_text_structure_and_original_page_mapping_together (tests.unit.test_kb_page_coverage.PageCoverageTests.test_retry_recovers_text_structure_and_original_page_mapping_together) ... ok
+test_text_only_retry_does_not_claim_structured_recovery (tests.unit.test_kb_page_coverage.PageCoverageTests.test_text_only_retry_does_not_claim_structured_recovery) ... ok
+test_total_ir_content_loss_is_failed_instead_of_partial_success (tests.unit.test_kb_page_coverage.PageCoverageTests.test_total_ir_content_loss_is_failed_instead_of_partial_success) ... PDF page coverage retry failed: page=1
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/app/services/document_parse_orchestrator_service.py", line 813, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: all lost
+PDF page coverage retry failed: page=2
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/app/services/document_parse_orchestrator_service.py", line 813, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drquery2/backend/app/services/document_parse_orchestrator_service.py", line 813, in check_pdf_page_coverage
+    output = ocr._ocr_batch(pdf, [n - 1], source_path, trace_context=trace_context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: all lost
+ok
+test_unconfigured_ocr_records_failure_without_remote_attempt (tests.unit.test_kb_page_coverage.PageCoverageTests.test_unconfigured_ocr_records_failure_without_remote_attempt) ... ok
+test_admission_date_merge_candidates_and_transaction_agree (tests.unit.test_patient_record_m5a.M5ATests.test_admission_date_merge_candidates_and_transaction_agree) ... ok
+test_appended_confirmation_hospital_and_source_appear_in_all_encounter_reads (tests.unit.test_patient_record_m5a.M5ATests.test_appended_confirmation_hospital_and_source_appear_in_all_encounter_reads) ... ok
+test_both_hospitals_unconfirmed_can_merge (tests.unit.test_patient_record_m5a.M5ATests.test_both_hospitals_unconfirmed_can_merge) ... ok
+test_candidates_identity_conflicts_namespaces_and_void (tests.unit.test_patient_record_m5a.M5ATests.test_candidates_identity_conflicts_namespaces_and_void) ... ok
+test_concurrent_merge_one_winner_and_transaction_rollback (tests.unit.test_patient_record_m5a.M5ATests.test_concurrent_merge_one_winner_and_transaction_rollback) ... ok
+test_default_readable_processing_failure_void_restore_and_explicit_resolution (tests.unit.test_patient_record_m5a.M5ATests.test_default_readable_processing_failure_void_restore_and_explicit_resolution) ... ok
+test_identity_append_candidates_resolve_merged_alias (tests.unit.test_patient_record_m5a.M5ATests.test_identity_append_candidates_resolve_merged_alias) ... ok
+test_merge_checks_all_confirmed_numbers (tests.unit.test_patient_record_m5a.M5ATests.test_merge_checks_all_confirmed_numbers) ... ok
+test_merge_owner_admin_revisions_cycles_chain_and_permissions (tests.unit.test_patient_record_m5a.M5ATests.test_merge_owner_admin_revisions_cycles_chain_and_permissions) ... ok
+test_merge_preserves_rows_sources_artifacts_and_old_links (tests.unit.test_patient_record_m5a.M5ATests.test_merge_preserves_rows_sources_artifacts_and_old_links) ... ok
+test_merge_rollback_after_insert_and_inpatient_namespace_rule (tests.unit.test_patient_record_m5a.M5ATests.test_merge_rollback_after_insert_and_inpatient_namespace_rule) ... ok
+test_merged_confirmation_hospital_appears_in_target_and_candidate (tests.unit.test_patient_record_m5a.M5ATests.test_merged_confirmation_hospital_appears_in_target_and_candidate) ... ok
+test_merged_whole_void_restore_preserves_progress_and_hash (tests.unit.test_patient_record_m5a.M5ATests.test_merged_whole_void_restore_preserves_progress_and_hash) ... ok
+test_missing_history_content_errors_without_fallback (tests.unit.test_patient_record_m5a.M5ATests.test_missing_history_content_errors_without_fallback) ... ok
+test_missing_hospital_candidate_and_merge_use_same_rule (tests.unit.test_patient_record_m5a.M5ATests.test_missing_hospital_candidate_and_merge_use_same_rule) ... ok
+test_new_readable_becomes_default_without_classification_and_no_default_errors (tests.unit.test_patient_record_m5a.M5ATests.test_new_readable_becomes_default_without_classification_and_no_default_errors) ... ok
+test_success_page_with_lost_artifact_pointer_fails_explicitly (tests.unit.test_patient_record_m5a.M5ATests.test_success_page_with_lost_artifact_pointer_fails_explicitly) ... ok
+test_voided_fact_artifacts_protected_from_kb_operations (tests.unit.test_patient_record_m5a.M5ATests.test_voided_fact_artifacts_protected_from_kb_operations) ... ok
+test_voided_version_hospital_is_excluded_from_aggregate (tests.unit.test_patient_record_m5a.M5ATests.test_voided_version_hospital_is_excluded_from_aggregate) ... ok
+test_auto_schedule_checkpoint_resume_and_read (tests.unit.test_patient_record_structure_storage.StructureStorageTests.test_auto_schedule_checkpoint_resume_and_read) ... ok
+test_expired_lease_stale_publish_and_dispatch (tests.unit.test_patient_record_structure_storage.StructureStorageTests.test_expired_lease_stale_publish_and_dispatch) ... ok
+test_failure_retains_readable_second_layer_and_retry (tests.unit.test_patient_record_structure_storage.StructureStorageTests.test_failure_retains_readable_second_layer_and_retry) ... ok
+test_old_document_survives_new_input_generation_without_latest_fallback (tests.unit.test_patient_record_structure_storage.StructureStorageTests.test_old_document_survives_new_input_generation_without_latest_fallback) ... ok
+test_old_ruleset_pending_running_complete_are_replaced_on_dispatch (tests.unit.test_patient_record_structure_storage.StructureStorageTests.test_old_ruleset_pending_running_complete_are_replaced_on_dispatch) ... ok
+test_old_task_redelivery_rebuilds_before_any_model_call (tests.unit.test_patient_record_structure_storage.StructureStorageTests.test_old_task_redelivery_rebuilds_before_any_model_call) ... ok
+test_permissions_version_binding_void_and_history (tests.unit.test_patient_record_structure_storage.StructureStorageTests.test_permissions_version_binding_void_and_history) ... ok
+test_publication_rollback_and_corrupt_artifact (tests.unit.test_patient_record_structure_storage.StructureStorageTests.test_publication_rollback_and_corrupt_artifact) ... ok
+test_real_registry_routes_and_missing_model_without_remote (tests.unit.test_patient_record_structure_storage.StructureStorageTests.test_real_registry_routes_and_missing_model_without_remote) ... ok
+test_fact_rows_sources_duplicates_pagination_and_atomic_pointer_rollback (tests.unit.test_patient_record_facts_storage.FactPersistenceTests.test_fact_rows_sources_duplicates_pagination_and_atomic_pointer_rollback) ... ok
+test_atomic_rollback_new_input_and_retained_old_generation (tests.unit.test_patient_record_facts_storage.FactStorageTests.test_atomic_rollback_new_input_and_retained_old_generation) ... ok
+test_auto_schedule_publish_and_version_permissions (tests.unit.test_patient_record_facts_storage.FactStorageTests.test_auto_schedule_publish_and_version_permissions) ... ok
+test_empty_result_published_with_visible_failures (tests.unit.test_patient_record_facts_storage.FactStorageTests.test_empty_result_published_with_visible_failures) ... ok
+test_expired_lease_and_pending_backfill (tests.unit.test_patient_record_facts_storage.FactStorageTests.test_expired_lease_and_pending_backfill) ... ok
+test_quota_pauses_generation_keeps_work_pending_and_resumes_same_generation (tests.unit.test_patient_record_facts_storage.FactStorageTests.test_quota_pauses_generation_keeps_work_pending_and_resumes_same_generation) ... ok
+test_real_horizontal_pages_publish_without_model_and_revalidate (tests.unit.test_patient_record_facts_storage.HorizontalPublicationTests.test_real_horizontal_pages_publish_without_model_and_revalidate) ... ok
+test_duplicate_with_forged_source_is_isolated_before_merge (tests.unit.test_patient_record_facts_storage.IdentityMergePublicationTests.test_duplicate_with_forged_source_is_isolated_before_merge) ... ok
+test_identity_merge_retains_all_validated_sources_and_stable_id (tests.unit.test_patient_record_facts_storage.IdentityMergePublicationTests.test_identity_merge_retains_all_validated_sources_and_stable_id) ... ok
+test_native_blocks_publish_revalidate_and_return_each_physical_source (tests.unit.test_patient_record_facts_storage.NativeLayoutPublicationTests.test_native_blocks_publish_revalidate_and_return_each_physical_source) ... ok
+test_configuration_error_keeps_previous_generation_current (tests.unit.test_patient_record_facts_storage.PublicationBoundaryTests.test_configuration_error_keeps_previous_generation_current) ... ok
+test_fact_enqueue_failure_keeps_directory_readable_and_backfills (tests.unit.test_patient_record_facts_storage.PublicationBoundaryTests.test_fact_enqueue_failure_keeps_directory_readable_and_backfills) ... FACT_SCHEDULE_DEFERRED
+ok
+test_multiple_sources_survive_storage_and_version_scoped_read (tests.unit.test_patient_record_facts_storage.PublicationBoundaryTests.test_multiple_sources_survive_storage_and_version_scoped_read) ... ok
+test_one_step_runs_several_work_items_concurrently_and_keeps_all_results (tests.unit.test_patient_record_facts_storage.PublicationBoundaryTests.test_one_step_runs_several_work_items_concurrently_and_keeps_all_results) ... ok
+test_persistent_transient_error_becomes_visible_failure_after_three_attempts (tests.unit.test_patient_record_facts_storage.PublicationBoundaryTests.test_persistent_transient_error_becomes_visible_failure_after_three_attempts) ... ok
+test_selected_input_change_creates_new_generation_and_fences_writer (tests.unit.test_patient_record_facts_storage.PublicationBoundaryTests.test_selected_input_change_creates_new_generation_and_fences_writer) ... ok
+test_transient_model_error_retries_instead_of_publishing_a_gap (tests.unit.test_patient_record_facts_storage.PublicationBoundaryTests.test_transient_model_error_retries_instead_of_publishing_a_gap) ... ok
+test_voided_version_is_not_backfilled_until_restored (tests.unit.test_patient_record_facts_storage.PublicationBoundaryTests.test_voided_version_is_not_backfilled_until_restored) ... FACT_SCHEDULE_DEFERRED
+ok
+test_content_drift_still_fences_pinned_publication (tests.unit.test_patient_record_facts_storage.VocabularyS3Storage.test_content_drift_still_fences_pinned_publication) ... ok
+test_pending_retry_publication_and_pagination_keep_v1_new_generation_v2 (tests.unit.test_patient_record_facts_storage.VocabularyS3Storage.test_pending_retry_publication_and_pagination_keep_v1_new_generation_v2) ... ok
+test_running_checkpoint_and_publish_revalidation_keep_release (tests.unit.test_patient_record_facts_storage.VocabularyS3Storage.test_running_checkpoint_and_publish_revalidation_keep_release) ... ok
+test_source_unknown_selects_public_and_historical_manifest_does_not_upgrade (tests.unit.test_patient_record_facts_storage.VocabularyS3Storage.test_source_unknown_selects_public_and_historical_manifest_does_not_upgrade) ... ok
+test_two_upload_sources_same_alias_stay_isolated (tests.unit.test_patient_record_facts_storage.VocabularyS3Storage.test_two_upload_sources_same_alias_stay_isolated) ... ok
+test_dates_unknown_do_not_fill_and_schema_rejects_execution (tests.unit.test_patient_record_facts.AdditionalFactsTests.test_dates_unknown_do_not_fill_and_schema_rejects_execution) ... ok
+test_pasted_reports_split_and_do_not_borrow_values (tests.unit.test_patient_record_facts.AdditionalFactsTests.test_pasted_reports_split_and_do_not_borrow_values) ... ok
+test_wide_vitals_header_constants_and_unclear_combination (tests.unit.test_patient_record_facts.AdditionalFactsTests.test_wide_vitals_header_constants_and_unclear_combination) ... ok
+test_missing_and_duplicate_final_receipts_fail_publication_coverage (tests.unit.test_patient_record_facts.CompleteCoverageTests.test_missing_and_duplicate_final_receipts_fail_publication_coverage) ... ok
+test_rule_numbers_survive_semantic_supplement_and_header_span (tests.unit.test_patient_record_facts.CompleteCoverageTests.test_rule_numbers_survive_semantic_supplement_and_header_span) ... ok
+test_supplement_outside_semantic_columns_drops_only_that_fact (tests.unit.test_patient_record_facts.CompleteCoverageTests.test_supplement_outside_semantic_columns_drops_only_that_fact) ... ok
+test_unmapped_column_is_not_silently_ignored (tests.unit.test_patient_record_facts.CompleteCoverageTests.test_unmapped_column_is_not_silently_ignored) ... ok
+test_explicit_coverage_and_empty_response (tests.unit.test_patient_record_facts.FactsTests.test_explicit_coverage_and_empty_response) ... ok
+test_gate_and_stable_id (tests.unit.test_patient_record_facts.FactsTests.test_gate_and_stable_id) ... ok
+test_low_quality_and_defect (tests.unit.test_patient_record_facts.FactsTests.test_low_quality_and_defect) ... ok
+test_mock_and_fallback_fail_whole_work (tests.unit.test_patient_record_facts.FactsTests.test_mock_and_fallback_fail_whole_work) ... ok
+test_rule_cells_and_single_mapping (tests.unit.test_patient_record_facts.FactsTests.test_rule_cells_and_single_mapping) ... ok
+test_transient_call_error_is_retryable_but_gate_failure_is_not (tests.unit.test_patient_record_facts.FactsTests.test_transient_call_error_is_retryable_but_gate_failure_is_not) ... ok
+test_windows_exact_partition (tests.unit.test_patient_record_facts.FactsTests.test_windows_exact_partition) ... ok
+test_labeled_diagnosis_values_are_not_discarded_as_a_header (tests.unit.test_patient_record_facts.HeaderSafetyTests.test_labeled_diagnosis_values_are_not_discarded_as_a_header) ... ok
+test_fact_tasks_always_disable_thinking_without_settings_lookup (tests.unit.test_patient_record_facts.ModelRouteTests.test_fact_tasks_always_disable_thinking_without_settings_lookup) ... ok
+test_all_invalid_facts_still_fail_the_unit (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_all_invalid_facts_still_fail_the_unit) ... ok
+test_basic_info_label_from_separate_block_is_confirmed (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_basic_info_label_from_separate_block_is_confirmed) ... ok
+test_contradictory_ref_fails_alone_not_the_whole_call (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_contradictory_ref_fails_alone_not_the_whole_call) ... ok
+test_diagnosis_assertion_outside_the_list_is_dropped_for_review (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_diagnosis_assertion_outside_the_list_is_dropped_for_review) ... ok
+test_diagnosis_category_is_a_classification_not_a_transcription (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_diagnosis_category_is_a_classification_not_a_transcription) ... ok
+test_empty_placeholder_is_no_fact_not_a_failure (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_empty_placeholder_is_no_fact_not_a_failure) ... ok
+test_label_leniency_never_applies_to_values_or_numeric_labels (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_label_leniency_never_applies_to_values_or_numeric_labels) ... ok
+test_malformed_output_splits_like_truncation (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_malformed_output_splits_like_truncation) ... ok
+test_model_chosen_basic_info_label_keeps_value_but_needs_review (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_model_chosen_basic_info_label_keeps_value_but_needs_review) ... ok
+test_model_nulls_do_not_crash_enrichment (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_model_nulls_do_not_crash_enrichment) ... ok
+test_one_invalid_fact_does_not_discard_the_units_verified_facts (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_one_invalid_fact_does_not_discard_the_units_verified_facts) ... ok
+test_order_sheet_classification_constant_and_duplicate_series (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_order_sheet_classification_constant_and_duplicate_series) ... ok
+test_section_heading_names_come_from_nearby_lines (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_section_heading_names_come_from_nearby_lines) ... ok
+test_unverifiable_secondary_field_is_dropped_but_core_field_is_not (tests.unit.test_patient_record_facts.RealRunFindingsTests.test_unverifiable_secondary_field_is_dropped_but_core_field_is_not) ... ok
+test_report_footer_time_is_bound_to_preceding_rows (tests.unit.test_patient_record_facts.ReportFooterTests.test_report_footer_time_is_bound_to_preceding_rows) ... ok
+test_cross_cell_written_fragments_cannot_mint_semantic_match (tests.unit.test_patient_record_facts.VocabularyS3Facts.test_cross_cell_written_fragments_cannot_mint_semantic_match) ... ok
+test_model_cannot_supply_terminology_or_normalized_concept (tests.unit.test_patient_record_facts.VocabularyS3Facts.test_model_cannot_supply_terminology_or_normalized_concept) ... ok
+test_multiple_written_frequencies_do_not_grant_final_token_semantics (tests.unit.test_patient_record_facts.VocabularyS3Facts.test_multiple_written_frequencies_do_not_grant_final_token_semantics) ... ok
+test_new_terms_keep_physical_spans_and_revalidate_host_semantics (tests.unit.test_patient_record_facts.VocabularyS3Facts.test_new_terms_keep_physical_spans_and_revalidate_host_semantics) ... ok
+test_unknown_raw_cell_survives_destructive_route_split (tests.unit.test_patient_record_facts.VocabularyS3Facts.test_unknown_raw_cell_survives_destructive_route_split) ... ok
+test_six_step_transport_replay_does_not_repeat_models (tests.unit.test_patient_record_p2m2_pg.PatientRecordM2PGTests.test_six_step_transport_replay_does_not_repeat_models) ... ok
+test_stream_keeps_polling_while_run_row_is_locked_then_delivers_final (tests.unit.test_patient_record_p2m2_pg.PatientRecordM2PGTests.test_stream_keeps_polling_while_run_row_is_locked_then_delivers_final)
+Real MVCC/lock reproduction; run by Claude in the isolated test DB. ... ok
+test_two_submissions_only_one_owner_and_durable_cancel (tests.unit.test_patient_record_p2m2_pg.PatientRecordM2PGTests.test_two_submissions_only_one_owner_and_durable_cancel) ... ok
+
+----------------------------------------------------------------------
+Ran 108 tests in 44.442s
+
+OK
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.

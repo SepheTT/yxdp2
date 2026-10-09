@@ -1,0 +1,11 @@
+test_all_eight_frozen_full_results_and_every_shape_equal (tests.unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_all_eight_frozen_full_results_and_every_shape_equal) ... ok
+test_empty_workset_and_invalid_source_fail_closed (tests.unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_empty_workset_and_invalid_source_fail_closed) ... ok
+test_frozen_oracle_source (tests.unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_frozen_oracle_source) ... ok
+test_full_scope_built_and_projected_once (tests.unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_full_scope_built_and_projected_once) ... ok
+test_historical_wire_falls_back_to_full_builders (tests.unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_historical_wire_falls_back_to_full_builders) ... ok
+test_randomized_candidate_shapes_exact_size_and_no_mutation (tests.unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_randomized_candidate_shapes_exact_size_and_no_mutation) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 10.012s
+
+OK
