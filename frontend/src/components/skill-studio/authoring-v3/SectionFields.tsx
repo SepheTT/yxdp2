@@ -6,16 +6,16 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { AbilityAuthoringFormInput } from "@/lib/api";
+import type { AuthoringFormCommonInput } from "@/lib/api";
 import { examples, sections, type FieldKey } from "./form-content";
 
-export function SectionFields({ form, onChange, basis, checks, disabled }: {
-  form: AbilityAuthoringFormInput; onChange: (key: FieldKey, value: string) => void;
-  basis: React.ReactNode; checks: React.ReactNode; disabled: boolean;
+export function SectionFields({ form, onChange, basis, checks, disabled, stepsSlot }: {
+  form: AuthoringFormCommonInput & { processing?: string }; onChange: (key: FieldKey, value: string) => void;
+  basis: React.ReactNode; checks: React.ReactNode; disabled: boolean; stepsSlot?: React.ReactNode;
 }) {
   const [example, setExample] = useState<FieldKey | null>(null);
   return <>
-    {sections.map((section, index) => <Card key={section.key} className="min-w-0">
+    {sections.map((section, index) => section.key === "steps" && stepsSlot ? <div key={section.key} className="min-w-0 space-y-4">{stepsSlot}</div> : <Card key={section.key} className="min-w-0">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-base"><label htmlFor={`form-${section.key}`}>

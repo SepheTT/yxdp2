@@ -219,7 +219,7 @@ function completeReviewAction(request, message) {
     const Ajv = Ajv2020Module;
     return new Ajv({ strict: false }).compile(schema)(main) === true;
 }
-function hasUnofferedControlledAction(request, message) {
+function hasUnofferedControlledTool(request, message) {
     if (request.task_name !== "default_agent_turn_v1")
         return false;
     const context = request.context;
@@ -229,9 +229,9 @@ function hasUnofferedControlledAction(request, message) {
             return true;
     }
     const offered = (Array.isArray(context.tools) ? context.tools : [])
-        .find((tool) => tool.name === "document_source_quote");
+        .some((tool) => tool.name === "document_source_quote");
     return message.content.some((item) => item.type === "toolCall" && item.name === "document_source_quote"
-        && (offered === undefined || !offered.parameters?.properties?.action?.enum?.includes(item.arguments.action)));
+        && !offered);
 }
 function consumeGatewayStream(model, response, request, signal) {
     const stream = createAssistantMessageEventStream();
@@ -388,11 +388,12 @@ function consumeGatewayStream(model, response, request, signal) {
                             ...(typeof event.error_code === "string" ? { errorMessage: event.error_code } : {}),
                             timestamp: Date.now(),
                         };
-                        // The installed executor schema is a superset. A provider can still
-                        // return a tool/action removed from this exact Host-projected request.
-                        // Reject it before the harness executes it; keep the provider receipt
-                        // and do not mint another model recovery or a successful tool result.
-                        if (jsonSource === undefined && stopReason === "toolUse" && hasUnofferedControlledAction(request, message)) {
+                        // An absent tool must never reach the executor. For an offered
+                        // controlled tool, Python owns action admission from durable Host
+                        // state and returns the existing recoverable protocol receipt (or
+                        // bounded terminal). A stale action is not a transport failure.
+                        // Parent decisions retain their exact-schema check below.
+                        if (jsonSource === undefined && stopReason === "toolUse" && hasUnofferedControlledTool(request, message)) {
                             stream.push({ type: "error", reason: "error", error: responseError({ ...message, content: [] }, "error", "agent_controlled_action_not_offered") });
                             return;
                         }

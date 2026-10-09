@@ -28,6 +28,9 @@ const { emptyForm, sections, assetRoles, assetPath } = require("./form-content")
 const calls: { name: string; args: any[] }[] = [];
 let stored = draft();
 let saveError: Error | null = null;
+let normalizeServer = false;
+// Real server returns the normalized form: `mode` added and its own key order.
+function serverForm(form: any) { return normalizeServer ? Object.fromEntries(Object.entries({ mode: "ability", ...form }).reverse()) : form; }
 let loadError: Error | null = null;
 let delayedSave: (() => Promise<AuthoringFormDraft>) | null = null;
 let delayedPrepare: (() => Promise<AuthoringFormPrepared>) | null = null;
@@ -65,18 +68,19 @@ function mock(path: string, exports: unknown) {
   require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports } as never;
 }
 mock("@/lib/api", { ...api,
+  getWorkflowV2ResourceCatalog: async () => ({ capabilities: [], documents: [], collections: [] }),
   createAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "create", args: clone(args) });
     if (saveError) throw saveError;
     if (delayedSave) return delayedSave();
-    stored = draft(args[0].form); return clone(stored);
+    stored = draft(serverForm(args[0].form)); return clone(stored);
   },
   updateAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "update", args: clone(args) });
     if (saveError) throw saveError;
     if (delayedSave) return delayedSave();
     if (args[1].preview_run_id) { stored.generation = { ...stored.generation!, preview_run_id: args[1].preview_run_id }; return clone(stored); }
-    stored = { ...stored, revision: stored.revision + 1, form: clone(args[1].form), generation: undefined }; return clone(stored);
+    stored = { ...stored, revision: stored.revision + 1, form: clone(serverForm(args[1].form)), generation: undefined }; return clone(stored);
   },
   getAuthoringForm: async (...args: any[]) => { calls.push({ name: "get", args }); if (loadError) throw loadError; return clone(stored); },
   prepareAuthoringForm: async (...args: any[]) => {
@@ -108,6 +112,7 @@ mock("@/lib/api", { ...api,
     files: [{ file_id: "uploaded", original_name: "sample.md" }], skipped: [], failed: [], summary: {},
   }; },
 });
+mock("next/navigation", { useRouter: () => ({ push: () => undefined }) });
 mock("@/components/layout/header", { Header: () => <header>现有页头</header> });
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: (props: any) => {
   pickerProps = props;
@@ -136,16 +141,17 @@ function button(label: string) { return screen.getByRole("button", { name: label
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
 afterEach(() => {
   cleanup(); calls.length = 0; stored = draft(); saveError = null; loadError = null; delayedSave = null;
-  delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; dom.window.confirm = () => true;
+  normalizeServer = false; delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; dom.window.confirm = () => true;
 });
 
-test("workflow draft stays in workflow editor and cannot enter ability trial or publication", async () => {
+test("workflow draft opens cards and cannot enter ability trial or publication", async () => {
   const { processing, record_variant, ...common } = emptyForm;
   stored.form = { ...common, mode: "workflow", cards: { schema_version: "workflow_cards/v1", form_revision: 0,
     start_fields: [], steps: [], output_fields: [] } };
   stored.generation = { ...prepared(), apply_result: { skill_id: "workflow-one", version_id: "workflow-version", editor_url: "/skills/workflow-one/edit" }, preview_run_id: "workflow-trial" };
   await mount(true);
-  assert.ok(screen.getByText("这份草稿是流程，请在流程编辑中打开。"));
+  assert.ok(screen.getByText("流程设计概要"));
+  assert.ok(button("打开已保存版本"));
   assert.equal((button("保存草稿") as HTMLButtonElement).disabled, true);
   assert.equal(screen.queryByRole("button", { name: "开始试跑" }), null);
   assert.equal(screen.queryByRole("button", { name: "发布" }), null);
@@ -258,6 +264,17 @@ test("partial form autosaves with stable draft ID and manual save uses the lates
   assert.equal(new URL(window.location.href).searchParams.get("draft_id"), "draft-one");
   edit("notes", "补充"); await click("保存草稿");
   assert.equal(calls.find(call => call.name === "update")!.args[1].expected_revision, 0); assert.equal(stored.form.input, "");
+});
+test("server-normalized form (mode added, other key order) is not a change and does not autosave in a loop", async () => {
+  normalizeServer = true;
+  stored = draft(serverForm({ ...emptyForm, purpose: "已有用途" }) as any);
+  await mount(true);
+  assert.equal(screen.queryByText("有未保存的修改"), null);
+  edit("input", "新写的输入");
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1650)); });
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 3400)); });
+  assert.equal(calls.filter(call => call.name === "update").length, 1);
+  assert.ok(screen.getByText("已保存"));
 });
 test("save failure preserves original text and explicit retry reuses create request ID", async () => {
   saveError = new Error("offline"); await mount(); edit("purpose", "不丢失"); await click("保存草稿");
@@ -438,6 +455,14 @@ test("result sources and artifacts reuse their owners with the persisted preview
   await generate(); preview = trial({ artifacts: [{ name: "result.md", path: "/outputs/result.md" }], knowledge_grounding: { sources: [] } }); await click("开始试跑");
   assert.deepEqual(sourceProps.owner, { runtime: "general_run", runId: "preview-one" }); assert.ok(screen.getByText("已保存来源"));
   await click("下载文件"); assert.deepEqual(calls.find(c => c.name === "artifact")!.args, ["preview-one", "/outputs/result.md", "result.md"]);
+});
+test("material trial with an evidence object renders as normal output and stays publishable", async () => {
+  await generate();
+  preview = trial({ output: "禁忌：对本品过敏者禁用", output_object: { schema_version: "evidence_floor/v1", findings: [{ conclusion: "过敏者禁用", basis: [] }] } });
+  await click("开始试跑");
+  assert.ok(screen.getByTestId("run-result-renderer"));
+  assert.ok(screen.getAllByText(/禁忌：对本品过敏者禁用/).length);
+  assert.ok(button("发布能力"));
 });
 test("encounter trial sends the fixed record version and keeps the existing patient report renderer", async () => {
   await generate({ processing: "encounter" }); await click("选择固定病历");

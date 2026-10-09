@@ -1508,6 +1508,7 @@ export type WorkflowValidationIssue = {
 };
 
 export type SkillVersion = {
+  published_at?: string | null;
   snapshot_digest?: string | null;
   skill_version_id: string;
   skill_id: string;
@@ -1783,6 +1784,7 @@ export type SkillAssetImportRecord = {
 };
 
 export type ContentAssetFamily =
+  | "general_skill"
   | "clinical_method_bundle"
   | "general_workflow_v2"
   | "uploaded_knowledge"
@@ -1804,11 +1806,18 @@ export type ContentReleaseCandidate = {
   label: string;
   detail?: string | null;
   selection: ContentReleaseSelection;
+  snapshot_digest?: string | null;
+  content_hash?: string;
+  unavailable_reason?: string;
+  error_code?: string;
+  dependencies?: Array<{ asset_key: string; family: ContentAssetFamily; label: string;
+    source_refs: Record<string, string>; content_hash: string; source_sha256?: string | null }>;
 };
 
 export type ContentReleaseCandidates = {
   source_environment_key: string;
   suggested_target_git_commit?: string | null;
+  schema_capabilities?: string[];
   groups: Array<{
     family: ContentAssetFamily;
     label: string;
@@ -5745,6 +5754,10 @@ export async function activateContentDeployment(deploymentId: string): Promise<C
   });
 }
 
+export function prepareContentGeneralBatch(deploymentId: string): Promise<ContentDeployment> {
+  return requestJson(`/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}/prepare-batch`, { method: "POST" });
+}
+
 export async function retryContentDeploymentSmoke(deploymentId: string): Promise<ContentDeployment> {
   return requestJson<ContentDeployment>(`/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}/smoke/retry`, {
     method: "POST",
@@ -5776,35 +5789,63 @@ export async function runContentWorkflowValidation(
   skillId: string,
   versionId: string,
   inputs: Record<string, string>,
+  options: ContentValidationOptions = {},
 ): Promise<string> {
-  const response = await fetch(
-    `${API_BASE}/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/preview-stream`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...userHeaders() },
-      body: JSON.stringify({ inputs, input_files: [], runtime_options: {} }),
-    },
-  );
+  return runContentGeneralValidation(skillId, versionId, inputs, options);
+}
+
+export type ContentValidationOptions = {
+  inputFiles?: string[];
+  runId?: string;
+  onRunId?: (id: string) => void;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+};
+
+export async function runContentGeneralValidation(skillId: string, versionId: string,
+  inputs: Record<string, unknown>, options: ContentValidationOptions = {}): Promise<string> {
+  if (options.runId) return waitContentValidation(options.runId, options);
+  const response = await requestSavedVersionPreviewStream(skillId, versionId,
+    { inputs, input_files: options.inputFiles || [], runtime_options: {} }, options.signal);
   if (!response.ok) {
     throw new ApiRequestError(response.status, (await response.text()) || response.statusText);
   }
   const runId = response.headers.get("X-Run-Id");
-  if (!runId) throw new ApiRequestError(500, "院内验证未返回运行编号");
+  if (!runId) throw new ApiRequestError(500, "验证未返回运行编号，请核对运行记录后再试");
+  options.onRunId?.(runId);
   const reader = response.body?.getReader();
   if (!reader) throw new ApiRequestError(500, "院内验证响应不可读");
-  while (!(await reader.read()).done) {
-    // Consume the audited Studio stream; the persisted run is verified below.
-  }
-  const deadline = Date.now() + 120_000;
-  while (Date.now() < deadline) {
-    const detail = await getSavedVersionPreview(runId);
-    if (detail.status === "success") return runId;
-    if (["failed", "blocked", "cancelled"].includes(detail.status)) {
-      throw new ApiRequestError(422, detail.error_text || "Workflow V2 院内验证失败");
+  // Keep draining the execution stream; persisted status owns completion. A
+  // slow/broken stream must not trap the UI or discard the already saved ID.
+  void (async () => { try { while (!(await reader.read()).done) {} } catch { /* Recheck persisted run. */ } finally { reader.releaseLock(); } })();
+  return waitContentValidation(runId, options);
+}
+
+export async function waitContentValidation(runId: string, options: ContentValidationOptions = {}): Promise<string> {
+  const timeoutMs = options.timeoutMs ?? 120_000;
+  const deadline = Date.now() + timeoutMs;
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  const timer = setTimeout(stop, timeoutMs);
+  options.signal?.addEventListener("abort", stop, { once: true });
+  try {
+    while (Date.now() < deadline) {
+      if (options.signal?.aborted) throw new Error(`已停止等待，运行编号 ${runId} 可继续查询`);
+      const detail = await getSavedVersionPreview(runId, controller.signal);
+      if (detail.status === "success") return runId;
+      if (["failed", "blocked", "cancelled"].includes(detail.status)) {
+        throw new ApiRequestError(422, detail.error_text || `验证未通过，运行编号 ${runId}`);
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
     }
-    await new Promise((resolve) => window.setTimeout(resolve, 500));
+  } catch (caught) {
+    if (options.signal?.aborted) throw new Error(`已停止等待，运行编号 ${runId} 可继续查询`);
+    if (!controller.signal.aborted) throw caught;
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", stop);
   }
-  throw new ApiRequestError(504, "Workflow V2 院内验证超时");
+  throw new ApiRequestError(504, `等待超时，运行编号 ${runId} 已保留，请继续查询；不会重新试跑`);
 }
 
 export async function downloadContentAsset(path: string, filename: string, method: "GET" | "POST" = "GET"): Promise<void> {
@@ -8145,9 +8186,10 @@ export type SavedVersionPreviewDetail = {
   knowledge_grounding?: GeneralTaskDetail["knowledge_grounding"];
 };
 
-export async function getSavedVersionPreview(runId: string): Promise<SavedVersionPreviewDetail> {
+export async function getSavedVersionPreview(runId: string, signal?: AbortSignal): Promise<SavedVersionPreviewDetail> {
   return requestJson<SavedVersionPreviewDetail>(
     `/skill-editor/previews/${encodeURIComponent(runId)}`,
+    { signal },
   );
 }
 

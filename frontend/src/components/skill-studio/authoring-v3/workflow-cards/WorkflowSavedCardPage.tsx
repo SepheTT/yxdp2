@@ -1,0 +1,64 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Header } from '@/components/layout/header';
+import { Main } from '@/components/layout/main';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { ApiRequestError, getWorkflowVersionCards, getWorkflowV2Draft, saveWorkflowVersionCards, type WorkflowCardsProjection } from '@/lib/api';
+import { workflowCardEditingHref, workflowSavedVersionHref, withStudioReturnTo } from '@/lib/skill-studio-navigation';
+import type { WorkflowCards } from '../../authoring/workflow-cards/workflow-card-types';
+import { formError, useAuthoringLeaveGuard } from '../use-authoring-form';
+import { WorkflowCardForm } from './WorkflowCardForm';
+
+/** After Apply, the exact saved graph owns editing; never write the historical PG form. */
+export function WorkflowSavedCardPage({ skillId, versionId }: { skillId: string; versionId: string }) {
+  const [projection, setProjection] = useState<WorkflowCardsProjection | null>(null);
+  const [cards, setCards] = useState<WorkflowCards | null>(null);
+  const [published, setPublished] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const lock = useRef(false);
+  const dirty = !!cards && !!projection?.reversible && JSON.stringify(cards) !== JSON.stringify(projection.cards);
+  useAuthoringLeaveGuard(dirty);
+  const load = useCallback(async () => {
+    if (lock.current) return;
+    lock.current = true; setBusy(true); setError(null);
+    try {
+      const [next, draft] = await Promise.all([getWorkflowVersionCards(skillId, versionId), getWorkflowV2Draft(skillId, versionId)]);
+      setProjection(next); setCards(next.reversible ? next.cards : null); setPublished(draft.is_published); setConflict(false);
+    } catch (err) { setError(formError(err)); }
+    finally { lock.current = false; setBusy(false); }
+  }, [skillId, versionId]);
+  useEffect(() => { void load(); }, [load]);
+  async function save() {
+    if (lock.current || !projection?.reversible || !cards || published || conflict) return;
+    lock.current = true; setBusy(true); setError(null);
+    try {
+      const next = await saveWorkflowVersionCards(skillId, versionId, { expected_draft_etag_hash: projection.draft_etag_hash, expected_cards_hash: projection.cards_hash, cards });
+      setProjection({ ...projection, ...next }); setCards(next.cards);
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 409) { setConflict(true); setError('已保存版本被修改或当前不能用卡片编辑。原图仍保留，请复制本页需要保留的原文后重新读取。'); }
+      else setError(formError(err));
+    } finally { lock.current = false; setBusy(false); }
+  }
+  const editorHref = withStudioReturnTo(workflowSavedVersionHref(skillId, versionId), workflowCardEditingHref(skillId, versionId));
+  return <><Header breadcrumbs={[{ label: '能力', href: '/skills' }, { label: '流程步骤' }]} /><Main className="min-w-0 space-y-4">
+    <div><h1 className="text-xl font-semibold">已保存流程 · 步骤填写</h1><p className="mt-1 text-sm text-muted-foreground">读取当前精确版本；原填写稿保留为历史，不会覆盖画布中的修改。</p></div>
+    {busy && <p role="status">正在读取或保存流程步骤…</p>}
+    {error && <div role="alert" className="space-y-3 rounded-md border p-4 text-sm"><p>{error}</p><Button variant="outline" disabled={busy} onClick={() => {
+      if (!dirty || window.confirm('重新读取将替换本页未保存修改，请先复制需要保留的原文。继续？')) void load();
+    }}>重新读取已保存流程</Button></div>}
+    {projection?.reversible && cards ? <>
+      {published && <p role="status" className="text-sm">这个版本已发布，只读查看；修改请在专业编辑中创建新版本。</p>}
+      <WorkflowCardForm cards={cards} disabled={busy || published || conflict} onChange={setCards} />
+    </> : projection && !projection.reversible && <Card><CardHeader><CardTitle className="text-base">当前流程需要专业编辑</CardTitle><p className="text-sm">当前结构不能完整还原为步骤卡片，以下保留所有步骤；请在专业编辑中继续。</p></CardHeader><CardContent>
+      <ol aria-label="当前流程全部步骤" className="space-y-3">{projection.nodes.map((node, i) => <li key={node.node_id} className="break-words rounded-md border p-3 text-sm">{i + 1}. {node.label || '未命名步骤'}{node.parent_node_id ? ' · 步骤内处理' : ''}</li>)}</ol>
+    </CardContent></Card>}
+    <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4">
+      <p className="min-w-0 flex-1 text-xs text-muted-foreground">{dirty ? '有未保存的步骤修改' : '以服务器当前版本为准'}</p>
+      <Button variant="outline" asChild><a href={editorHref}>专业编辑（画布）</a></Button>
+      {projection?.reversible && !published && <Button disabled={busy || conflict || !dirty} onClick={() => void save()}>保存步骤修改</Button>}
+    </div>
+  </Main></>;
+}

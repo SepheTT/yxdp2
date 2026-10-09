@@ -441,7 +441,7 @@ def search_retrieval_chunks_fts(
     if source_scope not in {"case", "kb", "document_source", "patient_record"}:
         return []
     if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
-        return []
+        raise RetrievalDeadlineExceeded("lexical_sql")
     # Query-term budgeting and facet-based candidate scoring are separate
     # policies.  Fast Answer opts into the existing literal-priority selector
     # without enabling any facet bonus or changing the SQL ordering contract.
@@ -713,6 +713,92 @@ def search_retrieval_chunks_fts(
             # payloads by primary key after LIMIT in the same SQL snapshot.
             # MATERIALIZED / OFFSET 0 prevent PostgreSQL from expanding shared
             # normalization/facet expressions back into repeated subplans.
+            # Bound cover-density scoring before carrying tsvectors into the
+            # window sorts. Title document frequencies are computed only inside
+            # the exact authorized/version/lifecycle scope, without a stoplist.
+            # Generic title/prefix terms cannot independently admit an entire
+            # manual; the original body substring path and rank query remain.
+            # Body facets use the same text and positive floor as final scoring;
+            # title-only drug matches must not gain a body/entity bonus here.
+            # Title document-frequency rarity breaks coarse ties, so ubiquitous
+            # fragments cannot fill the pool ahead of discriminative matches.
+            # A term absent from titles has no title-frequency evidence about
+            # its body rarity; it receives a neutral corpus-size denominator.
+            # Small candidate sets retain the original ranking unchanged.
+            coarse_limit = max(1024, int(limit) * 24)
+            coarse_facets = facet_patterns
+            coarse_entities = entity_patterns
+            coarse_anchors = anchor_patterns
+            coarse_dimensions = dimension_patterns
+            coarse_sql = f"""
+            scope_titles AS MATERIALIZED (
+              SELECT DISTINCT doc_id, lower(COALESCE(doc_title, '')) AS title_lower
+              FROM {table_name} WHERE {where_sql}
+            ), frequencies AS MATERIALIZED (
+              SELECT priority::int AS term, pattern,
+                     COUNT(DISTINCT doc_id)::float AS document_frequency
+              FROM unnest(%s::text[]) WITH ORDINALITY AS patterns(pattern, priority)
+              LEFT JOIN scope_titles ON title_lower LIKE pattern
+              GROUP BY priority, pattern
+            ), admission_input AS MATERIALIZED (
+              SELECT ARRAY(SELECT pattern FROM frequencies
+                           WHERE document_frequency < GREATEST(4,
+                             (SELECT COUNT(*) FROM scope_titles) * 0.25)) AS title_patterns,
+                     COALESCE((SELECT string_agg(term_query::text, ' | ')::tsquery
+                       FROM rank_terms
+                       WHERE (SELECT COUNT(DISTINCT doc_id) FROM scope_titles
+                              WHERE title_lower LIKE '%%' ||
+                                replace(replace(term_query::text, chr(39), ''), ':*', '') || '%%')
+                             < GREATEST(4, (SELECT COUNT(*) FROM scope_titles) * 0.25)),
+                              query_input.tsquery) AS admission_query
+              FROM query_input
+            ),
+            scoped AS NOT MATERIALIZED (
+              SELECT chunk_id, doc_id, updated_at,
+                     chunk_tsv @@ admission_input.admission_query AS fts_match,
+                     normalized_scope.match_text, normalized_scope.facet_text,
+                     normalized_scope.content_text,
+                     lower(COALESCE(doc_title, '')) LIKE ANY(admission_input.title_patterns) AS selective_title_match
+              FROM {table_name}
+              CROSS JOIN admission_input
+              CROSS JOIN LATERAL (
+                SELECT lower(COALESCE(search_text, '') || ' ' ||
+                             CASE WHEN search_text IS DISTINCT FROM chunk_text
+                                  THEN COALESCE(chunk_text, '') ELSE '' END || ' ' ||
+                             COALESCE(doc_title, '')) AS match_text,
+                       lower(COALESCE(search_text, evidence_text, chunk_text, '')) AS facet_text,
+                       lower(COALESCE(search_text, '') || ' ' || COALESCE(chunk_text, '')) AS content_text
+                OFFSET 0
+              ) AS normalized_scope
+              WHERE {where_sql}
+            ), matched AS MATERIALIZED (
+              SELECT scoped.chunk_id, scoped.doc_id, scoped.updated_at, scoped.fts_match,
+                     ARRAY(SELECT priority::int
+                           FROM unnest(%s::text[]) WITH ORDINALITY AS terms(pattern, priority)
+                           WHERE scoped.match_text LIKE pattern) AS matches,
+                     scoped.facet_text LIKE ANY(%s) AS entity_match,
+                     scoped.facet_text LIKE ANY(%s) AS anchor_match,
+                     (SELECT COUNT(*) FROM unnest(%s::text[]) AS dimension(pattern)
+                      WHERE scoped.facet_text LIKE pattern) AS dimensions,
+                     (SELECT COALESCE(SUM(char_length(trim(both '%%' FROM pattern))
+                                          * GREATEST(17 - priority, 1)), 0)
+                      FROM unnest(%s::text[]) WITH ORDINALITY AS facets(pattern, priority)
+                      WHERE scoped.facet_text LIKE pattern) AS facet_weight,
+                     scoped.content_text LIKE ANY(%s) AS content_match
+              FROM scoped
+              WHERE scoped.fts_match OR scoped.content_text LIKE ANY(%s) OR selective_title_match
+            ), coarse AS MATERIALIZED (
+              SELECT chunk_id FROM matched
+              WHERE cardinality(matches) > 0 OR fts_match OR entity_match OR anchor_match
+              ORDER BY (CASE WHEN content_match THEN 0.08 ELSE 0 END)
+                {"+ entity_match::int + anchor_match::int + LEAST(dimensions,8)*0.2 + LEAST(facet_weight,96)*0.005" if query_facet_ranking else ""} DESC,
+                (SELECT COALESCE(SUM(1.0 / CASE WHEN document_frequency > 0 THEN document_frequency
+                                   ELSE GREATEST((SELECT COUNT(*) FROM scope_titles), 1) END), 0)
+                 FROM frequencies WHERE term = ANY(matches)) DESC,
+                updated_at DESC, chunk_id ASC
+              LIMIT %s
+            ),
+            """ if content_like_enabled else ""
             sql = f"""
             WITH query_input AS MATERIALIZED (
               SELECT to_tsquery('simple', %s) AS tsquery
@@ -720,9 +806,9 @@ def search_retrieval_chunks_fts(
               SELECT term::tsquery AS term_query
               FROM query_input,
                    unnest(string_to_array(tsquery::text, ' | ')) AS terms(term)
-            ), scored AS MATERIALIZED (
+            ), {coarse_sql} scored AS MATERIALIZED (
             SELECT chunk_id, doc_id, doc_title, updated_at,
-              chunk_tsv, query_input.tsquery AS parsed_query,
+              query_input.tsquery AS parsed_query,
               {content_floor_sql} AS content_floor,
               normalized.title_lower LIKE ANY(%s) AS title_matches,
               length(
@@ -743,6 +829,7 @@ def search_retrieval_chunks_fts(
               OFFSET 0
             ) AS normalized
             WHERE ({where_sql})
+              {"AND chunk_id IN (SELECT chunk_id FROM coarse)" if content_like_enabled else ""}
               AND (
                 chunk_tsv @@ query_input.tsquery
                 {content_match_sql}
@@ -772,7 +859,7 @@ def search_retrieval_chunks_fts(
                          ), 32) ELSE 0::real END,
                        content_floor
                      ) AS content_score
-              FROM bounds
+              FROM bounds JOIN {table_name} AS rank_source USING (chunk_id)
               WHERE (needs_title_rank AND facet_rank <= 2)
                  OR score_floor - content_floor + 1.000001
                     + CASE WHEN {strong_title_sql} THEN 1.0
@@ -813,6 +900,9 @@ def search_retrieval_chunks_fts(
             """
             params_with_query = [
                 tsquery,
+                *([*params, like_patterns, *params, like_patterns, coarse_entities, coarse_anchors,
+                   coarse_dimensions, coarse_facets, like_patterns, like_patterns, coarse_limit]
+                  if content_like_enabled else []),
                 *(
                     [like_patterns, like_patterns]
                     if content_like_enabled
@@ -894,8 +984,9 @@ def search_retrieval_chunks_fts(
         raise
     except Exception as exc:
         if psycopg is not None and isinstance(exc, psycopg.errors.QueryCanceled):
-            raise
-        return []
+            raise RetrievalDeadlineExceeded("lexical_sql") from exc
+        logger.exception("Lexical SQL failed")
+        raise
 
     output: list[dict[str, Any]] = []
     for row in rows:

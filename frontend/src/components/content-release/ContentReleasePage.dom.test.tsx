@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { afterEach,test } from 'node:test';
+import React from 'react';
+import { JSDOM } from 'jsdom';
+const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://127.0.0.1/'});
+for(const [key,value] of Object.entries({window:dom.window,self:dom.window,document:dom.window.document,navigator:dom.window.navigator,
+  HTMLElement:dom.window.HTMLElement,Element:dom.window.Element,Node:dom.window.Node,NodeFilter:dom.window.NodeFilter,
+  DocumentFragment:dom.window.DocumentFragment,MutationObserver:dom.window.MutationObserver,Event:dom.window.Event,CustomEvent:dom.window.CustomEvent,
+  localStorage:dom.window.localStorage,File:dom.window.File,getComputedStyle:dom.window.getComputedStyle.bind(dom.window),
+  requestAnimationFrame:(cb:any)=>dom.window.setTimeout(cb,0),cancelAnimationFrame:(id:number)=>dom.window.clearTimeout(id),React,IS_REACT_ACT_ENVIRONMENT:true}))
+  Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
+function mock(path:string,exports:object){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
+mock('next/navigation',{useRouter:()=>({push:()=>{}})});
+mock('@/components/layout/header',{Header:()=>null});mock('@/components/layout/main',{Main:({children}:any)=><main>{children}</main>});
+mock('sonner',{toast:{success:()=>{},error:()=>{}}});
+let phase='installed';let validationMode='success';const calls:any[]=[];let previewStarted=0;
+const single=()=>({family:'general_skill',asset_type:'skill',asset_key:'skill:ppi',content_hash:'hash',required:true,
+  status:['prepared','ready','activated','batch-failed'].includes(phase)?'validated':'installed',target_refs:{skill_id:'single',skill_version_id:'target-single',
+    ...(phase==='prepared'||phase==='ready'||phase==='batch-failed'?{publication:{stage:'published'}}:{}),
+    source_payload:{version:{input_schema:{fields:[{key:'input',label:'审核材料',required:true,type:'text'}]}}}},proof_refs:{}});
+const batch=()=>({family:'general_workflow_v2',asset_type:'workflow',asset_key:'skill:batch',content_hash:'hash',required:true,
+  status:['ready','activated'].includes(phase)?'validated':'installed',target_refs:{source_payload:{},install_stage:phase==='installed'||phase==='single-validated'?'awaiting_single_publish':'content_verified',
+    ...(phase==='installed'||phase==='single-validated'?{}:{skill_id:'batch',skill_version_id:'target-batch'})},proof_refs:{}});
+function deployment(){const s=single();if(phase==='single-validated')s.status='validated';return {deployment_id:'dep',release_id:'release',status:phase==='activated'?'activated':phase==='ready'?'ready_to_activate':phase==='publish-failed'||phase==='batch-failed'?'validation_failed':'validation_required',ui_step:phase==='activated'?5:4,
+  allowed_actions:phase==='activated'?['download_receipt']:phase==='ready'?['activate']:['validate',...(phase==='installed'||phase==='single-validated'||phase==='publish-failed'?['prepare_batch']:[])],
+  items:[s,batch(),{family:'uploaded_knowledge',asset_type:'knowledge',asset_key:'kb:doc',status:'validated',target_refs:{kb_doc_id:'target-doc'},proof_refs:{}}],blockers:[],target_environment_key:'test',
+  error_code:phase==='publish-failed'?'publish_failed':phase==='batch-failed'?'batch_prepare_failed':null,error_detail:phase==='publish-failed'?'正式发布被拒绝':null};}
+mock('@/lib/api',{
+  ApiRequestError:class extends Error {},
+  getContentReleaseCandidates:async()=>({source_environment_key:'source',suggested_target_git_commit:'a'.repeat(40),groups:[{family:'general_skill',label:'普通能力',items:[{family:'general_skill',asset_key:'skill:ppi',label:'PPI通用逐项',detail:'v7',content_hash:'hash',snapshot_digest:'snapshot',selection:{family:'general_skill',skill_id:'source',skill_version_id:'exact',required:true},
+    dependencies:[{family:'uploaded_knowledge',asset_key:'kb:doc',label:'所需指南',source_refs:{doc_id:'source-doc'},source_sha256:'doc-hash',content_hash:'hash'},{family:'general_workflow_v2',asset_key:'skill:batch',label:'PPI自动批量',source_refs:{skill_version_id:'source-batch'},content_hash:'batch-hash'}]}]}]}),
+  getContentDeployment:async()=>deployment(),uploadContentDeployment:async()=>{calls.push('upload');return {...deployment(),status:'uploaded',ui_step:1,allowed_actions:['preflight']};},
+  preflightContentDeployment:async()=>{calls.push('preflight');return {...deployment(),status:'preflight_passed',ui_step:2,allowed_actions:['install']};},
+  installContentDeployment:async()=>{calls.push('install');return deployment();},
+  createContentRelease:async(p:any)=>{calls.push(p);return {release_id:'release',status:'draft'};},preflightContentRelease:async()=>({release_id:'release',blockers:[]}),exportContentRelease:async()=>({release_id:'release',status:'exported',download_ready:true}),
+  downloadContentAsset:async(p:string)=>{calls.push(p);},
+  uploadFiles:async()=>['file'],inspectTableReview:async()=>({sheets:['CSV'],fields:{编号:'编号'},columns:[{column:'A',label:'编号'}],mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{编号:'A'},group_key_field:null,mapping_version:'user-table-coordinates/v1'}}),
+  previewTableReview:async(p:any)=>{calls.push(p);return {counts:{objects:3,rows:3,missing_group_keys:0},ready:true,material_hash:'table-hash',samples:[]};},
+  runContentGeneralValidation:async(s:string,v:string,inputs:any,opts:any)=>{calls.push({s,v,inputs,opts});if(!opts.runId){previewStarted++;opts.onRunId('run-'+s);}if(validationMode==='timeout')throw new Error('等待超时，运行编号已保留');return opts.runId||'run-'+s;},
+  getSavedVersionPreview:async()=>({status:validationMode==='timeout'?'running':'success'}),
+  cancelSavedVersionPreview:async()=>{calls.push('cancel');return {cancelled:false};},
+  validateContentDeploymentAsset:async(d:string,key:string,id:string)=>{calls.push({key,id});if(key==='skill:ppi')phase='single-validated';if(key==='skill:batch')phase='ready';return deployment();},
+  prepareContentGeneralBatch:async()=>{calls.push('prepare');if(phase!=='publish-failed')phase='prepared';return deployment();},
+  activateContentDeployment:async()=>{calls.push('activate');phase='activated';return deployment();},
+});
+const {render,fireEvent,waitFor,cleanup}=require('@testing-library/react');
+const Page=require('@/app/(admin)/skill-assets/page').default;
+const {ContentGeneralValidation}=require('./ContentGeneralValidation');
+afterEach(()=>{cleanup();localStorage.clear();phase='installed';validationMode='success';calls.length=0;previewStarted=0;});
+async function load(){localStorage.setItem('yxdp2:last-content-deployment','dep');const view=render(<Page/>);await waitFor(()=>assert.ok(view.getByRole('button',{name:'开始单对象验证'})));fireEvent.click(view.getByRole('button',{name:'院内验证'}));return view;}
+test('source selection exports the pinned general version with capability and automatic dependency review',async()=>{
+  const v=render(<Page/>);fireEvent.click(v.getByRole('button',{name:'测试平台导出'}));fireEvent.change(v.getByLabelText('查找资产'),{target:{value:'PPI'}});
+  await waitFor(()=>assert.ok(v.getByText('PPI通用逐项')));fireEvent.click(v.getByRole('checkbox'));assert.match(v.container.textContent,/PPI自动批量/);assert.match(v.container.textContent,/doc-hash/);
+  fireEvent.change(v.getByLabelText('院内环境标识'),{target:{value:'verification'}});fireEvent.click(v.getByRole('button',{name:'生成完整发布包'}));
+  await waitFor(()=>assert.ok(v.getByRole('button',{name:'ZIP'})));const p=calls.find(c=>c.selections);assert.deepEqual(p.target_schema_capabilities,['content_release_v1','content_release_general_skills_v1']);assert.equal(p.selections[0].skill_version_id,'exact');assert.equal(p.selections.length,1);
+});
+test('actual page upload, check, install, single, formal batch preparation, mapping, batch and receipt',async()=>{
+  const v=render(<Page/>);await waitFor(()=>assert.ok(v.getByRole('button',{name:'上传并登记发布包'})));
+  fireEvent.change(v.getByLabelText('内容发布 ZIP'),{target:{files:[new File(['zip'],'release.zip')]}});fireEvent.click(v.getByRole('button',{name:'上传并登记发布包'}));
+  await waitFor(()=>assert.ok(v.getByRole('button',{name:'开始自动检查'})));fireEvent.click(v.getByRole('button',{name:'开始自动检查'}));
+  await waitFor(()=>assert.ok(v.getByRole('button',{name:'安装到暂存区'})));fireEvent.click(v.getByRole('checkbox'));fireEvent.click(v.getByRole('button',{name:'安装到暂存区'}));
+  await waitFor(()=>assert.ok(v.getByRole('button',{name:'开始单对象验证'})));assert.equal(v.queryByRole('button',{name:'正式启用'}),null);
+  fireEvent.change(v.getByLabelText('审核材料'),{target:{value:'脱敏单对象'}});fireEvent.click(v.getByRole('button',{name:'开始单对象验证'}));
+  await waitFor(()=>assert.ok(v.getByRole('button',{name:'发布单对象并准备批量'})));fireEvent.click(v.getByRole('button',{name:'发布单对象并准备批量'}));
+  await waitFor(()=>assert.ok(v.getByLabelText('上传审核表')));assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,true);
+  fireEvent.change(v.getByLabelText('上传审核表'),{target:{files:[new File(['编号\n1\n2\n3'],'table.csv')]}});await waitFor(()=>assert.ok(v.getByRole('button',{name:'预览审核对象'})));
+  fireEvent.click(v.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(v.getByRole('button',{name:'确认测试输入'})));fireEvent.click(v.getByRole('checkbox'));fireEvent.click(v.getByRole('button',{name:'确认测试输入'}));
+  await waitFor(()=>assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,false));fireEvent.click(v.getByRole('button',{name:'开始批量验证'}));
+  await waitFor(()=>assert.ok(v.getByRole('button',{name:'正式启用'})));const batchCall=calls.find(c=>c.s==='batch');assert.equal(batchCall.v,'target-batch');assert.equal(batchCall.inputs.file,'file');assert.deepEqual(batchCall.opts.inputFiles,['file']);
+  fireEvent.click(v.getByRole('button',{name:'正式启用'}));await waitFor(()=>assert.ok(v.getByRole('button',{name:'下载部署回执'})));fireEvent.click(v.getByRole('button',{name:'下载部署回执'}));assert.ok(calls.some(c=>typeof c==='string'&&c.endsWith('/receipt')));
+});
+test('timeout survives remount, cancel requests server stop, recovery never starts again',async()=>{
+  validationMode='timeout';const v=render(<ContentGeneralValidation deploymentId="dep" item={single()} disabled={false} onChange={()=>{}}/>);
+  fireEvent.change(v.getByLabelText('审核材料'),{target:{value:'脱敏'}});fireEvent.click(v.getByRole('button',{name:'开始单对象验证'}));await waitFor(()=>assert.match(v.container.textContent,/等待超时/));
+  fireEvent.click(v.getByRole('button',{name:'请求停止试跑'}));await waitFor(()=>assert.ok(calls.includes('cancel')));cleanup();validationMode='success';
+  const next=render(<ContentGeneralValidation deploymentId="dep" item={single()} disabled={false} onChange={()=>{}}/>);assert.ok(next.getByRole('button',{name:'继续查询并核对'}));fireEvent.click(next.getByRole('button',{name:'继续查询并核对'}));await waitFor(()=>assert.ok(calls.some(c=>c.id==='run-single')));assert.equal(previewStarted,1);
+});
+test('publish failure keeps the prepare action and never reports completion or enables activation',async()=>{
+  phase='publish-failed';localStorage.setItem('yxdp2:last-content-deployment','dep');const v=render(<Page/>);
+  await waitFor(()=>assert.match(v.container.textContent,/正式发布被拒绝/));assert.equal(v.queryByRole('button',{name:'正式启用'}),null);assert.equal(v.queryByText('已正式启用'),null);
+});
+test('editing batch mapping invalidates prepared inputs and prevents an empty file test',async()=>{
+  phase='prepared';const v=render(<ContentGeneralValidation deploymentId="dep" item={batch()} disabled={false} onChange={()=>{}}/>);
+  assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,true);fireEvent.change(v.getByLabelText('上传审核表'),{target:{files:[new File(['编号\n1'],'table.csv')]}});
+  await waitFor(()=>assert.ok(v.getByRole('button',{name:'预览审核对象'})));fireEvent.click(v.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(v.getByRole('button',{name:'确认测试输入'})));fireEvent.click(v.getByRole('checkbox'));fireEvent.click(v.getByRole('button',{name:'确认测试输入'}));
+  await waitFor(()=>assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,false));fireEvent.change(v.getByLabelText('数据起始行'),{target:{value:'3'}});assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,true);
+});
+
+test('ambiguous start survives reload and blocks a second start until exact run reconciliation',async()=>{
+  const key='yxdp2:content-proof:dep:skill:ppi:target-single';localStorage.setItem(key+':pending','true');
+  const v=render(<ContentGeneralValidation deploymentId="dep" item={single()} disabled={false} onChange={()=>{}}/>);
+  assert.equal((v.getByRole('button',{name:'开始单对象验证'}) as HTMLButtonElement).disabled,true);
+  assert.ok(v.getByLabelText('恢复运行编号'));assert.equal(previewStarted,0);
+});
+
+test('ambiguous repeat cannot leave the previous failed ID as the active proof pointer',async()=>{
+  const key='yxdp2:content-proof:dep:skill:ppi:target-single';localStorage.setItem(key,'previous-failed');
+  const api=require('@/lib/api');const original=api.runContentGeneralValidation;const originalDetail=api.getSavedVersionPreview;
+  api.getSavedVersionPreview=async()=>({status:'failed'});
+  api.runContentGeneralValidation=async(s:any,v:any,inputs:any,opts:any)=>{if(opts.runId)throw new Error('终态失败');throw new Error('网络失联');};
+  try {
+    const v=render(<ContentGeneralValidation deploymentId="dep" item={single()} disabled={false} onChange={()=>{}}/>);
+    fireEvent.click(v.getByRole('button',{name:'继续查询并核对'}));await waitFor(()=>assert.ok(v.getByRole('button',{name:'重新试跑'})));
+    fireEvent.change(v.getByLabelText('审核材料'),{target:{value:'新的脱敏材料'}});fireEvent.click(v.getByRole('checkbox'));fireEvent.click(v.getByRole('button',{name:'重新试跑'}));
+    await waitFor(()=>assert.ok(v.getByLabelText('恢复运行编号')));assert.equal(localStorage.getItem(key),null);assert.equal(localStorage.getItem(key+':previous'),'previous-failed');
+    assert.equal((v.getByRole('button',{name:'开始单对象验证'}) as HTMLButtonElement).disabled,true);
+  } finally {api.runContentGeneralValidation=original;api.getSavedVersionPreview=originalDetail;}
+});

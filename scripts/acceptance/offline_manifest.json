@@ -291,6 +291,9 @@
   "AI批注PR4已保存表单API与确定性生成复查": [
     "tests.unit.test_authoring_form_analysis_pg"
   ],
+  "全文检索泛词候选粗筛、300份范围性能与阶段失败": [
+    "tests.unit.test_lexical_generic_term_scoring"
+  ],
   "二进制继承 PR2 精确基线完整继承与正式Apply故障恢复": [
     "tests.unit.test_authoring_binary_inheritance",
     "tests.unit.test_authoring_binary_inheritance_pg"
@@ -304,5 +307,17 @@
   ],
   "一份材料对象原文逐字依据与资料引用边界": [
     "tests.unit.test_material_object_original_basis"
+  ],
+  "流程模式 PR4 共用填写页卡片设计稿与精确发布返回 DOM": [
+    "tests.unit.test_workflow_form_page_frontend"
+  ],
+  "内容发布普通能力PR5页面接线与验证机验收脚本": [
+    "tests.unit.test_content_release_general_pr5"
+  ],
+  "病历合并第4步只读迁移准备与运行版本冻结": [
+    "tests.unit.test_record_merge_step4"
+  ],
+  "深度检索动作越界恢复、受控反馈与证据审查": [
+    "tests.unit.test_enhanced_action_not_offered"
   ]
 }
