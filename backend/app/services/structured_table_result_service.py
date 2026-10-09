@@ -736,11 +736,16 @@ class TableRowAccumulator:
                     labels = dict(cancelled='用户取消前未提交该项', invalid_item_submission='该项提交格式不合格',
                         budget_exhausted='预算停止前未提交该项', object_original_not_delivered='该对象原文未实际交付',
                         result_not_submitted='模型未提交该项结果')
+                    from app.services.runtime_limits import stop_label
+                    if why == 'budget_exhausted':
+                        labels[why] = stop_label(reason) + '，停止前没有提交该项'
                     draft=dict(object_id=o,check_id=c,conclusion_code='not_checked',conclusion='未检查',
                         reason='【未检查】本次未形成该项结果：'+labels[why],recommendation='继续读取并检查该项')
                     item,finding=qualify_item(draft,checks[c],[],extra_gaps=[why])
                     item['origin']='host_missing'
                 item.update(object_name=objects[o].get('name') or o,object_source_role=objects[o].get('source_role'),check_label=checks[c]['label'])
+                item['completion_state'] = ('not_checked' if item['conclusion_code'] == 'not_checked' else
+                    'manual_required' if item['conclusion_code'] == 'manual_required' or item['gap_reasons'] else 'done')
                 items.append(item); findings.append(finding)
         resolved=sum(i['conclusion_code'] in ('issue','no_concern','not_applicable','out_of_scope') and not i['gap_reasons'] for i in items)
         completion=dict(status='complete' if resolved==len(items) else 'partial' if resolved else 'not_completed',

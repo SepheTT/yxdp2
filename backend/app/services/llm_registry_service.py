@@ -115,6 +115,7 @@ class ResolvedProvider:
     capability: str
     task_name: str | None
     config_version: int
+    model_capacity: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -1198,7 +1199,7 @@ def _query_resolved_provider(conn, *, task_name: str | None, capability: str, co
         row = fetch_one(
             conn,
             """
-            SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities
+            SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities, m.model_capacity
             FROM llm_task_routing r
             JOIN llm_model_registry m ON m.model_id = r.model_id
             JOIN llm_provider p ON p.provider_id = m.provider_id
@@ -1214,7 +1215,7 @@ def _query_resolved_provider(conn, *, task_name: str | None, capability: str, co
     row = fetch_one(
         conn,
         """
-        SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities
+        SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities, m.model_capacity
         FROM llm_model_registry m
         JOIN llm_provider p ON p.provider_id = m.provider_id
         WHERE m.is_default_chat = true
@@ -1257,6 +1258,7 @@ def _resolved_from_row(row: dict[str, Any], *, task_name: str | None, capability
         capability=capability,
         task_name=task_name,
         config_version=config_version,
+        model_capacity=row.get("model_capacity"),
     )
 
 
@@ -1309,7 +1311,7 @@ def resolve_provider_for_exact_task_route(
     row = fetch_one(
         conn,
         """
-        SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities
+        SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities, m.model_capacity
         FROM llm_task_routing r
         JOIN llm_model_registry m ON m.model_id = r.model_id
         JOIN llm_provider p ON p.provider_id = m.provider_id
@@ -1364,7 +1366,7 @@ def resolve_provider_for_model_name(
     row = fetch_one(
         conn,
         """
-        SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities
+        SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities, m.model_capacity
         FROM llm_model_registry m
         JOIN llm_provider p ON p.provider_id = m.provider_id
         WHERE (m.model_id = %s OR m.model_name = %s OR m.model_alias = %s)
@@ -1407,7 +1409,7 @@ def resolve_provider_model_for_test(conn, *, provider_id: str, model_id: str | N
         row = fetch_one(
             conn,
             """
-            SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities
+            SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities, m.model_capacity
             FROM llm_model_registry m
             JOIN llm_provider p ON p.provider_id = m.provider_id
             WHERE p.provider_id = %s
@@ -1421,7 +1423,7 @@ def resolve_provider_model_for_test(conn, *, provider_id: str, model_id: str | N
         row = fetch_one(
             conn,
             """
-            SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities
+            SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities, m.model_capacity
             FROM llm_model_registry m
             JOIN llm_provider p ON p.provider_id = m.provider_id
             WHERE p.provider_id = %s
@@ -1647,7 +1649,7 @@ def phase0_status(conn) -> dict[str, Any]:
 def list_registry(conn) -> dict[str, Any]:
     forced_row = fetch_one(conn, "SELECT registry_forced_disabled FROM llm_config_version WHERE singleton = true")
     settings = get_settings()
-    models = fetch_all(conn, "SELECT model_id, provider_id, model_alias, model_name, display_name, capabilities, status, is_default_chat, is_bootstrap, sort_order, created_at, updated_at FROM llm_model_registry ORDER BY sort_order, model_alias")
+    models = fetch_all(conn, "SELECT model_id, provider_id, model_alias, model_name, display_name, capabilities, model_capacity, status, is_default_chat, is_bootstrap, sort_order, created_at, updated_at FROM llm_model_registry ORDER BY sort_order, model_alias")
     qualification_candidates = fetch_all(
         conn,
         """
@@ -1903,7 +1905,9 @@ def update_provider(conn, provider_id: str, *, display_name: str | None = None, 
     return {"provider_id": provider_id, "global_config_version": version, **key_status_payload()}
 
 
-def create_model(conn, *, provider_id: str, model_alias: str, model_name: str, display_name: str | None, capabilities: list[str] | None, is_default_chat: bool = False, sort_order: int = 0) -> dict[str, Any]:
+def create_model(conn, *, provider_id: str, model_alias: str, model_name: str, display_name: str | None, capabilities: list[str] | None, is_default_chat: bool = False, sort_order: int = 0, model_capacity: dict[str, Any] | None = None) -> dict[str, Any]:
+    from app.services.runtime_limits import validate_capacity
+    model_capacity = validate_capacity(model_capacity)
     alias = _validate_alias(model_alias)
     assert_model_allowed(alias, model_name, display_name, where="create_model")
     provider = fetch_one(conn, "SELECT provider_id, api_base FROM llm_provider WHERE provider_id = %s AND status != 'archived'", (provider_id,))
@@ -1920,12 +1924,12 @@ def create_model(conn, *, provider_id: str, model_alias: str, model_name: str, d
         conn,
         """
         INSERT INTO llm_model_registry (
-          model_id, provider_id, model_alias, model_name, display_name, capabilities,
+          model_id, provider_id, model_alias, model_name, display_name, capabilities, model_capacity,
           status, is_default_chat, is_bootstrap, sort_order, created_at, updated_at
         )
-        VALUES (%s, %s, %s, %s, %s, %s::jsonb, 'enabled', %s, false, %s, now(), now())
+        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, 'enabled', %s, false, %s, now(), now())
         """,
-        (model_id, provider_id, alias, model_name.strip(), display_name or model_name.strip(), json.dumps(caps), is_default_chat, sort_order),
+        (model_id, provider_id, alias, model_name.strip(), display_name or model_name.strip(), json.dumps(caps), json.dumps(model_capacity) if model_capacity is not None else None, is_default_chat, sort_order),
     )
     if is_default_chat:
         ensure_exactly_one_active_default(conn)
@@ -1953,6 +1957,8 @@ def update_model(conn, model_id: str, **fields: Any) -> dict[str, Any]:
         where="update_model",
     )
     caps = fields.get("capabilities")
+    from app.services.runtime_limits import validate_capacity
+    capacity = validate_capacity(fields.get("model_capacity"))
     execute(
         conn,
         """
@@ -1961,6 +1967,7 @@ def update_model(conn, model_id: str, **fields: Any) -> dict[str, Any]:
             model_name = COALESCE(%s, model_name),
             display_name = COALESCE(%s, display_name),
             capabilities = COALESCE(%s::jsonb, capabilities),
+            model_capacity = COALESCE(%s::jsonb, model_capacity),
             status = COALESCE(%s, status),
             sort_order = COALESCE(%s, sort_order),
             updated_at = now()
@@ -1971,6 +1978,7 @@ def update_model(conn, model_id: str, **fields: Any) -> dict[str, Any]:
             fields.get("model_name"),
             fields.get("display_name"),
             json.dumps(caps) if caps is not None else None,
+            json.dumps(capacity) if capacity is not None else None,
             status,
             fields.get("sort_order"),
             model_id,

@@ -44,6 +44,7 @@ export function TableReviewSummary({ runId }: { runId: string }) {
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {!summary && !error ? <p role="status">正在读取已保存结果…</p> : null}
     {summary ? <>
+      {summary.completion && <p role="status">{summary.completion.notice}</p>}
       <p>{Object.entries(tableCountLabels).map(([k, v]) => `${v} ${summary.counts[k]}`).join(' · ')}</p>
       <p className="text-sm text-muted-foreground">三态为模型初评，待药师审核。技术失败单列。继续只处理失败或未运行项，已保存结果保留。页面与Excel使用同一汇总投影。</p>
       <p className="text-sm">问题类型按受影响处方去重（含需人工），不同类型不可相加当总处方数。</p>

@@ -1,0 +1,70 @@
+{
+  "base_sha": "101b2a0239cce4036b241c57d016a4090ff06bc2",
+  "observed_origin_main": "f3e9b73c6b06083223620bce28fb25f434c2cae0",
+  "test_db": "runtime_limits_1009_final_test",
+  "platform_final_start_pg_activity": 26,
+  "targeted": {
+    "tests": 85,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "agent_typescript_exit_code": 0,
+  "test_all_final": {
+    "backend_tests": 14455,
+    "backend_seconds": 1398.714,
+    "failures": 0,
+    "errors": 0,
+    "existing_skips": 114,
+    "proxy_tests": 3,
+    "proxy_seconds": 0.14,
+    "exit_code": 0
+  },
+  "test_db_cleanup": "both dropped; pg_database count zero",
+  "platform_final": {
+    "tests": 2129,
+    "seconds": 525.189,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "exit_code": 0
+  },
+  "test_all_final_start_pg_activity": 42,
+  "prior_full_discovery": {
+    "tests": 14455,
+    "seconds": 956.366,
+    "failures": 3,
+    "errors": 15,
+    "skips": 114,
+    "exit_code": 1
+  },
+  "repairs": {
+    "tests": 152,
+    "seconds": 5.962,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "platform_closure_start_pg_activity": 39,
+  "test_all_closure_start_pg_activity": 45,
+  "test_all_environment_failure": {
+    "tests": 14455,
+    "seconds": 1038.245,
+    "failures": 0,
+    "errors": 1,
+    "skips": 114,
+    "exit_code": 1,
+    "reason": "PostgreSQL out of shared memory in isolated DROP SCHEMA cleanup"
+  },
+  "old_test_db_cleanup": "dropped and absent",
+  "environment_recheck": {
+    "tests": 1,
+    "seconds": 0.933,
+    "errors": 0,
+    "failures": 0,
+    "skips": 0
+  },
+  "final_source_sha256": "43 files unchanged",
+  "final_index": "empty",
+  "final_diff_check": "passed"
+}

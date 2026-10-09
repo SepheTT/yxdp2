@@ -63,6 +63,7 @@ def workbook_bytes(projection):
     for group in projection['by_issue_type']:
         append(totals, ['问题类型（受影响处方数，含需人工）', group['label'], group['prescriptions']])
     append_audit_scope(book, projection)
+    append_completion_sheet(book,projection)
     return finish_workbook(book)
 
 
@@ -210,11 +211,25 @@ def user_workbook_bytes(projection):
         if report:
             append_check_items_sheets(book, report, prefix=str(item['item_index']+1)+'-',record_label=str(item.get('group_key') or item['item_key']))
     append_audit_scope(book, projection)
+    append_completion_sheet(book,projection)
     return finish_workbook(book)
+
+
+def append_completion_sheet(book,projection):
+    completion=projection.get('completion')
+    if not completion:
+        return
+    sheet=book.create_sheet('总体完成度',0)
+    append_row(sheet,[completion['notice']])
+    append_row(sheet,['对象','检查项','完成状态','未完成原因'])
+    labels={'done':'已完成','manual_required':'需人工','not_checked':'未检查'}
+    for item in completion['items']:
+        append_row(sheet,[item['object_id'],item['label'],labels[item['status']],item['reason']])
 
 
 def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     from app.services.check_items_contract import LABELS
+    from app.services.runtime_limits import completion_summary, stop_label
     table = report.get('table_review_contract') == 'frozen_table_items_v1'
     sheet = book.create_sheet(prefix+'逐项明细')
     append_row(sheet,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','分区','检查项','结论状态','结论','待核原判断','原因','建议动作','对象依据','规范依据','依据核对','缺口','药师审核'])
@@ -234,6 +249,12 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     state=book.create_sheet(prefix+'检查状态')
     append_row(state,['就诊','完成状态','应答组合','已交代组合','已核对组合','模型提交组合','宿主补缺组合','停止原因','药师审核'])
     c=report['completion']
+    overview=book.create_sheet(prefix+'完成度', 0)
+    append_row(overview,[completion_summary(report)])
+    append_row(overview,['对象','检查项','完成状态','未完成原因'])
+    for item in report['items']:
+        completion_state = item.get('completion_state') or ('not_checked' if item['conclusion_code']=='not_checked' else 'manual_required' if item['conclusion_code']=='manual_required' else 'done')
+        append_row(overview,[item['object_name'],item['check_label'],{'done':'已完成','manual_required':'需人工','not_checked':'未检查'}[completion_state],item['reason'] if completion_state!='done' else ''])
     append_row(state,[record_label,*[c[k] for k in ('status','expected_pairs','addressed_pairs','resolved_pairs','model_submitted_pairs','host_missing_pairs','stop_reason')],'待药师审核'])
 
 

@@ -665,7 +665,7 @@ function GeneralSkillRunDetailView({
     ? analysisResult.warnings
     : [];
   const traceSummary = detail.trace && typeof detail.trace === "object" ? recordValue(detail.trace) : null;
-  const baseStatusMeta = getSkillRunStatusMeta(detail.status);
+  const baseStatusMeta = { ...getSkillRunStatusMeta(detail.status), ...(detail.status === "success" ? {label:"结果已保存"} : {}) };
   const statusMeta = detail.error_stage === "provider_quota_exhausted" ? { ...baseStatusMeta, label: "已暂停" } : baseStatusMeta;
   const hasStructuredOutput = output !== undefined && typeof output !== "string";
   const runInfoItems = [
@@ -890,7 +890,7 @@ function GeneralRunWorkbenchView({
   technicalAccess: boolean;
   eventCount: number;
 }) {
-  const baseStatusMeta = getSkillRunStatusMeta(detail.status);
+  const baseStatusMeta = { ...getSkillRunStatusMeta(detail.status), ...(detail.status === "success" ? {label:"结果已保存"} : {}) };
   const statusMeta = detail.error_stage === "provider_quota_exhausted" ? { ...baseStatusMeta, label: "已暂停" } : baseStatusMeta;
   const capabilityType = String(detail.capability_type || "").toLowerCase();
   const isWorkflow = detail.ability_kind === "workflow" || capabilityType.includes("workflow") || capabilityType.includes("flow");

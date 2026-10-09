@@ -2513,6 +2513,7 @@ llm_model_registry = Table(
     Column("model_id", String, primary_key=True),
     Column("provider_id", String, ForeignKey("llm_provider.provider_id", ondelete="RESTRICT"), nullable=False),
     Column("model_alias", String, nullable=False, unique=True),
+    Column("model_capacity", JSONB),
     Column("model_name", String, nullable=False),
     Column("display_name", String, nullable=False),
     Column("capabilities", JSONB, nullable=False, server_default=text("'[\"chat\", \"reasoning\"]'::jsonb")),
@@ -5346,6 +5347,14 @@ def init_pg_tables() -> None:
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
+        "ALTER TABLE llm_model_registry ADD COLUMN IF NOT EXISTS model_capacity JSONB",
+        """UPDATE llm_model_registry SET model_capacity = jsonb_build_object(
+           'accepted_input_tokens',191239,'effective_input_tokens',100000,
+           'output_tokens',16384,'source','runtime-limits-audit:2026-10-09; L7 56643 pass/113242 fail')
+           WHERE model_name = 'qwen3.8-27b' AND model_capacity IS NULL
+             AND is_default_chat = true AND status = 'enabled'
+             AND EXISTS (SELECT 1 FROM llm_provider p
+                         WHERE p.provider_id=llm_model_registry.provider_id AND p.status='enabled')""",
         """INSERT INTO encounter_identity_tasks(version_id,status,result_json,updated_at)
              SELECT version_id,'not_started','{}',now()::text FROM encounter_versions
              WHERE encounter_id IS NULL AND status='active' AND source_kind='pdf'

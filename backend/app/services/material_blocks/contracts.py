@@ -62,7 +62,8 @@ def validate_plan(plan, input_schema, *, runtime_mode='deep_agent', execution_pr
     limits = plan.get('limits', {})
     if not isinstance(limits, dict) or set(limits) - set(LIMITS): fail('limits')
     for k,v in limits.items():
-        if type(v) is not int or not 0 <= v <= LIMITS[k]: fail('over_budget:' + k)
+        ceiling = {'max_prompt_tokens': 2000000, 'max_total_prompt_tokens': 12000000, 'max_run_seconds': 432600, 'stop_supplement_seconds': 432480}.get(k, LIMITS[k])
+        if type(v) is not int or not 0 <= v <= ceiling: fail('over_budget:' + k)
     mode = 'medication_entries' if 'record.medications' in seen.values() else 'not_applicable'
     if 'medication_kb_lookup' in plan and (type(plan['medication_kb_lookup']) is not bool or mode != 'medication_entries'):
         fail('medication_kb_lookup')

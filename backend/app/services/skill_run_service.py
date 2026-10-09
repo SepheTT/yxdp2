@@ -735,6 +735,8 @@ async def stream_skill_run(
     from app.services.general_task_service import build_inputs_snapshot, build_skill_version_snapshot
 
     options_payload = {"_source": source, **runtime_payload}
+    for key in ('_runtime_input_pool','_workflow_runtime_limits'):
+        options_payload.pop(key,None)
     if runtime_mode == "workflow":
         workflow_inputs = dict(inputs)
         compiled_definition = _compiled_definition(version)
@@ -748,6 +750,10 @@ async def stream_skill_run(
             workflow_inputs = coerce_workflow_v2_start_inputs(compiled_definition, workflow_inputs)
         options_payload["_workflow_inputs"] = workflow_inputs
     version_snapshot = build_skill_version_snapshot(version)
+    from app.services.runtime_limits import freeze_version
+    version_snapshot['_runtime_limits_enabled'] = True
+    if runtime_mode in ('default','deep_agent'):
+        version_snapshot['_runtime_limits'] = freeze_version(conn, version, record=bool(encounter_input))
     # Managed external operation snapshot. Written into the run snapshot — never
     # copied into skill_versions — so publish must query a real successful
     # studio_eval run and recompute the binding rather than trust a stored

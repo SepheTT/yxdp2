@@ -528,6 +528,12 @@ class FanoutEntriesPG(unittest.TestCase):
                     (json.dumps(frozen),run_id,row['item_index']))
             conn.commit()
             adapter.plan['limits']['max_run_seconds']=1
+            for item in fanout.store.items(conn,run_id):
+                frozen=json.loads(item['frozen_input_json'])
+                if frozen.get('runtime_limits'):
+                    frozen['runtime_limits']['item_seconds']=1
+                    conn.execute('UPDATE workflow_v2_iteration_items SET frozen_input_json=%s WHERE parent_run_id=%s AND item_index=%s', (json.dumps(frozen),run_id,item['item_index']))
+            conn.commit()
             def executor(child):
                 with self.connection() as c:
                     c.execute("UPDATE general_runs SET status='running' WHERE run_id=%s",(child,));c.commit()
