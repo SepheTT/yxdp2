@@ -1,0 +1,37 @@
+test_existing_source_failure_and_no_excerpt_closeouts_preserve_open_tasks (backend.tests.unit.test_deep_retrieval_partial_tasks.PartialTasksTests.test_existing_source_failure_and_no_excerpt_closeouts_preserve_open_tasks) ... 
+  test_existing_source_failure_and_no_excerpt_closeouts_preserve_open_tasks (backend.tests.unit.test_deep_retrieval_partial_tasks.PartialTasksTests.test_existing_source_failure_and_no_excerpt_closeouts_preserve_open_tasks) (outcome='execution_failed') ... FAIL
+  test_existing_source_failure_and_no_excerpt_closeouts_preserve_open_tasks (backend.tests.unit.test_deep_retrieval_partial_tasks.PartialTasksTests.test_existing_source_failure_and_no_excerpt_closeouts_preserve_open_tasks) (outcome='insufficient_evidence') ... FAIL
+test_message_or_finalization_hash_failure_still_blocks (backend.tests.unit.test_deep_retrieval_partial_tasks.PartialTasksTests.test_message_or_finalization_hash_failure_still_blocks) ... ok
+test_missing_disclosure_and_untrusted_terminal_do_not_exempt (backend.tests.unit.test_deep_retrieval_partial_tasks.PartialTasksTests.test_missing_disclosure_and_untrusted_terminal_do_not_exempt) ... ok
+test_ordinary_completion_and_partial_label_alone_keep_task_gate (backend.tests.unit.test_deep_retrieval_partial_tasks.PartialTasksTests.test_ordinary_completion_and_partial_label_alone_keep_task_gate) ... ok
+test_q11_partial_with_and_without_task_list (backend.tests.unit.test_deep_retrieval_partial_tasks.PartialTasksTests.test_q11_partial_with_and_without_task_list) ... 
+  test_q11_partial_with_and_without_task_list (backend.tests.unit.test_deep_retrieval_partial_tasks.PartialTasksTests.test_q11_partial_with_and_without_task_list) (tasks=True) ... FAIL
+
+======================================================================
+FAIL: test_existing_source_failure_and_no_excerpt_closeouts_preserve_open_tasks (backend.tests.unit.test_deep_retrieval_partial_tasks.PartialTasksTests.test_existing_source_failure_and_no_excerpt_closeouts_preserve_open_tasks) (outcome='execution_failed')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/backend/tests/unit/test_deep_retrieval_partial_tasks.py", line 103, in test_existing_source_failure_and_no_excerpt_closeouts_preserve_open_tasks
+    self.assertTrue(receipt['qualified'], receipt['failure_codes'])
+AssertionError: False is not [redacted] : ['completion_default_tasks_open']
+
+======================================================================
+FAIL: test_existing_source_failure_and_no_excerpt_closeouts_preserve_open_tasks (backend.tests.unit.test_deep_retrieval_partial_tasks.PartialTasksTests.test_existing_source_failure_and_no_excerpt_closeouts_preserve_open_tasks) (outcome='insufficient_evidence')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/backend/tests/unit/test_deep_retrieval_partial_tasks.py", line 103, in test_existing_source_failure_and_no_excerpt_closeouts_preserve_open_tasks
+    self.assertTrue(receipt['qualified'], receipt['failure_codes'])
+AssertionError: False is not [redacted] : ['completion_default_tasks_open']
+
+======================================================================
+FAIL: test_q11_partial_with_and_without_task_list (backend.tests.unit.test_deep_retrieval_partial_tasks.PartialTasksTests.test_q11_partial_with_and_without_task_list) (tasks=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/backend/tests/unit/test_deep_retrieval_partial_tasks.py", line 61, in test_q11_partial_with_and_without_task_list
+    self.assertTrue(receipt['qualified'], receipt['failure_codes'])
+AssertionError: False is not [redacted] : ['completion_default_tasks_open']
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.010s
+
+FAILED (failures=3)

@@ -25,7 +25,7 @@ function json(response: ServerResponse, value: unknown, status = 200): void {
   response.end(JSON.stringify(value));
 }
 
-for (const scenario of ["qualified", "tasks_open", "assistant_error", "execution_failed", "insufficient_evidence"] as const) {
+for (const scenario of ["qualified", "tasks_open", "assistant_error", "execution_failed", "insufficient_evidence", "partial", "partial_no_tasks"] as const) {
 test(`default agent finalization and terminal reason: ${scenario}`, async () => {
   const sessionId = `phase6-default-session-${randomUUID()}`;
   const runId = `phase6-default-run-${randomUUID()}`;
@@ -140,8 +140,8 @@ test(`default agent finalization and terminal reason: ${scenario}`, async () => 
           request_id: body.request_id, request_hash: body.request_hash, run_id: runId,
           attempt_id: attemptId, finalization_kind: "generic_citation_audit",
           final_text: "HOST FINAL", final_text_hash: "b".repeat(64),
-          artifact_projection_json: ["execution_failed", "insufficient_evidence"].includes(scenario)
-            ? { composable_response_parts: { answer_outcome: scenario } } : {},
+          artifact_projection_json: ["execution_failed", "insufficient_evidence", "partial", "partial_no_tasks"].includes(scenario)
+            ? { composable_response_parts: { answer_outcome: scenario === "partial_no_tasks" ? "partial" : scenario } } : {},
           evidence_refs: [], tool_receipt_refs: [],
           model_receipt_refs: ["audit-default-agent"], created_at: "2026-08-16T01:02:04.004000Z",
         };
@@ -151,12 +151,11 @@ test(`default agent finalization and terminal reason: ${scenario}`, async () => 
       if (request.method === "POST" && request.url === "/internal/agent-runtime/v1/completions/verify") {
         const body = await jsonBody(request);
         callOrder.push("completion");
-        if (["execution_failed", "insufficient_evidence"].includes(scenario)) {
+        if (["execution_failed", "insufficient_evidence", "partial", "partial_no_tasks"].includes(scenario)) {
           const task = await admin.query(`SELECT value FROM "${schema}".agent_registers
             WHERE session_id=$1 AND namespace='fact.custom' AND register_key=$2`, [sessionId, `yxdp.tasks/${runId}`]);
-          assert.equal(task.rows[0].value.tasks[0].status, "completed");
-          assert.equal(task.rows[0].value.tasks[0].metadata.outcome, scenario);
-          assert.equal(task.rows[0].value.tasks[0].metadata.closed_by, "host_source_finalization");
+          if (scenario === "partial_no_tasks") assert.equal(task.rowCount, 0);
+          else assert.deepEqual(task.rows[0].value.tasks, [{task_id:"1",status:"in_progress",metadata:{}}]);
         }
         const entryRef = (body.business_refs as string[]).find((ref) => ref.startsWith("entry:"));
         assert.ok(entryRef);
@@ -200,7 +199,7 @@ test(`default agent finalization and terminal reason: ${scenario}`, async () => 
       initial_grant_id: "grant-default-agent", prepare_request_id: "prepare-default-agent",
     };
     const prepared = await service.prepare(prepareBody, "2099-08-16T02:02:03.004000Z");
-    if (["execution_failed", "insufficient_evidence"].includes(scenario)) {
+    if (["execution_failed", "insufficient_evidence", "partial", "tasks_open"].includes(scenario)) {
       await admin.query(`INSERT INTO "${schema}".agent_registers(session_id,namespace,register_key,value,seq)
         SELECT session_id,'fact.custom',$2,$3::jsonb,next_seq-1 FROM "${schema}".agent_sessions WHERE session_id=$1`,
         [sessionId, `yxdp.tasks/${runId}`, JSON.stringify({next_id:2,tasks:[{task_id:"1",status:"in_progress",metadata:{}}]})]);

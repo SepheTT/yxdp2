@@ -1,0 +1,7 @@
+  ✓ terminal tasks stop spinning (success)
+  ✓ terminal tasks stop spinning (failed)
+  ✓ terminal tasks stop spinning (cancelled)
+  ✓ terminal tasks stop spinning (isComplete)
+  ✓ running tasks keep their spinner and pending label
+  ✓ rerendering a finished run stops existing task spinners
+6 passed, 0 failed

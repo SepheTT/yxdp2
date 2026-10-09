@@ -1,0 +1,310 @@
+Error: Uncaught [ReferenceError: requestAnimationFrame is not defined]
+    at reportException (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/helpers/runtime-script-errors.js:66:24)
+    at innerInvokeEventListeners (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:353:9)
+    at invokeEventListeners (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:286:3)
+    at HTMLUnknownElementImpl._dispatch (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:233:9)
+    at HTMLUnknownElementImpl.dispatchEvent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:104:17)
+    at HTMLUnknownElement.dispatchEvent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/generated/EventTarget.js:241:34)
+    at Object.invokeGuardedCallbackDev (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:4213:16)
+    at invokeGuardedCallback (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:4277:31)
+    at reportUncaughtErrorInDEV (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:22877:5)
+    at captureCommitPhaseError (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27165:5) ReferenceError: requestAnimationFrame is not defined
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:170:17)
+    at commitHookEffectListMount (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7)
+    at commitPassiveMountEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24905:3)
+    at flushPassiveEffectsImpl (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27078:3)
+    at flushPassiveEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27023:14)
+    at performSyncWorkOnRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:26115:3)
+    at flushSyncCallbacks (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:12042:22)
+The above error occurred in the <ForwardRef> component:
+
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:154:11)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at CollapsibleContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:129:13)
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Collapsible (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:44:7)
+    at ExecutionProcessCard (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/ExecutionTimeline.tsx:62:3)
+    at AgentActivityCard (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/AgentActivityCard.tsx:30:3)
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://reactjs.org/link/error-boundaries to learn more about error boundaries.
+Error: Uncaught [ReferenceError: requestAnimationFrame is not defined]
+    at reportException (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/helpers/runtime-script-errors.js:66:24)
+    at innerInvokeEventListeners (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:353:9)
+    at invokeEventListeners (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:286:3)
+    at HTMLUnknownElementImpl._dispatch (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:233:9)
+    at HTMLUnknownElementImpl.dispatchEvent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:104:17)
+    at HTMLUnknownElement.dispatchEvent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/generated/EventTarget.js:241:34)
+    at Object.invokeGuardedCallbackDev (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:4213:16)
+    at invokeGuardedCallback (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:4277:31)
+    at reportUncaughtErrorInDEV (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:22877:5)
+    at captureCommitPhaseError (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27165:5) ReferenceError: requestAnimationFrame is not defined
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:170:17)
+    at commitHookEffectListMount (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7)
+    at commitPassiveMountEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24905:3)
+    at flushPassiveEffectsImpl (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27078:3)
+    at flushPassiveEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27023:14)
+    at performSyncWorkOnRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:26115:3)
+    at flushSyncCallbacks (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:12042:22)
+The above error occurred in the <ForwardRef> component:
+
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:154:11)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at CollapsibleContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:129:13)
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Collapsible (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:44:7)
+    at ExecutionProcessCard (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/ExecutionTimeline.tsx:62:3)
+    at AgentActivityCard (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/AgentActivityCard.tsx:30:3)
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://reactjs.org/link/error-boundaries to learn more about error boundaries.
+Error: Uncaught [ReferenceError: requestAnimationFrame is not defined]
+    at reportException (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/helpers/runtime-script-errors.js:66:24)
+    at innerInvokeEventListeners (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:353:9)
+    at invokeEventListeners (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:286:3)
+    at HTMLUnknownElementImpl._dispatch (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:233:9)
+    at HTMLUnknownElementImpl.dispatchEvent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:104:17)
+    at HTMLUnknownElement.dispatchEvent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/generated/EventTarget.js:241:34)
+    at Object.invokeGuardedCallbackDev (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:4213:16)
+    at invokeGuardedCallback (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:4277:31)
+    at reportUncaughtErrorInDEV (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:22877:5)
+    at captureCommitPhaseError (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27165:5) ReferenceError: requestAnimationFrame is not defined
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:170:17)
+    at commitHookEffectListMount (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7)
+    at commitPassiveMountEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24905:3)
+    at flushPassiveEffectsImpl (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27078:3)
+    at flushPassiveEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27023:14)
+    at performSyncWorkOnRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:26115:3)
+    at flushSyncCallbacks (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:12042:22)
+The above error occurred in the <ForwardRef> component:
+
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:154:11)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at CollapsibleContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:129:13)
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Collapsible (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:44:7)
+    at ExecutionProcessCard (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/ExecutionTimeline.tsx:62:3)
+    at AgentActivityCard (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/AgentActivityCard.tsx:30:3)
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://reactjs.org/link/error-boundaries to learn more about error boundaries.
+Error: Uncaught [ReferenceError: requestAnimationFrame is not defined]
+    at reportException (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/helpers/runtime-script-errors.js:66:24)
+    at innerInvokeEventListeners (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:353:9)
+    at invokeEventListeners (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:286:3)
+    at HTMLUnknownElementImpl._dispatch (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:233:9)
+    at HTMLUnknownElementImpl.dispatchEvent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:104:17)
+    at HTMLUnknownElement.dispatchEvent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/generated/EventTarget.js:241:34)
+    at Object.invokeGuardedCallbackDev (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:4213:16)
+    at invokeGuardedCallback (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:4277:31)
+    at reportUncaughtErrorInDEV (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:22877:5)
+    at captureCommitPhaseError (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27165:5) ReferenceError: requestAnimationFrame is not defined
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:170:17)
+    at commitHookEffectListMount (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7)
+    at commitPassiveMountEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24905:3)
+    at flushPassiveEffectsImpl (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27078:3)
+    at flushPassiveEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27023:14)
+    at performSyncWorkOnRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:26115:3)
+    at flushSyncCallbacks (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:12042:22)
+The above error occurred in the <ForwardRef> component:
+
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:154:11)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at CollapsibleContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:129:13)
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Collapsible (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:44:7)
+    at ExecutionProcessCard (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/ExecutionTimeline.tsx:62:3)
+    at AgentActivityCard (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/AgentActivityCard.tsx:30:3)
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://reactjs.org/link/error-boundaries to learn more about error boundaries.
+Error: Uncaught [ReferenceError: requestAnimationFrame is not defined]
+    at reportException (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/helpers/runtime-script-errors.js:66:24)
+    at innerInvokeEventListeners (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:353:9)
+    at invokeEventListeners (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:286:3)
+    at HTMLUnknownElementImpl._dispatch (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:233:9)
+    at HTMLUnknownElementImpl.dispatchEvent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:104:17)
+    at HTMLUnknownElement.dispatchEvent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/generated/EventTarget.js:241:34)
+    at Object.invokeGuardedCallbackDev (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:4213:16)
+    at invokeGuardedCallback (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:4277:31)
+    at reportUncaughtErrorInDEV (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:22877:5)
+    at captureCommitPhaseError (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27165:5) ReferenceError: requestAnimationFrame is not defined
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:170:17)
+    at commitHookEffectListMount (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7)
+    at commitPassiveMountEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24905:3)
+    at flushPassiveEffectsImpl (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27078:3)
+    at flushPassiveEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27023:14)
+    at performSyncWorkOnRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:26115:3)
+    at flushSyncCallbacks (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:12042:22)
+The above error occurred in the <ForwardRef> component:
+
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:154:11)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at CollapsibleContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:129:13)
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Collapsible (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:44:7)
+    at ExecutionProcessCard (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/ExecutionTimeline.tsx:62:3)
+    at AgentActivityCard (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/AgentActivityCard.tsx:30:3)
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://reactjs.org/link/error-boundaries to learn more about error boundaries.
+Error: Uncaught [ReferenceError: requestAnimationFrame is not defined]
+    at reportException (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/helpers/runtime-script-errors.js:66:24)
+    at innerInvokeEventListeners (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:353:9)
+    at invokeEventListeners (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:286:3)
+    at HTMLUnknownElementImpl._dispatch (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:233:9)
+    at HTMLUnknownElementImpl.dispatchEvent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/events/EventTarget-impl.js:104:17)
+    at HTMLUnknownElement.dispatchEvent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/jsdom/lib/jsdom/living/generated/EventTarget.js:241:34)
+    at Object.invokeGuardedCallbackDev (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:4213:16)
+    at invokeGuardedCallback (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:4277:31)
+    at reportUncaughtErrorInDEV (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:22877:5)
+    at captureCommitPhaseError (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27165:5) ReferenceError: requestAnimationFrame is not defined
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:170:17)
+    at commitHookEffectListMount (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7)
+    at commitPassiveMountEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24905:3)
+    at flushPassiveEffectsImpl (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27078:3)
+    at flushPassiveEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27023:14)
+    at performSyncWorkOnRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:26115:3)
+    at flushSyncCallbacks (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:12042:22)
+The above error occurred in the <ForwardRef> component:
+
+    at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:154:11)
+    at Presence (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-presence/src/presence.tsx:12:11)
+    at CollapsibleContent (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:129:13)
+    at div
+    at Primitive.div (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/node_modules/@radix-ui/react-primitive/src/primitive.tsx:40:13)
+    at Provider (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/node_modules/@radix-ui/react-context/src/create-context.tsx:59:15)
+    at Collapsible (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:44:7)
+    at ExecutionProcessCard (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/ExecutionTimeline.tsx:62:3)
+    at AgentActivityCard (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-drtasks/frontend/src/components/chat/AgentActivityCard.tsx:30:3)
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://reactjs.org/link/error-boundaries to learn more about error boundaries.
+✖ terminal tasks stop spinning (success) (38.503417ms)
+✖ terminal tasks stop spinning (failed) (3.865334ms)
+✖ terminal tasks stop spinning (cancelled) (3.288709ms)
+✖ terminal tasks stop spinning (isComplete) (2.517167ms)
+✖ running tasks keep their spinner and pending label (2.569833ms)
+✖ rerendering a finished run stops existing task spinners (2.487667ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 0
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 68.9775
+
+✖ failing tests:
+
+test at src/components/chat/AgentActivityCard.dom.test.tsx:2:2303
+✖ terminal tasks stop spinning (success) (38.503417ms)
+  ReferenceError: requestAnimationFrame is not defined
+      at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:170:17)
+      at commitHookEffectListMount (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+      at commitPassiveMountOnFiber (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+      at commitPassiveMountEffects_complete (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+      at commitPassiveMountEffects_begin (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7)
+      at commitPassiveMountEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24905:3)
+      at flushPassiveEffectsImpl (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27078:3)
+      at flushPassiveEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27023:14)
+      at performSyncWorkOnRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:26115:3)
+      at flushSyncCallbacks (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:12042:22)
+
+test at src/components/chat/AgentActivityCard.dom.test.tsx:2:2303
+✖ terminal tasks stop spinning (failed) (3.865334ms)
+  ReferenceError: requestAnimationFrame is not defined
+      at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:170:17)
+      at commitHookEffectListMount (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+      at commitPassiveMountOnFiber (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+      at commitPassiveMountEffects_complete (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+      at commitPassiveMountEffects_begin (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7)
+      at commitPassiveMountEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24905:3)
+      at flushPassiveEffectsImpl (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27078:3)
+      at flushPassiveEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27023:14)
+      at performSyncWorkOnRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:26115:3)
+      at flushSyncCallbacks (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:12042:22)
+
+test at src/components/chat/AgentActivityCard.dom.test.tsx:2:2303
+✖ terminal tasks stop spinning (cancelled) (3.288709ms)
+  ReferenceError: requestAnimationFrame is not defined
+      at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:170:17)
+      at commitHookEffectListMount (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+      at commitPassiveMountOnFiber (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+      at commitPassiveMountEffects_complete (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+      at commitPassiveMountEffects_begin (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7)
+      at commitPassiveMountEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24905:3)
+      at flushPassiveEffectsImpl (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27078:3)
+      at flushPassiveEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27023:14)
+      at performSyncWorkOnRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:26115:3)
+      at flushSyncCallbacks (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:12042:22)
+
+test at src/components/chat/AgentActivityCard.dom.test.tsx:2:2303
+✖ terminal tasks stop spinning (isComplete) (2.517167ms)
+  ReferenceError: requestAnimationFrame is not defined
+      at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:170:17)
+      at commitHookEffectListMount (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+      at commitPassiveMountOnFiber (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+      at commitPassiveMountEffects_complete (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+      at commitPassiveMountEffects_begin (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7)
+      at commitPassiveMountEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24905:3)
+      at flushPassiveEffectsImpl (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27078:3)
+      at flushPassiveEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27023:14)
+      at performSyncWorkOnRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:26115:3)
+      at flushSyncCallbacks (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:12042:22)
+
+test at src/components/chat/AgentActivityCard.dom.test.tsx:2:3247
+✖ running tasks keep their spinner and pending label (2.569833ms)
+  ReferenceError: requestAnimationFrame is not defined
+      at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:170:17)
+      at commitHookEffectListMount (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+      at commitPassiveMountOnFiber (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+      at commitPassiveMountEffects_complete (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+      at commitPassiveMountEffects_begin (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7)
+      at commitPassiveMountEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24905:3)
+      at flushPassiveEffectsImpl (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27078:3)
+      at flushPassiveEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27023:14)
+      at performSyncWorkOnRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:26115:3)
+      at flushSyncCallbacks (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:12042:22)
+
+test at src/components/chat/AgentActivityCard.dom.test.tsx:2:3878
+✖ rerendering a finished run stops existing task spinners (2.487667ms)
+  ReferenceError: requestAnimationFrame is not defined
+      at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@radix-ui/react-collapsible/src/collapsible.tsx:170:17)
+      at commitHookEffectListMount (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+      at commitPassiveMountOnFiber (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+      at commitPassiveMountEffects_complete (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+      at commitPassiveMountEffects_begin (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7)
+      at commitPassiveMountEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:24905:3)
+      at flushPassiveEffectsImpl (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27078:3)
+      at flushPassiveEffects (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:27023:14)
+      at performSyncWorkOnRoot (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:26115:3)
+      at flushSyncCallbacks (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/react-dom/cjs/react-dom.development.js:12042:22)

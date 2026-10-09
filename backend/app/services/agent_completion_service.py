@@ -185,6 +185,60 @@ def _assistant_text(message: Any) -> str | None:
     return "".join(parts)
 
 
+def _host_source_closeout_ref(finalizer: dict[str, Any] | None, tools: list[dict[str, Any]]) -> str | None:
+    """Exempt work stopped by the Host, never a model's completion claim.
+
+    The persisted finalizer has already validated source publications. Require
+    its exact Host-rendered disclosure and the current attempt's authoritative
+    terminal tool receipt; an answer_outcome label alone grants no exemption.
+    """
+    if finalizer is None or finalizer.get("finalization_kind") not in {
+        "default_agent_composable_evidence_v2", "default_agent_composable_evidence_unavailable_v2",
+    } or not tools:
+        return None
+    projection = finalizer.get("artifact_projection_json") or {}
+    parts = projection.get("composable_response_parts") or {}
+    outcome = parts.get("answer_outcome")
+    if parts.get("ordinary") is not None or outcome not in {
+        "partial", "execution_failed", "insufficient_evidence",
+    }:
+        return None
+    terminal = tools[-1]
+    result = terminal.get("result_json") or {}
+    from app.services.agent_controlled_excerpt_tool_service import (
+        COMPOSABLE_EVIDENCE_RESULT_TERMINAL_REASON,
+        COMPOSABLE_EVIDENCE_UNAVAILABLE_TERMINAL_REASON,
+    )
+    if (
+        terminal.get("tool_name") != "document_source_quote"
+        or terminal.get("job_state") != "terminal"
+        or terminal.get("status") != "succeeded"
+        or terminal.get("effect_committed") is not True
+        or terminal.get("termination_eligible") is not True
+        or not terminal.get("receipt_id")
+        or result.get("terminal") is not True or result.get("control") != "terminate"
+        or result.get("terminal_reason") not in {
+            COMPOSABLE_EVIDENCE_RESULT_TERMINAL_REASON,
+            COMPOSABLE_EVIDENCE_UNAVAILABLE_TERMINAL_REASON,
+        }
+    ):
+        return None
+    notice = str(result.get("parent_unfinished_status") or "").strip()
+    if outcome == "partial" and not notice:
+        return None
+    from app.services.agent_default_finalizer_service import render_composable_response_text
+    publications = projection.get("composable_evidence_publications") or []
+    expected = render_composable_response_text(
+        ordinary_text="", publications=publications,
+        failed_local_qfo_count=int(parts.get("failed_local_qfo_count") or 0),
+    )
+    if notice and publications:
+        expected += "\n\n" + notice
+    if expected != finalizer.get("final_text"):
+        return None
+    return f"host_source_finalization:{finalizer['receipt_id']}:tool_receipt:{terminal['receipt_id']}"
+
+
 def _verify_default_agent_completion(
     conn,
     *,
@@ -375,12 +429,18 @@ def _verify_default_agent_completion(
         tasks_open = not isinstance(tasks, list) or any(
             not isinstance(task, dict) or task.get("status") != "completed" for task in tasks
         )
-        if tasks_open and not awaiting_capability_selection:
-            failures.append("completion_default_tasks_open")
-        elif tasks_open:
-            validation_refs.append(
-                f"capability_selection:{selection_controls[0]['receipt_id']}"
+        if tasks_open:
+            valid_tasks = isinstance(tasks, list) and all(
+                isinstance(task, dict) and task.get("status") in {"pending", "in_progress", "completed"}
+                for task in tasks
             )
+            closeout_ref = _host_source_closeout_ref(finalizer, authoritative_tools) if valid_tasks else None
+            if awaiting_capability_selection:
+                validation_refs.append(f"capability_selection:{selection_controls[0]['receipt_id']}")
+            elif closeout_ref is not None:
+                validation_refs.append(closeout_ref)
+            else:
+                failures.append("completion_default_tasks_open")
 
     qualified = not failures
     row = fetch_one(

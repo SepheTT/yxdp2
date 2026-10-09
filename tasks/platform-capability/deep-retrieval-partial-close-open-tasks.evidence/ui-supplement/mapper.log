@@ -1,0 +1,32 @@
+agentActivity mapper tests:
+  ✓ open tasks display as incomplete after success
+  ✓ open tasks display as incomplete after failed
+  ✓ open tasks display as incomplete after cancelled
+  ✓ open tasks display as incomplete after isComplete
+  ✓ running task display and host counts remain unchanged
+  ✓ terminal host counts are projected into completed and incomplete
+  ✓ simple direct answer stays compact and does not invent tasks
+  ✓ task events fold by task_id and keep latest compact task
+  ✓ user-visible task and skill names are not rewritten
+  ✓ list_skills count display is used only when stable display is available
+  ✓ list_skills repeat guard maps to choosing from existing candidates
+  ✓ child skill events produce capability call status
+  ✓ cancelled status wins over stale running events
+  ✓ failed child call surfaces concise reason
+  ✓ delivery failure stays actionable until a persisted recovery event
+  ✓ successful runs hide transient internal tool notices
+  ✓ structured skill selection exposes only sanitized CTA candidates
+  ✓ selection state wins over a preceding discovery success
+  ✓ terminal unavailable capability failure has one honest terminal notice and no CTA
+  ✓ host recovery selection keeps all delivered CTA candidates without projecting provenance fields
+  ✓ host pre-dispatch selection survives the run_skill result event that follows it
+  ✓ host pre-dispatch selection renders the full twenty-candidate ceiling
+  ✓ host pre-dispatch single confirmation CTA is projected
+  ✓ entry shell terminal projects a direct navigation CTA
+  ✓ legacy llm_round_started label is rewritten to the run phase without a round number
+  ✓ legacy llm_round_started with only round-counter copy falls back to 正在思考…
+  ✓ legacy llm_wait label is rewritten to the run phase without a round number
+  ✓ a recovered protocol incident is not reported as a notice
+  ✓ a legacy protocol error without an id is still reported as a notice
+
+29 passed, 0 failed

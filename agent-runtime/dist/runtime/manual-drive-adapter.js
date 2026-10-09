@@ -1,7 +1,6 @@
 import { AgentHarness, DEFAULT_COMPACTION_SETTINGS, uuidv7, } from "@earendil-works/pi-agent-core";
 import { COMPLETION_RECEIPT_FACT_PREFIX, TOOL_RECEIPT_FACT_PREFIX, } from "../providers/yxdp-python-tool-gateway.js";
 import { canonicalDomainHash, canonicalSha256, readRuntimeConstants, validateContract, uuidV5, } from "../contracts.js";
-import { settleSourceFailureTasks } from "./default-agent-local-tools.js";
 const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
 const RUN_TERMINAL_CUSTOM_TYPE = "yxdp.run-terminal.v1";
@@ -852,10 +851,8 @@ export class Phase2ManualDriveAdapter {
             if (hostFinalization === undefined || finalAssistantEntryId === undefined) {
                 throw new Error("agent_finalizer_completion_input_missing");
             }
-            const responseParts = hostFinalization.artifact_projection_json.composable_response_parts;
-            if (typeof responseParts === "object" && responseParts !== null && !Array.isArray(responseParts)) {
-                await settleSourceFailureTasks(this.session, prepared.run_id, String(responseParts.answer_outcome ?? ""), hostFinalization.receipt_id);
-            }
+            // Host closeouts are qualified by Python receipts. Preserve unfinished
+            // task statuses instead of rewriting them as completed to pass the gate.
             completionReceipt = await this.hostFinalizer.verifyCompletion(identity, hostFinalization, finalAssistantEntryId);
         }
         const receiptQualifiedSuccess = this.hostFinalizer === undefined

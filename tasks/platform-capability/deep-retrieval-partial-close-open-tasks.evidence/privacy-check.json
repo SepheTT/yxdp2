@@ -1,0 +1,5 @@
+{
+  "files_scanned": 65,
+  "sensitive_environment_value_matches": [],
+  "method": "Exact environment sensitive-value strings of length >=12; neither names nor values emitted."
+}
