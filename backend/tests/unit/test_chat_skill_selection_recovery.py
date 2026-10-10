@@ -55,13 +55,11 @@ class ChatSkillSelectionRecoveryTests(unittest.TestCase):
         self.assertIn("重新", status["text"])
         self.assertNotIn("资料结果", status["text"])
 
-    def test_request_input_is_not_replaced_by_the_frozen_original_request(self):
-        # Diagnostic only: request input is model supplied; the full origin is a separate field.
+    def test_request_input_uses_the_frozen_original_request(self):
         from app.services.chat_content_work_context_service import resolve_content_source
         text = "合成住院记录医嘱" * 1800 + "点评PPI"
         result = resolve_content_source(object(), context={"schema_version": 1, "original_request": text}, content_source={"kind": "request"}, input_text="点评PPI", session_id="s", user_id="u", role="admin", launch_contract=None)
-        self.assertEqual(result["input_text"], "点评PPI")
-        result = resolve_content_source(object(), context={}, content_source={"kind": "request"}, input_text=text, session_id="s", user_id="u", role="admin", launch_contract=None)
         self.assertEqual(result["input_text"], text)
+        self.assertEqual(result["persisted_context"]["input_source"], "host_frozen_request")
 
 if __name__ == "__main__": unittest.main()

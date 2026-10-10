@@ -1,0 +1,7 @@
+{
+  "removed_task_links": [
+    "backend/.venv",
+    "agent-runtime/node_modules",
+    "frontend/node_modules"
+  ]
+}

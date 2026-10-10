@@ -1,0 +1,75 @@
+{
+  "session_id": "4510c687-fd59-4364-82a0-7f9d60e8ad79",
+  "first_turn": {
+    "turn_id": "chat_turn_70bafe07744d31c30c4b4190f65299b56a5b96b4b849631c",
+    "state": "terminal",
+    "runtime_run_id": "agent_run_70bafe07744d31c30c4b4190f65299b56a5b96b4b849631c",
+    "error_code": null
+  },
+  "picker_events": 1,
+  "candidates": [
+    {
+      "skill_id": "3bf06e57-fdab-41a1-9e67-190650b90d08",
+      "skill_version_id": "0d2b9708-8c18-43ce-8f5f-899786cefbff",
+      "skill_name": "PPI处方点评（通用逐项版）",
+      "action": "dedicated",
+      "source": {
+        "kind": "request"
+      }
+    },
+    {
+      "skill_id": "29a6f62e-29fe-4e18-9c0d-1a2665e07807",
+      "skill_version_id": "aaea9735-00a0-435c-8287-17c0093d59ee",
+      "skill_name": "绑定排查测试skill（可删除）",
+      "action": "dedicated",
+      "source": {
+        "kind": "request"
+      }
+    },
+    {
+      "skill_id": "4be7ad24-5c2d-4a0e-9f08-f0e838a866cf",
+      "skill_version_id": "fb7decde-48ea-4d74-85bf-dd289141accb",
+      "skill_name": "PPI处方点评（药师版v4）",
+      "action": "dedicated",
+      "source": {
+        "kind": "request"
+      }
+    },
+    {
+      "skill_id": "d753a84d-ae86-446d-a4e4-fc970bc99119",
+      "skill_version_id": "434451b8-ed42-4471-82e5-efe567658171",
+      "skill_name": "PPI处方点评（药师版v3）",
+      "action": "dedicated",
+      "source": {
+        "kind": "request"
+      }
+    },
+    {
+      "skill_id": "692e994d-6b27-4b77-804c-8bf8edc9a3b0",
+      "skill_version_id": "74214755-744f-4bec-8252-5e46e72aea09",
+      "skill_name": "PPI处方点评（药师版v2）",
+      "action": "dedicated",
+      "source": {
+        "kind": "request"
+      }
+    },
+    {
+      "skill_id": "41414915-9d39-438e-b642-63487f983994",
+      "skill_version_id": "fb8aa478-4273-40f7-b5b9-a31903f404ef",
+      "skill_name": "PPI处方点评（药师版）",
+      "action": "dedicated",
+      "source": {
+        "kind": "request"
+      }
+    },
+    {
+      "skill_id": "15a7c79a-31ae-470b-b104-13457c23c210",
+      "skill_version_id": "bb8fd772-9a63-4e16-af55-c7a7358a39f9",
+      "skill_name": "PPI处方表点评（模型初评）",
+      "action": "dedicated",
+      "source": {
+        "kind": "request"
+      }
+    }
+  ]
+}

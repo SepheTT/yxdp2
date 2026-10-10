@@ -1613,11 +1613,6 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 return ToolDispatchResult(_error_payload("run_skill 需要 list_skills 返回的精确 skill_id", code="skill_target_required"))
             if skill_id == DEFAULT_AGENT_SKILL_ID:
                 return ToolDispatchResult(_error_payload("不能调用 Default Agent 自身", code="default_agent_self_call_forbidden"))
-            try:
-                input_text = _clean_text(args.get("input_text"), max_chars=_MAX_INPUT_CHARS, required=True)
-            except ValueError:
-                return ToolDispatchResult(_error_payload("input_text 不能为空", code="input_text_required"))
-
             child_run_id = ""
             child_skill_id = ""
             child_skill_name = ""
@@ -1632,6 +1627,15 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         ),
                         reason="content_source_missing",
                     )
+                if selection_content_source["kind"] == "request":
+                    # The resolver validates the frozen request's size/content;
+                    # the model argument is used only to record a mismatch.
+                    input_text = str(args.get("input_text") or "")
+                else:
+                    try:
+                        input_text = _clean_text(args.get("input_text"), max_chars=_MAX_INPUT_CHARS, required=True)
+                    except ValueError:
+                        return ToolDispatchResult(_error_payload("input_text 不能为空", code="input_text_required"))
                 decision = dispatch_ctx.capability_decision_state
                 target = decision.frozen_target or _structured_target_from_audit_context(run_ctx)
                 if (
@@ -1881,6 +1885,14 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         role=run_ctx.effective_role,
                         launch_contract=raw_contract if isinstance(raw_contract, dict) else None,
                         parent_run_id=str(run_ctx.run_id or ""),
+                        frozen_request=(
+                            audit_context.get("execution_request")
+                            if "execution_request" in audit_context
+                            else audit_context.get("current_user_message")
+                            if "current_user_message" in audit_context
+                            and not audit_context.get("selection_source_turn_id")
+                            else None
+                        ),
                     )
                 except ContentWorkContextError as exc:
                     return _terminal_result(
