@@ -185,6 +185,21 @@ class PartialTasksTests(unittest.TestCase):
         self._deadline_shape(discarded=False)
         self.assertIn('completion_default_tasks_open', self.verify()['failure_codes'])
 
+    def test_clarification_closeout_with_open_tasks_is_host_closeout(self):
+        # Q12 shape: the Host asks which source to use and terminates the turn
+        # right after the model created/updated its task list.
+        row = self.tools[-1]
+        notice = row['result_json'].pop('parent_unfinished_status')
+        text = self.finalizer['final_text']
+        text = text[:-len('\n\n' + notice)]
+        self.finalizer['final_text'] = text
+        self.finalizer['final_text_hash'] = hashlib.sha256(text.encode()).hexdigest()
+        self.message['content'][0]['text'] = text
+        self.finalizer['artifact_projection_json']['composable_response_parts']['answer_outcome'] = 'needs_clarification'
+        receipt = self.verify()
+        self.assertTrue(receipt['qualified'], receipt['failure_codes'])
+        self.assertEqual('in_progress', self.tasks['value']['tasks'][0]['status'])
+
     def test_malformed_task_state_is_not_a_host_closeout(self):
         for tasks in [None, {}, [None], [{'status': 'unknown'}]]:
             with self.subTest(tasks=tasks):

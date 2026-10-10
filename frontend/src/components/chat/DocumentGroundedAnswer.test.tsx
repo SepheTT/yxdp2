@@ -179,6 +179,21 @@ async function run() {
     assert.equal(view.queryByText("已人工核验"), null);
   });
 
+  await test("unanswered lookup scope names only a short document set", () => {
+    const doc = (i: number) => ({ document_id: `doc-${i}`, source_file_id: `file-${i}`, source_file_sha256: "fh", parse_run_id: "parse",
+      projection_id: "proj", document_ir_hash: "ir", document_title: `资料${i}.pdf` });
+    const publication = (count: number) => ({ documents: Array.from({ length: count }, (_, i) => doc(i)), excerpts: [], sources: [],
+      publication_hash: `p-${count}`, body_markdown: "", mode: "controlled_full_unit_excerpt", status: "no_qualified_excerpt" });
+    let view = render(<ComposableEvidenceActions sessionId="s" envelope={{ ...approvedEnvelope, publications: [publication(635)] } as unknown as Envelope} />);
+    assert.ok(view.getByText("查阅范围"));
+    assert.ok(view.getByText("全部可用资料，共 635 份"));
+    assert.equal(view.queryByText(/资料0\.pdf/), null);
+    cleanup();
+    view = render(<ComposableEvidenceActions sessionId="s" envelope={{ ...approvedEnvelope, publications: [publication(2)] } as unknown as Envelope} />);
+    assert.ok(view.getByText("资料0.pdf、资料1.pdf"));
+    cleanup();
+  });
+
   await test("same-table rows share a table and preserve every source alias", () => {
     const excerpts = [1, 2, 2, 3, 4, 5, 6].map((row, i) => ({
       source_ref: `ref-${i}`, source_unit_id: `row-${row}`, page_no: 3, locator: `locator-${i}`,
