@@ -1,0 +1,193 @@
+{
+  "baseline_run_id": "0695866a-0103-4442-a3c4-e903da33b424",
+  "guide_doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+  "candidate_budget": 12,
+  "context_token_budget": 0,
+  "model_supplement": false,
+  "rows": [
+    {
+      "object_no": 1,
+      "mode": "before",
+      "query_chars": 82,
+      "query_hash": "5de242787b98c9986190da80e2d7a4886430257a5eed754b12e05d41405efea1",
+      "prepared_context_fields": 0,
+      "top3_pages": [
+        8,
+        8,
+        21
+      ],
+      "top6_pages": [
+        8,
+        8,
+        21,
+        5,
+        9,
+        24
+      ],
+      "top3_appendix_hits": 0,
+      "top6_appendix_hits": 0,
+      "candidate_appendix_hits": 0
+    },
+    {
+      "object_no": 1,
+      "mode": "after",
+      "query_chars": 534,
+      "query_hash": "e9ad207c060bd247bff2f52e4de311f5959dcbc67e61f923bbcba8a6776a9ec6",
+      "prepared_context_fields": 2,
+      "top3_pages": [
+        8,
+        8,
+        21
+      ],
+      "top6_pages": [
+        8,
+        8,
+        21,
+        5,
+        23,
+        6
+      ],
+      "top3_appendix_hits": 0,
+      "top6_appendix_hits": 0,
+      "candidate_appendix_hits": 0
+    },
+    {
+      "object_no": 2,
+      "mode": "before",
+      "query_chars": 82,
+      "query_hash": "5de242787b98c9986190da80e2d7a4886430257a5eed754b12e05d41405efea1",
+      "prepared_context_fields": 0,
+      "top3_pages": [
+        8,
+        8,
+        21
+      ],
+      "top6_pages": [
+        8,
+        8,
+        21,
+        5,
+        9,
+        24
+      ],
+      "top3_appendix_hits": 0,
+      "top6_appendix_hits": 0,
+      "candidate_appendix_hits": 0
+    },
+    {
+      "object_no": 2,
+      "mode": "after",
+      "query_chars": 536,
+      "query_hash": "8750ff140e9473f9e8dd292d9e0d9cfe0fe50a4edff25016dfec068bc43577fb",
+      "prepared_context_fields": 2,
+      "top3_pages": [
+        8,
+        8,
+        21
+      ],
+      "top6_pages": [
+        8,
+        8,
+        21,
+        5,
+        6,
+        23
+      ],
+      "top3_appendix_hits": 0,
+      "top6_appendix_hits": 0,
+      "candidate_appendix_hits": 0
+    },
+    {
+      "object_no": 6,
+      "mode": "before",
+      "query_chars": 82,
+      "query_hash": "5de242787b98c9986190da80e2d7a4886430257a5eed754b12e05d41405efea1",
+      "prepared_context_fields": 0,
+      "top3_pages": [
+        8,
+        8,
+        21
+      ],
+      "top6_pages": [
+        8,
+        8,
+        21,
+        5,
+        9,
+        24
+      ],
+      "top3_appendix_hits": 0,
+      "top6_appendix_hits": 0,
+      "candidate_appendix_hits": 0
+    },
+    {
+      "object_no": 6,
+      "mode": "after",
+      "query_chars": 534,
+      "query_hash": "e9ad207c060bd247bff2f52e4de311f5959dcbc67e61f923bbcba8a6776a9ec6",
+      "prepared_context_fields": 2,
+      "top3_pages": [
+        8,
+        8,
+        21
+      ],
+      "top6_pages": [
+        8,
+        8,
+        21,
+        5,
+        23,
+        6
+      ],
+      "top3_appendix_hits": 0,
+      "top6_appendix_hits": 0,
+      "candidate_appendix_hits": 0
+    },
+    {
+      "object_no": 7,
+      "mode": "before",
+      "query_chars": 82,
+      "query_hash": "5de242787b98c9986190da80e2d7a4886430257a5eed754b12e05d41405efea1",
+      "prepared_context_fields": 0,
+      "top3_pages": [
+        8,
+        8,
+        21
+      ],
+      "top6_pages": [
+        8,
+        8,
+        21,
+        5,
+        9,
+        24
+      ],
+      "top3_appendix_hits": 0,
+      "top6_appendix_hits": 0,
+      "candidate_appendix_hits": 0
+    },
+    {
+      "object_no": 7,
+      "mode": "after",
+      "query_chars": 536,
+      "query_hash": "8750ff140e9473f9e8dd292d9e0d9cfe0fe50a4edff25016dfec068bc43577fb",
+      "prepared_context_fields": 2,
+      "top3_pages": [
+        8,
+        8,
+        21
+      ],
+      "top6_pages": [
+        8,
+        8,
+        21,
+        5,
+        6,
+        23
+      ],
+      "top3_appendix_hits": 0,
+      "top6_appendix_hits": 0,
+      "candidate_appendix_hits": 0
+    }
+  ]
+}

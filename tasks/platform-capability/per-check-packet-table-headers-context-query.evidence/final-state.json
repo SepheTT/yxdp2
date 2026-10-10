@@ -1,0 +1,10 @@
+{
+  "test_database_count": 0,
+  "owned_runtime_schema_count": 0,
+  "private_body_exists": false,
+  "draft_versions_found": 2,
+  "drafts_unpublished": true,
+  "temporary_dependency_links_remaining": 0,
+  "platform_source_hash_drift_count": 0,
+  "isolated_port_open": false
+}
