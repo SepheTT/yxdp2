@@ -1,0 +1,10 @@
+{
+  "real_timing_records_checked": 12,
+  "field_whitelist_passed": true,
+  "loaded_credential_value_matches_after_redaction": 0,
+  "log_redactions": {
+    "platform-initial.log": 2,
+    "platform.log": 2
+  },
+  "receipt_credentials_omitted": true
+}

@@ -1,0 +1,23 @@
+{
+  "previous_repair_request_seconds_sum": 114.096,
+  "previous_repair_window_seconds": 114.477,
+  "previous_core_seconds": 149.619,
+  "new_core_seconds": 91.698,
+  "elapsed_reduction_percent": 38.71,
+  "speedup": 1.632,
+  "call_count": 10,
+  "core_request_count": 10,
+  "later_request_count": 0,
+  "repair_call_count": 8,
+  "ocr_submitted_pages": 34,
+  "adapter_max_inflight": 3,
+  "max_semaphore_wait_ms": 0.022,
+  "repair_max_overlapping_requests": 3,
+  "repair_request_seconds_sum": 106.144,
+  "repair_window_seconds": 41.908,
+  "structure_table_count": 14,
+  "all_calls_success": true,
+  "all_repair_groups_success": true,
+  "identical_page_text_hashes": 20,
+  "rendered_input_pdf_sha256": "f65e528e7b2efff2385ef9f66232d8f0a875a1be6a3c3b2b2345abcfeb3c7021"
+}

@@ -1,0 +1,7 @@
+{
+  "manifest_original_groups": 103,
+  "manifest_original_order_and_values_preserved": true,
+  "only_appended_group": "ocr_table_repair_concurrency",
+  "branch": "perf/ocr-table-repair-concurrency",
+  "head": "751547e231cc036a49083faf32bab3335027b57d"
+}
