@@ -1,0 +1,6 @@
+{
+  "syntax_valid": true,
+  "help_starts_no_backend": true,
+  "capture_excludes_content": true,
+  "real_model_calls": 0
+}

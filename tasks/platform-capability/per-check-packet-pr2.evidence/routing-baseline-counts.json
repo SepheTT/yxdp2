@@ -1,0 +1,14 @@
+{
+  "backend/app/services/general_task_service.py": {
+    "base_literal_count": 0,
+    "current_literal_count": 0,
+    "base_view_references": 0,
+    "current_view_references": 0
+  },
+  "backend/app/services/skill_run_router_service.py": {
+    "base_literal_count": 0,
+    "current_literal_count": 0,
+    "base_view_references": 4,
+    "current_view_references": 4
+  }
+}

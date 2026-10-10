@@ -1,0 +1,227 @@
+test_cancel_late_response_does_not_replace_cancelled_ledger (tests.unit.test_per_check_packet_pg.PacketPG.test_cancel_late_response_does_not_replace_cancelled_ledger) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_missing_reference_preserves_proposed_decision_and_manual (tests.unit.test_per_check_packet_pg.PacketPG.test_missing_reference_preserves_proposed_decision_and_manual) ... ok
+test_one_basis_correction_reuses_v1_qualification (tests.unit.test_per_check_packet_pg.PacketPG.test_one_basis_correction_reuses_v1_qualification) ... ok
+test_real_stream_saves_each_pair_artifact_and_common_seal (tests.unit.test_per_check_packet_pg.PacketPG.test_real_stream_saves_each_pair_artifact_and_common_seal) ... ERROR
+test_scope_exclusion_only_dispatches_uncertain (tests.unit.test_per_check_packet_pg.PacketPG.test_scope_exclusion_only_dispatches_uncertain) ... FAIL
+test_second_shape_failure_is_technical_incomplete (tests.unit.test_per_check_packet_pg.PacketPG.test_second_shape_failure_is_technical_incomplete) ... Tool runtime execution failed for run 5b5edab5-11ba-4935-b91a-0694cd4c782c
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 352, in run
+    report,floor=build_check_items_report(snapshot,qualified,findings,gaps,dict(stop_reason=stopped))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/check_items_contract.py", line 685, in build_check_items_report
+    reason='【未检查】本次未形成该项结果：'+labels[why],recommendation='继续读取并检查该项')
+                                            ~~~~~~^^^^^
+KeyError: 'packet_submission_shape'
+Streamed deep_agent execution failed for run_id=5b5edab5-11ba-4935-b91a-0694cd4c782c
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 352, in run
+    report,floor=build_check_items_report(snapshot,qualified,findings,gaps,dict(stop_reason=stopped))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/check_items_contract.py", line 685, in build_check_items_report
+    reason='【未检查】本次未形成该项结果：'+labels[why],recommendation='继续读取并检查该项')
+                                            ~~~~~~^^^^^
+KeyError: 'packet_submission_shape'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: 'packet_submission_shape'
+public run-stream error for run_id=5b5edab5-11ba-4935-b91a-0694cd4c782c
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 352, in run
+    report,floor=build_check_items_report(snapshot,qualified,findings,gaps,dict(stop_reason=stopped))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/check_items_contract.py", line 685, in build_check_items_report
+    reason='【未检查】本次未形成该项结果：'+labels[why],recommendation='继续读取并检查该项')
+                                            ~~~~~~^^^^^
+KeyError: 'packet_submission_shape'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: 'packet_submission_shape'
+FAIL
+test_single_shape_correction_no_ack_or_history (tests.unit.test_per_check_packet_pg.PacketPG.test_single_shape_correction_no_ack_or_history) ... ok
+test_sync_and_worker_have_same_frozen_dispatch (tests.unit.test_per_check_packet_pg.PacketPG.test_sync_and_worker_have_same_frozen_dispatch) ... ok
+test_transport_failure_isolated_without_replay (tests.unit.test_per_check_packet_pg.PacketPG.test_transport_failure_isolated_without_replay) ... Tool runtime execution failed for run a70b4be2-9b0c-4893-9b73-a405246bc938
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 352, in run
+    report,floor=build_check_items_report(snapshot,qualified,findings,gaps,dict(stop_reason=stopped))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/check_items_contract.py", line 685, in build_check_items_report
+    reason='【未检查】本次未形成该项结果：'+labels[why],recommendation='继续读取并检查该项')
+                                            ~~~~~~^^^^^
+KeyError: 'packet_model_failed'
+Streamed deep_agent execution failed for run_id=a70b4be2-9b0c-4893-9b73-a405246bc938
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 352, in run
+    report,floor=build_check_items_report(snapshot,qualified,findings,gaps,dict(stop_reason=stopped))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/check_items_contract.py", line 685, in build_check_items_report
+    reason='【未检查】本次未形成该项结果：'+labels[why],recommendation='继续读取并检查该项')
+                                            ~~~~~~^^^^^
+KeyError: 'packet_model_failed'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: 'packet_model_failed'
+public run-stream error for run_id=a70b4be2-9b0c-4893-9b73-a405246bc938
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 352, in run
+    report,floor=build_check_items_report(snapshot,qualified,findings,gaps,dict(stop_reason=stopped))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/check_items_contract.py", line 685, in build_check_items_report
+    reason='【未检查】本次未形成该项结果：'+labels[why],recommendation='继续读取并检查该项')
+                                            ~~~~~~^^^^^
+KeyError: 'packet_model_failed'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: 'packet_model_failed'
+FAIL
+
+======================================================================
+ERROR: test_real_stream_saves_each_pair_artifact_and_common_seal (tests.unit.test_per_check_packet_pg.PacketPG.test_real_stream_saves_each_pair_artifact_and_common_seal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 118, in test_real_stream_saves_each_pair_artifact_and_common_seal
+    self.assertTrue(json.loads(parent['artifacts_json']))
+                               ~~~~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'artifacts_json'
+
+======================================================================
+FAIL: test_scope_exclusion_only_dispatches_uncertain (tests.unit.test_per_check_packet_pg.PacketPG.test_scope_exclusion_only_dispatches_uncertain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 171, in test_scope_exclusion_only_dispatches_uncertain
+    self.assertEqual(report['completion']['model_submitted_pairs'],4)
+AssertionError: 12 != 4
+
+======================================================================
+FAIL: test_second_shape_failure_is_technical_incomplete (tests.unit.test_per_check_packet_pg.PacketPG.test_second_shape_failure_is_technical_incomplete)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 147, in test_second_shape_failure_is_technical_incomplete
+    self.failure='shape_twice';rid,report,_=self.exercise()
+                                            ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 106, in exercise
+    self.assertIsNotNone(parent['output_object_json'],parent['error_text'])
+AssertionError: unexpectedly None : tool runtime failed: 'packet_submission_shape'
+
+======================================================================
+FAIL: test_transport_failure_isolated_without_replay (tests.unit.test_per_check_packet_pg.PacketPG.test_transport_failure_isolated_without_replay)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 153, in test_transport_failure_isolated_without_replay
+    self.failure='transport';rid,report,_=self.exercise()
+                                          ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 106, in exercise
+    self.assertIsNotNone(parent['output_object_json'],parent['error_text'])
+AssertionError: unexpectedly None : tool runtime failed: 'packet_model_failed'
+
+----------------------------------------------------------------------
+Ran 9 tests in 11.229s
+
+FAILED (failures=3, errors=1)

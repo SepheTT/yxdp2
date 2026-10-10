@@ -295,6 +295,8 @@ def run(record_input, snapshot, parent, *, content_hash, check, call_model, kwar
         record_input.conn.commit()
         rows=store.profile_items(record_input.conn,parent['run_id'],profile=PROFILE,node=NODE)
     decisions={}
+    if '_packet_execution' in options:
+        record_input._packet_scope_progress=decisions
     for item in rows:
         resource=loads_json(item['frozen_input_json'],{})
         if resource['scope']!=frozen or resource['coverage_hash']!=snapshot['snapshot_hash']:
@@ -318,7 +320,10 @@ def run(record_input, snapshot, parent, *, content_hash, check, call_model, kwar
             record_input.conn.commit()  # No read transaction across model transport.
             request=messages(scope,group,error)
             try:
-                with budget.activate():
+                from contextlib import nullcontext
+                from app.services.packet_capacity import transport_slot
+                slot = transport_slot(record_input.conn,check) if '_packet_execution' in options else nullcontext()
+                with slot, budget.activate():
                     source=dict(kwargs.get('source_context') or {},stage='object_scope',batch_id=item['item_key'],segment_index=item['item_index'])
                     response=call_model(request,[TOOL],**{**kwargs,'source_context':source})
                 # Transport wrapper alone calls input_sent; mocked calls cannot mint sent evidence.
@@ -341,6 +346,8 @@ def run(record_input, snapshot, parent, *, content_hash, check, call_model, kwar
                     raise
                 error=exc.reason if isinstance(exc,ToolLoopBudgetExceeded) else 'scope_model_failed'
                 break
+        if '_packet_execution' in options:
+            store.lock_parent_for_submission(record_input.conn,parent["run_id"])
         check()  # cancellation/ACL/hash before terminal CAS
         qualified=provenance(validate_decisions(raw,group,scope,record_input,snapshot),item,frozen)
         decisions.update(qualified)

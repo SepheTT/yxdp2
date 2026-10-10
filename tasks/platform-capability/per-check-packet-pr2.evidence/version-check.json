@@ -1,0 +1,28 @@
+{
+  "version_id": "b4407a2e-1636-4a59-b1a9-a47032c681d7",
+  "is_published": 0,
+  "packet_declared": false,
+  "scope_declared": true,
+  "checks": [
+    {
+      "check_id": "selection",
+      "input_scope_present": false,
+      "source_quote_present": false
+    },
+    {
+      "check_id": "duration",
+      "input_scope_present": false,
+      "source_quote_present": false
+    },
+    {
+      "check_id": "first_dose_timing",
+      "input_scope_present": false,
+      "source_quote_present": false
+    },
+    {
+      "check_id": "pediatric_dose",
+      "input_scope_present": false,
+      "source_quote_present": false
+    }
+  ]
+}
