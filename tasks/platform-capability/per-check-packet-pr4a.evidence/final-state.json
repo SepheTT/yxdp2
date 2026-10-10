@@ -1,0 +1,11 @@
+{
+  "source_drift_count": 0,
+  "test_database_count": 0,
+  "runtime_schema_count": 0,
+  "private_directory_exists": false,
+  "base_still_unpublished": true,
+  "draft_created": true,
+  "draft_still_unpublished": true,
+  "draft_bundle_exists": true,
+  "temporary_dependency_links_remaining": 0
+}

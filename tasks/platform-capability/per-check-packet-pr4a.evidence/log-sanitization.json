@@ -1,0 +1,30 @@
+[
+  {
+    "file": "baseline-before.log",
+    "raw_bytes": 3368,
+    "raw_hash": "77b649e538d5a3f31907f474cf4cab588176a30575155cfa4736316251b8f621",
+    "retained_lines": 37,
+    "whitelist_only": true
+  },
+  {
+    "file": "platform.log",
+    "raw_bytes": 555277,
+    "raw_hash": "181bfe2e81636c69311d3f9deeaf483d34d14b477acaadbabfceb3a59638ba2b",
+    "retained_lines": 3611,
+    "whitelist_only": true
+  },
+  {
+    "file": "before.log",
+    "raw_bytes": 2516,
+    "raw_hash": "ae3919ec6053db2b757e04dcb341283196c9a4fd04861fa1b6e3542c1210db25",
+    "retained_lines": 26,
+    "whitelist_only": true
+  },
+  {
+    "file": "focused.log",
+    "raw_bytes": 34055,
+    "raw_hash": "ac48482e5084509d62648b523cc6797c3ab315fb17292bad073b00801e615ea3",
+    "retained_lines": 224,
+    "whitelist_only": true
+  }
+]
