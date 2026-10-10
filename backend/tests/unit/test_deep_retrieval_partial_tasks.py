@@ -152,6 +152,39 @@ class PartialTasksTests(unittest.TestCase):
                 self.assertTrue(any(ref.startswith('host_source_finalization:') for ref in receipt['validation_refs']))
                 self.assertEqual('in_progress', self.tasks['value']['tasks'][0]['status'])
 
+    def _deadline_shape(self, *, discarded=True):
+        from app.services.agent_controlled_excerpt_tool_service import COMPOSABLE_EVIDENCE_RESULT_TERMINAL_REASON
+        from app.services.agent_default_finalizer_service import render_composable_response_text
+        row = self.tools[-1]
+        projection = self.finalizer['artifact_projection_json']
+        pubs = projection['composable_evidence_publications']
+        visible = copy.deepcopy(pubs)
+        pubs.append(dict(copy.deepcopy(pubs[-1]), publication_hash='sha256:' + 'd' * 64))
+        notice = ('本次资料工具超时，查证与复核未能完成；已通过复核的结果（如有）已保留，'
+                  '其余内容尚未核实。这不表示资料中没有相关依据。')
+        row.update(status='failed', error_code='agent_tool_deadline_expired',
+                   effect_committed=False, termination_eligible=False)
+        row['result_json'].update(terminal=True, control='terminate', output='',
+            terminal_reason=COMPOSABLE_EVIDENCE_RESULT_TERMINAL_REASON,
+            discarded_after_execution=discarded, local_completion=True, parent_unfinished_status=notice,
+            publication_result={'publication': {'publication_hash': 'sha256:' + 'd' * 64}})
+        text = '\n\n'.join(x for x in (render_composable_response_text(ordinary_text='', publications=visible), notice) if x)
+        self.finalizer['final_text'] = text
+        self.finalizer['final_text_hash'] = hashlib.sha256(text.encode()).hexdigest()
+        self.message['content'][0]['text'] = text
+
+    def test_deadline_closeout_with_open_tasks_is_host_closeout(self):
+        # #859 deadline closeout ends the turn before the model can update tasks.
+        self._deadline_shape()
+        receipt = self.verify()
+        self.assertTrue(receipt['qualified'], receipt['failure_codes'])
+        self.assertTrue(any(ref.startswith('host_source_finalization:') for ref in receipt['validation_refs']))
+        self.assertEqual('in_progress', self.tasks['value']['tasks'][0]['status'])
+
+    def test_failed_tool_not_in_deadline_closeout_shape_keeps_task_gate(self):
+        self._deadline_shape(discarded=False)
+        self.assertIn('completion_default_tasks_open', self.verify()['failure_codes'])
+
     def test_malformed_task_state_is_not_a_host_closeout(self):
         for tasks in [None, {}, [None], [{'status': 'unknown'}]]:
             with self.subTest(tasks=tasks):

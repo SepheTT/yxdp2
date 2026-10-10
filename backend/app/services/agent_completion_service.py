@@ -212,12 +212,23 @@ def _host_source_closeout_ref(finalizer: dict[str, Any] | None, tools: list[dict
         COMPOSABLE_EVIDENCE_RESULT_TERMINAL_REASON,
         COMPOSABLE_EVIDENCE_UNAVAILABLE_TERMINAL_REASON,
     )
+    deadline_codes = {"agent_tool_deadline_expired", "agent_tool_deadline_expired_after_dispatch"}
+    # A safe read discarded at its deadline is a Host technical closeout (#859):
+    # it never committed an effect, so it is accepted only in that exact shape.
+    deadline_closeout = (
+        terminal.get("status") == "failed" and terminal.get("error_code") in deadline_codes
+        and terminal.get("effect_committed") is not True
+        and result.get("discarded_after_execution") is True and result.get("local_completion") is True
+        and result.get("output") == "" and result.get("terminal_reason") == COMPOSABLE_EVIDENCE_RESULT_TERMINAL_REASON
+    )
     if (
         terminal.get("tool_name") != "document_source_quote"
         or terminal.get("job_state") != "terminal"
-        or terminal.get("status") != "succeeded"
-        or terminal.get("effect_committed") is not True
-        or terminal.get("termination_eligible") is not True
+        or not (deadline_closeout or (
+            terminal.get("status") == "succeeded"
+            and terminal.get("effect_committed") is True
+            and terminal.get("termination_eligible") is True
+        ))
         or not terminal.get("receipt_id")
         or result.get("terminal") is not True or result.get("control") != "terminate"
         or result.get("terminal_reason") not in {
@@ -229,12 +240,23 @@ def _host_source_closeout_ref(finalizer: dict[str, Any] | None, tools: list[dict
     notice = str(result.get("parent_unfinished_status") or "").strip()
     from app.services.agent_default_finalizer_service import render_composable_response_text
     publications = projection.get("composable_evidence_publications") or []
-    expected = render_composable_response_text(
-        ordinary_text="", publications=publications,
-        failed_local_qfo_count=int(parts.get("failed_local_qfo_count") or 0),
-    )
-    if notice and publications:
-        expected += "\n\n" + notice
+    deadline_hashes = {
+        ((row.get("result_json") or {}).get("publication_result") or {}).get("publication", {}).get("publication_hash")
+        for row in tools if row.get("status") == "failed" and row.get("error_code") in deadline_codes
+    }
+    if notice and deadline_hashes:
+        # Mirror the finalizer: the deadline failure publication stays in the
+        # audit projection but is replaced in the text by the precise notice.
+        visible = [p for p in publications if p.get("publication_hash") not in deadline_hashes]
+        rendered = render_composable_response_text(ordinary_text="", publications=visible) if visible else ""
+        expected = "\n\n".join(part for part in (rendered, notice) if part)
+    else:
+        expected = render_composable_response_text(
+            ordinary_text="", publications=publications,
+            failed_local_qfo_count=int(parts.get("failed_local_qfo_count") or 0),
+        )
+        if notice and publications:
+            expected += "\n\n" + notice
     if expected != finalizer.get("final_text"):
         return None
     return f"host_source_finalization:{finalizer['receipt_id']}:tool_receipt:{terminal['receipt_id']}"
