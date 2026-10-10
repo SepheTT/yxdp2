@@ -52,7 +52,7 @@ class AuthoringFormUploadTests(unittest.TestCase):
         self.assertEqual(len(result.json()['data']['files']), 4)
         for name, raw, args in self.saved_bytes:
             self.assertEqual(raw, b'  original\r\nprint(1)\n')
-            self.assertEqual(args['source_channel'], 'library_upload')
+            self.assertEqual(args['source_channel'], 'authoring_form_upload')
             self.assertEqual(args['owner_user_id'], 'form-owner')
             self.assertEqual(args['visibility_scope'], 'user')
             self.assertFalse(args['check_extension'])
@@ -72,13 +72,18 @@ class AuthoringFormUploadTests(unittest.TestCase):
             self.assertEqual(result.json()['data']['summary']['skipped_unsupported'], 1)
         self.assertTrue(all(call.kwargs['check_extension'] for call in self.save.call_args_list))
 
-    def test_documents_still_use_the_existing_ingest_owner_in_a_mixed_batch(self):
-        result = self.upload(['a.py', 'example.md'])
+    def test_all_form_assets_skip_document_creation_parsing_and_worker_checks(self):
+        result = self.upload(['a.py', 'example.md', 'sample.png', 'guide.pdf', 'template.docx'])
         self.assertEqual(result.status_code, 200, result.text)
-        self.assertEqual(len(result.json()['data']['files']), 2)
-        self.assertEqual(self.doc.call_count, 1)
-        self.assertEqual(self.doc.call_args.kwargs['file_record']['original_name'], 'example.md')
-        self.enqueue.assert_called_once(); self.inline.assert_not_called()
+        self.assertEqual(len(result.json()['data']['files']), 5)
+        self.doc.assert_not_called(); self.enqueue.assert_not_called()
+        self.inline.assert_not_called(); self.worker.assert_not_called()
+
+    def test_ordinary_library_document_still_creates_document_and_enqueues(self):
+        result = self.upload(['example.md'], upload_origin='library')
+        self.assertEqual(result.status_code, 200, result.text)
+        self.doc.assert_called_once(); self.enqueue.assert_called_once()
+        self.worker.assert_called_once(); self.inline.assert_not_called()
 
     def test_form_origin_cannot_write_system_scope_or_system_knowledge_category(self):
         for data in [{'visibility_scope': 'system'}, {'library_category': 'system_knowledge_base'}]:

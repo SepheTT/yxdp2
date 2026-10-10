@@ -424,5 +424,8 @@
   ],
   "创建流程桌面走查：合法接线、流程输入和发布时刻读取": [
     "tests.unit.test_authoring_walkthrough_ux"
+  ],
+  "能力随附文件原字节上传、不自动入库与资料库中性状态": [
+    "tests.unit.test_authoring_attachments_not_knowledge"
   ]
 }
