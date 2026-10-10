@@ -1,0 +1,69 @@
+test_details_and_entry_dom (backend.tests.unit.test_ability_details.AbilityDetailsFrontendTests.test_details_and_entry_dom) ... FAIL
+test_shared_workflow_form_dom (backend.tests.unit.test_workflow_form_page_frontend.WorkflowFormPageFrontendTests.test_shared_workflow_form_dom) ... ok
+test_post_explain_transport_regressions (backend.tests.unit.test_deep_retrieval_post_explain_failure.PostExplainDispatchTests.test_post_explain_transport_regressions) ... ok
+test_projection_and_results_dom_zero_skips (backend.tests.unit.test_workflow_cards_runs_frontend.CardsRunsFrontendTests.test_projection_and_results_dom_zero_skips) ... ok
+test_fixed_workflow_input_guidance (backend.tests.unit.test_workflow_detail_runs_frontend.WorkflowDetailFrontendTests.test_fixed_workflow_input_guidance) ... ok
+test_publish_local_time_and_automatic_toast_expiry (backend.tests.unit.test_workflow_detail_runs_frontend.WorkflowDetailFrontendTests.test_publish_local_time_and_automatic_toast_expiry) ... ok
+test_handling_model_and_professional_input_projection_zero_skips (backend.tests.unit.test_authoring_walkthrough_ux.AuthoringWalkthroughFrontendTests.test_handling_model_and_professional_input_projection_zero_skips) ... ok
+
+======================================================================
+FAIL: test_details_and_entry_dom (backend.tests.unit.test_ability_details.AbilityDetailsFrontendTests.test_details_and_entry_dom)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/tests/unit/test_ability_details.py", line 121, in test_details_and_entry_dom
+    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+AssertionError: 1 != 0 : ✔ three primary tabs, readonly text and manifest-only binary (90.295875ms)
+✔ same-name version options include distinct times and publication states in both selectors (50.381958ms)
+✔ same-name versions saved within one minute remain distinguishable in both selectors (18.77675ms)
+✔ version switching ignores late resource and run responses, resets page and preview (66.357875ms)
+✔ exact selected version is downloaded; unpublished directory has no false download (20.055167ms)
+✔ professional edit is exact-version and route/role/flag aware (30.505916ms)
+✔ nonowner summary has no text preview or export; runs retain permission error (13.832ms)
+✔ versions use table, switch files, and compare the two exact published snapshots (17.214042ms)
+✔ production requests filter exact IDs with pagination and result links preserve return (16.658167ms)
+✔ trial is separate, exact, owner-bound and renders the persisted failure (18.301541ms)
+✖ trial permission failure and missing files are explicit empty states (8754.04925ms)
+✔ invalid version and detail load failure never substitute a different version (5.442416ms)
+✔ legacy edit forwards only version, supported tab and safe return for general/clinical/workflow (215.217084ms)
+✔ studio has one default ability card, separate professional mode and unchanged workflow deep link (12.99925ms)
+✔ empty production records are explicit and do not offer fabricated results (15.19625ms)
+✔ real frontend clients serialize both exact resource and run filters (0.4225ms)
+✔ workflow detail uses fixed display, exact trial and unchanged exact formal history (27.083583ms)
+✔ workflow public reader gets minimal fixed dependency display without private trials (11.911416ms)
+✔ workflow trial wrong version is refused without borrowing another result (20.425ms)
+✔ real general-category workflow defaults to readonly steps and reads durable trial without form pointer (25.538083ms)
+✔ general-category workflow public reader sees steps but never private studio history (10.6865ms)
+✔ workflow trial access failure is explicit without borrowing a result (19.399ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 21
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9464.359875
+
+✖ failing tests:
+
+test at src/components/skills/SkillDetailPage.dom.test.tsx:2:16350
+✖ trial permission failure and missing files are explicit empty states (8754.04925ms)
+  AssertionError [ERR_ASSERTION]: null == [redacted]
+      at <anonymous> (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/frontend/src/components/skills/SkillDetailPage.dom.test.tsx:173:105)
+      at runWithExpensiveErrorDiagnosticsDisabled (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/dom/dist/config.js:47:12)
+      at checkCallback (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/dom/dist/wait-for.js:124:77)
+      at Timeout.checkRealTimersCallback [as _onTimeout] (/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules/@testing-library/dom/dist/wait-for.js:118:16)
+      at listOnTimeout (node:internal/timers:588:17)
+      at process.processTimers (node:internal/timers:523:7) {
+    generatedMessage: [redacted],
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: [redacted],
+    operator: '==',
+    diff: 'simple'
+  }
+
+
+----------------------------------------------------------------------
+Ran 7 tests in 15.833s
+
+FAILED (failures=1)

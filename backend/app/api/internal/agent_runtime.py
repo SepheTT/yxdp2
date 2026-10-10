@@ -584,7 +584,7 @@ def controlled_no_tool_recovery(
                 ),
             )
             selection_required = bool(
-                capability_status and capability_status.get("kind") == "selection_required"
+                capability_status and capability_status.get("kind") in {"selection_required", "selection_unresolved"}
                 and isinstance(host["frozen_target_json"].get("composable_qfo_contract"), dict)
                 and host["frozen_target_json"].get("controlled_publication_contract") is None
             )
@@ -649,7 +649,7 @@ def composable_completion_preflight(
             # The finalizer replaces any candidate with fixed Host selection
             # text; no free-form prose is allowed through this control path.
             selection_required = bool(
-                capability_status and capability_status.get("kind") == "selection_required"
+                capability_status and capability_status.get("kind") in {"selection_required", "selection_unresolved"}
                 and isinstance(host["frozen_target_json"].get("composable_qfo_contract"), dict)
                 and host["frozen_target_json"].get("controlled_publication_contract") is None
             )

@@ -1,0 +1,26 @@
+{
+  "processes": [
+    {
+      "name": "history-redis",
+      "pid": 70857,
+      "exit_code": 0
+    },
+    {
+      "name": "history-backend",
+      "pid": 70858,
+      "exit_code": -15
+    },
+    {
+      "name": "history-runtime",
+      "pid": 70962,
+      "exit_code": 0
+    },
+    {
+      "name": "history-worker",
+      "pid": 70992,
+      "exit_code": 0
+    }
+  ],
+  "schema_retained_for_audit": "agent_runtime_skillselect_20261011e",
+  "completed_cases": 0
+}

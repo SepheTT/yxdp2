@@ -1,0 +1,60 @@
+test_both_recovery_endpoints_do_not_redirect_unresolved_discovery (backend.tests.unit.test_chat_skill_selection_recovery.ChatSkillSelectionRecoveryTests.test_both_recovery_endpoints_do_not_redirect_unresolved_discovery) ... ERROR
+test_failed_local_selection_has_no_receipt_but_discovery_still_yields_host_candidates (backend.tests.unit.test_chat_skill_selection_recovery.ChatSkillSelectionRecoveryTests.test_failed_local_selection_has_no_receipt_but_discovery_still_yields_host_candidates) ... ERROR
+test_incomplete_discovery_with_no_candidates_explains_the_gap (backend.tests.unit.test_chat_skill_selection_recovery.ChatSkillSelectionRecoveryTests.test_incomplete_discovery_with_no_candidates_explains_the_gap) ... ERROR
+test_most_recent_discovery_wins_and_an_executed_capability_is_not_pending (backend.tests.unit.test_chat_skill_selection_recovery.ChatSkillSelectionRecoveryTests.test_most_recent_discovery_wins_and_an_executed_capability_is_not_pending) ... ok
+test_ordinary_qa_and_complete_empty_discovery_preserve_existing_fallback (backend.tests.unit.test_chat_skill_selection_recovery.ChatSkillSelectionRecoveryTests.test_ordinary_qa_and_complete_empty_discovery_preserve_existing_fallback) ... ok
+test_request_input_is_not_replaced_by_the_frozen_original_request (backend.tests.unit.test_chat_skill_selection_recovery.ChatSkillSelectionRecoveryTests.test_request_input_is_not_replaced_by_the_frozen_original_request) ... ok
+test_stale_failed_and_missing_discovery_cannot_supply_candidates (backend.tests.unit.test_chat_skill_selection_recovery.ChatSkillSelectionRecoveryTests.test_stale_failed_and_missing_discovery_cannot_supply_candidates) ... ok
+
+======================================================================
+ERROR: test_both_recovery_endpoints_do_not_redirect_unresolved_discovery (backend.tests.unit.test_chat_skill_selection_recovery.ChatSkillSelectionRecoveryTests.test_both_recovery_endpoints_do_not_redirect_unresolved_discovery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/api/internal/agent_runtime.py", line 679, in composable_completion_preflight
+    json.dumps(persisted_state, ensure_ascii=False, separators=(",", ":")),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/json/__init__.py", line 238, in dumps
+    **kw).encode(obj)
+          ^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/json/encoder.py", line 200, in encode
+    chunks = self.iterencode(o, _one_shot=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/json/encoder.py", line 258, in iterencode
+    return _iterencode(o, 0)
+           ^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/json/encoder.py", line 180, in default
+    raise TypeError(f'Object of type {o.__class__.__name__} '
+TypeError: Object of type MagicMock is not JSON serializable
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/tests/unit/test_chat_skill_selection_recovery.py", line 29, in test_both_recovery_endpoints_do_not_redirect_unresolved_discovery
+    result = api.composable_completion_preflight("run-1", {"attempt_id": "attempt-1", "candidate_text": candidate, "candidate_text_hash": hashlib.sha256(candidate.encode()).hexdigest()})
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/api/internal/agent_runtime.py", line 695, in composable_completion_preflight
+    raise _map_error(exc) from exc
+fastapi.exceptions.HTTPException: 503: {'code': 'Object of type MagicMock is not JSON serializable'}
+
+======================================================================
+ERROR: test_failed_local_selection_has_no_receipt_but_discovery_still_yields_host_candidates (backend.tests.unit.test_chat_skill_selection_recovery.ChatSkillSelectionRecoveryTests.test_failed_local_selection_has_no_receipt_but_discovery_still_yields_host_candidates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/tests/unit/test_chat_skill_selection_recovery.py", line 20, in test_failed_local_selection_has_no_receipt_but_discovery_still_yields_host_candidates
+    self.assertEqual(status["kind"], "selection_unresolved")
+                     ~~~~~~^^^^^^^^
+TypeError: 'NoneType' object is not subscriptable
+
+======================================================================
+ERROR: test_incomplete_discovery_with_no_candidates_explains_the_gap (backend.tests.unit.test_chat_skill_selection_recovery.ChatSkillSelectionRecoveryTests.test_incomplete_discovery_with_no_candidates_explains_the_gap)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/tests/unit/test_chat_skill_selection_recovery.py", line 54, in test_incomplete_discovery_with_no_candidates_explains_the_gap
+    self.assertEqual(status["kind"], "selection_unresolved")
+                     ~~~~~~^^^^^^^^
+TypeError: 'NoneType' object is not subscriptable
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.005s
+
+FAILED (errors=3)

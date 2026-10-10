@@ -1,0 +1,21 @@
+{
+  "processes": [
+    {
+      "name": "private-redis",
+      "pid": 64027,
+      "exit_code": 0
+    },
+    {
+      "name": "isolated-backend",
+      "pid": 64028,
+      "exit_code": -15
+    },
+    {
+      "name": "isolated-runtime",
+      "pid": 64046,
+      "exit_code": 1
+    }
+  ],
+  "schema_retained_for_audit": "agent_runtime_skillselect_20261011",
+  "completed_cases": 0
+}

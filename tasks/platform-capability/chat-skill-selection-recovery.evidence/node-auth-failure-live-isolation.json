@@ -1,0 +1,35 @@
+{
+  "ports": [
+    8018,
+    8118,
+    6418
+  ],
+  "schema": "agent_runtime_skillselect_20261011c",
+  "synthetic_chars": 7820,
+  "synthetic_sha256": "7e94dd11f8348ca6384c3a1151e80434f81fd3c3f32f0b5b9bc35f38a0d47a4b",
+  "processes": [
+    {
+      "name": "private-redis",
+      "pid": 64520
+    },
+    {
+      "name": "isolated-backend",
+      "pid": 64521
+    },
+    {
+      "name": "isolated-runtime",
+      "pid": 64540
+    },
+    {
+      "name": "isolated-worker",
+      "pid": 64548
+    }
+  ],
+  "source_hashes": {
+    "agent-runtime/src/runtime/tool-argument-recovery.ts": "3b8d8ede13c903c9d0fe8150633f7a71c6a4bc2890e6c33fda9d3ce8f0cc134c",
+    "agent-runtime/dist/runtime/tool-argument-recovery.js": "a6d6791a8ff56c04d20544df0506467ff4d35446da707ff2b9c910e4535007e1",
+    "backend/app/api/internal/agent_runtime.py": "32576ca16ad4f22cf198cfd2dbb00536eb16f80dc82cd1d5059eb95ba24e46ac",
+    "backend/app/services/agent_default_finalizer_service.py": "efc6a0de21981f76536b54209d1c792d58664237f9ccda50479cc2d76849c668"
+  },
+  "worktree_head": "14c086b859f55f0ff0584dd3d2432c7c19f0c6ae"
+}

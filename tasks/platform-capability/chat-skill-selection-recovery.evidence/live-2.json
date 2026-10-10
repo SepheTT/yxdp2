@@ -1,0 +1,151 @@
+{
+  "case": 2,
+  "session_id": "a302cc92-31d6-4ef4-84ba-77381053b9b2",
+  "run_id": "agent_run_93ea341b4f397a4e1f71b9e0965c3d33ceaca2347a95ebd4",
+  "schema": "agent_runtime_skillselect_20261011e",
+  "state": "terminal",
+  "error_code": null,
+  "answer_mode": "enhanced",
+  "seconds": 12.922278,
+  "timing_basis": "persisted agent_host_runs.created_at to terminal_at; not client wall time",
+  "host": {
+    "state": "terminal",
+    "current_round": 2,
+    "runtime_session_id": "agent_chat_f88e5b792d9c5170b02fe484121ad16e",
+    "created_at": "2026-10-11 00:42:47.688798+08:00",
+    "updated_at": "2026-10-11 00:43:00.611076+08:00",
+    "terminal_at": "2026-10-11 00:43:00.611076+08:00"
+  },
+  "tool_sequence": [
+    {
+      "name": "list_skills",
+      "arguments": {
+        "keyword": "PPI 药学点评"
+      }
+    },
+    {
+      "name": "request_skill_selection",
+      "arguments": {
+        "reason": "ambiguous",
+        "skill_ids": [
+          "3bf06e57-fdab-41a1-9e67-190650b90d08",
+          "29a6f62e-29fe-4e18-9c0d-1a2665e07807",
+          "4be7ad24-5c2d-4a0e-9f08-f0e838a866cf",
+          "d753a84d-ae86-446d-a4e4-fc970bc99119",
+          "692e994d-6b27-4b77-804c-8bf8edc9a3b0",
+          "41414915-9d39-438e-b642-63487f983994",
+          "15a7c79a-31ae-470b-b104-13457c23c210"
+        ],
+        "content_source": "{\"kind\": \"request\"}"
+      }
+    }
+  ],
+  "local_validation_errors": [],
+  "domain_tools": [
+    {
+      "name": "list_skills",
+      "status": "succeeded",
+      "content_source_type": "NoneType"
+    },
+    {
+      "name": "request_skill_selection",
+      "status": "succeeded",
+      "content_source_type": "dict"
+    }
+  ],
+  "selection_candidates": [
+    {
+      "skill_id": "3bf06e57-fdab-41a1-9e67-190650b90d08",
+      "skill_version_id": "0d2b9708-8c18-43ce-8f5f-899786cefbff",
+      "action": "dedicated",
+      "content_source": {
+        "kind": "request"
+      },
+      "original_request_chars": 7820
+    },
+    {
+      "skill_id": "29a6f62e-29fe-4e18-9c0d-1a2665e07807",
+      "skill_version_id": "aaea9735-00a0-435c-8287-17c0093d59ee",
+      "action": "dedicated",
+      "content_source": {
+        "kind": "request"
+      },
+      "original_request_chars": 7820
+    },
+    {
+      "skill_id": "4be7ad24-5c2d-4a0e-9f08-f0e838a866cf",
+      "skill_version_id": "fb7decde-48ea-4d74-85bf-dd289141accb",
+      "action": "dedicated",
+      "content_source": {
+        "kind": "request"
+      },
+      "original_request_chars": 7820
+    },
+    {
+      "skill_id": "d753a84d-ae86-446d-a4e4-fc970bc99119",
+      "skill_version_id": "434451b8-ed42-4471-82e5-efe567658171",
+      "action": "dedicated",
+      "content_source": {
+        "kind": "request"
+      },
+      "original_request_chars": 7820
+    },
+    {
+      "skill_id": "692e994d-6b27-4b77-804c-8bf8edc9a3b0",
+      "skill_version_id": "74214755-744f-4bec-8252-5e46e72aea09",
+      "action": "dedicated",
+      "content_source": {
+        "kind": "request"
+      },
+      "original_request_chars": 7820
+    },
+    {
+      "skill_id": "41414915-9d39-438e-b642-63487f983994",
+      "skill_version_id": "fb8aa478-4273-40f7-b5b9-a31903f404ef",
+      "action": "dedicated",
+      "content_source": {
+        "kind": "request"
+      },
+      "original_request_chars": 7820
+    },
+    {
+      "skill_id": "15a7c79a-31ae-470b-b104-13457c23c210",
+      "skill_version_id": "bb8fd772-9a63-4e16-af55-c7a7358a39f9",
+      "action": "dedicated",
+      "content_source": {
+        "kind": "request"
+      },
+      "original_request_chars": 7820
+    }
+  ],
+  "selection_prompt": true,
+  "capability_run": false,
+  "source_quote_called": false,
+  "empty_source_reply": false,
+  "answer": "## 其他任务结果\n\n请选择一个能力继续。",
+  "completion_receipts": [
+    {
+      "completion_kind": "default_agent_turn_v1",
+      "qualified": true,
+      "failure_codes": []
+    }
+  ],
+  "model_calls": 2,
+  "model_audit": [
+    {
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 4346
+    },
+    {
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 5578
+    }
+  ],
+  "session_additional_model_calls": 0
+}

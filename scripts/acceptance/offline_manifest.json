@@ -457,5 +457,8 @@
   ],
   "packet-plain-original-query": [
     "tests.unit.test_per_check_packet_plain_query"
+  ],
+  "聊天能力选用校验失败恢复与资料问答隔离": [
+    "tests.unit.test_chat_skill_selection_recovery"
   ]
 }
