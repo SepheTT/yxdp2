@@ -1,0 +1,132 @@
+{
+  "root_exception_type": "PermissionError",
+  "root_frames": [
+    {
+      "function": "_run_v3_projection_flow",
+      "line": 2817,
+      "file": "canonical_ingest_service.py"
+    },
+    {
+      "function": "_resolve_v3_derived_layers",
+      "line": 648,
+      "file": "canonical_ingest_service.py"
+    },
+    {
+      "function": "persist_structure_annotation",
+      "line": 127,
+      "file": "document_structure_annotation_repository_service.py"
+    },
+    {
+      "function": "mkdir",
+      "line": 1120,
+      "file": "pathlib.py"
+    },
+    {
+      "function": "mkdir",
+      "line": 1120,
+      "file": "pathlib.py"
+    },
+    {
+      "function": "mkdir",
+      "line": 1120,
+      "file": "pathlib.py"
+    },
+    {
+      "function": "mkdir",
+      "line": 1120,
+      "file": "pathlib.py"
+    },
+    {
+      "function": "mkdir",
+      "line": 1116,
+      "file": "pathlib.py"
+    }
+  ],
+  "diagnosed_exception_type": "CanonicalIngestError",
+  "diagnosed_frames": [
+    {
+      "function": "run_canonical_ingest",
+      "line": 2492,
+      "file": "canonical_ingest_service.py"
+    },
+    {
+      "function": "_run_v3_projection_flow",
+      "line": 3089,
+      "file": "canonical_ingest_service.py"
+    }
+  ],
+  "worker_outcome": {
+    "doc_id": "fe191e2a-3e38-44e6-915f-0afc9d23ebfd",
+    "request_id": "dir_026de1ab44ebe5e6a79e1d77c53ddce8",
+    "status": "failed",
+    "stage": "structure_annotated",
+    "code": "index_failed"
+  },
+  "worker_counts": {
+    "complete": 1,
+    "failed": 0
+  },
+  "ingest_status": "failed",
+  "last_completed_stage": "ir_persisted",
+  "failure_code": "index_failed",
+  "durable_progress": null,
+  "parser_completed_receipt": {
+    "stage": "parser_completed",
+    "outputs": {
+      "outcome": "built",
+      "parse_status": "success",
+      "total_pages": 24
+    },
+    "completed_at": "2026-10-10T07:44:23.276806+00:00"
+  },
+  "elapsed_seconds": 0.002,
+  "total_pages": 24,
+  "ocr_pages": 24,
+  "failed_pages": 0,
+  "status": "success",
+  "text_chars": 37155,
+  "text_sha256": "4cf856e524c16fd73e1e622fbc3d6a1e9713e90fc431362edf687990fc2bcbc7",
+  "page_hashes": [
+    "17b0153d48f21fa88c7d71eeabd4a9ff1b80e25b7fad451c0573fc6a5e425f2f",
+    "dae0639844ef04a4176e02f265c2b56e36809f00797721a5375b25576bd2253b",
+    "1f5778a97d934de1c6e7650b8d9783bd60e988def1c30eae77951fa26d95b515",
+    "311522016293a3fafffe5b61201efd187ed214c004bef2200f6b79490dbcb802",
+    "cdbd7276be2b4178f893124ddc0390bb3761efc6e425b52354e821af03fbea88",
+    "ce49a8fb0000564e0f28003c63ace496d52c63490d49d7c49a2931e17813678b",
+    "e17248b35d60de4a0d0f506f000532ed39501a5ce5cee85891c0cc6830e72294",
+    "5b18064335edfc5fcae41e6c194c7a6c883e203e79a231bf2a26579a10f83306",
+    "308bcc14d1826c3454d74fd564a1205f39d9b2e4edb9202b1cb04b3f0e2494ac",
+    "cd3072cebd1046e229ef3cb7eab74c8880dd497ba6f83c581152a53ce7ddf783",
+    "70a89bb7629fcefc8deb9bad9700c254fef85c78450bf56c6df79c3f547b6e56",
+    "9084254d22760b3cdad327dd8a4a2c88d87b09afde53debaf41206821dcf8927",
+    "e0d528176265c6a228f6f02fb4abca1dc9ce490fb78f56cc2e2f69649e2271e2",
+    "b6d0f88849c3e380c95e40dca0d4a53c202fb2f911e0fd9eeb3cbeb9dd3aa6a9",
+    "422d1b0398ab0b7cd435509a43c097747cb712f0adc7d8e3194b7a35394cc0ec",
+    "9ea73652931c11d43aca4896b8abaf6b8ac417f54c7fc8a6d51ebe7b1d5da31f",
+    "8f28162a78313c1d3be6134970c688ae7f8aa47a36e5a726d5d10e8be9b99c5e",
+    "f5f34e42bf1ed71a740f762185152bf199447ec831d8f1be2257dad52440f173",
+    "55f9c08b1f7564106eeab0bcf0425ba4b2d13a9b269f6f71f1b8caf61119e3d4",
+    "f0932aee2a8eab8a971d58307103b04a3a4c92d38af83dc24ff53cc4f583c3ff",
+    "458543cbe457ec20c4596626c4bf27bc37052000444c74c198dbcb6e81a06ebc",
+    "62aab27222fa6bc32dc94e8c1aa31183404345bc1029de73e05628a8d9bd59d4",
+    "8151c49107b51bbac968c35613f6de492e3dbe93e0ee5497a7fd70f32827d015",
+    "bb7056d479a1680bece31acf9f57fe2831ff90f51a7a5ba824f2bd1440d9fd4b"
+  ],
+  "concurrency": 3,
+  "isolation": {
+    "private_database": true,
+    "private_redis": true,
+    "redis_port": 59596,
+    "agent_runtime_schema_isolated": true,
+    "qdrant_collection_isolated": true,
+    "formal_upload_handler": true,
+    "arq_worker": true
+  },
+  "identical_page_hashes": false,
+  "scope": "\u8bb0\u5f55\u7684OCR\u8f93\u51fa\u79bb\u7ebf\u91cd\u653e\uff0c\u4e0d\u518d\u8c03\u7528\u4e91\u7aef",
+  "cleanup": {
+    "database_deleted": true,
+    "redis_stopped": true,
+    "scratch_deleted": true
+  }
+}

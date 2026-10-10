@@ -736,6 +736,11 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
 class TestSelectiveVlmOcrParser(unittest.TestCase):
     """Tests for the public selective OCR parser."""
 
+    def setUp(self):
+        serial = patch("app.parsing.vlm_ocr_parser._batch_concurrency", return_value=1)
+        serial.start()
+        self.addCleanup(serial.stop)
+
     def _settings(self, *, max_pages=100, enabled=True, internal_token="internal-token"):
         s = MagicMock()
         s.vlm_ocr_enabled = enabled

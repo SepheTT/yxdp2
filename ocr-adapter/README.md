@@ -79,3 +79,13 @@ name, defaults to `hybrid-auto-engine`), and explicit timeouts
 `MINERU_DOWNLOAD_TIMEOUT_SECONDS`, `VLM_OCR_TIMEOUT_SECONDS >= 360`). Do **not**
 fill the hospital `/tasks` address into `MINERU_API_BASE`; the two protocols are
 incompatible.
+
+## 页批并发与进度（知识库）
+
+- `VLM_OCR_BATCH_CONCURRENCY`：业务 backend / kb-worker 与 OCR adapter 均默认 `3`，范围 `1..4`；应在两端配置相同值。业务端按文档限制执行与提交窗口，适配器按单进程共享同一 MinerU 任务预算，覆盖提交、轮询、下载，保护 `mineru_api` 与 `mineru_selfhost`。
+- 未改变 `VLM_OCR_BATCH_MAX_PAGES`、`VLM_OCR_BATCH_MAX_SIZE_MB` 和解析质量策略。进程各自打开源 PDF；按批准备临时 PDF，不渲染或预读整份文档的全部页图。大小拆分、旋转重试、表格修复仍在同一并发槽内串行执行。
+- 核心页批解析预算为 1740 秒，低于原有 KB ARQ 1800 秒任务时限（后续既有质量校验仍由原任务时限约束）；取消/超时会终止页批子进程并删除批临时文件。提供方已提交任务可能继续完成；现有两种协议没有被接入远端取消操作，不重新提交这些任务。
+- 进度保存在现有 `document_ingest_requests.stage_receipts_json.parser_progress`，不是完成阶段回执。已识别包括已完成 OCR / 已读取文字层 / 已确认空白页；失败页另计。按批成功回传后更新，等待某个长批期间数值可以暂时不变。无新表、无新列、无新增启动 DDL。
+- 多个适配器进程/副本有各自预算，不提供跨副本账号全局限流；扩容时应按账号总量预算配置。
+
+云端限制核查（2026-10-10）：[官方限流文档](https://mineru.net/doc/docs/limit/)列出提交共用 300 次/分钟、结果查询共用 1000 次/分钟，且可动态调整；[精准 API 文档](https://mineru.net/doc/docs/)列出每日 2000 页最高优先级额度，超额降低优先级。未见公开的同时解析任务数上限或并发附加收费规则。相同页批与有限重试的提交页数不因并发增加；旋转/表格修复与重试仍可能重复消耗页额度，实际计费以账号方案为准。

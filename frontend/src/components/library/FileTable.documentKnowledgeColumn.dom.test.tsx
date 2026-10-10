@@ -198,6 +198,25 @@ async function run() {
     "../../lib/library-document-knowledge-column"
   );
   const { default: FileTable } = await import("./FileTable");
+  const { ingestStageBadge } = await import("../../lib/document-availability");
+  assert.equal(ingestStageBadge({ availability_state: "ready", latest_ingest_request_status: "running", latest_ingest_stage: "request_created" }).label, "OCR / 解析中");
+  assert.equal(ingestStageBadge({ availability_state: "ready", latest_ingest_request_status: "failed", latest_ingest_stage: "request_created" }).label, "已索引");
+
+  // An old served document may remain ready while its new parse is queued.
+  // Poll from that state so running progress appears without a manual refresh.
+  filesPayload = { items: [makeFile("queued-reparse", null, "none", {
+    latest_ingest_request_status: "queued", latest_ingest_stage: "request_created",
+  })], total: 1, page: 1, page_size: 20 };
+  const queuedView = render(<FileTable category="my_files" folderId={null} scope="user"
+    selectedFileId={null} onSelectFile={() => {}} refreshKey={0} />);
+  await waitFor(() => assert.ok(queuedView.getByTestId("library-file-row-queued-reparse")));
+  filesPayload = { ...filesPayload, items: [makeFile("queued-reparse", null, "none", {
+    latest_ingest_request_status: "running", latest_ingest_stage: "request_created",
+    parse_progress: { total_pages: 24, processed_pages: 4, recognized_pages: 4, failed_pages: 0 },
+  })] };
+  await waitFor(() => assert.equal(within(queuedView.getByTestId("library-file-row-queued-reparse"))
+    .getByTestId("library-file-status").textContent, "已识别 4/24 页"), { timeout: 6000 });
+  cleanup();
 
   // New attachments and the server's historical compatibility projection use
   // the same neutral presentation, even if a legacy KB row says failed.
@@ -483,13 +502,16 @@ async function run() {
   // admin: exactly one projection request, carrying this page's sorted ids.
   requestedUrls.length = 0;
   const activities: Array<Record<string, number> | null> = [];
+  const detailRefreshes: Array<Record<string, unknown>> = [];
+  let selectionCalls = 0;
   const adminView = render(
     <FileTable
       category="my_files"
       folderId={null}
       scope="user"
-      selectedFileId={null}
-      onSelectFile={() => {}}
+      selectedFileId="file-2"
+      onSelectFile={() => { selectionCalls += 1; }}
+      onRefreshSelectedFile={(file) => { detailRefreshes.push(file as unknown as Record<string, unknown>); }}
       refreshKey={0}
       enableDocumentKnowledgeProjection
       onDocumentTaskActivity={(activity) => { activities.push(activity as never); }}
@@ -526,6 +548,15 @@ async function run() {
   fireEvent.click(adminView.getByTestId("library-file-row-file-2"));
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(projectionUrls().length, 1, "selection is not a page change");
+
+  filesPayload = { ...filesPayload, items: (filesPayload.items as Array<ReturnType<typeof makeFile>>).map((file) => file.file_id === "file-2"
+    ? { ...file, parse_progress: { total_pages: 24, processed_pages: 8, recognized_pages: 8, failed_pages: 0 } }
+    : file) };
+  fireEvent.click(adminView.getByRole("button", { name: "刷新" }));
+  await waitFor(() => assert.equal(within(adminView.getByTestId("library-file-row-file-2"))
+    .getByTestId("library-file-status").textContent, "已识别 8/24 页"));
+  await waitFor(() => assert.equal((detailRefreshes.at(-1)?.parse_progress as { recognized_pages: number })?.recognized_pages, 8));
+  assert.equal(selectionCalls, 1, "progress refresh preserves selection and detail tabs");
 
   // Changing a filter is a new page of documents → exactly one more request.
   fireEvent.change(adminView.getByPlaceholderText("搜索文件名"), { target: { value: "指南" } });

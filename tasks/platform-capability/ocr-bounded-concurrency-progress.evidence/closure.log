@@ -1,0 +1,76 @@
+test_latest_failed_incomplete_disabled_are_skipped_and_route_preserved (tests.unit.test_middle_retest_defects.QualifiedRouteSeedPGTests.test_latest_failed_incomplete_disabled_are_skipped_and_route_preserved) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_stale_configuration_or_no_passed_latest_record_falls_back (tests.unit.test_middle_retest_defects.QualifiedRouteSeedPGTests.test_stale_configuration_or_no_passed_latest_record_falls_back) ... ok
+test_fallback_logs_need_for_qualification_without_fabricating_it (tests.unit.test_middle_retest_defects.QualifiedRouteSeedTests.test_fallback_logs_need_for_qualification_without_fabricating_it) ... ok
+test_missing_route_prefers_qualified_model_over_unqualified_default (tests.unit.test_middle_retest_defects.QualifiedRouteSeedTests.test_missing_route_prefers_qualified_model_over_unqualified_default) ... ok
+test_unqualified_readiness_explains_required_action (tests.unit.test_middle_retest_defects.QualifiedRouteSeedTests.test_unqualified_readiness_explains_required_action) ... ok
+test_node_consumer_contract_for_table_paragraph_and_heading (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_node_consumer_contract_for_table_paragraph_and_heading) ... ok
+test_plain_text_recognition_binds_exact_global_policy (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_plain_text_recognition_binds_exact_global_policy) ... ok
+test_plain_text_requires_exact_once_suffix (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_plain_text_requires_exact_once_suffix) ... ok
+test_without_recognition_has_no_policy_binding (tests.unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_without_recognition_has_no_policy_binding) ... ok
+test_actual_async_review_creation_persists_only_effective_snapshot (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_actual_async_review_creation_persists_only_effective_snapshot) ... ok
+test_collection_is_resolved_at_creation_and_acl_intersected (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_collection_is_resolved_at_creation_and_acl_intersected) ... ok
+test_existing_persisted_conflict_still_fails_closed (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_existing_persisted_conflict_still_fails_closed) ... ok
+test_explicit_empty_is_empty_and_resource_consumer_does_not_expand (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_explicit_empty_is_empty_and_resource_consumer_does_not_expand) ... ok
+test_frozen_scope_cannot_bypass_current_acl_or_later_expand (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_frozen_scope_cannot_bypass_current_acl_or_later_expand) ... ok
+test_no_readable_documents_stays_empty (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_no_readable_documents_stays_empty) ... ok
+test_omitted_scope_freezes_readable_ids_once (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_omitted_scope_freezes_readable_ids_once) ... ok
+test_original_175_doc_default_does_not_create_conflicting_empty_scope (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_original_175_doc_default_does_not_create_conflicting_empty_scope) ... ok
+test_requested_docs_are_intersected_not_granted (tests.unit.test_middle_retest_defects.ReviewScopeFreezeTests.test_requested_docs_are_intersected_not_granted) ... ok
+test_document_answer_still_requires_completeness_and_citations (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_document_answer_still_requires_completeness_and_citations) ... ok
+test_followup_generation_loop_publishes_without_correction_call (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_followup_generation_loop_publishes_without_correction_call) ... ok
+test_original_followup_without_completeness_is_host_completed (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_original_followup_without_completeness_is_host_completed) ... ok
+test_original_shape_remains_policy_and_transport_gated (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_original_shape_remains_policy_and_transport_gated) ... ok
+test_self_contained_cannot_smuggle_citation_fields_or_invalid_completeness (tests.unit.test_middle_retest_defects.SelfContainedCompletenessTests.test_self_contained_cannot_smuggle_citation_fields_or_invalid_completeness) ... ok
+test_post_explain_transport_regressions (tests.unit.test_deep_retrieval_post_explain_failure.PostExplainDispatchTests.test_post_explain_transport_regressions) ... ok
+test_other_failure_and_legacy_parent_remain_local (tests.unit.test_deep_retrieval_tool_deadline_closeout.DeadlineCloseoutTests.test_other_failure_and_legacy_parent_remain_local) ... ok
+test_q07_cancel_settlement_and_worker_late_return_both_close (tests.unit.test_deep_retrieval_tool_deadline_closeout.DeadlineCloseoutTests.test_q07_cancel_settlement_and_worker_late_return_both_close) ... ok
+test_finalizer_preserves_qualified_parts_and_reports_technical_failure (tests.unit.test_deep_retrieval_tool_deadline_closeout.DeadlineFinalizerTests.test_finalizer_preserves_qualified_parts_and_reports_technical_failure) ... ok
+test_compiled_host_closeout_without_model_retry (tests.unit.test_deep_retrieval_tool_deadline_closeout.DeadlineNodeAcceptanceTests.test_compiled_host_closeout_without_model_retry) ... ok
+test_file_table_neutral_attachments_and_ordinary_failures (tests.unit.test_authoring_attachments_not_knowledge.AuthoringAttachmentDOMTests.test_file_table_neutral_attachments_and_ordinary_failures) ... ok
+test_acl_and_archive_remain_live_byte_read_gates (tests.unit.test_authoring_attachments_not_knowledge.AuthoringAttachmentPGTests.test_acl_and_archive_remain_live_byte_read_gates) ... ok
+test_explicit_reprocess_is_available_and_restores_document_status (tests.unit.test_authoring_attachments_not_knowledge.AuthoringAttachmentPGTests.test_explicit_reprocess_is_available_and_restores_document_status) ... ok
+test_historical_failure_is_neutral_without_rewriting_document_or_requests (tests.unit.test_authoring_attachments_not_knowledge.AuthoringAttachmentPGTests.test_historical_failure_is_neutral_without_rewriting_document_or_requests) ... ok
+test_ordinary_failed_uploads_and_explicit_reparse_keep_failure_status (tests.unit.test_authoring_attachments_not_knowledge.AuthoringAttachmentPGTests.test_ordinary_failed_uploads_and_explicit_reparse_keep_failure_status) ... ok
+test_same_bytes_can_be_explicitly_uploaded_as_library_knowledge (tests.unit.test_authoring_attachments_not_knowledge.AuthoringAttachmentPGTests.test_same_bytes_can_be_explicitly_uploaded_as_library_knowledge) ... ok
+test_upload_creates_only_file_and_reads_exact_bytes_after_commit (tests.unit.test_authoring_attachments_not_knowledge.AuthoringAttachmentPGTests.test_upload_creates_only_file_and_reads_exact_bytes_after_commit) ... ok
+test_bound_order_and_monotonic_progress_with_out_of_order_completion (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_bound_order_and_monotonic_progress_with_out_of_order_completion) ... SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+ok
+test_cancel_stops_refill_and_joins_children (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_cancel_stops_refill_and_joins_children) ... SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+ok
+test_configuration_is_default_three_and_clamped_to_four (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_configuration_is_default_three_and_clamped_to_four) ... vlm_ocr_parser: invalid VLM_OCR_BATCH_CONCURRENCY='bad'; using default 3
+ok
+test_retry_and_nonretryable_failure_keep_page_local_semantics (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_retry_and_nonretryable_failure_keep_page_local_semantics) ... SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+VLM OCR api_retryable_status for tmpl81s99s6.pdf: attempt 1/4 HTTP 503; retrying in 0s
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+VLM OCR api_server_error for tmpu24v4srj.pdf: HTTP 504: {"error": {"retryable": false}}
+vlm_ocr_parser: OCR batch failed (2 pages)
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+VLM OCR force_ocr_incomplete for synthetic.pdf: 2 OCR pages failed, 0 pages skipped
+ok
+test_total_timeout_joins_children_without_unbounded_retry (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_total_timeout_joins_children_without_unbounded_retry) ... ok
+test_api_projection_and_old_or_malformed_receipts_fallback (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_api_projection_and_old_or_malformed_receipts_fallback) ... ok
+test_progress_durable_monotonic_and_not_a_stage_completion (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_progress_durable_monotonic_and_not_a_stage_completion) ... ok
+test_reclaimed_lease_resets_only_its_own_progress (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_reclaimed_lease_resets_only_its_own_progress) ... ok
+test_stale_owner_terminal_and_invalid_progress_cannot_write (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_stale_owner_terminal_and_invalid_progress_cannot_write) ... ok
+test_arq_cancel_signals_the_sync_parser (tests.unit.test_ocr_parse_progress.OcrWorkerCancellationTests.test_arq_cancel_signals_the_sync_parser) ... ok
+test_library_table_detail_and_kb_detail_progress_dom (tests.unit.test_ocr_progress_frontend.OcrProgressFrontendTests.test_library_table_detail_and_kb_detail_progress_dom) ... ok
+
+----------------------------------------------------------------------
+Ran 46 tests in 13.251s
+
+OK

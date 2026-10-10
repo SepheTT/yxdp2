@@ -50,6 +50,7 @@ class Settings:
     mineru_selfhost_ab_enabled: bool
     adapter_backend_timeout: float
     adapter_log_level: str
+    ocr_batch_concurrency: int = 3
 
     def validate(self) -> None:
         if self.ocr_backend not in VALID_BACKENDS:
@@ -162,4 +163,5 @@ def get_settings() -> Settings:
         mineru_selfhost_ab_enabled=_bool_env("MINERU_SELFHOST_AB_ENABLED", False),
         adapter_backend_timeout=_float_env("ADAPTER_BACKEND_TIMEOUT", 160.0),
         adapter_log_level=os.getenv("ADAPTER_LOG_LEVEL", "INFO").strip() or "INFO",
+        ocr_batch_concurrency=_clamp(_int_env("VLM_OCR_BATCH_CONCURRENCY", 3), 1, 4),
     )

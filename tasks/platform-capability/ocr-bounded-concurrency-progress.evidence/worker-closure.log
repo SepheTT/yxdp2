@@ -1,0 +1,20 @@
+test_blank_request_id_is_rejected_like_a_missing_one (tests.unit.test_kb_worker_ingest_request_required.IndexKbDocumentRequiresRequestTests.test_blank_request_id_is_rejected_like_a_missing_one) ... Rejecting KB ingest job for doc_id=doc-1: no request_id. Doc-only ingest jobs are not adopted; re-submit through an entry point that creates an ingest request.
+ok
+test_doc_id_plus_request_id_still_runs_the_canonical_pipeline (tests.unit.test_kb_worker_ingest_request_required.IndexKbDocumentRequiresRequestTests.test_doc_id_plus_request_id_still_runs_the_canonical_pipeline) ... ok
+test_doc_only_payload_is_rejected_without_touching_the_database (tests.unit.test_kb_worker_ingest_request_required.IndexKbDocumentRequiresRequestTests.test_doc_only_payload_is_rejected_without_touching_the_database) ... Rejecting KB ingest job for doc_id=doc-1: no request_id. Doc-only ingest jobs are not adopted; re-submit through an entry point that creates an ingest request.
+ok
+test_doc_only_projection_repair_is_rejected_without_touching_the_database (tests.unit.test_kb_worker_ingest_request_required.IndexKbDocumentRequiresRequestTests.test_doc_only_projection_repair_is_rejected_without_touching_the_database) ... Rejecting KB projection-repair job for doc_id=doc-1: no request_id. Doc-only jobs must not mint their own ingest request.
+ok
+test_legacy_drain_handler_on_the_review_queue_also_fails_closed (tests.unit.test_kb_worker_ingest_request_required.IndexKbDocumentRequiresRequestTests.test_legacy_drain_handler_on_the_review_queue_also_fails_closed) ... <frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
+Rejecting KB ingest job for doc_id=doc-1: no request_id. Doc-only ingest jobs are not adopted; re-submit through an entry point that creates an ingest request.
+ok
+test_no_migration_request_is_created_for_a_doc_only_payload (tests.unit.test_kb_worker_ingest_request_required.IndexKbDocumentRequiresRequestTests.test_no_migration_request_is_created_for_a_doc_only_payload) ... Rejecting KB ingest job for doc_id=doc-1: no request_id. Doc-only ingest jobs are not adopted; re-submit through an entry point that creates an ingest request.
+ok
+test_projection_repair_with_request_id_runs_the_canonical_pipeline (tests.unit.test_kb_worker_ingest_request_required.IndexKbDocumentRequiresRequestTests.test_projection_repair_with_request_id_runs_the_canonical_pipeline) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.189s
+
+OK

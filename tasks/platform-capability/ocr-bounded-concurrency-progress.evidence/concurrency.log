@@ -1,0 +1,89 @@
+test_bound_order_and_monotonic_progress_with_out_of_order_completion (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_bound_order_and_monotonic_progress_with_out_of_order_completion) ... SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+ok
+test_cancel_stops_refill_and_joins_children (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_cancel_stops_refill_and_joins_children) ... SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+ok
+test_configuration_is_default_three_and_clamped_to_four (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_configuration_is_default_three_and_clamped_to_four) ... vlm_ocr_parser: invalid VLM_OCR_BATCH_CONCURRENCY='bad'; using default 3
+ok
+test_retry_and_nonretryable_failure_keep_page_local_semantics (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_retry_and_nonretryable_failure_keep_page_local_semantics) ... SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+VLM OCR api_retryable_status for tmpmswv_jr2.pdf: attempt 1/4 HTTP 503; retrying in 0s
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+VLM OCR api_server_error for tmpiaixcchg.pdf: HTTP 504: {"error": {"retryable": false}}
+vlm_ocr_parser: OCR batch failed (2 pages)
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+VLM OCR force_ocr_incomplete for synthetic.pdf: 2 OCR pages failed, 0 pages skipped
+ok
+test_total_timeout_joins_children_without_unbounded_retry (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_total_timeout_joins_children_without_unbounded_retry) ... ok
+test_api_projection_and_old_or_malformed_receipts_fallback (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_api_projection_and_old_or_malformed_receipts_fallback) ... ERROR
+test_progress_durable_monotonic_and_not_a_stage_completion (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_progress_durable_monotonic_and_not_a_stage_completion) ... ERROR
+test_reclaimed_lease_resets_only_its_own_progress (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_reclaimed_lease_resets_only_its_own_progress) ... ERROR
+test_stale_owner_terminal_and_invalid_progress_cannot_write (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_stale_owner_terminal_and_invalid_progress_cannot_write) ... ERROR
+test_arq_cancel_signals_the_sync_parser (tests.unit.test_ocr_parse_progress.OcrWorkerCancellationTests.test_arq_cancel_signals_the_sync_parser) ... ok
+
+======================================================================
+ERROR: test_api_projection_and_old_or_malformed_receipts_fallback (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_api_projection_and_old_or_malformed_receipts_fallback)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/tests/unit/test_ocr_parse_progress.py", line 76, in test_api_projection_and_old_or_malformed_receipts_fallback
+    self.write(6)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/tests/unit/test_ocr_parse_progress.py", line 43, in write
+    requests.record_parse_progress(self.conn, request_id="r", attempt_token="synthetic-attempt",
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/app/services/document_ingest_request_service.py", line 476, in record_parse_progress
+    current = assert_lease(conn, request_id=request_id, attempt_token=attempt_token, lease_epoch=lease_epoch)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: assert_lease() got an unexpected keyword argument 'attempt_token'
+
+======================================================================
+ERROR: test_progress_durable_monotonic_and_not_a_stage_completion (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_progress_durable_monotonic_and_not_a_stage_completion)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/tests/unit/test_ocr_parse_progress.py", line 51, in test_progress_durable_monotonic_and_not_a_stage_completion
+    self.write(4)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/tests/unit/test_ocr_parse_progress.py", line 43, in write
+    requests.record_parse_progress(self.conn, request_id="r", attempt_token="synthetic-attempt",
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/app/services/document_ingest_request_service.py", line 476, in record_parse_progress
+    current = assert_lease(conn, request_id=request_id, attempt_token=attempt_token, lease_epoch=lease_epoch)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: assert_lease() got an unexpected keyword argument 'attempt_token'
+
+======================================================================
+ERROR: test_reclaimed_lease_resets_only_its_own_progress (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_reclaimed_lease_resets_only_its_own_progress)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/tests/unit/test_ocr_parse_progress.py", line 85, in test_reclaimed_lease_resets_only_its_own_progress
+    self.write(8)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/tests/unit/test_ocr_parse_progress.py", line 43, in write
+    requests.record_parse_progress(self.conn, request_id="r", attempt_token="synthetic-attempt",
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/app/services/document_ingest_request_service.py", line 476, in record_parse_progress
+    current = assert_lease(conn, request_id=request_id, attempt_token=attempt_token, lease_epoch=lease_epoch)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: assert_lease() got an unexpected keyword argument 'attempt_token'
+
+======================================================================
+ERROR: test_stale_owner_terminal_and_invalid_progress_cannot_write (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_stale_owner_terminal_and_invalid_progress_cannot_write)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/tests/unit/test_ocr_parse_progress.py", line 64, in test_stale_owner_terminal_and_invalid_progress_cannot_write
+    self.write(2)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/tests/unit/test_ocr_parse_progress.py", line 43, in write
+    requests.record_parse_progress(self.conn, request_id="r", attempt_token="synthetic-attempt",
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/app/services/document_ingest_request_service.py", line 476, in record_parse_progress
+    current = assert_lease(conn, request_id=request_id, attempt_token=attempt_token, lease_epoch=lease_epoch)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: assert_lease() got an unexpected keyword argument 'attempt_token'
+
+----------------------------------------------------------------------
+Ran 10 tests in 7.064s
+
+FAILED (errors=4)

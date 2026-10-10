@@ -1,0 +1,51 @@
+{
+  "platform": {
+    "tests": 2546,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "startup_pg_activity": 40,
+    "database_deleted": true
+  },
+  "adapter": {
+    "tests": 60,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "closure": {
+    "tests": 46,
+    "exit_code": 0,
+    "database_deleted": true
+  },
+  "test_all": {
+    "tests": 14711,
+    "failures": 3,
+    "errors": 0,
+    "skips": 114,
+    "exit_code": 1,
+    "startup_pg_activity": 37,
+    "database_deleted": true,
+    "note": "one worker invocation assertion closed by seven passing retests; two routing diagnostics reproduce on unchanged HEAD"
+  },
+  "tsc": {
+    "exit_code": 0,
+    "latest_frontend_changes_included": true
+  },
+  "worker_closure": {
+    "tests": 7,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "database_deleted": true,
+    "startup_pg_activity": 34
+  },
+  "hmac": {
+    "tests": 3,
+    "failures": 0,
+    "skips": 0,
+    "exit_code": 0,
+    "execution": "separate completion after test-all backend failure"
+  },
+  "delivery_status": "PARTIAL"
+}
