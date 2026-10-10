@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 import httpx
+from app.llm.usage import cached_prompt_tokens
+
 from app.llm.provider_quota import (ProviderQuotaExhausted, guarded_post, audit_error_kind, audit_error_text)
 
 from app.core.config import Settings, get_settings
@@ -471,6 +473,7 @@ def record_chat_completion_attempt(
                 status_code=status_code,
                 elapsed_ms=elapsed_ms,
                 prompt_tokens=(usage or {}).get("prompt_tokens"),
+                cached_prompt_tokens=cached_prompt_tokens(usage),
                 completion_tokens=(usage or {}).get("completion_tokens"),
                 error_kind=audit_error_kind(error),
                 error_text=_audit_error_text(error),

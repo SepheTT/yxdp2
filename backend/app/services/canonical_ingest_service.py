@@ -140,7 +140,8 @@ def _source_path(document: dict[str, Any]) -> Path:
 # ── Parse ────────────────────────────────────────────────────────────
 
 
-def _parse_source(path: Path, *, effective_strategy: str, authorized: bool, trace: dict[str, Any]):
+def _parse_source(path: Path, *, effective_strategy: str, authorized: bool, trace: dict[str, Any],
+                  progress_callback=None, check_cancelled=None):
     from app.parsing.non_pdf_parser import parse_non_pdf_document
     from app.services.document_parse_orchestrator_service import (
         DocumentParseOrchestratorError,
@@ -168,6 +169,8 @@ def _parse_source(path: Path, *, effective_strategy: str, authorized: bool, trac
             plan=plan,
             trace_context=trace,
             allow_table_page_degradation=True,
+            **({"progress_callback": progress_callback, "check_cancelled": check_cancelled}
+               if progress_callback is not None or check_cancelled is not None else {}),
         )
     except DocumentParseOrchestratorError as exc:
         detail = exc.detail
@@ -2383,7 +2386,7 @@ def _record_failure(
 # ── Entry point ──────────────────────────────────────────────────────
 
 
-def run_canonical_ingest(conn: Any, *, request_id: str) -> dict[str, Any]:
+def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None) -> dict[str, Any]:
     """Execute one ingest request end to end. Returns a structured outcome."""
     claimed = requests.claim_request(conn, request_id=request_id)
     conn.commit()
@@ -2406,7 +2409,8 @@ def run_canonical_ingest(conn: Any, *, request_id: str) -> dict[str, Any]:
     # the lease TTL, and an expired lease would hand the request to a second
     # worker while this one is still writing.
     heartbeat = requests.LeaseHeartbeat(
-        request_id=request_id, lease_owner_token=owner_token, lease_epoch=lease_epoch
+        request_id=request_id, lease_owner_token=owner_token, lease_epoch=lease_epoch,
+        **({"cancel_event": cancel_event} if cancel_event is not None else {}),
     ).start()
 
     try:
@@ -3533,6 +3537,12 @@ def _resolve_parse_run(
             saved = ir_repo.load_document_ir(conn, str(document["active_parse_run_id"]))
             if saved["document_ir"].get("mineru_content_policy") or not saved.get("raw_ocr_payload"):
                 saved = None
+    def record_progress(progress):
+        heartbeat.check()
+        requests.record_parse_progress(conn, request_id=request_id, lease_owner_token=owner_token,
+                                       lease_epoch=lease_epoch, progress=progress)
+        conn.commit()
+
     if saved is not None:
         from app.services.document_parse_orchestrator_service import replay_mineru_payload
         parsed, plan = replay_mineru_payload(source_path=source_path, raw_payload=saved["raw_ocr_payload"],
@@ -3544,6 +3554,8 @@ def _resolve_parse_run(
             effective_strategy=str(resolved_policy["effective_strategy"]),
             authorized=bool(resolved_policy["snapshot"].get("external_transmission_authorized")),
             trace={"doc_id": doc_id, "owner_user_id": document.get("owner_user_id")},
+            progress_callback=record_progress,
+            check_cancelled=heartbeat.check,
         )
     from app.services.document_parse_orchestrator_service import persist_page_coverage
     heartbeat.fence(conn)

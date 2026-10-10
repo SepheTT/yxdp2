@@ -428,6 +428,12 @@
   "能力随附文件原字节上传、不自动入库与资料库中性状态": [
     "tests.unit.test_authoring_attachments_not_knowledge"
   ],
+  "OCR页批有界并发、持久化进度、取消与桌面显示": [
+    "tests.unit.test_ocr_bounded_concurrency",
+    "tests.unit.test_ocr_parse_progress",
+    "tests.unit.test_ocr_progress_frontend"
+  ],
+  "模型前缀复用审计": ["tests.unit.test_llm_prefix_cache_audit", "tests.unit.test_llm_prefix_cache_stability"],
   "PACK-PR2 executor and source-bound packets": [
     "tests.unit.test_per_check_packet_executor",
     "tests.unit.test_per_check_packet_input",

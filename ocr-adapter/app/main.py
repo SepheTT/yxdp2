@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -25,6 +26,7 @@ async def lifespan(_app: FastAPI):
     settings = get_settings()
     logging.basicConfig(level=getattr(logging, settings.adapter_log_level.upper(), logging.INFO))
     settings.validate()
+    _app.state.mineru_slots = asyncio.Semaphore(settings.ocr_batch_concurrency)
     yield
 
 
@@ -103,4 +105,9 @@ async def layout_parsing(
         settings.ocr_backend,
         trace_headers.get("X-Request-Id"),
     )
+    if settings.ocr_backend in {"mineru_api", "mineru_selfhost"}:
+        # One shared adapter budget also protects selfhost from multiple documents
+        # or workers. Slots cover submit/poll/download, not just the submit POST.
+        async with app.state.mineru_slots:
+            return await _backend(settings).call(payload, trace_headers=trace_headers)
     return await _backend(settings).call(payload, trace_headers=trace_headers)

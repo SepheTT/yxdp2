@@ -1,0 +1,54 @@
+test_item_count_changes_append_without_rewriting_previous_request (tests.unit.test_llm_prefix_cache_stability.ReminderPrefixTests.test_item_count_changes_append_without_rewriting_previous_request) ... FAIL
+test_pending_tool_pair_defers_reminder_and_preserves_prefix (tests.unit.test_llm_prefix_cache_stability.ReminderPrefixTests.test_pending_tool_pair_defers_reminder_and_preserves_prefix) ... ok
+test_reader_reminder_retirement_and_reactivation_preserve_prefix (tests.unit.test_llm_prefix_cache_stability.ReminderPrefixTests.test_reader_reminder_retirement_and_reactivation_preserve_prefix) ... FAIL
+test_unchanged_reminder_is_not_duplicated (tests.unit.test_llm_prefix_cache_stability.ReminderPrefixTests.test_unchanged_reminder_is_not_duplicated) ... ok
+
+======================================================================
+FAIL: test_item_count_changes_append_without_rewriting_previous_request (tests.unit.test_llm_prefix_cache_stability.ReminderPrefixTests.test_item_count_changes_append_without_rewriting_previous_request)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prefixcache/backend/tests/unit/test_llm_prefix_cache_stability.py", line 28, in test_item_count_changes_append_without_rewriting_previous_request
+    self.assertEqual(second[:len(first)],first)
+AssertionError: Lists differ: [{'ro[127 chars]] 已保存1项，尚余1项。先取得待检查项所需原文，再用append_table_rows提交[48 chars]口。'}] != [{'ro[127 chars]] 已保存0项，尚余2项。先取得待检查项所需原文，再用append_table_rows提交[48 chars]口。'}]
+
+First differing element 2:
+{'rol[35 chars]] 已保存1项，尚余1项。先取得待检查项所需原文，再用append_table_rows提交[47 chars]缺口。'}
+{'rol[35 chars]] 已保存0项，尚余2项。先取得待检查项所需原文，再用append_table_rows提交[47 chars]缺口。'}
+
+  [{'content': 'fixed policy', 'role': 'system'},
+   {'content': 'fixed input', 'role': 'user'},
+   {'content': '[宿主逐项审核提醒] '
+-              '已保存1项，尚余1项。先取得待检查项所需原文，再用append_table_rows提交尚未保存的检查项；不要因读取次数提前定稿，不得重复或改写已保存项。无法判定的项明确提交需人工及缺口。',
+?                  ^    ^
+
++              '已保存0项，尚余2项。先取得待检查项所需原文，再用append_table_rows提交尚未保存的检查项；不要因读取次数提前定稿，不得重复或改写已保存项。无法判定的项明确提交需人工及缺口。',
+?                  ^    ^
+
+    'role': 'system'}]
+
+======================================================================
+FAIL: test_reader_reminder_retirement_and_reactivation_preserve_prefix (tests.unit.test_llm_prefix_cache_stability.ReminderPrefixTests.test_reader_reminder_retirement_and_reactivation_preserve_prefix)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prefixcache/backend/tests/unit/test_llm_prefix_cache_stability.py", line 51, in test_reader_reminder_retirement_and_reactivation_preserve_prefix
+    self.assertEqual(messages,first)
+AssertionError: Lists differ: [{'ro[29 chars]xed'}] != [{'ro[29 chars]xed'}, {'role': 'system', 'content': '[宿主表格提交提[149 chars]行。'}]
+
+Second list contains 1 additional elements.
+First extra element 1:
+{'role': 'system', 'content': '[宿主表格提交提醒] 已连续读取2次，已保存0行。请先用append_table_rows提交已读资料中整理出的行，再读下一节；已提交的行会被平台保存。每行仍须实际交付的source_ref与逐字原文，连续两次读取后续读暂停；没有相关条目须提交rows=[]与no_entries_reason，禁止为了提交而编造行。'}
+
+- [{'content': 'fixed', 'role': 'system'}]
+?                                        ^
+
++ [{'content': 'fixed', 'role': 'system'},
+?                                        ^
+
++  {'content': '[宿主表格提交提醒] '
++              '已连续读取2次，已保存0行。请先用append_table_rows提交已读资料中整理出的行，再读下一节；已提交的行会被平台保存。每行仍须实际交付的source_ref与逐字原文，连续两次读取后续读暂停；没有相关条目须提交rows=[]与no_entries_reason，禁止为了提交而编造行。',
++   'role': 'system'}]
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.002s
+
+FAILED (failures=2)

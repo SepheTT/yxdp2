@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
+from app.llm.usage import cached_prompt_tokens
+
 from app.llm.provider_quota import circuit, provider_identity, check_response, quota_code, ProviderQuotaExhausted
 
 from app.core.config import get_settings
@@ -77,6 +79,9 @@ def _usage(raw: Any) -> dict[str, Any]:
         value = raw.get(source)
         if isinstance(value, int) and value >= 0:
             result[target] = value
+    cached = cached_prompt_tokens(raw)
+    if cached is not None:
+        result["prompt_tokens_details"] = {"cached_tokens": cached}
     return result
 
 

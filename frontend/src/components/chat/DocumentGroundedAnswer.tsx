@@ -519,6 +519,17 @@ function GroupedEvidence({ group, variant = "composable" }: { group: EvidenceDis
   );
 }
 
+// Name the documents only when the scope is a short, user-chosen set; a whole-library
+// scope would otherwise dump hundreds of file names under an unanswered question.
+const LOOKUP_SCOPE_NAMED_LIMIT = 3;
+
+function lookupScopeLabel(publication: { documents?: Array<{ document_title?: string }>; document?: { document_title?: string } }) {
+  const documents = publication.documents || (publication.document ? [publication.document] : []);
+  if (!documents.length) return "本次授权资料范围";
+  if (documents.length > LOOKUP_SCOPE_NAMED_LIMIT) return `全部可用资料，共 ${documents.length} 份`;
+  return documents.map((doc) => doc.document_title || "未命名文档").join("、");
+}
+
 export function ComposableEvidenceActions({
   sessionId,
   envelope,
@@ -541,9 +552,7 @@ export function ComposableEvidenceActions({
               {publication.status !== "published" ? "查阅范围" : publications.length > 1 ? `资料依据 ${publicationIndex + 1}` : "资料依据"}
             </p>
             {publication.status !== "published" ? (
-              <p className="mt-1 text-xs text-muted-foreground">
-                {(publication.documents || (publication.document ? [publication.document] : [])).map((doc) => doc.document_title).join("、") || "本次授权资料范围"}
-              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{lookupScopeLabel(publication)}</p>
             ) : null}
             <div className="mt-2 space-y-3">
               {groupEvidenceForDisplay(publication, envelope.evidenceDisplay, envelope.messageId).map((group) => <GroupedEvidence key={group.key} group={group} />)}

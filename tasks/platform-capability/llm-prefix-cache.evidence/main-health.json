@@ -1,0 +1,8 @@
+{
+  "backend": {
+    "http_status": 200
+  },
+  "frontend": {
+    "http_status": 200
+  }
+}

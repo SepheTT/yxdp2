@@ -11,8 +11,9 @@ closed — no request, no pipeline, no database access — while the canonical
 from __future__ import annotations
 
 import asyncio
+import threading
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import app.kb_worker as kw
 
@@ -50,7 +51,9 @@ class IndexKbDocumentRequiresRequestTests(unittest.TestCase):
             result = asyncio.run(kw.index_kb_document({}, "doc-1", "req-1"))
 
         self.assertEqual(result, {"doc_id": "doc-1", "request_id": "req-1", "status": "success"})
-        run.assert_called_once_with(conn, request_id="req-1")
+        run.assert_called_once_with(conn, request_id="req-1", cancel_event=ANY)
+        self.assertIsInstance(run.call_args.kwargs["cancel_event"], threading.Event)
+        self.assertFalse(run.call_args.kwargs["cancel_event"].is_set())
 
     def test_doc_only_projection_repair_is_rejected_without_touching_the_database(self):
         with patch.object(kw, "get_conn") as get_conn, \

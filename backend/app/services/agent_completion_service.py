@@ -203,7 +203,7 @@ def _host_source_closeout_ref(finalizer: dict[str, Any] | None, tools: list[dict
     parts = projection.get("composable_response_parts") or {}
     outcome = parts.get("answer_outcome")
     if parts.get("ordinary") is not None or outcome not in {
-        "success", "partial", "execution_failed", "insufficient_evidence",
+        "success", "partial", "execution_failed", "insufficient_evidence", "needs_clarification",
     }:
         return None
     terminal = tools[-1]

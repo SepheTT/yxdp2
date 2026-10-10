@@ -327,7 +327,7 @@ class TableRowAccumulator:
                 input_tokens_after=estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
                 evidence_policy=('actually_sent_only; host_originals_unchanged' if getattr(self, 'submission_closing', False)
                                  else 'actually_sent_and_submitted_only; host_originals_unchanged')))
-        # One current reminder, updated in place, after complete tool pairs.
+        # Preserve sent history: changing reminders are appended after complete tool pairs.
         pressure = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) >= self.loop_budget.max_input * .65
         returned_ids = {m.get('tool_call_id') for m in messages if m.get('role') == 'tool'}
         pending_tools = any(call.get('id') not in returned_ids for m in messages
@@ -338,28 +338,31 @@ class TableRowAccumulator:
         remind = bool(tools and ((table_items and self.item_snapshot is not None) or
             (self.section_item is None and self.reads_since_submit and (self.reads_since_submit >= 2 or pressure))))
         if remind:
-            if self.reminder is None:
-                self.reminder = dict(role='system', content='')
-                messages.append(self.reminder)
             count = len(self.table['rows']) if self.table else 0
             if table_items:
                 remaining = len(self.item_snapshot['object_ids']) * len(self.item_snapshot['check_ids']) - len(self.item_rows)
-                self.reminder['content'] = (
+                content = (
                     f'[宿主逐项审核提醒] 已保存{len(self.item_rows)}项，尚余{remaining}项。'
                     + ('请按以下具体原因纠正一次依据或标签失败项，可补读对应原文或改判需人工；start_row使用已保存项数；其他已保存项不可改写：'+json.dumps(self.item_correction_rows(),ensure_ascii=False) if self.item_correction_pending else
                        '全部检查项已保存，请停止读取和提交行，最后只输出{"complete":true}。' if remaining == 0 else
                        '先取得待检查项所需原文，再用append_table_rows提交尚未保存的检查项；'
                        '不要因读取次数提前定稿，不得重复或改写已保存项。无法判定的项明确提交需人工及缺口。'))
+                self._append_reminder(messages, content)
                 return
-            self.reminder['content'] = (
+            content = (
                 f'[宿主表格提交提醒] 已连续读取{self.reads_since_submit}次，已保存{count}行。'
                 + ('输入预算已达到65%，' if pressure else '')
                 + '请先用append_table_rows提交已读资料中整理出的行，再读下一节；'
                 '已提交的行会被平台保存。每行仍须实际交付的source_ref与逐字原文，'
                 '连续两次读取后续读暂停；没有相关条目须提交rows=[]与no_entries_reason，禁止为了提交而编造行。')
+            self._append_reminder(messages, content)
         elif self.reminder is not None:
-            messages[:] = [m for m in messages if m is not self.reminder]
             self.reminder = None
+
+    def _append_reminder(self, messages, content):
+        if self.reminder is None or self.reminder['content'] != content:
+            self.reminder = dict(role='system', content=content)
+            messages.append(self.reminder)
 
     def append(self, args):
         if self.item_contract is not None:

@@ -1,3 +1,4 @@
+import type { DocumentParseProgress } from "@/lib/document-availability";
 import type { WorkflowCardsDisplaySnapshot } from '@/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection';
 import type { RunProgressState } from "@/lib/run-progress";
 import type { IdentityCandidate, IdentityValue, RecordStatus } from "@/lib/patient-records";
@@ -2089,6 +2090,7 @@ export type ImportMarkdownSkillResult = {
 };
 
 export type KbDocument = {
+  parse_progress?: DocumentParseProgress | null;
   doc_id: string;
   doc_title: string;
   doc_type: string;
@@ -2136,6 +2138,9 @@ export type KbDocument = {
     warning_count: number;
   } | null;
   has_newer_attempt?: boolean;
+  latest_ingest_request_status?: string | null;
+  latest_ingest_stage?: string | null;
+  latest_ingest_failure_code?: string | null;
 };
 
 export type SandboxRunPayload = {
@@ -9240,6 +9245,7 @@ export type DocumentAvailabilityState =
 export const INDEX_STATUS_INGEST_DEFERRED = "ingest_deferred";
 
 export type LibraryFile = {
+  parse_progress?: DocumentParseProgress | null;
   file_id: string;
   original_name: string;
   file_size_bytes: number;

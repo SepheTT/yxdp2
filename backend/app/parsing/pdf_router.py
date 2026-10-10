@@ -45,6 +45,8 @@ def parse_pdf_routed(
     parse_strategy: str,
     vlm_page_limit_mode: str = "fail",
     trace_context: dict | None = None,
+    progress_callback=None,
+    check_cancelled=None,
 ) -> ParseResult:
     """Route PDF parsing based on parse_strategy.
 
@@ -95,6 +97,8 @@ def parse_pdf_routed(
             vlm_page_limit_mode=vlm_page_limit_mode,
             trace_context=trace_context,
             force_all_pages=(strategy in {"force_vlm_ocr", "mineru_table_first"}),
+            **({"progress_callback": progress_callback, "check_cancelled": check_cancelled}
+               if progress_callback is not None or check_cancelled is not None else {}),
         )
 
     return _invalid_strategy_result(path, parse_strategy)
@@ -142,6 +146,8 @@ def _route_vlm_ocr(
     *,
     vlm_page_limit_mode: str,
     trace_context: dict | None = None,
+    progress_callback=None,
+    check_cancelled=None,
     force_all_pages: bool = False,
 ) -> ParseResult:
     """Route to VLM OCR; selective mode may degrade to fast, forced mode fails closed."""
@@ -166,4 +172,6 @@ def _route_vlm_ocr(
         on_page_limit=vlm_page_limit_mode,
         trace_context=trace_context,
         force_all_pages=force_all_pages,
+        **({"progress_callback": progress_callback, "check_cancelled": check_cancelled}
+           if progress_callback is not None or check_cancelled is not None else {}),
     )

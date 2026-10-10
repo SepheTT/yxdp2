@@ -1,0 +1,12 @@
+[
+  {
+    "suite": "baseline-gate-repro",
+    "exit_code": 0,
+    "seconds": 2.299
+  },
+  {
+    "suite": "proxy",
+    "exit_code": 0,
+    "seconds": 0.635
+  }
+]

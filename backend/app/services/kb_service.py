@@ -1575,6 +1575,9 @@ def list_kb_documents(
             }
         )
 
+    from app.services.library_file_service import _attach_latest_ingest_request_fields
+    _attach_latest_ingest_request_fields(conn, docs)
+
     for doc in docs:
         bound = bind_map.get(doc["doc_id"], [])
         doc["bound_skills"] = bound

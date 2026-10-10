@@ -1,0 +1,13 @@
+{
+  "backend/app/core/database_pg.py": "05f7e84eb8cab0f56e6e572625c9a8c285a53c7760da5a2d8ea23defc5ca0b93",
+  "backend/app/llm/client.py": "159a969cdcf899740abbf067ac5ece8f221424538b543b09beef4c1d1ce56ad9",
+  "backend/app/llm/registry_runtime.py": "813f80c2ee656786bce212b7ae38993addddde0ea841ceb71d5cde7cb9200e44",
+  "backend/app/llm/chat_stream.py": "488172e1aba47215746fede2d810377eafac84e059215d387c9bc196957a427f",
+  "backend/app/llm/usage.py": "732e8eaac2dcaa06caf65927359ef9588251e4caa629a23619c9b6fda48c5b2e",
+  "backend/app/services/llm_registry_service.py": "dd500b0ef9bdfc604e87828d67d7ed7608752be253ff545db1987c4e99f7546c",
+  "backend/app/services/structured_table_result_service.py": "922723ecba1e7487146551d512c76db49deb4ceb13e9c7ed63077561cfbd51db",
+  "backend/tests/unit/test_llm_prefix_cache_audit.py": "825b1603a6f88a439285dd72752c2fd49f631dfeeb3bdd58700ce96fde72f59d",
+  "backend/tests/unit/test_llm_prefix_cache_stability.py": "2cde4a841f67a1572470b19fa121b3a86e8dc583bfd0d7f1e6be13128b80328d",
+  "scripts/acceptance/offline_manifest.json": "200b3033b02eb0778932fc1851d98e89ee93845a6f3dd8a747cc2c6c87de4e61",
+  "backend/tests/unit/test_table_read_submit_interleave.py": "6effd3babb13fe06adec18dc63496ffa932ce0b5d24bba22c46a23aa5347accb"
+}

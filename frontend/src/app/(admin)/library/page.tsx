@@ -219,6 +219,11 @@ export default function LibraryPage() {
     selectFile(null);
   }
 
+  const refreshSelectedFile = useCallback((next: LibraryFile) => {
+    setSelectedFileState((current) => current?.file_id === next.file_id
+      ? { ...current, ...next } : current);
+  }, []);
+
   function handleFileSelect(file: LibraryFile) {
     selectFile(file);
   }
@@ -584,6 +589,7 @@ export default function LibraryPage() {
               scope={isMyFilesTab || isSystemKbTab ? selectedScope : null}
               selectedFileId={selectedFile?.file_id ?? null}
               onSelectFile={handleFileSelect}
+              onRefreshSelectedFile={refreshSelectedFile}
               initialSearchText={initialQuery}
               initialDocumentKnowledge={
                 initialDocumentKnowledge === "available" || initialDocumentKnowledge === "none"

@@ -1,0 +1,46 @@
+{
+  "object": {
+    "calls": 7,
+    "hits": 5,
+    "misses": 2,
+    "weighted_cached_ratio": 0.6452641774990233,
+    "transport_seconds": 107.907,
+    "median_transport_seconds": 6.093,
+    "history_breaks": 0,
+    "tools_changes": 1,
+    "audit_measurements_match": true
+  },
+  "ordinary": {
+    "calls": 13,
+    "hits": 10,
+    "misses": 3,
+    "weighted_cached_ratio": 0.4392445566845915,
+    "transport_seconds": 136.57999999999998,
+    "median_transport_seconds": 10.588,
+    "history_breaks": 10,
+    "tools_changes": 0,
+    "audit_measurements_match": true
+  },
+  "ordinary_after": {
+    "calls": 13,
+    "hits": 10,
+    "misses": 3,
+    "weighted_cached_ratio": 0.6604789007036032,
+    "transport_seconds": 105.23700000000001,
+    "median_transport_seconds": 7.144,
+    "history_breaks": 3,
+    "tools_changes": 0,
+    "audit_measurements_match": true
+  },
+  "pilot_ordinary": {
+    "calls": 27,
+    "hits": 23,
+    "misses": 4,
+    "weighted_cached_ratio": 0.8231482508117132,
+    "transport_seconds": 259.159,
+    "median_transport_seconds": 2.315,
+    "history_breaks": 0,
+    "tools_changes": 1,
+    "audit_measurements_match": true
+  }
+}

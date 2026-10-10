@@ -1,0 +1,17 @@
+[
+  {
+    "suite": "focused",
+    "exit_code": 0,
+    "seconds": 1.533
+  },
+  {
+    "suite": "acceptance",
+    "exit_code": 1,
+    "seconds": 1008.472
+  },
+  {
+    "suite": "test-all",
+    "exit_code": 1,
+    "seconds": 1497.234
+  }
+]
