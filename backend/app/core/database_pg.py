@@ -2609,6 +2609,7 @@ llm_call_audit = Table(
     Column("status_code", Integer),
     Column("elapsed_ms", Integer),
     Column("prompt_tokens", Integer),
+    Column("cached_prompt_tokens", Integer),
     Column("completion_tokens", Integer),
     Column("error_kind", String),
     Column("error_text", Text),
@@ -5848,6 +5849,7 @@ def init_pg_tables() -> None:
            ON CONFLICT (singleton) DO NOTHING""",
         "ALTER TABLE llm_config_version ADD COLUMN IF NOT EXISTS audit_readonly BOOLEAN DEFAULT FALSE",
         "ALTER TABLE llm_config_version ADD COLUMN IF NOT EXISTS registry_forced_disabled BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE llm_call_audit ADD COLUMN IF NOT EXISTS cached_prompt_tokens INTEGER",
         "ALTER TABLE llm_call_audit ADD COLUMN IF NOT EXISTS generation_params_json JSONB",
         "ALTER TABLE llm_call_audit ADD COLUMN IF NOT EXISTS llm_seed_support VARCHAR",
         """DO $$ BEGIN

@@ -1,0 +1,10 @@
+{
+  "removed_task_dependency_links": [
+    "backend/.venv",
+    "frontend/node_modules",
+    "agent-runtime/node_modules"
+  ],
+  "removed_private_capture_and_helper_directory": true,
+  "removed_file_count": 86,
+  "preexisting_codex_out_preserved": true
+}

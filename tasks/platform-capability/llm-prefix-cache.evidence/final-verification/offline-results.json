@@ -1,0 +1,12 @@
+[
+  {
+    "suite": "baseline-repro",
+    "exit_code": 0,
+    "seconds": 1.224
+  },
+  {
+    "suite": "focused",
+    "exit_code": 1,
+    "seconds": 9.859
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "tests": 4,
+  "failures": [
+    "test_item_count_changes_append_without_rewriting_previous_request (tests.unit.test_llm_prefix_cache_stability.ReminderPrefixTests.test_item_count_changes_append_without_rewriting_previous_request)",
+    "test_reader_reminder_retirement_and_reactivation_preserve_prefix (tests.unit.test_llm_prefix_cache_stability.ReminderPrefixTests.test_reader_reminder_retirement_and_reactivation_preserve_prefix)"
+  ],
+  "errors": [],
+  "baseline_reproduced": true
+}

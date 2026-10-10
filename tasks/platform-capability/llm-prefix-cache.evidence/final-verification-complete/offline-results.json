@@ -1,0 +1,22 @@
+[
+  {
+    "suite": "baseline-repro",
+    "exit_code": 0,
+    "seconds": 0.751
+  },
+  {
+    "suite": "focused",
+    "exit_code": 0,
+    "seconds": 11.596
+  },
+  {
+    "suite": "acceptance",
+    "exit_code": 0,
+    "seconds": 650.371
+  },
+  {
+    "suite": "test-all",
+    "exit_code": 1,
+    "seconds": 1146.952
+  }
+]

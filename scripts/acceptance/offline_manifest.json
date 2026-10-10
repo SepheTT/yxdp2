@@ -432,5 +432,6 @@
     "tests.unit.test_ocr_bounded_concurrency",
     "tests.unit.test_ocr_parse_progress",
     "tests.unit.test_ocr_progress_frontend"
-  ]
+  ],
+  "模型前缀复用审计": ["tests.unit.test_llm_prefix_cache_audit", "tests.unit.test_llm_prefix_cache_stability"]
 }
