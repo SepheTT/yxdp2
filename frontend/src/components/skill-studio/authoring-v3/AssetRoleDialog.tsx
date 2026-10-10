@@ -22,7 +22,7 @@ export function AssetRoleDialog({ files, onConfirm, onClose }: {
   const [roles, setRoles] = useState<Record<string, AuthoringFormAssetRole>>({});
   return <Dialog open={files.length > 0} onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-xl">
-      <DialogHeader><DialogTitle>这些文件用来做什么？</DialogTitle><DialogDescription>文件已保存在文件库，选好用途再加入本次填写。文本文件核对后可放进目录，其余文件保留外部引用。</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>这些文件用来做什么？</DialogTitle><DialogDescription>文件已保存在文件库，选好用途再加入本次填写。核对后按原内容复制到能力目录（图片、PDF、表格同样适用）；参考文件不会自动成为知识库依据。</DialogDescription></DialogHeader>
       <div className="space-y-3">{files.map(file => <div key={file.file_id} className="min-w-0 space-y-2 rounded-md border p-3">
         <p className="break-all text-sm font-medium">{file.original_name}</p>
         <AssetRoleSelect role={roles[file.file_id] || "input_sample"} name={file.original_name}

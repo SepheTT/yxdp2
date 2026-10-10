@@ -24,7 +24,7 @@ export const assetRoles: { key: AuthoringFormAssetRole; title: string; folder: s
   { key: "input_sample", title: "输入样例", folder: "assets/samples/input/", hint: "展示使用时会提供的材料" },
   { key: "output_sample", title: "输出样例", folder: "assets/samples/output/", hint: "展示期望的结果，供以后对照" },
   { key: "template", title: "模板", folder: "assets/templates/", hint: "表头或报告格式" },
-  { key: "reference", title: "参考文件", folder: "references/", hint: "随能力附带的小文字材料" },
+  { key: "reference", title: "参考文件", folder: "references/", hint: "随能力附带的参考材料，原文件放进目录，不作为知识库依据" },
   { key: "script", title: "脚本", folder: "scripts/", hint: "已有的文字脚本" },
   { key: "readme", title: "使用说明", folder: "README.md", hint: "告诉使用者上传什么、怎么看结果，只能有一份" },
 ];
