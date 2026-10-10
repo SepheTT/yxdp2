@@ -1,0 +1,23 @@
+{
+  "adapter": {
+    "tests": 64,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "ocr_focused": {
+    "tests": 6,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "platform": {
+    "tests": 2559,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "real_ocr_runs": 2,
+  "pages_per_run": 26,
+  "all_test_databases_deleted": true
+}

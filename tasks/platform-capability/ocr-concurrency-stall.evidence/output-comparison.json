@@ -1,0 +1,10 @@
+{
+  "page_numbers_equal": true,
+  "identical_text_pages": 16,
+  "min_text_similarity": 0.916144,
+  "mean_text_similarity": 0.986358,
+  "before_table_count": 14,
+  "after_table_count": 14,
+  "before_repair_success": true,
+  "after_repair_success": true
+}

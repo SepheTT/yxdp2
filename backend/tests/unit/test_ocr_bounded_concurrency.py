@@ -98,7 +98,21 @@ class OcrBoundedConcurrencyTests(unittest.TestCase):
 
     def test_bound_order_and_monotonic_progress_with_out_of_order_completion(self):
         progress = []
-        result = self.parse(progress_callback=progress.append)
+        with self.assertLogs(parser.logger, level="INFO") as capture:
+            result = self.parse(progress_callback=progress.append)
+        receipts = [json.loads(record.getMessage().split("ocr_timing ", 1)[1])
+                    for record in capture.records if record.getMessage().startswith("ocr_timing ")]
+        self.assertEqual(len(receipts), 4)
+        self.assertEqual(len({receipt["batch_id"] for receipt in receipts}), 4)
+        self.assertEqual({receipt["slot"] for receipt in receipts}, {0, 1, 2})
+        for receipt in receipts:
+            self.assertEqual(receipt["status"], "success")
+            self.assertEqual(receipt["page_count"], 2)
+            self.assertLessEqual(receipt["submitted_at"], receipt["completed_at"])
+            self.assertGreater(receipt["total_seconds"], 0)
+            self.assertLessEqual(receipt["inflight_at_submit"], 3)
+            self.assertNotIn("PAGE_", json.dumps(receipt))
+            self.assertNotIn("synthetic.pdf", json.dumps(receipt))
         self.assertEqual(self.state["maximum"], 3)
         self.assertNotEqual(self.state["finished"][0], "PAGE_1")
         self.assertEqual([p["text"] for p in result.pages], [f"PAGE_{i+1}" for i in range(8)])

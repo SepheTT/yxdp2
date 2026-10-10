@@ -1,0 +1,9 @@
+{
+  "temporary_test_database_count_checked": 2,
+  "temporary_test_databases_remaining": 0,
+  "temporary_adapter_and_redis_ports_closed": true,
+  "main_http_status": {
+    "8000": 200,
+    "3000": 200
+  }
+}
