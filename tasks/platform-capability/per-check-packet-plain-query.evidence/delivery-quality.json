@@ -1,0 +1,829 @@
+{
+  "run_id": "79f4c88f-6623-4c02-b733-f20563870776",
+  "basis_verification_stage": "packet_delivery_only",
+  "deliveries": [
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "page_no": 8,
+      "actually_sent": true,
+      "sent_chars": 401,
+      "text_hash": "f39083097b0bb9e91ac39e227bf340d2cf53ccedb718c4e9f22764ccfa782515",
+      "perioperative_clause": true,
+      "term_counts": {
+        "围手术期": 0,
+        "切口": 7,
+        "预防": 0,
+        "选择": 0,
+        "头孢": 0,
+        "24": 0,
+        "48": 0,
+        "疗程": 0,
+        "手术": 17
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "page_no": 8,
+      "actually_sent": true,
+      "sent_chars": 164,
+      "text_hash": "05dac4088899955063419376ad3671cbf76b693aa7a4772b2f9cc99b4833de99",
+      "perioperative_clause": true,
+      "term_counts": {
+        "围手术期": 0,
+        "切口": 2,
+        "预防": 2,
+        "选择": 1,
+        "头孢": 0,
+        "24": 0,
+        "48": 0,
+        "疗程": 0,
+        "手术": 2
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "page_no": 21,
+      "actually_sent": true,
+      "sent_chars": 394,
+      "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2",
+      "perioperative_clause": false,
+      "term_counts": {
+        "围手术期": 0,
+        "切口": 1,
+        "预防": 1,
+        "选择": 1,
+        "头孢": 0,
+        "24": 0,
+        "48": 0,
+        "疗程": 1,
+        "手术": 1
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "page_no": 9,
+      "actually_sent": true,
+      "sent_chars": 403,
+      "text_hash": "8758fff062eb7f777a1d67f1195f9419324d30ff10246d19ac90271bbf0f9fae",
+      "perioperative_clause": true,
+      "term_counts": {
+        "围手术期": 2,
+        "切口": 0,
+        "预防": 5,
+        "选择": 2,
+        "头孢": 0,
+        "24": 2,
+        "48": 2,
+        "疗程": 0,
+        "手术": 15
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "page_no": 7,
+      "actually_sent": true,
+      "sent_chars": 342,
+      "text_hash": "a8c5ca22ba745e0615ad03f2e10d066ff639340f6c3b173c913a41f1343d63cb",
+      "perioperative_clause": true,
+      "term_counts": {
+        "围手术期": 1,
+        "切口": 2,
+        "预防": 11,
+        "选择": 0,
+        "头孢": 0,
+        "24": 0,
+        "48": 0,
+        "疗程": 0,
+        "手术": 5
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "page_no": 8,
+      "actually_sent": true,
+      "sent_chars": 378,
+      "text_hash": "fee834954ca62d9b9a268d3346e5d7e6f06732c8a3e70f4c736ac335126d5230",
+      "perioperative_clause": true,
+      "term_counts": {
+        "围手术期": 1,
+        "切口": 2,
+        "预防": 7,
+        "选择": 0,
+        "头孢": 0,
+        "24": 0,
+        "48": 0,
+        "疗程": 0,
+        "手术": 13
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "page_no": 8,
+      "actually_sent": true,
+      "sent_chars": 401,
+      "text_hash": "f39083097b0bb9e91ac39e227bf340d2cf53ccedb718c4e9f22764ccfa782515",
+      "perioperative_clause": true,
+      "term_counts": {
+        "围手术期": 0,
+        "切口": 7,
+        "预防": 0,
+        "选择": 0,
+        "头孢": 0,
+        "24": 0,
+        "48": 0,
+        "疗程": 0,
+        "手术": 17
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "page_no": 8,
+      "actually_sent": true,
+      "sent_chars": 164,
+      "text_hash": "05dac4088899955063419376ad3671cbf76b693aa7a4772b2f9cc99b4833de99",
+      "perioperative_clause": true,
+      "term_counts": {
+        "围手术期": 0,
+        "切口": 2,
+        "预防": 2,
+        "选择": 1,
+        "头孢": 0,
+        "24": 0,
+        "48": 0,
+        "疗程": 0,
+        "手术": 2
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "page_no": 21,
+      "actually_sent": true,
+      "sent_chars": 394,
+      "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2",
+      "perioperative_clause": false,
+      "term_counts": {
+        "围手术期": 0,
+        "切口": 1,
+        "预防": 1,
+        "选择": 1,
+        "头孢": 0,
+        "24": 0,
+        "48": 0,
+        "疗程": 1,
+        "手术": 1
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "duration",
+      "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "page_no": 9,
+      "actually_sent": true,
+      "sent_chars": 403,
+      "text_hash": "8758fff062eb7f777a1d67f1195f9419324d30ff10246d19ac90271bbf0f9fae",
+      "perioperative_clause": true,
+      "term_counts": {
+        "围手术期": 2,
+        "切口": 0,
+        "预防": 5,
+        "选择": 2,
+        "头孢": 0,
+        "24": 2,
+        "48": 2,
+        "疗程": 0,
+        "手术": 15
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "duration",
+      "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "page_no": 7,
+      "actually_sent": true,
+      "sent_chars": 342,
+      "text_hash": "a8c5ca22ba745e0615ad03f2e10d066ff639340f6c3b173c913a41f1343d63cb",
+      "perioperative_clause": true,
+      "term_counts": {
+        "围手术期": 1,
+        "切口": 2,
+        "预防": 11,
+        "选择": 0,
+        "头孢": 0,
+        "24": 0,
+        "48": 0,
+        "疗程": 0,
+        "手术": 5
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "duration",
+      "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "page_no": 8,
+      "actually_sent": true,
+      "sent_chars": 378,
+      "text_hash": "fee834954ca62d9b9a268d3346e5d7e6f06732c8a3e70f4c736ac335126d5230",
+      "perioperative_clause": true,
+      "term_counts": {
+        "围手术期": 1,
+        "切口": 2,
+        "预防": 7,
+        "选择": 0,
+        "头孢": 0,
+        "24": 0,
+        "48": 0,
+        "疗程": 0,
+        "手术": 13
+      }
+    }
+  ],
+  "conclusions": [
+    {
+      "object_no": 1,
+      "check_id": "selection",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_chars": 57,
+          "quote_hash": "4b12777fa1fe13c34ca9b4117c93708442a54ac75a5939d3bdf4a040a6f9f67c",
+          "actually_sent_and_verbatim": true
+        },
+        {
+          "role": "reference_original",
+          "page_no": 8,
+          "quote_chars": 114,
+          "quote_hash": "c314cd28cd572f02641256efe5f4d0a47015194255b8246f90bd3407f10f02e2",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "duration",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_chars": 58,
+          "quote_hash": "39df4699f09bcb239598659350a18eaa42434f521226a5f278b92d407509c225",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "first_dose_timing",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_chars": 58,
+          "quote_hash": "39df4699f09bcb239598659350a18eaa42434f521226a5f278b92d407509c225",
+          "actually_sent_and_verbatim": true
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9,
+          "quote_chars": 84,
+          "quote_hash": "e68b49de8d111b971e6a122e1cb86071a3d038c1fcf3897a2041c74a7827494e",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "pediatric_dose",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_chars": 58,
+          "quote_hash": "39df4699f09bcb239598659350a18eaa42434f521226a5f278b92d407509c225",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_chars": 70,
+          "quote_hash": "8fc1b4629a999b4ffaed8c4048ce6b346bbf95a42681ee0b48c2394b6fead56c",
+          "actually_sent_and_verbatim": true
+        },
+        {
+          "role": "reference_original",
+          "page_no": 8,
+          "quote_chars": 114,
+          "quote_hash": "c314cd28cd572f02641256efe5f4d0a47015194255b8246f90bd3407f10f02e2",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_chars": 70,
+          "quote_hash": "8fc1b4629a999b4ffaed8c4048ce6b346bbf95a42681ee0b48c2394b6fead56c",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "first_dose_timing",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_chars": 70,
+          "quote_hash": "8fc1b4629a999b4ffaed8c4048ce6b346bbf95a42681ee0b48c2394b6fead56c",
+          "actually_sent_and_verbatim": true
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9,
+          "quote_chars": 84,
+          "quote_hash": "e68b49de8d111b971e6a122e1cb86071a3d038c1fcf3897a2041c74a7827494e",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "pediatric_dose",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_chars": 70,
+          "quote_hash": "8fc1b4629a999b4ffaed8c4048ce6b346bbf95a42681ee0b48c2394b6fead56c",
+          "actually_sent_and_verbatim": true
+        },
+        {
+          "role": "reference_original",
+          "page_no": 11,
+          "quote_chars": 78,
+          "quote_hash": "8ebe47c7b731579508643b7369ccff083fb304fd9bd5e939aa85ced13916faa9",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 3,
+      "check_id": "selection",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 47,
+          "quote_hash": "0f4055e4aec7ea13b2197002ee0bfd81b2b2eb3edfa16219aa48a472333eba3e",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 3,
+      "check_id": "duration",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 47,
+          "quote_hash": "0f4055e4aec7ea13b2197002ee0bfd81b2b2eb3edfa16219aa48a472333eba3e",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 3,
+      "check_id": "first_dose_timing",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 47,
+          "quote_hash": "0f4055e4aec7ea13b2197002ee0bfd81b2b2eb3edfa16219aa48a472333eba3e",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 3,
+      "check_id": "pediatric_dose",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 47,
+          "quote_hash": "0f4055e4aec7ea13b2197002ee0bfd81b2b2eb3edfa16219aa48a472333eba3e",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 4,
+      "check_id": "selection",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 41,
+          "quote_hash": "b3931ccd06d32dc817f046e0fdfb0533d5c0ffa86ba5308ecca8214d08fee5ff",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 4,
+      "check_id": "duration",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 41,
+          "quote_hash": "b3931ccd06d32dc817f046e0fdfb0533d5c0ffa86ba5308ecca8214d08fee5ff",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 4,
+      "check_id": "first_dose_timing",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 41,
+          "quote_hash": "b3931ccd06d32dc817f046e0fdfb0533d5c0ffa86ba5308ecca8214d08fee5ff",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 4,
+      "check_id": "pediatric_dose",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 41,
+          "quote_hash": "b3931ccd06d32dc817f046e0fdfb0533d5c0ffa86ba5308ecca8214d08fee5ff",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 5,
+      "check_id": "selection",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 50,
+          "quote_hash": "a369eb77b9c7099da26472a38db9efaf2b5ddda96ba60d9ddaabff86f56fca12",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 5,
+      "check_id": "duration",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 50,
+          "quote_hash": "a369eb77b9c7099da26472a38db9efaf2b5ddda96ba60d9ddaabff86f56fca12",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 5,
+      "check_id": "first_dose_timing",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 50,
+          "quote_hash": "a369eb77b9c7099da26472a38db9efaf2b5ddda96ba60d9ddaabff86f56fca12",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 5,
+      "check_id": "pediatric_dose",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 50,
+          "quote_hash": "a369eb77b9c7099da26472a38db9efaf2b5ddda96ba60d9ddaabff86f56fca12",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "selection",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 45,
+          "quote_hash": "b45822bbd796f1e298aff0e73b6346fdc2ee6970ce194da8dbace99234b248b8",
+          "actually_sent_and_verbatim": true
+        },
+        {
+          "role": "reference_original",
+          "page_no": 8,
+          "quote_chars": 114,
+          "quote_hash": "c314cd28cd572f02641256efe5f4d0a47015194255b8246f90bd3407f10f02e2",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "duration",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 45,
+          "quote_hash": "b45822bbd796f1e298aff0e73b6346fdc2ee6970ce194da8dbace99234b248b8",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "first_dose_timing",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 45,
+          "quote_hash": "b45822bbd796f1e298aff0e73b6346fdc2ee6970ce194da8dbace99234b248b8",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "pediatric_dose",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 45,
+          "quote_hash": "b45822bbd796f1e298aff0e73b6346fdc2ee6970ce194da8dbace99234b248b8",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 57,
+          "quote_hash": "d4b904feae6ee4935f21aae008081044fc1753ab5664f2faedface14f03ad7dc",
+          "actually_sent_and_verbatim": true
+        },
+        {
+          "role": "reference_original",
+          "page_no": 8,
+          "quote_chars": 114,
+          "quote_hash": "c314cd28cd572f02641256efe5f4d0a47015194255b8246f90bd3407f10f02e2",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "duration",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 57,
+          "quote_hash": "d4b904feae6ee4935f21aae008081044fc1753ab5664f2faedface14f03ad7dc",
+          "actually_sent_and_verbatim": true
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9,
+          "quote_chars": 317,
+          "quote_hash": "62d7313d9786b471d938af127fa4629577267861bd4116e2a0e522800707082c",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "first_dose_timing",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 57,
+          "quote_hash": "d4b904feae6ee4935f21aae008081044fc1753ab5664f2faedface14f03ad7dc",
+          "actually_sent_and_verbatim": true
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9,
+          "quote_chars": 84,
+          "quote_hash": "e68b49de8d111b971e6a122e1cb86071a3d038c1fcf3897a2041c74a7827494e",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "pediatric_dose",
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 57,
+          "quote_hash": "d4b904feae6ee4935f21aae008081044fc1753ab5664f2faedface14f03ad7dc",
+          "actually_sent_and_verbatim": true
+        }
+      ]
+    },
+    {
+      "object_no": 8,
+      "check_id": "selection",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 51,
+          "quote_hash": "363d34eca2ec3ce68a955a6520b181063fd8b792b7dc2284a00cf5a973afa834",
+          "actually_sent_and_verbatim": null
+        },
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 51,
+          "quote_hash": "363d34eca2ec3ce68a955a6520b181063fd8b792b7dc2284a00cf5a973afa834",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 8,
+      "check_id": "duration",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 51,
+          "quote_hash": "363d34eca2ec3ce68a955a6520b181063fd8b792b7dc2284a00cf5a973afa834",
+          "actually_sent_and_verbatim": null
+        },
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 51,
+          "quote_hash": "363d34eca2ec3ce68a955a6520b181063fd8b792b7dc2284a00cf5a973afa834",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 8,
+      "check_id": "first_dose_timing",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 51,
+          "quote_hash": "363d34eca2ec3ce68a955a6520b181063fd8b792b7dc2284a00cf5a973afa834",
+          "actually_sent_and_verbatim": null
+        },
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 51,
+          "quote_hash": "363d34eca2ec3ce68a955a6520b181063fd8b792b7dc2284a00cf5a973afa834",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    },
+    {
+      "object_no": 8,
+      "check_id": "pediatric_dose",
+      "conclusion_code": "out_of_scope",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 51,
+          "quote_hash": "363d34eca2ec3ce68a955a6520b181063fd8b792b7dc2284a00cf5a973afa834",
+          "actually_sent_and_verbatim": null
+        },
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_chars": 51,
+          "quote_hash": "363d34eca2ec3ce68a955a6520b181063fd8b792b7dc2284a00cf5a973afa834",
+          "actually_sent_and_verbatim": null
+        }
+      ]
+    }
+  ],
+  "per_check_codes": [
+    {
+      "check_id": "selection",
+      "codes": {
+        "manual_required": 4,
+        "out_of_scope": 4
+      }
+    },
+    {
+      "check_id": "duration",
+      "codes": {
+        "manual_required": 4,
+        "out_of_scope": 4
+      }
+    },
+    {
+      "check_id": "first_dose_timing",
+      "codes": {
+        "manual_required": 4,
+        "out_of_scope": 4
+      }
+    },
+    {
+      "check_id": "pediatric_dose",
+      "codes": {
+        "manual_required": 4,
+        "out_of_scope": 4
+      }
+    }
+  ]
+}

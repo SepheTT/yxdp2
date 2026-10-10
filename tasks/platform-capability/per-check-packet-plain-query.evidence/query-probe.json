@@ -1,0 +1,137 @@
+{
+  "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+  "candidate_budget": 12,
+  "query_title_context": true,
+  "generative_model_calls": 0,
+  "results": [
+    {
+      "check_id": "selection",
+      "phase": "before",
+      "query_hash": "4494a22e11b02fa72bf284d774fa975524c21e9004f298b4be069cae19042de7",
+      "query_chars": 283,
+      "candidate_count": 12,
+      "top_six": [
+        {
+          "page_no": 5,
+          "target_term_hit": false,
+          "text_hash": "c3f043423bdf28cf6811e085f141198e781ff897ee51456a5430777382832bc2"
+        },
+        {
+          "page_no": 5,
+          "target_term_hit": false,
+          "text_hash": "b58f2f0980e094d6383fd307ab068c1aff4d086fcb28da6d8f4bd482e814ee6c"
+        },
+        {
+          "page_no": 21,
+          "target_term_hit": true,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2"
+        },
+        {
+          "page_no": 7,
+          "target_term_hit": true,
+          "text_hash": "be7bf68a8006fab464de89f232bcf6e74ad89155a768d2e83dee398eb579a0e1"
+        },
+        {
+          "page_no": 23,
+          "target_term_hit": false,
+          "text_hash": "62cb36311cf30fdb05a899025567868a29a9e883af014a3fca6fcf9af0a46b62"
+        },
+        {
+          "page_no": 22,
+          "target_term_hit": false,
+          "text_hash": "d40c6fc0b45a9252647010471c56903841a9252c60d6b449fe415c25b5f2cebc"
+        }
+      ],
+      "target_term_count": 2
+    },
+    {
+      "check_id": "selection",
+      "phase": "after",
+      "query_hash": "5de242787b98c9986190da80e2d7a4886430257a5eed754b12e05d41405efea1",
+      "query_chars": 82,
+      "candidate_count": 12,
+      "top_six": [
+        {
+          "page_no": 8,
+          "target_term_hit": true,
+          "text_hash": "f39083097b0bb9e91ac39e227bf340d2cf53ccedb718c4e9f22764ccfa782515"
+        },
+        {
+          "page_no": 8,
+          "target_term_hit": true,
+          "text_hash": "05dac4088899955063419376ad3671cbf76b693aa7a4772b2f9cc99b4833de99"
+        },
+        {
+          "page_no": 21,
+          "target_term_hit": true,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2"
+        },
+        {
+          "page_no": 5,
+          "target_term_hit": false,
+          "text_hash": "b58f2f0980e094d6383fd307ab068c1aff4d086fcb28da6d8f4bd482e814ee6c"
+        },
+        {
+          "page_no": 9,
+          "target_term_hit": true,
+          "text_hash": "cc6939e929700fe634f2d775f00ae23fc57e1d5e52b9bb42cada6a631438139d"
+        },
+        {
+          "page_no": 24,
+          "target_term_hit": true,
+          "text_hash": "bbf40a92b3697f3b96df4b7d3d37bc59266d69b6164252aa3a14fd1bcbefa2e6"
+        }
+      ],
+      "target_term_count": 5
+    },
+    {
+      "check_id": "duration",
+      "phase": "before",
+      "query_hash": "8d8f996322dec1028cbd5440dd121fb6791e2d75199bd10b18b3cf870145d7ce",
+      "query_chars": 287,
+      "candidate_count": 12,
+      "top_six": [
+        {
+          "page_no": 5,
+          "target_term_hit": false,
+          "text_hash": "c3f043423bdf28cf6811e085f141198e781ff897ee51456a5430777382832bc2"
+        },
+        {
+          "page_no": 82,
+          "target_term_hit": false,
+          "text_hash": "b451c294d22c5cab389ab6c674226e288366ed36325f42ca05634fe829179b5f"
+        },
+        {
+          "page_no": 21,
+          "target_term_hit": true,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2"
+        },
+        {
+          "page_no": 70,
+          "target_term_hit": false,
+          "text_hash": "6a4e7ed1128b224c4ee4a390b3cfb30b4c83d3c5bd5b221890c6ebe5a43683dd"
+        },
+        {
+          "page_no": 51,
+          "target_term_hit": false,
+          "text_hash": "8d2c305215654291a0628ad647a8b115a4950285a69b8d7279841b63b629e4b4"
+        },
+        {
+          "page_no": 5,
+          "target_term_hit": false,
+          "text_hash": "b58f2f0980e094d6383fd307ab068c1aff4d086fcb28da6d8f4bd482e814ee6c"
+        }
+      ],
+      "target_term_count": 1
+    },
+    {
+      "check_id": "duration",
+      "phase": "after",
+      "query_hash": "409f7ced445ae11051fad358671209b6d8ef665155047baccaea9e56442e3a8b",
+      "query_chars": 92,
+      "candidate_count": 0,
+      "top_six": [],
+      "target_term_count": 0
+    }
+  ]
+}

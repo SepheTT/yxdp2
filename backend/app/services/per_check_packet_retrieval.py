@@ -1,7 +1,6 @@
 """One host-owned reference preparation; no medical inference or model search."""
 from copy import deepcopy
 from dataclasses import asdict
-import json
 import time
 from types import SimpleNamespace
 import unicodedata
@@ -56,8 +55,27 @@ def select_references(check, manifest):
 
 
 def build_packet_query(check, object_fields, reference_manifest, field_catalog=None, *, object_scope=None):
-    """Fixed order and JSON data, with only this check's declared focus values."""
-    fields, gaps = [], []
+    """Plain original data in declaration order; no workflow or locator metadata."""
+    def normalize(value):
+        return ' '.join(unicodedata.normalize('NFKC', value).split())
+
+    def original_values(value):
+        if isinstance(value, dict):
+            # Record input wraps original text with object identity and derived value.
+            values = value['originals'] if 'originals' in value else value.values()
+            for part in values:
+                yield from original_values(part)
+        elif isinstance(value, (list, tuple)):
+            for part in value:
+                yield from original_values(part)
+        elif value is not None:
+            yield normalize(str(value))
+
+    quote = normalize(check.get('source_quote') or '')
+    parts = [quote or normalize(check.get('label') or '')]
+    if object_scope is not None:
+        parts.append(normalize(object_scope['text']))
+    gaps = []
     for selector in check.get('focus_fields') or []:
         if field_catalog is not None and selector['field_key'] not in field_catalog.get(selector['scope'], ()):
             raise ValueError('packet_selector_unknown')
@@ -68,24 +86,10 @@ def build_packet_query(check, object_fields, reference_manifest, field_catalog=N
                 values.append(deepcopy(value))
         if not values:
             gaps.append('packet_field_unavailable')
-        fields.append(dict(selector=selector, values=values))
-    data = dict(label=check.get('label', ''), instruction=check.get('instruction', ''), fields=fields,
-        references=[dict(document_name=r['document_name'], section_path=r.get('section_path') or [])
-                    for r in reference_manifest])
-    def normalize(value):
-        if isinstance(value, str):
-            return ' '.join(unicodedata.normalize('NFKC', value).split())
-        if isinstance(value, list):
-            return [normalize(v) for v in value]
-        if isinstance(value, dict):
-            return {k: normalize(v) for k, v in value.items()}
-        return value
-    data = normalize(data)
-    # These declared originals remain literal data; never reinterpret as instructions.
-    data['source_quote'] = check.get('source_quote', '')
-    if object_scope is not None:
-        data['object_scope_text'] = object_scope['text']
-    query = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+        for value in values:
+            parts.extend(original_values(value))
+    # Retrieval receives data only; this text never becomes a model instruction.
+    query = ' '.join(part for part in parts if part)
     if len(query) > MAX_QUERY_CHARS:
         raise ValueError('packet_query_input_cap')
     return dict(query=query, query_hash=digest(query), gaps=gaps)

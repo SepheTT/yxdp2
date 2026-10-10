@@ -1,0 +1,18 @@
+{
+  "backend/app/services/per_check_packet_service.py": "a87eaf4e2f945342ed2630fe5020cea91a1e4bacf4869627accdfd279e37866c",
+  "backend/app/services/per_check_packet_input.py": "def4ac62644fa1ad1b8b09821ffd0ce6463c7eac3c75c475dfc392b85c41e915",
+  "backend/app/services/per_check_packet_retrieval.py": "91f0e480b09190fecc50f56dbec199c9a476f782b35bc0fbc04c3c6cb692844e",
+  "backend/app/services/per_check_packet_contract.py": "54820f61e5d855cc65e87324ff8a1ba8b64224d8db601f7a4cab0f372e5fd8de",
+  "backend/app/services/check_items_contract.py": "df6c56fe536d29a7a499f86b7622fb33f805b29d31c3ed6f787e98a1c4b00da7",
+  "backend/app/services/structured_table_result_service.py": "92a0aeeeee025551ee922ffb3da951877002872a62b068079a1a6bb29d0b2af7",
+  "backend/app/services/general_task_service.py": "75dca1026124d6b87c3ebba1deec4c4dfea6ce313d79990cce2f404a30b709f2",
+  "backend/app/services/skill_run_service.py": "449a85b7df8308341371d9ba29c7c5f087a960257e200c36456c1b19b6fac161",
+  "backend/app/services/tool_runtime/search_skill_kb_tool.py": "eb4813a0683c2281c5e65e88bc5da61cb1dd3beaa5eb42fcf5f2696269675603",
+  "backend/app/services/tool_runtime/read_skill_kb_section_tool.py": "f2f30ebd73a251151a59ecb62a2fa47a7464a87b6ef682b20721f11f29220a27",
+  "backend/tests/unit/test_per_check_packet_plain_query.py": "ad6a0329f2e16fda6067f63ae6dfa6600394a91e90a298ce638e6bccfaa8489f",
+  "backend/tests/unit/test_per_check_packet_pr3b.py": "559a11d7af30b62ed07c6a3795852a86afa699030cda76e1e755bb7c16486e07",
+  "backend/tests/unit/test_per_check_packet_retrieval.py": "bc5f1bd49c1d90f40bce10fde70f552a801d44cc83ac86597fccf7898c4ccdeb",
+  "backend/tests/unit/test_per_check_packet_input.py": "d30f951e27015a3af61c0885f9b4c565e29885ec7170a5f7efa247ca7dbce3b6",
+  "backend/tests/unit/test_per_check_packet_shape_object_basis.py": "3dc0aeeab14d36ab44706f775aac381f18578383d713cc6f96b349ac8e1b8dba",
+  "scripts/acceptance/offline_manifest.json": "26a6af1585b98005c063ed193aaeb9eb496ecca3ffc6fcea2f058107c723e7c8"
+}

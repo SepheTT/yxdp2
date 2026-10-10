@@ -1,0 +1,8 @@
+{
+  "removed_links": [
+    "backend/.venv",
+    "frontend/node_modules",
+    "agent-runtime/node_modules"
+  ],
+  "remaining_owned_links": 0
+}

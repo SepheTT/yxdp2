@@ -1,0 +1,137 @@
+{
+  "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+  "candidate_budget": 12,
+  "query_title_context": true,
+  "generative_model_calls": 0,
+  "results": [
+    {
+      "check_id": "duration",
+      "phase": "before",
+      "query_hash": "8d8f996322dec1028cbd5440dd121fb6791e2d75199bd10b18b3cf870145d7ce",
+      "query_chars": 287,
+      "candidate_count": 12,
+      "retrieval_status": "complete",
+      "deadline_exceeded": false,
+      "elapsed_ms": 3071.0,
+      "top_six": [
+        {
+          "page_no": 5,
+          "target_term_hit": false,
+          "text_hash": "c3f043423bdf28cf6811e085f141198e781ff897ee51456a5430777382832bc2"
+        },
+        {
+          "page_no": 82,
+          "target_term_hit": false,
+          "text_hash": "b451c294d22c5cab389ab6c674226e288366ed36325f42ca05634fe829179b5f"
+        },
+        {
+          "page_no": 21,
+          "target_term_hit": true,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2"
+        },
+        {
+          "page_no": 70,
+          "target_term_hit": false,
+          "text_hash": "6a4e7ed1128b224c4ee4a390b3cfb30b4c83d3c5bd5b221890c6ebe5a43683dd"
+        },
+        {
+          "page_no": 51,
+          "target_term_hit": false,
+          "text_hash": "8d2c305215654291a0628ad647a8b115a4950285a69b8d7279841b63b629e4b4"
+        },
+        {
+          "page_no": 5,
+          "target_term_hit": false,
+          "text_hash": "b58f2f0980e094d6383fd307ab068c1aff4d086fcb28da6d8f4bd482e814ee6c"
+        }
+      ],
+      "target_term_count": 1
+    },
+    {
+      "check_id": "duration",
+      "phase": "after",
+      "query_hash": "409f7ced445ae11051fad358671209b6d8ef665155047baccaea9e56442e3a8b",
+      "query_chars": 92,
+      "candidate_count": 12,
+      "retrieval_status": "complete",
+      "deadline_exceeded": false,
+      "elapsed_ms": 2046.6,
+      "top_six": [
+        {
+          "page_no": 9,
+          "target_term_hit": true,
+          "text_hash": "8758fff062eb7f777a1d67f1195f9419324d30ff10246d19ac90271bbf0f9fae"
+        },
+        {
+          "page_no": 7,
+          "target_term_hit": true,
+          "text_hash": "a8c5ca22ba745e0615ad03f2e10d066ff639340f6c3b173c913a41f1343d63cb"
+        },
+        {
+          "page_no": 8,
+          "target_term_hit": true,
+          "text_hash": "fee834954ca62d9b9a268d3346e5d7e6f06732c8a3e70f4c736ac335126d5230"
+        },
+        {
+          "page_no": 7,
+          "target_term_hit": false,
+          "text_hash": "6d4a8de849dabcd010cc6259ba7c2c6d573163b428daa024af61e84caee11b9c"
+        },
+        {
+          "page_no": 21,
+          "target_term_hit": true,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2"
+        },
+        {
+          "page_no": 9,
+          "target_term_hit": false,
+          "text_hash": "03880557e59a852d6b6259c835e1a554e8c9a8baf2f0520acc51da2482445de1"
+        }
+      ],
+      "target_term_count": 4
+    },
+    {
+      "check_id": "duration",
+      "phase": "literal_control",
+      "query_hash": "a0570303867f28b77ba0c03fb05396cfba5c9c6f93888f5e2c1d0b4de2c9c07b",
+      "query_chars": 92,
+      "candidate_count": 12,
+      "retrieval_status": "complete",
+      "deadline_exceeded": false,
+      "elapsed_ms": 871.6,
+      "top_six": [
+        {
+          "page_no": 9,
+          "target_term_hit": true,
+          "text_hash": "8758fff062eb7f777a1d67f1195f9419324d30ff10246d19ac90271bbf0f9fae"
+        },
+        {
+          "page_no": 7,
+          "target_term_hit": true,
+          "text_hash": "a8c5ca22ba745e0615ad03f2e10d066ff639340f6c3b173c913a41f1343d63cb"
+        },
+        {
+          "page_no": 8,
+          "target_term_hit": true,
+          "text_hash": "fee834954ca62d9b9a268d3346e5d7e6f06732c8a3e70f4c736ac335126d5230"
+        },
+        {
+          "page_no": 7,
+          "target_term_hit": false,
+          "text_hash": "6d4a8de849dabcd010cc6259ba7c2c6d573163b428daa024af61e84caee11b9c"
+        },
+        {
+          "page_no": 21,
+          "target_term_hit": true,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2"
+        },
+        {
+          "page_no": 9,
+          "target_term_hit": false,
+          "text_hash": "03880557e59a852d6b6259c835e1a554e8c9a8baf2f0520acc51da2482445de1"
+        }
+      ],
+      "target_term_count": 4
+    }
+  ]
+}
