@@ -1,0 +1,56 @@
+test_lossless_serialized_rows_and_columns_order_preserve_all_values (tests.unit.test_per_check_packet_shape_object_basis.ShapeAndObjectBasis.test_lossless_serialized_rows_and_columns_order_preserve_all_values) ... ERROR
+test_real_malformed_string_shape_gets_specific_feedback_and_corrects (tests.unit.test_per_check_packet_shape_object_basis.ShapeAndObjectBasis.test_real_malformed_string_shape_gets_specific_feedback_and_corrects) ... ERROR
+test_real_reader_field_selection_does_not_expand_to_expected_entry (tests.unit.test_per_check_packet_shape_object_basis.ShapeAndObjectBasis.test_real_reader_field_selection_does_not_expand_to_expected_entry) ... FAIL
+test_real_reader_sends_target_only_then_ownership_false_positive_and_[redacted]_positive (tests.unit.test_per_check_packet_shape_object_basis.ShapeAndObjectBasis.test_real_reader_sends_target_only_then_ownership_false_positive_and_[redacted]_positive) ... FAIL
+test_wrong_identity_check_enum_truncation_and_multiple_rows_still_rejected (tests.unit.test_per_check_packet_shape_object_basis.ShapeAndObjectBasis.test_wrong_identity_check_enum_truncation_and_multiple_rows_still_rejected) ... ok
+
+======================================================================
+ERROR: test_lossless_serialized_rows_and_columns_order_preserve_all_values (tests.unit.test_per_check_packet_shape_object_basis.ShapeAndObjectBasis.test_lossless_serialized_rows_and_columns_order_preserve_all_values)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packfix/backend/tests/unit/test_per_check_packet_shape_object_basis.py", line 46, in test_lossless_serialized_rows_and_columns_order_preserve_all_values
+    self.assertEqual(packets.parse(self.response(value),resource),args)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packfix/backend/app/services/per_check_packet_service.py", line 91, in parse
+    raise PacketSubmissionError(field, expected, actual)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: packet_submission_shape
+
+======================================================================
+ERROR: test_real_malformed_string_shape_gets_specific_feedback_and_corrects (tests.unit.test_per_check_packet_shape_object_basis.ShapeAndObjectBasis.test_real_malformed_string_shape_gets_specific_feedback_and_corrects)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packfix/backend/tests/unit/test_per_check_packet_shape_object_basis.py", line 34, in test_real_malformed_string_shape_gets_specific_feedback_and_corrects
+    packets.parse(self.response(bad),resource)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packfix/backend/app/services/per_check_packet_service.py", line 91, in parse
+    raise PacketSubmissionError(field, expected, actual)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: packet_submission_shape
+
+======================================================================
+FAIL: test_real_reader_field_selection_does_not_expand_to_expected_entry (tests.unit.test_per_check_packet_shape_object_basis.ShapeAndObjectBasis.test_real_reader_field_selection_does_not_expand_to_expected_entry)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packfix/backend/tests/unit/test_per_check_packet_shape_object_basis.py", line 103, in test_real_reader_field_selection_does_not_expand_to_expected_entry
+    self.assertTrue(all(r['text']==text[:rows[0]['end']] for r in data['originals']))
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_real_reader_sends_target_only_then_ownership_false_positive_and_[redacted]_positive (tests.unit.test_per_check_packet_shape_object_basis.ShapeAndObjectBasis.test_real_reader_sends_target_only_then_ownership_false_positive_and_[redacted]_positive)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packfix/backend/tests/unit/test_per_check_packet_shape_object_basis.py", line 81, in test_real_reader_sends_target_only_then_ownership_false_positive_and_[redacted]_positive
+    self.assertEqual([r['text'] for r in data['originals']],[text[:rows[0]['end']]])
+AssertionError: Lists differ: ['合成甲剂量\n', '合成乙剂量\n'] != ['合成甲剂量\n']
+
+First list contains 1 additional elements.
+First extra element 1:
+'合成乙剂量\n'
+
+- ['合成甲剂量\n', '合成乙剂量\n']
++ ['合成甲剂量\n']
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.002s
+
+FAILED (failures=2, errors=2)

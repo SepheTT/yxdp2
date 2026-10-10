@@ -1,0 +1,26 @@
+{
+  "same_version_id": true,
+  "same_inputs": false,
+  "same_audit_model_names": true,
+  "isolated_runtime_schema_count": 0,
+  "input_structure_differences": [
+    {
+      "path": ".options.kb_scope.doc_ids[0]",
+      "before_type": "str",
+      "after_type": "str"
+    },
+    {
+      "path": ".options.kb_scope.doc_ids[1]",
+      "before_type": "str",
+      "after_type": "str"
+    },
+    {
+      "path": ".options.kb_scope.doc_ids[2]",
+      "before_type": "str",
+      "after_type": "str"
+    }
+  ],
+  "same_encounter": true,
+  "same_focus_scope": true,
+  "same_inputs_ignoring_kb_doc_order": true
+}

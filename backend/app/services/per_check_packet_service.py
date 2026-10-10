@@ -2,6 +2,7 @@
 from copy import deepcopy
 from types import SimpleNamespace
 import json
+import re
 
 from fastapi import HTTPException
 from app.core.database import get_conn, execute, fetch_one, loads_json, utc_now_iso
@@ -46,7 +47,9 @@ def messages(resource, feedback=None):
         'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope；'
         'reason须以对应标签【问题提示】/【未见可疑】/【需人工】/【未检查】/【不适用】/【范围外】开头。'
         'basis只能引用本包实际交付source_ref及逐字quote；缺资料或原文不完整须需人工，不得猜测或证明缺失。'
-        'start_row=0，六列字符串，不输出完成确认。')),
+        'start_row=0，六列字符串，不输出完成确认。rows须为JSON数组，不是序列化字符串；'
+        '每行cells与basis是同一对象的两个键，形如 {"cells":{六列键值},"basis":[]}，'
+        '不能在cells后嵌入另一个{"basis":...}对象。')),
         dict(role='user',content=json.dumps(body,ensure_ascii=False))]
     if feedback:
         request.append(dict(role='system',content='仅剩一次纠正，使用相同原文；不能补读。合同缺口：'+json.dumps(feedback,ensure_ascii=False)))
@@ -71,31 +74,100 @@ def submission_tool(resource):
         basis=dict(type='array',items=basis)))
     return dict(type='function',function=dict(name='append_table_rows',description='提交本对象本检查项的唯一结果',
         parameters=dict(type='object',additionalProperties=False,required=['columns','start_row','rows'],properties=dict(
-            columns=dict(type='array',items=dict(type='string'),enum=[COLUMNS]),start_row=dict(type='integer',enum=[0]),
+            columns=dict(type='array',minItems=len(COLUMNS),maxItems=len(COLUMNS),uniqueItems=True,
+                items=dict(type='string',enum=COLUMNS)),start_row=dict(type='integer',enum=[0]),
             rows=dict(type='array',minItems=1,maxItems=1,items=row)))))
 
 
+class PacketSubmissionError(ValueError):
+    """Only schema paths/codes enter correction feedback, never submitted text."""
+    def __init__(self, field, expected, actual):
+        super().__init__('packet_submission_shape')
+        self.feedback = dict(code='packet_submission_shape', issues=[
+            dict(field=field, expected=expected, actual=actual)])
+
+
+def decoded_rows(value):
+    """Decode only inert containers; never change a cell or citation value."""
+    try:
+        return json.loads(value)
+    except ValueError:
+        # Observed wire shape: [{"cells": <object>, {"basis": <array>}]
+        # Decode both values independently and consume the entire wrapper.
+        # No brace insertion, row merging, text repair or identity inference.
+        prefix=re.match(r'\s*\[\s*\{\s*"cells"\s*:\s*',value)
+        if prefix is None:
+            raise
+        decoder=json.JSONDecoder()
+        cells,end=decoder.raw_decode(value,prefix.end())
+        separator=re.match(r'\s*,\s*',value[end:])
+        if separator is None:
+            raise ValueError('invalid_rows_wrapper')
+        basis,end=decoder.raw_decode(value,end+separator.end())
+        if (not isinstance(cells,dict) or not isinstance(basis,dict) or set(basis)!={'basis'}
+                or not isinstance(basis['basis'],list) or not re.fullmatch(r'\s*\]\s*',value[end:])):
+            raise ValueError('invalid_rows_wrapper')
+        return [dict(cells=cells,basis=basis['basis'])]
+
+
 def parse(response, resource):
+    def fail(field, expected, actual):
+        raise PacketSubmissionError(field, expected, actual)
     if not isinstance(response,dict):
-        raise ValueError('packet_submission_shape')
+        fail('response', 'object', type(response).__name__)
     calls = response.get('tool_calls') or []
-    if not isinstance(calls,list) or any(not isinstance(c,dict) or not isinstance(c.get('function'),dict) for c in calls):
-        raise ValueError('packet_submission_shape')
-    if response.get('finish_reason')=='length' or len(calls)!=1 or calls[0].get('function',{}).get('name')!='append_table_rows':
-        raise ValueError('packet_submission_shape')
-    arguments=calls[0]['function'].get('arguments')
-    if not isinstance(arguments,str):raise ValueError('packet_submission_shape')
-    value = json.loads(arguments)
-    if (not isinstance(value,dict) or set(value)!={'columns','start_row','rows'} or value['columns']!=COLUMNS
-            or type(value['start_row']) is not int or value['start_row']!=0 or not isinstance(value['rows'],list) or len(value['rows'])!=1):
-        raise ValueError('packet_submission_shape')
+    if response.get('finish_reason') == 'length':
+        fail('finish_reason', 'complete_tool_call', 'truncated')
+    if not isinstance(calls,list) or len(calls)!=1:
+        fail('tool_calls', 'one_append_table_rows_call', 'invalid_count_or_type')
+    call=calls[0]
+    if (not isinstance(call,dict) or not isinstance(call.get('function'),dict)
+            or call['function'].get('name')!='append_table_rows'):
+        fail('tool_calls[0].function.name', 'append_table_rows', 'mismatch')
+    arguments=call['function'].get('arguments')
+    if not isinstance(arguments,str):
+        fail('arguments', 'json_object_string', type(arguments).__name__)
+    try:
+        value=json.loads(arguments)
+    except ValueError:
+        fail('arguments', 'valid_json_object', 'invalid_json')
+    if not isinstance(value,dict) or set(value)!={'columns','start_row','rows'}:
+        fail('arguments', 'exact_keys_columns_start_row_rows', 'invalid_keys_or_type')
+    columns=value['columns']
+    if (not isinstance(columns,list) or len(columns)!=len(COLUMNS)
+            or any(not isinstance(c,str) for c in columns) or set(columns)!=set(COLUMNS)):
+        fail('columns', COLUMNS, 'invalid_columns')
+    # Cells are keyed, so column permutation changes no business value.
+    value['columns']=list(COLUMNS)
+    if type(value['start_row']) is not int or value['start_row']!=0:
+        fail('start_row', 0, 'not_integer_zero')
+    if isinstance(value['rows'],str):
+        # A lossless serialization/wrapper difference changes no business value.
+        try:
+            value['rows']=decoded_rows(value['rows'])
+        except ValueError:
+            fail('rows', 'array_of_one_object_with_sibling_cells_and_basis',
+                'serialized_rows_invalid_json_check_cells_basis_nesting')
+    if not isinstance(value['rows'],list) or len(value['rows'])!=1:
+        fail('rows', 'array_of_one_row', 'invalid_count_or_type')
     row=value['rows'][0]
-    if (not isinstance(row,dict) or set(row)!={'cells','basis'} or not isinstance(row['cells'],dict)
-            or set(row['cells'])!=set(COLUMNS) or any(not isinstance(v,str) for v in row['cells'].values())
-            or row['cells']['object_id']!=resource['object']['object_id'] or row['cells']['check_id']!=resource['check']['check_id']
-            or row['cells']['conclusion_code'] not in CODES or not row['cells']['conclusion'].strip()
-            or not isinstance(row['basis'],list)):
-        raise ValueError('packet_submission_shape')
+    if not isinstance(row,dict) or set(row)!={'cells','basis'}:
+        fail('rows[0]', 'exact_sibling_keys_cells_basis', 'invalid_keys_or_type')
+    cells=row['cells']
+    if not isinstance(cells,dict) or set(cells)!=set(COLUMNS):
+        fail('rows[0].cells', COLUMNS, 'invalid_keys_or_type')
+    for key in COLUMNS:
+        if not isinstance(cells[key],str):
+            fail('rows[0].cells.'+key, 'string', type(cells[key]).__name__)
+    for key,expected in [('object_id',resource['object']['object_id']),('check_id',resource['check']['check_id'])]:
+        if cells[key]!=expected:
+            fail('rows[0].cells.'+key, expected, 'identity_mismatch')
+    if cells['conclusion_code'] not in CODES:
+        fail('rows[0].cells.conclusion_code', list(CODES), 'invalid_enum')
+    if not cells['conclusion'].strip():
+        fail('rows[0].cells.conclusion', 'nonempty_string', 'empty')
+    if not isinstance(row['basis'],list):
+        fail('rows[0].basis', 'array', type(row['basis']).__name__)
     return value
 
 
@@ -203,13 +275,15 @@ def execute_packet(item, host, snapshot, parent_budget, call_model, kwargs):
                     receipt=acc._append_items(args)
                     error=None
                     if receipt.get('rejected_rows') or not receipt.get('ok'):
-                        feedback=dict(code='packet_submission_shape',fields=['rows'])
+                        feedback=dict(code='packet_submission_shape',issues=receipt.get('issues') or
+                            [dict(field='rows[0]',actual=r['code'],expected='valid_item_submission')
+                             for r in receipt.get('rejected_rows',[])])
                     elif receipt.get('correction_rows'):
                         feedback=dict(code='packet_evidence_gaps',gaps=[g for r in receipt['correction_rows'] for g in r['gap_codes']])
                     else:
                         break
-                except (ValueError,json.JSONDecodeError):
-                    error='packet_submission_shape';feedback=dict(code=error,fields=['rows'])
+                except PacketSubmissionError as exc:
+                    error='packet_submission_shape';feedback=exc.feedback
             check()
             authorize_saved_sources(acc)
             state=('manual_required' if any(i['gap_reasons'] or i['conclusion_code']=='manual_required' for i in acc.item_rows.values())

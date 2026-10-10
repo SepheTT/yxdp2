@@ -1,0 +1,117 @@
+{
+  "s4": {
+    "status": "success",
+    "wall_seconds": null,
+    "http_attempts": 28,
+    "logical_calls": 28,
+    "prompt_tokens": 30097,
+    "unknown_usage_attempts": 0,
+    "child_runs": 0,
+    "expected_pairs": 32,
+    "resolved_pairs": 16,
+    "model_submitted_pairs": 14,
+    "host_scope_pairs": 16,
+    "artifact_count": 1,
+    "seal_verified": true,
+    "stream_errors": [],
+    "scope_reference_source": "user 2026-10-10 prompt",
+    "excluded_object_nos": [
+      3,
+      4,
+      5,
+      8
+    ],
+    "scope_reference_matches": true,
+    "required_objects": [
+      {
+        "object_no": 2,
+        "packets": 4,
+        "actual_windows": 4,
+        "sealed_packets": 4,
+        "technically_complete_packets": 0,
+        "manual_required_packets": 4,
+        "conclusion_codes": [
+          "manual_required",
+          "manual_required",
+          "manual_required",
+          "manual_required"
+        ]
+      },
+      {
+        "object_no": 7,
+        "packets": 4,
+        "actual_windows": 4,
+        "sealed_packets": 4,
+        "technically_complete_packets": 0,
+        "manual_required_packets": 4,
+        "conclusion_codes": [
+          "manual_required",
+          "manual_required",
+          "manual_required",
+          "manual_required"
+        ]
+      }
+    ],
+    "baseline": {
+      "http_attempts": 29,
+      "wall_seconds": 188,
+      "origin": "user supplied #862 s4 baseline; frozen route/generation comparison still required"
+    },
+    "format_failures": 2,
+    "not_for_object_items": 2,
+    "per_object_codes": [
+      {
+        "object_no": 1,
+        "codes": {
+          "manual_required": 2,
+          "not_checked": 2
+        }
+      },
+      {
+        "object_no": 2,
+        "codes": {
+          "manual_required": 4
+        }
+      },
+      {
+        "object_no": 3,
+        "codes": {
+          "out_of_scope": 4
+        }
+      },
+      {
+        "object_no": 4,
+        "codes": {
+          "out_of_scope": 4
+        }
+      },
+      {
+        "object_no": 5,
+        "codes": {
+          "out_of_scope": 4
+        }
+      },
+      {
+        "object_no": 6,
+        "codes": {
+          "manual_required": 4
+        }
+      },
+      {
+        "object_no": 7,
+        "codes": {
+          "manual_required": 4
+        }
+      },
+      {
+        "object_no": 8,
+        "codes": {
+          "out_of_scope": 4
+        }
+      }
+    ],
+    "timing_origin": "persisted duration_ms; client wall clock unavailable",
+    "persisted_duration_ms": 76873,
+    "persisted_seconds": 76.873
+  }
+}
