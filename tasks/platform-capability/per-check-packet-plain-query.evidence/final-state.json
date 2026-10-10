@@ -1,0 +1,8 @@
+{
+  "runtime_schema_count": 0,
+  "test_database_count": 0,
+  "redis_db": 9,
+  "redis_remaining_keys": 0,
+  "private_run_exists": false,
+  "frozen_source_drift_count": 0
+}

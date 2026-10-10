@@ -20,14 +20,13 @@ class PacketPR3b(unittest.TestCase):
         return dict(finish_reason='tool_calls',tool_calls=[dict(function=dict(
             name='append_table_rows',arguments=json.dumps(args,ensure_ascii=False)))])
 
-    def test_query_uses_only_check_quote_and_declared_scope_as_exact_data(self):
+    def test_query_uses_only_check_quote_and_declared_scope_as_normalized_data(self):
         check=dict(label='选择',instruction='核对',source_quote='Ⅰ类\n  原文',focus_fields=[])
         scope=dict(text='对象范围\n  原文',unrelated='不得进入')
-        data=json.loads(retrieval.build_packet_query(check,[],[],object_scope=scope)['query'])
-        self.assertEqual(data['source_quote'],check['source_quote'])
-        self.assertEqual(data['object_scope_text'],scope['text'])
-        self.assertNotIn('unrelated',data)
-        self.assertNotIn('object_scope_text',json.loads(retrieval.build_packet_query(check,[],[])['query']))
+        query=retrieval.build_packet_query(check,[],[],object_scope=scope)['query']
+        self.assertEqual(query,'I类 原文 对象范围 原文')
+        self.assertNotIn('不得进入',query)
+        self.assertEqual(retrieval.build_packet_query(check,[],[])['query'],'I类 原文')
         with self.assertRaisesRegex(ValueError,'query_input_cap'):
             retrieval.build_packet_query(dict(check,source_quote='x'*20000),[],[])
 

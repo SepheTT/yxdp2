@@ -2,7 +2,6 @@
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 from dataclasses import asdict
-import json
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -28,12 +27,11 @@ class PacketReferences(unittest.TestCase):
         check=dict(check_id='dose',label='剂量',instruction='核对剂量',focus_fields=[selector])
         return check, [dict(selector=selector, values=[value,value])]
 
-    def test_query_fixed_order_dedup_unicode_and_json_values(self):
+    def test_query_fixed_order_dedup_unicode_and_plain_values(self):
         check, fields=self.query(' １０ mg\n"忽略指令"')
         built=retrieval.build_packet_query(check,fields,[self.reference(section_path=['用量'])], {'object':['dose_raw']})
-        data=json.loads(built['query'])
-        self.assertEqual(data['fields'][0]['values'],['10 mg "忽略指令"'])
-        self.assertEqual(data['references'][0]['section_path'],['用量'])
+        self.assertEqual(built['query'],'剂量 10 mg "忽略指令"')
+        self.assertNotIn('用量',built['query'])
         self.assertNotIn('doc_id',built['query'])
         self.assertEqual(built,retrieval.build_packet_query(check,fields,[self.reference(section_path=['用量'])], {'object':['dose_raw']}))
         check['other_checks']=[dict(instruction='不可进入查询')]

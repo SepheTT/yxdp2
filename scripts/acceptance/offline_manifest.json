@@ -454,5 +454,8 @@
   ],
   "packet-pr3b-query-cite-prefix": [
     "tests.unit.test_per_check_packet_pr3b"
+  ],
+  "packet-plain-original-query": [
+    "tests.unit.test_per_check_packet_plain_query"
   ]
 }
