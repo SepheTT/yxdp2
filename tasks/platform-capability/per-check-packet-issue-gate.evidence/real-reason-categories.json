@@ -1,0 +1,156 @@
+{
+  "packets": [
+    {
+      "object_no": 1,
+      "check_id": "selection",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing",
+        "reference_applicability"
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "duration",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing",
+        "negative_inference_requires_more"
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "first_dose_timing",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing"
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "pediatric_dose",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing",
+        "caution_confirmation"
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "reason_categories": [
+        "reference_partial",
+        "reference_applicability"
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing",
+        "caution_confirmation"
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "first_dose_timing",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing",
+        "negative_inference_requires_more",
+        "caution_confirmation"
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "pediatric_dose",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing",
+        "reference_applicability",
+        "caution_confirmation"
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "selection",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing"
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "duration",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing",
+        "caution_confirmation"
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "first_dose_timing",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing",
+        "caution_confirmation"
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "pediatric_dose",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing",
+        "reference_applicability",
+        "negative_inference_requires_more",
+        "caution_confirmation"
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing",
+        "reference_applicability",
+        "negative_inference_requires_more"
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "duration",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing"
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "first_dose_timing",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing",
+        "negative_inference_requires_more"
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "pediatric_dose",
+      "reason_categories": [
+        "reference_partial",
+        "object_or_context_information_missing",
+        "reference_applicability"
+      ]
+    }
+  ],
+  "counts": {
+    "reference_partial": 16,
+    "object_or_context_information_missing": 15,
+    "reference_applicability": 6,
+    "negative_inference_requires_more": 5,
+    "caution_confirmation": 7
+  }
+}

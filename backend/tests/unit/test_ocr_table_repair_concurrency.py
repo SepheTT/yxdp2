@@ -9,6 +9,7 @@ import multiprocessing
 import os
 from pathlib import Path
 import sys
+import shutil
 import tempfile
 import threading
 import time
@@ -192,26 +193,30 @@ class OcrTableRepairConcurrencyTests(unittest.TestCase):
         def cancelled():
             if repair_count() >= 2:
                 raise RuntimeError('cancelled_by_test')
-        before = set(Path(tempfile.gettempdir()).glob('ocr-batches-*'))
-        with self.assertRaisesRegex(RuntimeError, 'cancelled_by_test'):
-            self.parse(check_cancelled=cancelled)
+        # Observe only this test's temp root; other processes share the system one.
+        private = Path(tempfile.mkdtemp(prefix='ocr-repair-test-'))
+        self.addCleanup(shutil.rmtree, private, True)
+        with patch.object(tempfile, 'tempdir', str(private)):
+            with self.assertRaisesRegex(RuntimeError, 'cancelled_by_test'):
+                self.parse(check_cancelled=cancelled)
         self.assertFalse(multiprocessing.active_children())
         self.assertLessEqual(repair_count(), 3)
-        self.assertEqual(set(Path(tempfile.gettempdir()).glob('ocr-batches-*')), before)
+        self.assertEqual(list(private.glob('ocr-batches-*')), [])
         self.assertEqual(len(list(Path(self.temp.name).iterdir())), 1)
 
     def test_timeout_during_repairs_joins_children_and_removes_pdfs(self):
         # Core batches finish quickly; repair requests block until the total deadline.
         self.state['delay'] = .7
-        before = set(Path(tempfile.gettempdir()).glob('ocr-batches-*'))
+        private = Path(tempfile.mkdtemp(prefix='ocr-repair-test-'))
+        self.addCleanup(shutil.rmtree, private, True)
         started = time.monotonic()
-        with patch.object(parser, '_OCR_TOTAL_TIMEOUT_SECONDS', 2.5):
+        with patch.object(parser, '_OCR_TOTAL_TIMEOUT_SECONDS', 2.5), patch.object(tempfile, 'tempdir', str(private)):
             with self.assertRaisesRegex(TimeoutError, 'ocr_parse_total_timeout'):
                 self.parse(check_cancelled=lambda: None)
         self.assertTrue(any(kind == 'table_repair' for kind, _, _ in self.state['calls']))
         self.assertLess(time.monotonic() - started, 5)
         self.assertFalse(multiprocessing.active_children())
-        self.assertEqual(set(Path(tempfile.gettempdir()).glob('ocr-batches-*')), before)
+        self.assertEqual(list(private.glob('ocr-batches-*')), [])
 
     def test_only_caller_thread_uses_pymupdf(self):
         owner = threading.get_ident()
