@@ -1,0 +1,26 @@
+{
+  "prefixcache_app_20261010": {
+    "remaining": 0
+  },
+  "agent_runtime_prefixcache_20261010": {
+    "remaining": 0
+  },
+  "original_runs": [
+    {
+      "run_id": "0a0c7c2e-6a79-4b5a-840c-0fe90c6fc9d3",
+      "status": "success"
+    },
+    {
+      "run_id": "0caa3adc-0475-4087-a560-c047b12d605e",
+      "status": "success"
+    }
+  ],
+  "ports": {
+    "8017": {
+      "closed": true
+    },
+    "6417": {
+      "closed": true
+    }
+  }
+}

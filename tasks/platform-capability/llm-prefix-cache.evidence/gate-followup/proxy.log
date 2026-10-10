@@ -1,0 +1,12 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.11.14, pytest-9.0.2, pluggy-1.6.0 -- /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prefixcache/backend/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prefixcache
+plugins: anyio-4.12.1, Faker-40.11.0, langsmith-0.7.22
+collecting ... collected 3 items
+
+infra/hmac-proxy/test_proxy.py::TestHealthEndpoint::test_client_max_size_allows_large_upload_payloads PASSED [ 33%]
+infra/hmac-proxy/test_proxy.py::TestHealthEndpoint::test_health_content_type_is_json PASSED [ 66%]
+infra/hmac-proxy/test_proxy.py::TestHealthEndpoint::test_health_returns_ok PASSED [100%]
+
+============================== 3 passed in 0.12s ===============================

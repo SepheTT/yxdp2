@@ -9,6 +9,8 @@ from functools import lru_cache
 from typing import Any, Callable, Dict, List, Optional, Type
 
 import httpx
+from app.llm.usage import cached_prompt_tokens
+
 from app.llm.provider_quota import (ProviderQuotaExhausted, guarded_post, audit_error_kind, audit_error_text)
 
 from pydantic import BaseModel, ValidationError
@@ -1299,6 +1301,7 @@ class LLMClient:
                     status_code=status_code,
                     elapsed_ms=elapsed_ms,
                     prompt_tokens=usage.get("prompt_tokens"),
+                    cached_prompt_tokens=cached_prompt_tokens(usage),
                     completion_tokens=usage.get("completion_tokens"),
                     error_kind=audit_error_kind(error),
                     error_text=audit_error_text(error),

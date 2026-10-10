@@ -1,0 +1,3 @@
+{"suite": "baseline-repro", "connections": 31, "time": 1791619586.716105}
+{"suite": "focused", "connections": 33, "time": 1791619587.948305}
+{"suite": "acceptance", "connections": 29, "time": 1791619597.8178382}

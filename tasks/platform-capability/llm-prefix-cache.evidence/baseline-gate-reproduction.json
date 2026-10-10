@@ -1,0 +1,16 @@
+{
+  "base": "3b81d6c3ce6667355445185eeb9f1287d9edbe66",
+  "tests": 2,
+  "failures": [
+    "test_general_tasks_api_is_indirect_view_consumer",
+    "test_production_skill_runs_view_consumer_roster_matches_diagnostic"
+  ],
+  "errors": [],
+  "skips": 0,
+  "tested_files_unchanged_from_head": {
+    "backend/app/services/general_task_service.py": true,
+    "backend/app/services/skill_run_router_service.py": true,
+    "backend/tests/unit/test_skill_runs_routing_diagnostic.py": true
+  },
+  "reproduced": true
+}

@@ -1,0 +1,12 @@
+[
+  {
+    "name": "redis",
+    "pid": 74068,
+    "exit_code": 0
+  },
+  {
+    "name": "backend",
+    "pid": 74069,
+    "exit_code": -15
+  }
+]

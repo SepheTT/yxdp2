@@ -1,0 +1,10 @@
+[
+  {
+    "file": "test-all.log",
+    "long_source_assertions_omitted": 1
+  },
+  {
+    "file": "final-verification-complete/test-all.log",
+    "long_source_assertions_omitted": 1
+  }
+]

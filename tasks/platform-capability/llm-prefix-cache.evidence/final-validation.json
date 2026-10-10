@@ -1,0 +1,10 @@
+{
+  "source_hash_mismatches": [],
+  "head": "3b81d6c3ce6667355445185eeb9f1287d9edbe66",
+  "branch": "feat/llm-prefix-cache-measure",
+  "staged_paths": [],
+  "manifest_only_last_group_added": true,
+  "real_requests": 60,
+  "verdict": "PARTIAL",
+  "full_gate_blocker": "2 skill_runs routing diagnostic tests fail on unchanged frozen HEAD sources"
+}

@@ -1,0 +1,56 @@
+[
+  {
+    "sample": "object",
+    "status": "success",
+    "error_type": null,
+    "wall_seconds": 2.832,
+    "http_calls": 0,
+    "audit_rows": 0,
+    "total_http_calls": 27
+  },
+  {
+    "sample": "ordinary",
+    "status": "success",
+    "error_type": null,
+    "wall_seconds": 146.954,
+    "http_calls": 13,
+    "audit_rows": 13,
+    "total_http_calls": 40
+  },
+  {
+    "sample": "object",
+    "status": "success",
+    "error_type": null,
+    "wall_seconds": 111.13,
+    "http_calls": 7,
+    "audit_rows": 7,
+    "total_http_calls": 47
+  },
+  {
+    "sample": "ordinary_after",
+    "status": "error",
+    "error_type": "DeepAgentError",
+    "wall_seconds": 0.55,
+    "http_calls": 0,
+    "audit_rows": 0,
+    "total_http_calls": 47
+  },
+  {
+    "sample": "ordinary_after",
+    "status": "error",
+    "error_type": "DeepAgentError",
+    "wall_seconds": 1.453,
+    "http_calls": 0,
+    "audit_rows": 0,
+    "total_http_calls": 47
+  },
+  {
+    "sample": "ordinary_after",
+    "status": "success",
+    "error_type": null,
+    "wall_seconds": 116.149,
+    "http_calls": 13,
+    "audit_rows": 13,
+    "total_http_calls": 60
+  }
+]
