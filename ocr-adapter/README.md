@@ -89,3 +89,21 @@ incompatible.
 - 多个适配器进程/副本有各自预算，不提供跨副本账号全局限流；扩容时应按账号总量预算配置。
 
 云端限制核查（2026-10-10）：[官方限流文档](https://mineru.net/doc/docs/limit/)列出提交共用 300 次/分钟、结果查询共用 1000 次/分钟，且可动态调整；[精准 API 文档](https://mineru.net/doc/docs/)列出每日 2000 页最高优先级额度，超额降低优先级。未见公开的同时解析任务数上限或并发附加收费规则。相同页批与有限重试的提交页数不因并发增加；旋转/表格修复与重试仍可能重复消耗页额度，实际计费以账号方案为准。
+
+## 调用计时日志
+
+每个进入 `layout_parsing` handler 的请求结束时输出一条 INFO `ocr_timing` JSON，
+`event=ocr_adapter_call`。开始/结束使用 UTC 时间，耗时使用单调时钟（单位秒）。
+字段包含输入物理页数、进入 handler/取得槽/结束时的在途数、信号量等待、
+云端 `create_batch/upload/poll/download/normalize_seconds`，自部署
+`submit/poll/download/normalize_seconds`，轮询次数和实际轮询 sleep 总耗时。
+自部署 `/result` 暂未就绪的查询计入 `result_poll_count`，其时间包含于 `download_seconds`；
+`poll_sleep_seconds` 包含状态查询及结果查询的 sleep。未执行的阶段为 0，无法取得页数时为 null。
+`status` 为 success/error/cancelled；HTTP 状态可取得时记录。进程被强制杀死时无法输出终结日志。
+
+仅关联随机 `call_id` 和经过格式校验的随机 `parser_batch_id`；`call_kind` 使用固定枚举，
+用于识别页批、大小拆分或表格补修。日志不包含文件名、正文、任意 trace ID、用户/患者信息、
+凭据、provider 响应、异常文本或签名 URL；httpx 的 INFO URL 日志在 adapter 启动时关闭。
+业务解析端每个页批结束输出同格式 JSON，`event=ocr_parser_batch`，包含提交/完成 UTC 时间、
+物理页序、逻辑槽编号（不等于进程编号）、提交/完成时未收回任务数及耗时；取消/超时回收为 aborted。
+批内的拆分、表格补修和旋转仍占用原槽，单批 success 表示调用完成，不代表质量门或知识准入成功。

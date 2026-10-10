@@ -1,0 +1,33 @@
+test_shared_image_batch_stays_one_call_and_preserves_noncontiguous_pages (tests.unit.test_ocr_batch_resource_copy.OcrBatchResourceCopyTests.test_shared_image_batch_stays_one_call_and_preserves_noncontiguous_pages) ... ok
+test_bound_order_and_monotonic_progress_with_out_of_order_completion (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_bound_order_and_monotonic_progress_with_out_of_order_completion) ... SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+ok
+test_cancel_stops_refill_and_joins_children (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_cancel_stops_refill_and_joins_children) ... SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+ok
+test_configuration_is_default_three_and_clamped_to_four (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_configuration_is_default_three_and_clamped_to_four) ... vlm_ocr_parser: invalid VLM_OCR_BATCH_CONCURRENCY='bad'; using default 3
+ok
+test_retry_and_nonretryable_failure_keep_page_local_semantics (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_retry_and_nonretryable_failure_keep_page_local_semantics) ... SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+VLM OCR api_retryable_status for tmpghnbmz13.pdf: attempt 1/4 HTTP 503; retrying in 0s
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+VLM OCR api_server_error for tmpeg6ouogw.pdf: HTTP 504: {"error": {"retryable": false}}
+vlm_ocr_parser: OCR batch failed (2 pages)
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+VLM OCR force_ocr_incomplete for synthetic.pdf: 2 OCR pages failed, 0 pages skipped
+ok
+test_total_timeout_joins_children_without_unbounded_retry (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_total_timeout_joins_children_without_unbounded_retry) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 5.995s
+
+OK

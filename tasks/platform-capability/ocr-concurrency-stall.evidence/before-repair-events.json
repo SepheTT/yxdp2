@@ -1,0 +1,22 @@
+[
+  {
+    "contract_version": "single_page_table_repair/v1",
+    "reason": "empty_table_item_or_parity_mismatch",
+    "page_numbers": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "suspect_item_count": 2,
+    "retry_page_count": 6,
+    "original_call_count": 1,
+    "repair_http_attempt_limit": 24,
+    "rotation_page_count": 0,
+    "rotation_logical_call_count": 0,
+    "rotation_http_attempt_limit": 0,
+    "success": true
+  }
+]

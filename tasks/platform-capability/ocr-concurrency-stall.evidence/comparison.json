@@ -1,0 +1,53 @@
+{
+  "before": {
+    "parse_seconds": 199.783,
+    "calls": 11,
+    "submitted_physical_pages_including_repairs": 32,
+    "max_adapter_inflight": 2,
+    "max_semaphore_wait_seconds": 6.1e-05,
+    "poll_seconds_total": 204.654,
+    "repair_seconds_total": 95.649,
+    "repair_poll_seconds": [
+      8.296298,
+      8.281959,
+      14.458265,
+      16.580853,
+      12.381304,
+      28.965563
+    ],
+    "repair_poll_median": 13.42,
+    "core_poll_seconds": [
+      18.582612,
+      20.725141,
+      35.096679,
+      16.536438,
+      24.749339
+    ]
+  },
+  "after": {
+    "parse_seconds": 149.619,
+    "calls": 10,
+    "submitted_physical_pages_including_repairs": 34,
+    "max_adapter_inflight": 2,
+    "max_semaphore_wait_seconds": 2.9e-05,
+    "poll_seconds_total": 159.113,
+    "repair_seconds_total": 114.096,
+    "repair_poll_seconds": [
+      6.232555,
+      12.430293,
+      12.42578,
+      18.544759,
+      12.427862,
+      12.429301,
+      12.455148,
+      20.611758
+    ],
+    "repair_poll_median": 12.43,
+    "core_poll_seconds": [
+      18.630123,
+      32.925767
+    ]
+  },
+  "speedup": 1.335,
+  "reduction_percent": 25.11
+}

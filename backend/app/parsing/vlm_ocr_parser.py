@@ -16,6 +16,8 @@ import multiprocessing
 import os
 import tempfile
 import time
+import uuid
+from datetime import datetime, timezone
 from collections import Counter
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -285,6 +287,22 @@ def _ocr_page_batch(path: Path, indices: list[int], trace_context: dict | None) 
         return output
 
 
+def _batch_timing(indices: list[int], slot: int, inflight: int) -> dict[str, Any]:
+    return {"event": "ocr_parser_batch", "batch_id": uuid.uuid4().hex,
+            "pages": [index + 1 for index in indices], "page_count": len(indices),
+            "slot": slot, "inflight_at_submit": inflight,
+            "submitted_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+            "_started": time.monotonic()}
+
+
+def _finish_batch_timing(receipt: dict[str, Any], status: str, inflight: int) -> None:
+    started = receipt.pop("_started")
+    receipt.update(status=status, inflight_at_complete=inflight,
+                   completed_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                   total_seconds=round(time.monotonic() - started, 6))
+    logger.info("ocr_timing %s", json.dumps(receipt, separators=(",", ":")))
+
+
 def _iter_ocr_batches(doc: Any, batches: list[list[int]], path: Path, *,
                       trace_context: dict | None, check_cancelled: Callable[[], None] | None,
                       deadline: float):
@@ -295,15 +313,18 @@ def _iter_ocr_batches(doc: Any, batches: list[list[int]], path: Path, *,
         for indices in batches:
             if time.monotonic() >= deadline:
                 raise TimeoutError("ocr_parse_total_timeout")
+            receipt = _batch_timing(indices, 0, 1)
+            batch_trace = {**(trace_context or {}), "ocr_batch_id": receipt["batch_id"], "ocr_call_kind": "batch"}
             try:
-                output = _ocr_batch(doc, indices, path, trace_context=trace_context)
+                output = _ocr_batch(doc, indices, path, trace_context=batch_trace)
                 if not isinstance(output, _OcrBatchOutput):
                     output = _OcrBatchOutput(texts=output)
                 output.texts = _retry_empty_ocr_pages_with_rotations(
-                    doc, indices, output.texts, path, trace_context=trace_context,
+                    doc, indices, output.texts, path, trace_context=batch_trace,
                 )
             except Exception:
                 output = None
+            _finish_batch_timing(receipt, "success" if output is not None else "error", 0)
             yield indices, output
         return
 
@@ -325,26 +346,33 @@ def _iter_ocr_batches(doc: Any, batches: list[list[int]], path: Path, *,
                     indices = next(remaining, None)
                     if indices is None:
                         break
-                    pending.append((indices, pool.apply_async(_ocr_page_batch, (path, indices, trace_context))))
+                    occupied = {receipt["slot"] for _, _, receipt in pending}
+                    slot = next(value for value in range(concurrency) if value not in occupied)
+                    receipt = _batch_timing(indices, slot, len(pending) + 1)
+                    batch_trace = {**(trace_context or {}), "ocr_batch_id": receipt["batch_id"], "ocr_call_kind": "batch"}
+                    pending.append((indices, pool.apply_async(_ocr_page_batch, (path, indices, batch_trace)), receipt))
                 if not pending:
                     break
-                ready = [(indices, result) for indices, result in pending if result.ready()]
+                ready = [(indices, result, receipt) for indices, result, receipt in pending if result.ready()]
                 if not ready:
                     time.sleep(0.1)
                     continue
-                for indices, result in ready:
-                    pending.remove((indices, result))
+                for indices, result, receipt in ready:
+                    pending.remove((indices, result, receipt))
                     try:
                         output = result.get()
                     except Exception:
                         logger.warning("vlm_ocr_parser: OCR batch failed (%d pages)", len(indices))
                         output = None
+                    _finish_batch_timing(receipt, "success" if output is not None else "error", len(pending))
                     yield indices, output
         finally:
             # Also kills blocked HTTP/retry sleeps on timeout/cancellation. All
             # temporary files live in the parent-owned directory above.
             pool.terminate()
             pool.join()
+            for _, _, receipt in pending:
+                _finish_batch_timing(receipt, "aborted", 0)
 
 
 def parse_pdf_with_vlm(
@@ -867,7 +895,7 @@ def _repair_provider_structured_output(
                 doc,
                 [page_indices[local_page_idx]],
                 original_path,
-                trace_context=trace_context,
+                trace_context={**(trace_context or {}), "ocr_call_kind": "table_repair"},
                 allow_structured_repair=False,
             )
         except Exception:
@@ -938,8 +966,11 @@ def _ocr_batch(
     import fitz
 
     new_doc = fitz.open()
-    for idx in page_indices:
-        new_doc.insert_pdf(doc, from_page=idx, to_page=idx)
+    for position, idx in enumerate(page_indices):
+        # Retain the source graft map until the final insertion. Otherwise shared
+        # fonts/images are copied for every page and falsely trigger size splits
+        # that execute serially inside a single concurrency slot.
+        new_doc.insert_pdf(doc, from_page=idx, to_page=idx, final=position == len(page_indices) - 1)
 
     tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
     try:
@@ -963,14 +994,14 @@ def _ocr_batch(
                 doc,
                 page_indices[:midpoint],
                 original_path,
-                trace_context=trace_context,
+                trace_context={**(trace_context or {}), "ocr_call_kind": "size_split"},
                 allow_structured_repair=allow_structured_repair,
             )
             second = _ocr_batch(
                 doc,
                 page_indices[midpoint:],
                 original_path,
-                trace_context=trace_context,
+                trace_context={**(trace_context or {}), "ocr_call_kind": "size_split"},
                 allow_structured_repair=allow_structured_repair,
             )
             return _OcrBatchOutput(
