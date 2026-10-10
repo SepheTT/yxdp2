@@ -120,6 +120,25 @@ class RecordContext:
         self.fields[key] = deepcopy(result)
         return result
 
+    def query_fields(self, resource, authority):
+        """Prepare once before retrieval; only successful declared originals enter it.
+
+        These transient values do not grant citation or double the model input.
+        append still fits and stages the same cached originals after references.
+        """
+        fields, metadata = [], []
+        for selector in resource['check']['input_scope'].get('fields') or []:
+            if not selector.get('record_source'):
+                continue
+            fresh = digest(selector) not in self.fields
+            result = self.prepare(selector, authority)
+            metadata.append(dict(field_key=selector['field_key'], logical_preparations=int(fresh)))
+            if result['gap'] is None and result['originals']:
+                fields.append(dict(selector=deepcopy(selector), values=[dict(
+                    originals=[r['text'] for r in result['originals']])]))
+        resource['input']['context_preparations'] = metadata
+        return fields
+
     def append(self, resource, budget, kwargs, authority):
         from app.services.per_check_packet_service import messages, submission_tool
         from app.services.material_blocks.run_budget import estimate_tokens
@@ -134,7 +153,9 @@ class RecordContext:
         for selector in resource['check']['input_scope'].get('fields') or []:
             if not selector.get('record_source'):
                 continue
-            fresh = digest(selector) not in self.fields
+            prior = next((m for m in data.get('context_preparations', [])
+                if m['field_key'] == selector['field_key']), None)
+            fresh = prior['logical_preparations'] if prior else digest(selector) not in self.fields
             result = self.prepare(selector, authority)
             meta = dict(field_key=selector['field_key'], document_type=result['document_type'],
                 gap=result['gap'], logical_preparations=int(fresh), source_refs=[], delivered_chars=0)
@@ -177,6 +198,7 @@ class RecordContext:
             if meta['gap']:
                 data['gaps'].append(meta['gap'])
         data['gaps'] = list(dict.fromkeys(data['gaps']))
+        data.pop('context_preparations', None)
         data['windows'] = staged_registry(self.host.context.get('general_run_id') or self.host.registry.run_id,
             list(windows.values())).export_delivery_windows()
         resource['packet_hash'] = digest({k:v for k,v in resource.items() if k != 'packet_hash'})

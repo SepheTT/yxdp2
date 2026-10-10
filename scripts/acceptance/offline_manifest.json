@@ -470,5 +470,8 @@
   ],
   "packet-issue-partial-reference-gate": [
     "tests.unit.test_per_check_packet_issue_gate"
+  ],
+  "packet-table-headers-context-query": [
+    "tests.unit.test_per_check_packet_table_headers_context_query"
   ]
 }

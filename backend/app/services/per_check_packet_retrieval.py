@@ -54,7 +54,7 @@ def select_references(check, manifest):
     return result, list(dict.fromkeys(gaps))
 
 
-def build_packet_query(check, object_fields, reference_manifest, field_catalog=None, *, object_scope=None):
+def build_packet_query(check, object_fields, reference_manifest, field_catalog=None, *, object_scope=None, object_name=None):
     """Plain original data in declaration order; no workflow or locator metadata."""
     def normalize(value):
         return ' '.join(unicodedata.normalize('NFKC', value).split())
@@ -76,18 +76,25 @@ def build_packet_query(check, object_fields, reference_manifest, field_catalog=N
     if object_scope is not None:
         parts.append(normalize(object_scope['text']))
     gaps = []
-    for selector in check.get('focus_fields') or []:
-        if field_catalog is not None and selector['field_key'] not in field_catalog.get(selector['scope'], ()):
+    selectors = list(check.get('focus_fields') or [])
+    for selector in (check.get('input_scope') or {}).get('fields') or []:
+        if selector['scope'] == 'context' and selector not in selectors:
+            selectors.append(selector)
+    for selector in selectors:
+        if (not selector.get('record_source') and field_catalog is not None
+                and selector['field_key'] not in field_catalog.get(selector['scope'], ())):
             raise ValueError('packet_selector_unknown')
         source = next((f for f in object_fields if f['selector'] == selector), None)
         values = []
         for value in (source or {}).get('values', []):
             if value not in values:
                 values.append(deepcopy(value))
-        if not values:
+        if not values and not selector.get('record_source'):
             gaps.append('packet_field_unavailable')
         for value in values:
             parts.extend(original_values(value))
+    if object_name:
+        parts.append(normalize(object_name))
     # Retrieval receives data only; this text never becomes a model instruction.
     query = ' '.join(part for part in parts if part)
     if len(query) > MAX_QUERY_CHARS:
@@ -106,7 +113,7 @@ def reference_scope(conn, host, refs):
     return scope
 
 
-def prepare_references(conn, host, frozen, resource, budget, kwargs, check_authority):
+def prepare_references(conn, host, frozen, resource, budget, kwargs, check_authority, *, context_fields=()):
     """Read once before persistence; same frozen data serve both submission rounds."""
     from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_payload_executor
     from app.services.tool_runtime.read_skill_kb_section_tool import build_read_skill_kb_section_tool, MAX_CHARS
@@ -133,8 +140,8 @@ def prepare_references(conn, host, frozen, resource, budget, kwargs, check_autho
         elif refs:
             check_authority()
             reference_scope(conn, host, refs)
-            built = build_packet_query(resource['check'], data['fields'], refs, frozen['field_catalog'],
-                object_scope=frozen.get('object_scope'))
+            built = build_packet_query(resource['check'], [*data['fields'], *context_fields], refs, frozen['field_catalog'],
+                object_scope=frozen.get('object_scope'), object_name=resource['object'].get('name'))
             meta['query_hash'] = built['query_hash']
             gaps.extend(built['gaps'])
             minter = _build_generic_kb_receipt_minter(registry, channel='packet_reference')

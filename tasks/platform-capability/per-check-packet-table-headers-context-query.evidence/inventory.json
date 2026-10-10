@@ -1,0 +1,149 @@
+{
+  "draft_exists": true,
+  "published": false,
+  "runtime_mode": "deep_agent",
+  "execution_protocol": "tool_runtime_v1",
+  "check_count": 4,
+  "directory_complete": true,
+  "document_types": [
+    {
+      "document_type": "体温单",
+      "count": 1,
+      "pages": [
+        64
+      ]
+    },
+    {
+      "document_type": "入院记录",
+      "count": 1,
+      "pages": [
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "document_type": "医嘱执行单",
+      "count": 0,
+      "pages": []
+    },
+    {
+      "document_type": "手术护理记录",
+      "count": 0,
+      "pages": []
+    },
+    {
+      "document_type": "手术记录",
+      "count": 1,
+      "pages": [
+        11
+      ]
+    },
+    {
+      "document_type": "护理执行单",
+      "count": 0,
+      "pages": []
+    },
+    {
+      "document_type": "护理记录",
+      "count": 0,
+      "pages": []
+    },
+    {
+      "document_type": "护理记录单",
+      "count": 0,
+      "pages": []
+    },
+    {
+      "document_type": "病案首页",
+      "count": 1,
+      "pages": [
+        1,
+        2
+      ]
+    },
+    {
+      "document_type": "给药记录",
+      "count": 0,
+      "pages": []
+    },
+    {
+      "document_type": "输液记录",
+      "count": 0,
+      "pages": []
+    },
+    {
+      "document_type": "麻醉记录",
+      "count": 3,
+      "pages": [
+        74,
+        77,
+        78,
+        79,
+        80
+      ]
+    }
+  ],
+  "execution_variant_count": 0,
+  "other_document_count": 44,
+  "tables": [
+    {
+      "page_no": 59,
+      "has_html": false,
+      "has_rows": false,
+      "has_explicit_header": false,
+      "header_chars": 0,
+      "physical_chars": 0,
+      "structure_defect": false
+    },
+    {
+      "page_no": 59,
+      "has_html": false,
+      "has_rows": true,
+      "has_explicit_header": false,
+      "header_chars": 0,
+      "physical_chars": 469,
+      "structure_defect": false
+    },
+    {
+      "page_no": 59,
+      "has_html": true,
+      "has_rows": false,
+      "has_explicit_header": false,
+      "header_chars": 0,
+      "physical_chars": 487,
+      "structure_defect": false
+    },
+    {
+      "page_no": 61,
+      "has_html": false,
+      "has_rows": false,
+      "has_explicit_header": false,
+      "header_chars": 0,
+      "physical_chars": 0,
+      "structure_defect": false
+    },
+    {
+      "page_no": 61,
+      "has_html": false,
+      "has_rows": true,
+      "has_explicit_header": false,
+      "header_chars": 0,
+      "physical_chars": 1193,
+      "structure_defect": false
+    },
+    {
+      "page_no": 61,
+      "has_html": true,
+      "has_rows": false,
+      "has_explicit_header": false,
+      "header_chars": 0,
+      "physical_chars": 1328,
+      "structure_defect": false
+    }
+  ],
+  "skill_count": 3881,
+  "package_count": 81,
+  "kb_binding_count": 3,
+  "rule_collection_count": 7
+}

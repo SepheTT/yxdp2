@@ -255,7 +255,12 @@ def original_rows(record_input, snapshot, check):
                             bad=True;continue
                         matched=True
                         text=item['text'][lo-source['start']:hi-source['start']]
-                        selected.append(dict(text=text,source=dict(source_ref=source['source_ref'],start=lo,end=hi)))
+                        row = dict(text=text,source=dict(source_ref=source['source_ref'],start=lo,end=hi))
+                        if rows:
+                            header = item.get('table_header')
+                            row['table_header_available'] = bool(header and source['start']==0
+                                and item['text'].startswith(header))
+                        selected.append(row)
                     header=item.get('table_header')
                     if spans and rows and header and source['start']==0 and item['text'].startswith(header):
                         hi=len(header)

@@ -210,6 +210,7 @@ class BoundRecordReader:
                 **({'page_handwriting_signal':True} if originals.page_handwriting_signal(page['page']) else {}))
             header = originals.table_header(unit, text, rep)
             item = dict(text=text[lo:hi], source=source, coordinates=unit.get('coordinates'),
+                table_header=header if header and lo == 0 and hi >= len(header) else '',
                 table_rows=originals.physical_table_rows(unit, text, rep, lo, hi,
                     header if lo == 0 and hi >= len(header) else ''),
                 structure_defect=unit.get('structure_defect'), usage_restrictions=unit.get('usage_restrictions', []),

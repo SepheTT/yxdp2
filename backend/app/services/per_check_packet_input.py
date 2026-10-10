@@ -80,6 +80,8 @@ class PacketInput:
             if failures:
                 gaps.append('packet_object_original_incomplete')
             originals.extend(r for group in rows for r in group['rows'])
+            if any(r.get('table_header_available') is False for group in rows for r in group['rows']):
+                gaps.append('packet_table_header_unavailable')
             groups = set(target.get('groups') or [])
             for selector in selectors:
                 if selector.get('record_source'):
@@ -112,6 +114,14 @@ class PacketInput:
             raise ItemIdentityError('packet_input_window_missing')
         registry = staged_registry(self.run_id,windows)
         return dict(originals=originals,fields=fields,gaps=list(dict.fromkeys(gaps)),windows=registry.export_delivery_windows())
+
+    def prepare_context_fields(self, resource, authority):
+        if self.table or not any(s.get('record_source') for s in resource['check']['input_scope'].get('fields') or []):
+            return []
+        if self.record_context is None:
+            from app.services.per_check_packet_record_context import RecordContext
+            self.record_context = RecordContext(self.host)
+        return self.record_context.query_fields(resource, authority)
 
     def append_context(self, resource, budget, kwargs, authority):
         if self.table or not any(s.get('record_source') for s in resource['check']['input_scope'].get('fields') or []):

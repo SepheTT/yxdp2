@@ -1,0 +1,2390 @@
+{
+  "models_match_issue_gate": true,
+  "forbidden_model_used": false,
+  "status": "success",
+  "wall_seconds": 121.29509137501009,
+  "http_attempts": 29,
+  "logical_calls": 29,
+  "prompt_tokens": 169334,
+  "unknown_usage_attempts": 0,
+  "child_runs": 0,
+  "expected_pairs": 32,
+  "resolved_pairs": 16,
+  "model_submitted_pairs": 16,
+  "host_scope_pairs": 16,
+  "artifact_count": 1,
+  "seal_verified": true,
+  "stream_errors": [],
+  "scope_reference_source": "user 2026-10-10 prompt",
+  "excluded_object_nos": [
+    3,
+    4,
+    5,
+    8
+  ],
+  "scope_reference_matches": true,
+  "required_objects": [
+    {
+      "object_no": 2,
+      "packets": 4,
+      "actual_windows": 47,
+      "sealed_packets": 4,
+      "technically_complete_packets": 0,
+      "manual_required_packets": 4,
+      "conclusion_codes": [
+        "manual_required",
+        "manual_required",
+        "manual_required",
+        "manual_required"
+      ]
+    },
+    {
+      "object_no": 7,
+      "packets": 4,
+      "actual_windows": 47,
+      "sealed_packets": 4,
+      "technically_complete_packets": 0,
+      "manual_required_packets": 4,
+      "conclusion_codes": [
+        "manual_required",
+        "manual_required",
+        "manual_required",
+        "manual_required"
+      ]
+    }
+  ],
+  "baseline": {
+    "pr3b_seconds": 151.357,
+    "pr3b_calls": 35,
+    "pr3b_prompt_tokens": 129150,
+    "pr3_seconds": 102.041,
+    "pr3_calls": 24,
+    "pr3_prompt_tokens": 75421,
+    "pr2_fix_seconds": 76.873,
+    "pr2_fix_calls": 28,
+    "pr2_fix_prompt_tokens": 30097
+  },
+  "format_failures": 0,
+  "not_for_object_items": 0,
+  "conclusion_codes": {
+    "manual_required": 16,
+    "out_of_scope": 16
+  },
+  "supported_conclusions": [],
+  "per_object_codes": [
+    {
+      "object_no": 1,
+      "codes": {
+        "manual_required": 4
+      }
+    },
+    {
+      "object_no": 2,
+      "codes": {
+        "manual_required": 4
+      }
+    },
+    {
+      "object_no": 3,
+      "codes": {
+        "out_of_scope": 4
+      }
+    },
+    {
+      "object_no": 4,
+      "codes": {
+        "out_of_scope": 4
+      }
+    },
+    {
+      "object_no": 5,
+      "codes": {
+        "out_of_scope": 4
+      }
+    },
+    {
+      "object_no": 6,
+      "codes": {
+        "manual_required": 4
+      }
+    },
+    {
+      "object_no": 7,
+      "codes": {
+        "manual_required": 4
+      }
+    },
+    {
+      "object_no": 8,
+      "codes": {
+        "out_of_scope": 4
+      }
+    }
+  ],
+  "persistent_seconds": 120.21,
+  "completion_tokens": 16467,
+  "completion_usage_unknown": 0,
+  "cached_prompt_tokens": 54528,
+  "cached_usage_unknown": 0,
+  "citation_rejected_items": 0,
+  "source_page_mismatch_count": 0,
+  "context_delivery": [
+    {
+      "object_no": 1,
+      "check_id": "selection",
+      "fields": [
+        {
+          "field_key": "incision_category",
+          "document_type": "手术记录",
+          "pages": [
+            11
+          ],
+          "sent_windows": 6,
+          "sent_chars": 264,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 1,
+          "sent_text_hash": "ca3a919068dddd8d86c00d6d21f62a5bf43b58d7fef1ee62495d2f0a4be57142"
+        },
+        {
+          "field_key": "procedure_name",
+          "document_type": "手术记录",
+          "pages": [
+            11
+          ],
+          "sent_windows": 7,
+          "sent_chars": 164,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 1,
+          "sent_text_hash": "a262fc169fbce200108c7e166fb75dc35d2d4a0e99d4b3f320adf358982d8c9d"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_hash": "4b12777fa1fe13c34ca9b4117c93708442a54ac75a5939d3bdf4a040a6f9f67c"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 8,
+          "quote_hash": "c314cd28cd572f02641256efe5f4d0a47015194255b8246f90bd3407f10f02e2"
+        },
+        {
+          "role": "object_original",
+          "page_no": 11,
+          "quote_hash": "14be7b60b8ad6460b2cb59fb25dc805196eec983ed9207450c107bdfe0e5c31b"
+        }
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "duration",
+      "fields": [
+        {
+          "field_key": "procedure_end",
+          "document_type": "麻醉记录",
+          "pages": [
+            74
+          ],
+          "sent_windows": 2,
+          "sent_chars": 3575,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 1,
+          "sent_text_hash": "f13702627cb9e739daa8474cc6e8fef90206d0dd4ecb372169b9df0063a5687d"
+        },
+        {
+          "field_key": "incision_category",
+          "document_type": "手术记录",
+          "pages": [
+            11
+          ],
+          "sent_windows": 6,
+          "sent_chars": 264,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "ca3a919068dddd8d86c00d6d21f62a5bf43b58d7fef1ee62495d2f0a4be57142"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_hash": "39df4699f09bcb239598659350a18eaa42434f521226a5f278b92d407509c225"
+        }
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "first_dose_timing",
+      "fields": [
+        {
+          "field_key": "incision_start",
+          "document_type": "麻醉记录",
+          "pages": [
+            74
+          ],
+          "sent_windows": 2,
+          "sent_chars": 3575,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 1,
+          "sent_text_hash": "f13702627cb9e739daa8474cc6e8fef90206d0dd4ecb372169b9df0063a5687d"
+        },
+        {
+          "field_key": "anesthesia_start",
+          "document_type": "麻醉记录",
+          "pages": [
+            74
+          ],
+          "sent_windows": 2,
+          "sent_chars": 3575,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 1,
+          "sent_text_hash": "f13702627cb9e739daa8474cc6e8fef90206d0dd4ecb372169b9df0063a5687d"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 74,
+          "quote_hash": "030613b96e45539f3bf129b93095c01e8074ad96e9965f90467202b2543f30e8"
+        },
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_hash": "39df4699f09bcb239598659350a18eaa42434f521226a5f278b92d407509c225"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9,
+          "quote_hash": "e68b49de8d111b971e6a122e1cb86071a3d038c1fcf3897a2041c74a7827494e"
+        }
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "pediatric_dose",
+      "fields": [
+        {
+          "field_key": "age",
+          "document_type": "入院记录",
+          "pages": [
+            3
+          ],
+          "sent_windows": 6,
+          "sent_chars": 91,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 1,
+          "sent_text_hash": "63aa90da481c58093c07687cd9c71ffdc09d825d2c210be0d1606cc6eb8b9fac"
+        },
+        {
+          "field_key": "weight",
+          "document_type": "体温单",
+          "pages": [
+            64
+          ],
+          "sent_windows": 2,
+          "sent_chars": 377,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 1,
+          "sent_text_hash": "b0d8c0f04eacc096314569631126ede8d7c4fe4b7df1e97d75da966e4ddc1a32"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 3,
+          "quote_hash": "5192e9285451c3d4520b917161f712d7f3e3e879d1bfb68325d06c259935ab1c"
+        },
+        {
+          "role": "object_original",
+          "page_no": 64,
+          "quote_hash": "e637a888f4fb6a604c0fbc62b7313984d26579f3d1abf660d73fd615011d1907"
+        },
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_hash": "39df4699f09bcb239598659350a18eaa42434f521226a5f278b92d407509c225"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 88,
+          "quote_hash": "dfa01f2b51aadf2aa8e1e7f043f274422fccb6f7f36c3a5b026e33eb4ced455b"
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "fields": [
+        {
+          "field_key": "incision_category",
+          "document_type": "手术记录",
+          "pages": [
+            11
+          ],
+          "sent_windows": 6,
+          "sent_chars": 264,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "ca3a919068dddd8d86c00d6d21f62a5bf43b58d7fef1ee62495d2f0a4be57142"
+        },
+        {
+          "field_key": "procedure_name",
+          "document_type": "手术记录",
+          "pages": [
+            11
+          ],
+          "sent_windows": 7,
+          "sent_chars": 164,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "a262fc169fbce200108c7e166fb75dc35d2d4a0e99d4b3f320adf358982d8c9d"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_hash": "8fc1b4629a999b4ffaed8c4048ce6b346bbf95a42681ee0b48c2394b6fead56c"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 8,
+          "quote_hash": "c314cd28cd572f02641256efe5f4d0a47015194255b8246f90bd3407f10f02e2"
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "fields": [
+        {
+          "field_key": "procedure_end",
+          "document_type": "麻醉记录",
+          "pages": [
+            74
+          ],
+          "sent_windows": 2,
+          "sent_chars": 3575,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "f13702627cb9e739daa8474cc6e8fef90206d0dd4ecb372169b9df0063a5687d"
+        },
+        {
+          "field_key": "incision_category",
+          "document_type": "手术记录",
+          "pages": [
+            11
+          ],
+          "sent_windows": 6,
+          "sent_chars": 264,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "ca3a919068dddd8d86c00d6d21f62a5bf43b58d7fef1ee62495d2f0a4be57142"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_hash": "8fc1b4629a999b4ffaed8c4048ce6b346bbf95a42681ee0b48c2394b6fead56c"
+        },
+        {
+          "role": "object_original",
+          "page_no": 74,
+          "quote_hash": "6b3650f563d00dedab53937af7ac90e523fdf61caac8ae585835f5808c2ebb61"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9,
+          "quote_hash": "a17553539d921a0cd51df0f4300cafc3998fc07976a1230fd9dd7123365c2f09"
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "first_dose_timing",
+      "fields": [
+        {
+          "field_key": "incision_start",
+          "document_type": "麻醉记录",
+          "pages": [
+            74
+          ],
+          "sent_windows": 2,
+          "sent_chars": 3575,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "f13702627cb9e739daa8474cc6e8fef90206d0dd4ecb372169b9df0063a5687d"
+        },
+        {
+          "field_key": "anesthesia_start",
+          "document_type": "麻醉记录",
+          "pages": [
+            74
+          ],
+          "sent_windows": 2,
+          "sent_chars": 3575,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "f13702627cb9e739daa8474cc6e8fef90206d0dd4ecb372169b9df0063a5687d"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_hash": "8fc1b4629a999b4ffaed8c4048ce6b346bbf95a42681ee0b48c2394b6fead56c"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9,
+          "quote_hash": "c39489f93b885cd3989ca97815a2c875f2d58cddb1ca2863a604b6dcd8116825"
+        },
+        {
+          "role": "object_original",
+          "page_no": 74,
+          "quote_hash": "030613b96e45539f3bf129b93095c01e8074ad96e9965f90467202b2543f30e8"
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "pediatric_dose",
+      "fields": [
+        {
+          "field_key": "age",
+          "document_type": "入院记录",
+          "pages": [
+            3
+          ],
+          "sent_windows": 6,
+          "sent_chars": 91,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "63aa90da481c58093c07687cd9c71ffdc09d825d2c210be0d1606cc6eb8b9fac"
+        },
+        {
+          "field_key": "weight",
+          "document_type": "体温单",
+          "pages": [
+            64
+          ],
+          "sent_windows": 2,
+          "sent_chars": 377,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "b0d8c0f04eacc096314569631126ede8d7c4fe4b7df1e97d75da966e4ddc1a32"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59,
+          "quote_hash": "8fc1b4629a999b4ffaed8c4048ce6b346bbf95a42681ee0b48c2394b6fead56c"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 88,
+          "quote_hash": "dfa01f2b51aadf2aa8e1e7f043f274422fccb6f7f36c3a5b026e33eb4ced455b"
+        },
+        {
+          "role": "object_original",
+          "page_no": 3,
+          "quote_hash": "5192e9285451c3d4520b917161f712d7f3e3e879d1bfb68325d06c259935ab1c"
+        },
+        {
+          "role": "object_original",
+          "page_no": 64,
+          "quote_hash": "e637a888f4fb6a604c0fbc62b7313984d26579f3d1abf660d73fd615011d1907"
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "selection",
+      "fields": [
+        {
+          "field_key": "incision_category",
+          "document_type": "手术记录",
+          "pages": [
+            11
+          ],
+          "sent_windows": 6,
+          "sent_chars": 264,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "ca3a919068dddd8d86c00d6d21f62a5bf43b58d7fef1ee62495d2f0a4be57142"
+        },
+        {
+          "field_key": "procedure_name",
+          "document_type": "手术记录",
+          "pages": [
+            11
+          ],
+          "sent_windows": 7,
+          "sent_chars": 164,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "a262fc169fbce200108c7e166fb75dc35d2d4a0e99d4b3f320adf358982d8c9d"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_hash": "b45822bbd796f1e298aff0e73b6346fdc2ee6970ce194da8dbace99234b248b8"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 8,
+          "quote_hash": "c314cd28cd572f02641256efe5f4d0a47015194255b8246f90bd3407f10f02e2"
+        },
+        {
+          "role": "object_original",
+          "page_no": 11,
+          "quote_hash": "14be7b60b8ad6460b2cb59fb25dc805196eec983ed9207450c107bdfe0e5c31b"
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "duration",
+      "fields": [
+        {
+          "field_key": "procedure_end",
+          "document_type": "麻醉记录",
+          "pages": [
+            74
+          ],
+          "sent_windows": 2,
+          "sent_chars": 3575,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "f13702627cb9e739daa8474cc6e8fef90206d0dd4ecb372169b9df0063a5687d"
+        },
+        {
+          "field_key": "incision_category",
+          "document_type": "手术记录",
+          "pages": [
+            11
+          ],
+          "sent_windows": 6,
+          "sent_chars": 264,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "ca3a919068dddd8d86c00d6d21f62a5bf43b58d7fef1ee62495d2f0a4be57142"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_hash": "b45822bbd796f1e298aff0e73b6346fdc2ee6970ce194da8dbace99234b248b8"
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "first_dose_timing",
+      "fields": [
+        {
+          "field_key": "incision_start",
+          "document_type": "麻醉记录",
+          "pages": [
+            74
+          ],
+          "sent_windows": 2,
+          "sent_chars": 3575,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "f13702627cb9e739daa8474cc6e8fef90206d0dd4ecb372169b9df0063a5687d"
+        },
+        {
+          "field_key": "anesthesia_start",
+          "document_type": "麻醉记录",
+          "pages": [
+            74
+          ],
+          "sent_windows": 2,
+          "sent_chars": 3575,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "f13702627cb9e739daa8474cc6e8fef90206d0dd4ecb372169b9df0063a5687d"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_hash": "b45822bbd796f1e298aff0e73b6346fdc2ee6970ce194da8dbace99234b248b8"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9,
+          "quote_hash": "c39489f93b885cd3989ca97815a2c875f2d58cddb1ca2863a604b6dcd8116825"
+        },
+        {
+          "role": "object_original",
+          "page_no": 74,
+          "quote_hash": "030613b96e45539f3bf129b93095c01e8074ad96e9965f90467202b2543f30e8"
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "pediatric_dose",
+      "fields": [
+        {
+          "field_key": "age",
+          "document_type": "入院记录",
+          "pages": [
+            3
+          ],
+          "sent_windows": 6,
+          "sent_chars": 91,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "63aa90da481c58093c07687cd9c71ffdc09d825d2c210be0d1606cc6eb8b9fac"
+        },
+        {
+          "field_key": "weight",
+          "document_type": "体温单",
+          "pages": [
+            64
+          ],
+          "sent_windows": 2,
+          "sent_chars": 377,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "b0d8c0f04eacc096314569631126ede8d7c4fe4b7df1e97d75da966e4ddc1a32"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_hash": "b45822bbd796f1e298aff0e73b6346fdc2ee6970ce194da8dbace99234b248b8"
+        },
+        {
+          "role": "object_original",
+          "page_no": 3,
+          "quote_hash": "5192e9285451c3d4520b917161f712d7f3e3e879d1bfb68325d06c259935ab1c"
+        },
+        {
+          "role": "object_original",
+          "page_no": 64,
+          "quote_hash": "e637a888f4fb6a604c0fbc62b7313984d26579f3d1abf660d73fd615011d1907"
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "fields": [
+        {
+          "field_key": "incision_category",
+          "document_type": "手术记录",
+          "pages": [
+            11
+          ],
+          "sent_windows": 6,
+          "sent_chars": 264,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "ca3a919068dddd8d86c00d6d21f62a5bf43b58d7fef1ee62495d2f0a4be57142"
+        },
+        {
+          "field_key": "procedure_name",
+          "document_type": "手术记录",
+          "pages": [
+            11
+          ],
+          "sent_windows": 7,
+          "sent_chars": 164,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "a262fc169fbce200108c7e166fb75dc35d2d4a0e99d4b3f320adf358982d8c9d"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_hash": "d4b904feae6ee4935f21aae008081044fc1753ab5664f2faedface14f03ad7dc"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 8,
+          "quote_hash": "c314cd28cd572f02641256efe5f4d0a47015194255b8246f90bd3407f10f02e2"
+        },
+        {
+          "role": "object_original",
+          "page_no": 11,
+          "quote_hash": "5fd5f1fea9c1b7b67279c0857dc57cf6d1cb5c266a20629d210a4d97cd88233b"
+        },
+        {
+          "role": "object_original",
+          "page_no": 11,
+          "quote_hash": "dfa1911e472953628048a8eb765dc1353754d58b745e2f6483f88aca50ce6ca0"
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "duration",
+      "fields": [
+        {
+          "field_key": "procedure_end",
+          "document_type": "麻醉记录",
+          "pages": [
+            74
+          ],
+          "sent_windows": 2,
+          "sent_chars": 3575,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "f13702627cb9e739daa8474cc6e8fef90206d0dd4ecb372169b9df0063a5687d"
+        },
+        {
+          "field_key": "incision_category",
+          "document_type": "手术记录",
+          "pages": [
+            11
+          ],
+          "sent_windows": 6,
+          "sent_chars": 264,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "ca3a919068dddd8d86c00d6d21f62a5bf43b58d7fef1ee62495d2f0a4be57142"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_hash": "d4b904feae6ee4935f21aae008081044fc1753ab5664f2faedface14f03ad7dc"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9,
+          "quote_hash": "96e33e7e4ac778d7873bc89775ed8563ba03fc6d43ea4a347fee7e6289ae5501"
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "first_dose_timing",
+      "fields": [
+        {
+          "field_key": "incision_start",
+          "document_type": "麻醉记录",
+          "pages": [
+            74
+          ],
+          "sent_windows": 2,
+          "sent_chars": 3575,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "f13702627cb9e739daa8474cc6e8fef90206d0dd4ecb372169b9df0063a5687d"
+        },
+        {
+          "field_key": "anesthesia_start",
+          "document_type": "麻醉记录",
+          "pages": [
+            74
+          ],
+          "sent_windows": 2,
+          "sent_chars": 3575,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "f13702627cb9e739daa8474cc6e8fef90206d0dd4ecb372169b9df0063a5687d"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_hash": "bbbee3b5d2b1966b81b5cf0b1dd73c759bb95261f920938c2476a21a9dcc4ec3"
+        },
+        {
+          "role": "object_original",
+          "page_no": 74,
+          "quote_hash": "030613b96e45539f3bf129b93095c01e8074ad96e9965f90467202b2543f30e8"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9,
+          "quote_hash": "0a94f484dd31d9eeaa4ff1d32ad4a692cb64682f311d435984ffeffaaabb5139"
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "pediatric_dose",
+      "fields": [
+        {
+          "field_key": "age",
+          "document_type": "入院记录",
+          "pages": [
+            3
+          ],
+          "sent_windows": 6,
+          "sent_chars": 91,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "63aa90da481c58093c07687cd9c71ffdc09d825d2c210be0d1606cc6eb8b9fac"
+        },
+        {
+          "field_key": "weight",
+          "document_type": "体温单",
+          "pages": [
+            64
+          ],
+          "sent_windows": 2,
+          "sent_chars": 377,
+          "has_declared_label": true,
+          "has_information_shape": true,
+          "gap": null,
+          "logical_preparations": 0,
+          "sent_text_hash": "b0d8c0f04eacc096314569631126ede8d7c4fe4b7df1e97d75da966e4ddc1a32"
+        }
+      ],
+      "conclusion_code": "manual_required",
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61,
+          "quote_hash": "d4b904feae6ee4935f21aae008081044fc1753ab5664f2faedface14f03ad7dc"
+        },
+        {
+          "role": "reference_original",
+          "page_no": 88,
+          "quote_hash": "717b3ba1f39c0dfd10e54450590d5d001454469e9671de9d40ce5341db392a85"
+        },
+        {
+          "role": "object_original",
+          "page_no": 3,
+          "quote_hash": "5192e9285451c3d4520b917161f712d7f3e3e879d1bfb68325d06c259935ab1c"
+        },
+        {
+          "role": "object_original",
+          "page_no": 64,
+          "quote_hash": "e637a888f4fb6a604c0fbc62b7313984d26579f3d1abf660d73fd615011d1907"
+        }
+      ]
+    }
+  ],
+  "gap_codes": {
+    "input_gap": 16,
+    "manual_required": 16,
+    "literal_claim_unverified": 7
+  },
+  "reference_delivery": [
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "packet_present": true,
+      "conclusion_code": "manual_required",
+      "gap_codes": [
+        "input_gap",
+        "manual_required"
+      ],
+      "units": [
+        {
+          "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "page_no": 8,
+          "actually_sent": true,
+          "sent_chars": 401,
+          "text_hash": "f39083097b0bb9e91ac39e227bf340d2cf53ccedb718c4e9f22764ccfa782515",
+          "term_counts": {
+            "手术": 17,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 7,
+            "24小时": 0,
+            "疗程": 0
+          }
+        },
+        {
+          "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "page_no": 8,
+          "actually_sent": true,
+          "sent_chars": 164,
+          "text_hash": "05dac4088899955063419376ad3671cbf76b693aa7a4772b2f9cc99b4833de99",
+          "term_counts": {
+            "手术": 2,
+            "围手术期": 0,
+            "预防": 2,
+            "头孢": 0,
+            "切口": 2,
+            "24小时": 0,
+            "疗程": 0
+          }
+        },
+        {
+          "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "page_no": 21,
+          "actually_sent": true,
+          "sent_chars": 394,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2",
+          "term_counts": {
+            "手术": 1,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 1,
+            "24小时": 0,
+            "疗程": 1
+          }
+        }
+      ],
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "seconds": 0.744,
+        "delivered_chars": 959,
+        "incomplete_section": true,
+        "stop_reason": "read_limit"
+      },
+      "input_gap_codes": [
+        "packet_table_header_unavailable",
+        "packet_reference_incomplete_section"
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "packet_present": true,
+      "conclusion_code": "manual_required",
+      "gap_codes": [
+        "input_gap",
+        "manual_required"
+      ],
+      "units": [
+        {
+          "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "page_no": 9,
+          "actually_sent": true,
+          "sent_chars": 403,
+          "text_hash": "8758fff062eb7f777a1d67f1195f9419324d30ff10246d19ac90271bbf0f9fae",
+          "term_counts": {
+            "手术": 15,
+            "围手术期": 2,
+            "预防": 5,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 0
+          }
+        },
+        {
+          "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "page_no": 7,
+          "actually_sent": true,
+          "sent_chars": 342,
+          "text_hash": "a8c5ca22ba745e0615ad03f2e10d066ff639340f6c3b173c913a41f1343d63cb",
+          "term_counts": {
+            "手术": 5,
+            "围手术期": 1,
+            "预防": 11,
+            "头孢": 0,
+            "切口": 2,
+            "24小时": 0,
+            "疗程": 0
+          }
+        },
+        {
+          "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "page_no": 8,
+          "actually_sent": true,
+          "sent_chars": 378,
+          "text_hash": "fee834954ca62d9b9a268d3346e5d7e6f06732c8a3e70f4c736ac335126d5230",
+          "term_counts": {
+            "手术": 13,
+            "围手术期": 1,
+            "预防": 7,
+            "头孢": 0,
+            "切口": 2,
+            "24小时": 0,
+            "疗程": 0
+          }
+        }
+      ],
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "seconds": 0.748,
+        "delivered_chars": 1123,
+        "incomplete_section": true,
+        "stop_reason": "read_limit"
+      },
+      "input_gap_codes": [
+        "packet_table_header_unavailable",
+        "packet_reference_incomplete_section"
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "packet_present": true,
+      "conclusion_code": "manual_required",
+      "gap_codes": [
+        "input_gap",
+        "manual_required"
+      ],
+      "units": [
+        {
+          "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "page_no": 8,
+          "actually_sent": true,
+          "sent_chars": 401,
+          "text_hash": "f39083097b0bb9e91ac39e227bf340d2cf53ccedb718c4e9f22764ccfa782515",
+          "term_counts": {
+            "手术": 17,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 7,
+            "24小时": 0,
+            "疗程": 0
+          }
+        },
+        {
+          "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "page_no": 8,
+          "actually_sent": true,
+          "sent_chars": 164,
+          "text_hash": "05dac4088899955063419376ad3671cbf76b693aa7a4772b2f9cc99b4833de99",
+          "term_counts": {
+            "手术": 2,
+            "围手术期": 0,
+            "预防": 2,
+            "头孢": 0,
+            "切口": 2,
+            "24小时": 0,
+            "疗程": 0
+          }
+        },
+        {
+          "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "page_no": 21,
+          "actually_sent": true,
+          "sent_chars": 394,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2",
+          "term_counts": {
+            "手术": 1,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 1,
+            "24小时": 0,
+            "疗程": 1
+          }
+        }
+      ],
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "seconds": 0.759,
+        "delivered_chars": 959,
+        "incomplete_section": true,
+        "stop_reason": "read_limit"
+      },
+      "input_gap_codes": [
+        "packet_table_header_unavailable",
+        "packet_reference_incomplete_section"
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "duration",
+      "packet_present": true,
+      "conclusion_code": "manual_required",
+      "gap_codes": [
+        "input_gap",
+        "manual_required"
+      ],
+      "units": [
+        {
+          "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "page_no": 9,
+          "actually_sent": true,
+          "sent_chars": 403,
+          "text_hash": "8758fff062eb7f777a1d67f1195f9419324d30ff10246d19ac90271bbf0f9fae",
+          "term_counts": {
+            "手术": 15,
+            "围手术期": 2,
+            "预防": 5,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 0
+          }
+        },
+        {
+          "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "page_no": 7,
+          "actually_sent": true,
+          "sent_chars": 342,
+          "text_hash": "a8c5ca22ba745e0615ad03f2e10d066ff639340f6c3b173c913a41f1343d63cb",
+          "term_counts": {
+            "手术": 5,
+            "围手术期": 1,
+            "预防": 11,
+            "头孢": 0,
+            "切口": 2,
+            "24小时": 0,
+            "疗程": 0
+          }
+        },
+        {
+          "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+          "page_no": 8,
+          "actually_sent": true,
+          "sent_chars": 378,
+          "text_hash": "fee834954ca62d9b9a268d3346e5d7e6f06732c8a3e70f4c736ac335126d5230",
+          "term_counts": {
+            "手术": 13,
+            "围手术期": 1,
+            "预防": 7,
+            "头孢": 0,
+            "切口": 2,
+            "24小时": 0,
+            "疗程": 0
+          }
+        }
+      ],
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "seconds": 0.856,
+        "delivered_chars": 1123,
+        "incomplete_section": true,
+        "stop_reason": "read_limit"
+      },
+      "input_gap_codes": [
+        "packet_table_header_unavailable",
+        "packet_reference_incomplete_section"
+      ]
+    }
+  ],
+  "packets": [
+    {
+      "object_no": 1,
+      "check_id": "selection",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "actual_administration_time_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "actual_administration_time_missing",
+          "reason_hash": "fcda448857571c5847a5ccd7a2f50cd39a5d9f6b3b6e69ecab94ffdf2649f4bb"
+        },
+        {
+          "round": 1,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "actual_administration_time_missing",
+            "incision_category_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "actual_administration_time_missing",
+          "reason_hash": "dc26e6eca2e3b32ecb10728224b3d654ad3b4487e8dbdf776e17d97b3ab9129e"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 0,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59
+        },
+        {
+          "role": "reference_original",
+          "page_no": 8
+        },
+        {
+          "role": "object_original",
+          "page_no": 11
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 1,
+      "check_id": "duration",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "reference_incomplete_hint",
+          "reason_hash": "f1eba336815951bab2f691b11903f7b44e1e34ab0111379d3fa1ecbfcdb36b19"
+        },
+        {
+          "round": 1,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "reference_incomplete_hint",
+          "reason_hash": "708e566f7ca56344382f19e4c91e111534836c8928a3c3883865cc9325f43b9b"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "literal_claim_unverified",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 1,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 1,
+      "check_id": "first_dose_timing",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "actual_administration_time_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "actual_administration_time_missing",
+          "reason_hash": "efbb1119e5a962a5a410e885fa45113d1c8fcfb33f09615e76d7268b5bcbe08e"
+        },
+        {
+          "round": 1,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "actual_administration_time_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "actual_administration_time_missing",
+          "reason_hash": "0ca7c516c32e64a188eafff5ccb00cec58df3672f4a989d355e13ad4bf338c8d"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 0,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 74
+        },
+        {
+          "role": "object_original",
+          "page_no": 59
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 1,
+      "check_id": "pediatric_dose",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "reference_incomplete_hint",
+          "reason_hash": "7a7a279308d27d02649b3a086e46dd4de3424c167a35efd5c558887420a46a28"
+        },
+        {
+          "round": 1,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "reference_incomplete_hint",
+          "reason_hash": "36f7ee5a7272934d9e7a3d2d8981b77a0779873eb67fa2ed8e34ffca3b80928b"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "literal_claim_unverified",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 5,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 3
+        },
+        {
+          "role": "object_original",
+          "page_no": 64
+        },
+        {
+          "role": "object_original",
+          "page_no": 59
+        },
+        {
+          "role": "reference_original",
+          "page_no": 88
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "incision_category_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "incision_category_missing",
+          "reason_hash": "b53bfd4dab9cb660994a74402a27c7b136bafc7e51c1ad9b08eacdbedf4b83c3"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 0,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59
+        },
+        {
+          "role": "reference_original",
+          "page_no": 8
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "table_header_or_time_semantics_missing",
+            "actual_administration_time_missing",
+            "reference_incomplete_hint",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "table_header_or_time_semantics_missing",
+          "reason_hash": "68004503a098d94bcc4bddee0f0425a3b78bc685d759960e11e3fb395eb18890"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 0,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59
+        },
+        {
+          "role": "object_original",
+          "page_no": 74
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "first_dose_timing",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "actual_administration_time_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "actual_administration_time_missing",
+          "reason_hash": "002075a3d5fb59e5d07ddfd15b91c92e1f86947cd8c704eafe6fd5d34a99e20d"
+        },
+        {
+          "round": 1,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "actual_administration_time_missing",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "actual_administration_time_missing",
+          "reason_hash": "63c552a551b8992a10c4568db1b2f230f4c41f3bae2780d2d118736acb1402c0"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 0,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9
+        },
+        {
+          "role": "object_original",
+          "page_no": 74
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "pediatric_dose",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "reference_incomplete_hint",
+          "reason_hash": "a83036274f1e0b53bafef611de71327ad1deda94e5cb867d8b19ec069a16de6a"
+        },
+        {
+          "round": 1,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "reference_incomplete_hint",
+          "reason_hash": "e5085578f8f0c73b460afc65113962f16085aad50f9429658e9cc384f469b534"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "literal_claim_unverified",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 1,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 59
+        },
+        {
+          "role": "reference_original",
+          "page_no": 88
+        },
+        {
+          "role": "object_original",
+          "page_no": 3
+        },
+        {
+          "role": "object_original",
+          "page_no": 64
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 6,
+      "check_id": "selection",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "actual_administration_time_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "actual_administration_time_missing",
+          "reason_hash": "5a6a673bb74060e4808b0d2751a2e5bc9386c7f9ae50d1da5c381d6995f1067d"
+        },
+        {
+          "round": 1,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "procedure_recommendation_table_missing",
+            "incision_category_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "procedure_recommendation_table_missing",
+          "reason_hash": "a9403fbe330234c5dca2f187f8ec35468d7e450d4b0e5d4b0bc541b282e64193"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "literal_claim_unverified",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 1,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61
+        },
+        {
+          "role": "reference_original",
+          "page_no": 8
+        },
+        {
+          "role": "object_original",
+          "page_no": 11
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 6,
+      "check_id": "duration",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "actual_administration_time_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "actual_administration_time_missing",
+          "reason_hash": "03dc35caecc3aba975234666bfd39f602ea756dd9d2c02715bd025dae50fb5ed"
+        },
+        {
+          "round": 1,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "reference_incomplete_hint",
+          "reason_hash": "db4966ca22ce55a6948f8a192ff4d2553fd81acc5c53e898ed12a057a6ab5d11"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "literal_claim_unverified",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 1,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 6,
+      "check_id": "first_dose_timing",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "actual_administration_time_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "actual_administration_time_missing",
+          "reason_hash": "3f172ba06cdb7da1c2788a35c5d90bafa2f6a78dd60e346d7312d7182e52dccd"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 0,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9
+        },
+        {
+          "role": "object_original",
+          "page_no": 74
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 6,
+      "check_id": "pediatric_dose",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "reference_incomplete_hint",
+          "reason_hash": "5a8ebd34ae18764586b2c0b00ec18d7d03c57e9da498adc9fadca24cfb5f4f85"
+        },
+        {
+          "round": 1,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "reference_incomplete_hint",
+          "reason_hash": "4b9331401d2d668c9a35e8c96c15f36c909ac82af6b2cd5674d334097786d545"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "literal_claim_unverified",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 2,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61
+        },
+        {
+          "role": "object_original",
+          "page_no": 3
+        },
+        {
+          "role": "object_original",
+          "page_no": 64
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "reference_incomplete_hint",
+          "reason_hash": "6882330d35a84712874764ef6c85489e740f014dd7087c066175621d6d63f190"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 0,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61
+        },
+        {
+          "role": "reference_original",
+          "page_no": 8
+        },
+        {
+          "role": "object_original",
+          "page_no": 11
+        },
+        {
+          "role": "object_original",
+          "page_no": 11
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "duration",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "missing_or_ambiguous_information",
+          "reason_hash": "2e78d5937aac9eb3356965273ff31a0e6b66aff8f000e610b81e37605f84d8cc"
+        },
+        {
+          "round": 1,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "actual_administration_time_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "actual_administration_time_missing",
+          "reason_hash": "792a1f66abafa8803e35930b124864cf1e102cb0fc50c8d493ef08aa43c7f410"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 0,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "first_dose_timing",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "actual_administration_time_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "actual_administration_time_missing",
+          "reason_hash": "85c10113d07e0d2f734370436fdbe00211a60dc3b606d890e8adf6d2cc1a07b0"
+        },
+        {
+          "round": 1,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "actual_administration_time_missing",
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information",
+            "caution_or_confirmation"
+          ],
+          "primary_reason_category": "actual_administration_time_missing",
+          "reason_hash": "7f13537373630e4bea832fed2e01946748073d8c8f2428d0f39839912fa46561"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 0,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61
+        },
+        {
+          "role": "object_original",
+          "page_no": 74
+        },
+        {
+          "role": "reference_original",
+          "page_no": 9
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "pediatric_dose",
+      "raw_submissions": [
+        {
+          "round": 0,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "reference_incomplete_hint",
+          "reason_hash": "204f98a21635a2ae834577be3de0665a48623bb1cd0728405a22a8c66760f988"
+        },
+        {
+          "round": 1,
+          "conclusion_code": "manual_required",
+          "reason_categories": [
+            "reference_incomplete_hint",
+            "missing_or_ambiguous_information"
+          ],
+          "primary_reason_category": "reference_incomplete_hint",
+          "reason_hash": "88d9d6056cbe94aa76605972f44b8c9d71ba49d397c8aca41676d4f889d6025e"
+        }
+      ],
+      "saved_submission_code": "manual_required",
+      "final": "manual_required",
+      "proposed": null,
+      "gaps": [
+        "input_gap",
+        "literal_claim_unverified",
+        "manual_required"
+      ],
+      "input_gaps": [
+        "packet_table_header_unavailable",
+        "packet_reference_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "literal_unverified_count": 3,
+      "rejected": [],
+      "basis": [
+        {
+          "role": "object_original",
+          "page_no": 61
+        },
+        {
+          "role": "reference_original",
+          "page_no": 88
+        },
+        {
+          "role": "object_original",
+          "page_no": 3
+        },
+        {
+          "role": "object_original",
+          "page_no": 64
+        }
+      ],
+      "reference_preparation": {
+        "incomplete_section": true,
+        "stop_reason": "read_limit",
+        "reads": 3,
+        "searches": 1
+      }
+    }
+  ],
+  "table_headers": [
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 534,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "selection",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 1607,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "duration",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 2561,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "first_dose_timing",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 536,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "pediatric_dose",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 536,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "selection",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 1609,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "duration",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 2563,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "first_dose_timing",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 538,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "pediatric_dose",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 534,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "selection",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 1607,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "duration",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 2561,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "first_dose_timing",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 536,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "pediatric_dose",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 536,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "selection",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 1609,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "duration",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 2563,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "first_dose_timing",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    },
+    {
+      "prepared_context_field_count": 2,
+      "query_chars": 538,
+      "query_hash_matches_delivered_context": true,
+      "check_id": "pediatric_dose",
+      "header_windows": 0,
+      "sent_header_windows": 0,
+      "header_pages": [],
+      "table_rows": 1,
+      "header_gap": true
+    }
+  ],
+  "issue_support": [],
+  "issue_gate_baseline": {
+    "run_id": "0695866a-0103-4442-a3c4-e903da33b424",
+    "seconds": 115.241,
+    "calls": 26,
+    "prompt_tokens": 145540,
+    "cached_prompt_tokens": 38656,
+    "completion_tokens": 15845,
+    "packets": 16,
+    "issue": 0,
+    "no_concern": 0,
+    "citation_rejected": 1,
+    "format_failures": 0
+  },
+  "form_hash": "b0db8265ee0b4166dcd4b0836ca95db6e45c48a4243874d01428c59044e8bdb3",
+  "runtime_schema": "packheaders_eval_1f51796386d2",
+  "redis_db": 9
+}
