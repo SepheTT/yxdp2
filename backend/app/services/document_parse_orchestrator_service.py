@@ -605,6 +605,8 @@ def execute_parse_plan(
     plan: dict[str, Any],
     trace_context: dict[str, Any] | None = None,
     allow_table_page_degradation: bool = False,
+    progress_callback=None,
+    check_cancelled=None,
 ) -> ParseResult:
     expected_hash = canonical_hash({key: value for key, value in plan.items() if key != "parse_plan_hash"})
     if plan.get("parse_plan_hash") != expected_hash:
@@ -614,7 +616,9 @@ def execute_parse_plan(
         raise DocumentParseOrchestratorError("parse_strategy_invalid")
     if plan.get("external_transmission_required") and not plan.get("external_transmission_authorized"):
         raise DocumentParseOrchestratorError("ocr_transmission_not_authorized")
-    result = parse_pdf_routed(source_path, parse_strategy=strategy, trace_context=trace_context)
+    result = parse_pdf_routed(source_path, parse_strategy=strategy, trace_context=trace_context,
+        **({"progress_callback": progress_callback, "check_cancelled": check_cancelled}
+           if progress_callback is not None or check_cancelled is not None else {}))
     if strategy not in FULL_PAGE_STRUCTURED_STRATEGIES or plan.get("parser_contract_version") == "kb_parser/v16":
         check_pdf_page_coverage(source_path=source_path, result=result, plan=plan,
                                 retry=True, trace_context=trace_context)

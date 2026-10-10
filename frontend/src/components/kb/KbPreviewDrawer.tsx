@@ -1,5 +1,7 @@
 "use client";
 
+import { ingestStageBadge, type DocumentIngestLike } from "@/lib/document-availability";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -184,16 +186,17 @@ type KbPreviewDrawerProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   docId: string | null;
+  document?: DocumentIngestLike;
 };
 
-export function KbPreviewDrawer({ open, onOpenChange, docId }: KbPreviewDrawerProps) {
+export function KbPreviewDrawer({ open, onOpenChange, docId, document }: KbPreviewDrawerProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="!w-full !max-w-2xl overflow-y-auto">
         {/* key={docId} resets all inner state on doc switch without
             touching SheetContent / its Portal — no stale-content frame. */}
         {docId ? (
-          <KbPreviewDrawerInner key={docId} docId={docId} />
+          <KbPreviewDrawerInner key={docId} docId={docId} document={document} />
         ) : (
           <SheetHeader>
             <SheetTitle>文档预览</SheetTitle>
@@ -204,7 +207,7 @@ export function KbPreviewDrawer({ open, onOpenChange, docId }: KbPreviewDrawerPr
   );
 }
 
-function KbPreviewDrawerInner({ docId }: { docId: string }) {
+function KbPreviewDrawerInner({ docId, document }: { docId: string; document?: DocumentIngestLike }) {
   const [activeTab, setActiveTab] = useState("overview");
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -333,6 +336,11 @@ function KbPreviewDrawerInner({ docId }: { docId: string }) {
           <span className="truncate">{summary?.doc_title || data?.doc_title || "检索诊断"}</span>
         </SheetTitle>
         <SheetDescription>
+          {document && ingestStageBadge(document).state === "processing" ? (
+            <span className="block tabular-nums" data-testid="kb-preview-parse-progress" aria-live="polite">
+              {ingestStageBadge(document).label}
+            </span>
+          ) : null}
           <span className="flex flex-wrap items-center gap-2">
               {summary ? <Badge variant="secondary" className="text-[10px]">活动投影 {summary.projection_id}</Badge> : null}
               {data?.parse_strategy ? <Badge variant="outline" className="text-[10px]">{PARSE_STRATEGY_LABELS[data.parse_strategy] || data.parse_strategy}</Badge> : null}

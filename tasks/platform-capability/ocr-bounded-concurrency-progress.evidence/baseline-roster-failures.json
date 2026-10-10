@@ -1,0 +1,10 @@
+{
+  "baseline": "unchanged HEAD production sources",
+  "head": "0d9d57ed791bfeade219bd307b7e718ac2056d4f",
+  "tests": 2,
+  "failures": [
+    "test_general_tasks_api_is_indirect_view_consumer",
+    "test_production_skill_runs_view_consumer_roster_matches_diagnostic"
+  ],
+  "errors": 0
+}

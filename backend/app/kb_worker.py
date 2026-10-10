@@ -9,6 +9,7 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import threading
 import json
 import logging
 from datetime import datetime, timezone
@@ -56,14 +57,20 @@ async def index_kb_document(
 
     logger.info("KB canonical ingest starting doc_id=%s request_id=%s", doc_id, effective_request_id)
 
+    cancel_event = threading.Event()
+
     def _execute_canonical(did: str, rid: str) -> dict[str, Any]:
         from app.services.canonical_ingest_service import run_canonical_ingest
 
         with get_conn() as conn:
-            return {"doc_id": did, **run_canonical_ingest(conn, request_id=rid)}
+            return {"doc_id": did, **run_canonical_ingest(conn, request_id=rid, cancel_event=cancel_event)}
 
     loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(None, _execute_canonical, doc_id, effective_request_id)
+    try:
+        return await loop.run_in_executor(None, _execute_canonical, doc_id, effective_request_id)
+    except asyncio.CancelledError:
+        cancel_event.set()
+        raise
 
 
 async def legacy_index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:

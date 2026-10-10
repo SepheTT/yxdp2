@@ -423,7 +423,7 @@ def _attach_latest_ingest_request_fields(conn, rows: list[dict[str, Any]]) -> No
     latest_rows = fetch_all(
         conn,
         f"""SELECT DISTINCT ON (source_document_id)
-                   source_document_id, request_status, last_completed_stage, failure_code
+                   source_document_id, request_status, last_completed_stage, failure_code, stage_receipts_json
               FROM document_ingest_requests
              WHERE source_document_id IN ({placeholders})
              ORDER BY source_document_id, created_at DESC, request_id DESC""",
@@ -442,6 +442,8 @@ def _attach_latest_ingest_request_fields(conn, rows: list[dict[str, Any]]) -> No
         row["latest_ingest_request_status"] = (latest or {}).get("request_status")
         row["latest_ingest_stage"] = (latest or {}).get("last_completed_stage")
         row["latest_ingest_failure_code"] = (latest or {}).get("failure_code")
+        from app.services.document_ingest_request_service import parse_progress
+        row["parse_progress"] = parse_progress(latest or {})
 
 
 def _probe_stored_file(file_ref: Any) -> tuple[bool, str | None]:
@@ -572,6 +574,7 @@ def _serialize_library_file_row(row: dict[str, Any], *, include_probe: bool = Tr
         "latest_ingest_request_status": row.get("latest_ingest_request_status"),
         "latest_ingest_stage": row.get("latest_ingest_stage"),
         "latest_ingest_failure_code": row.get("latest_ingest_failure_code"),
+        "parse_progress": row.get("parse_progress"),
         # Phase 6: the UI distinguishes ready / warning / deferred from these two
         # fields alone. It must never re-derive them from `index_status`, whose
         # 'success' deliberately still covers `ready_with_warnings` so that every
@@ -870,7 +873,9 @@ def get_file_or_raise(
     )
     if not row:
         raise ValueError("FILE_NOT_FOUND")
-    return dict(row)
+    result = dict(row)
+    _attach_latest_ingest_request_fields(conn, [result])
+    return result
 
 
 # ─── Write authorization ─────────────────────────────────────────────

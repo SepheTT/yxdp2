@@ -1,0 +1,10 @@
+test_api_projection_and_old_or_malformed_receipts_fallback (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_api_projection_and_old_or_malformed_receipts_fallback) ... ok
+test_progress_durable_monotonic_and_not_a_stage_completion (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_progress_durable_monotonic_and_not_a_stage_completion) ... ok
+test_reclaimed_lease_resets_only_its_own_progress (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_reclaimed_lease_resets_only_its_own_progress) ... ok
+test_stale_owner_terminal_and_invalid_progress_cannot_write (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_stale_owner_terminal_and_invalid_progress_cannot_write) ... ok
+test_arq_cancel_signals_the_sync_parser (tests.unit.test_ocr_parse_progress.OcrWorkerCancellationTests.test_arq_cancel_signals_the_sync_parser) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.090s
+
+OK

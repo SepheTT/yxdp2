@@ -25,6 +25,9 @@ def paragraph(index: int, text: str) -> dict:
 
 class DocumentPartialIngestTests(unittest.TestCase):
     def setUp(self):
+        serial = patch.object(parser, "_batch_concurrency", return_value=1)
+        serial.start()
+        self.addCleanup(serial.stop)
         self.temp = TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "source.pdf"

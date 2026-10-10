@@ -51,6 +51,7 @@ type FileTableProps = {
   scope: string | null;
   selectedFileId: string | null;
   onSelectFile: (file: LibraryFile) => void;
+  onRefreshSelectedFile?: (file: LibraryFile) => void;
   initialSearchText?: string;
   /** Seeds the 文档知识 filter from the URL so a deep link lands filtered. */
   initialDocumentKnowledge?: DocumentKnowledgeFilter;
@@ -164,6 +165,7 @@ export default function FileTable({
   scope,
   selectedFileId,
   onSelectFile,
+  onRefreshSelectedFile,
   initialSearchText,
   initialDocumentKnowledge,
   refreshKey,
@@ -257,7 +259,7 @@ export default function FileTable({
   // the existing list projection so the row advances to its terminal result
   // without requiring a manual reload.
   const hasProcessingFiles = files.some(
-    (file) => Boolean(file.doc_id) && resolveAvailabilityState(file) === "processing",
+    (file) => Boolean(file.doc_id) && (resolveAvailabilityState(file) === "processing" || ["queued", "running"].includes(file.latest_ingest_request_status ?? "")),
   );
   useEffect(() => {
     if (!hasProcessingFiles) return;
@@ -266,6 +268,11 @@ export default function FileTable({
     }, 2000);
     return () => window.clearTimeout(timer);
   }, [hasProcessingFiles, loadFiles, files]);
+
+  useEffect(() => {
+    const selected = files.find((item) => item.file_id === selectedFileId);
+    if (selected) onRefreshSelectedFile?.(selected);
+  }, [files, selectedFileId, onRefreshSelectedFile]);
 
   // Reset page when filters change
   useEffect(() => {

@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import multiprocessing
 import os
 import tempfile
 import time
@@ -19,7 +20,7 @@ from collections import Counter
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -38,6 +39,9 @@ _FORCE_OCR_MAX_TOLERATED_FAILED_PAGES = 1
 _API_RETRY_STATUS_CODES = {429, 502, 503, 504}
 _API_RETRY_DELAYS_SECONDS = (2.0, 6.0, 12.0)
 _LAYOUT_HTTP_ATTEMPT_LIMIT = 1 + len(_API_RETRY_DELAYS_SECONDS)
+_OCR_CONCURRENCY_DEFAULT = 3
+_OCR_CONCURRENCY_MAX = 4
+_OCR_TOTAL_TIMEOUT_SECONDS = 1740
 _STRUCTURED_REPAIR_CONTRACT = "single_page_table_repair/v1"
 
 
@@ -256,12 +260,101 @@ def _batch_max_size_mb() -> int:
     return _positive_int_env("VLM_OCR_BATCH_MAX_SIZE_MB", BATCH_MAX_SIZE_MB)
 
 
+def _batch_concurrency() -> int:
+    return min(_OCR_CONCURRENCY_MAX, _positive_int_env("VLM_OCR_BATCH_CONCURRENCY", _OCR_CONCURRENCY_DEFAULT))
+
+
+def _init_ocr_worker(settings: Any, temp_dir: str) -> None:
+    # Spawn never inherits DB connections or PyMuPDF objects. Only the already
+    # resolved parser settings are transferred; no child loads local config.
+    global get_settings
+    get_settings = lambda: settings
+    tempfile.tempdir = temp_dir
+
+
+def _ocr_page_batch(path: Path, indices: list[int], trace_context: dict | None) -> _OcrBatchOutput:
+    import fitz
+
+    with fitz.open(str(path)) as doc:
+        output = _ocr_batch(doc, indices, path, trace_context=trace_context)
+        if not isinstance(output, _OcrBatchOutput):
+            output = _OcrBatchOutput(texts=output)
+        output.texts = _retry_empty_ocr_pages_with_rotations(
+            doc, indices, output.texts, path, trace_context=trace_context,
+        )
+        return output
+
+
+def _iter_ocr_batches(doc: Any, batches: list[list[int]], path: Path, *,
+                      trace_context: dict | None, check_cancelled: Callable[[], None] | None,
+                      deadline: float):
+    concurrency = min(_batch_concurrency(), len(batches))
+    # Preserve the serial path for callers choosing concurrency=1. Canonical
+    # ingest uses the cancellable process path even at 1.
+    if concurrency == 1 and check_cancelled is None:
+        for indices in batches:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("ocr_parse_total_timeout")
+            try:
+                output = _ocr_batch(doc, indices, path, trace_context=trace_context)
+                if not isinstance(output, _OcrBatchOutput):
+                    output = _OcrBatchOutput(texts=output)
+                output.texts = _retry_empty_ocr_pages_with_rotations(
+                    doc, indices, output.texts, path, trace_context=trace_context,
+                )
+            except Exception:
+                output = None
+            yield indices, output
+        return
+
+    # Bound submission as well as execution: at most C PDF batches and C result
+    # payloads are retained. Size splits/repairs stay serial inside each slot.
+    with tempfile.TemporaryDirectory(prefix="ocr-batches-") as temp_dir:
+        pool = multiprocessing.get_context("spawn").Pool(
+            concurrency, initializer=_init_ocr_worker, initargs=(get_settings(), temp_dir),
+        )
+        pending = []
+        remaining = iter(batches)
+        try:
+            while True:
+                if check_cancelled is not None:
+                    check_cancelled()
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("ocr_parse_total_timeout")
+                while len(pending) < concurrency:
+                    indices = next(remaining, None)
+                    if indices is None:
+                        break
+                    pending.append((indices, pool.apply_async(_ocr_page_batch, (path, indices, trace_context))))
+                if not pending:
+                    break
+                ready = [(indices, result) for indices, result in pending if result.ready()]
+                if not ready:
+                    time.sleep(0.1)
+                    continue
+                for indices, result in ready:
+                    pending.remove((indices, result))
+                    try:
+                        output = result.get()
+                    except Exception:
+                        logger.warning("vlm_ocr_parser: OCR batch failed (%d pages)", len(indices))
+                        output = None
+                    yield indices, output
+        finally:
+            # Also kills blocked HTTP/retry sleeps on timeout/cancellation. All
+            # temporary files live in the parent-owned directory above.
+            pool.terminate()
+            pool.join()
+
+
 def parse_pdf_with_vlm(
     path: Path,
     *,
     on_page_limit: str = "fail",
     trace_context: dict | None = None,
     force_all_pages: bool = False,
+    progress_callback: Callable[[dict[str, int]], None] | None = None,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> ParseResult:
     """Parse a PDF with selective or forced OCR adapter calls."""
     import fitz
@@ -272,6 +365,7 @@ def parse_pdf_with_vlm(
         _warn("pdf_open_failed", path, str(exc))
         return _failed_result(total_pages=0)
 
+    deadline = time.monotonic() + _OCR_TOTAL_TIMEOUT_SECONDS
     total_pages = len(doc)
     page_results: list[dict] = []
     ocr_needed: list[tuple[int, int]] = []
@@ -280,6 +374,8 @@ def parse_pdf_with_vlm(
 
     try:
         for idx in range(total_pages):
+            if check_cancelled is not None:
+                check_cancelled()
             page = doc[idx]
             raw = _extract_page_text(page)
             if force_all_pages and _is_confirmed_blank_page(page, raw):
@@ -313,7 +409,16 @@ def parse_pdf_with_vlm(
             {"page_idx": idx, "items": [], "page_idx_source": "physical_pdf_blank"}
             for idx in confirmed_blank_pages
         ]
-        structured_quality_payloads: list[dict[str, Any]] = []
+        structured_quality_by_batch: dict[int, dict[str, Any]] = {}
+        processed_pages = total_pages - len(ocr_needed)
+        recognized_pages = processed_pages
+
+        def report_progress() -> None:
+            if progress_callback is not None:
+                progress_callback({"total_pages": total_pages, "processed_pages": processed_pages,
+                                   "recognized_pages": recognized_pages, "failed_pages": ocr_fail})
+
+        report_progress()
         if ocr_needed:
             s = get_settings()
             if not (s.vlm_ocr_enabled and s.vlm_ocr_internal_token):
@@ -343,47 +448,44 @@ def parse_pdf_with_vlm(
                     for idx, _ in skipped:
                         page_results[idx]["source"] = "ocr_failed"
 
-                for batch_indices in _split_batches(pages_for_ocr):
-                    try:
-                        batch_output = _ocr_batch(doc, batch_indices, path, trace_context=trace_context)
-                    except Exception:
-                        logger.warning(
-                            "vlm_ocr_parser: OCR batch failed for %s (%d pages)",
-                            path.name,
-                            len(batch_indices),
-                            exc_info=True,
-                        )
-                        ocr_fail += len(batch_indices)
-                        for idx in batch_indices:
-                            page_results[idx]["source"] = "ocr_failed"
-                        continue
-                    if isinstance(batch_output, _OcrBatchOutput):
-                        texts = batch_output.texts
-                        remapped = _document_scoped_item_ids(_safe_remap_structured_content(
-                            batch_output.structured_content,
-                            batch_indices,
-                        ))
-                        structured_tables.extend(remapped.get("tables") or [])
-                        structured_pages.extend(remapped.get("pages") or [])
-                        structured_quality_payloads.append(remapped)
-                    else:
-                        texts = batch_output
-                    texts = _retry_empty_ocr_pages_with_rotations(
-                        doc,
-                        batch_indices,
-                        texts,
-                        path,
-                        trace_context=trace_context,
-                    )
-                    for offset, idx in enumerate(batch_indices):
-                        text = texts[offset] if offset < len(texts) else ""
-                        if text.strip():
-                            page_results[idx]["text"] = text
-                            page_results[idx]["source"] = "vlm_ocr"
-                            ocr_ok += 1
+                batches = _split_batches(pages_for_ocr)
+                outputs = _iter_ocr_batches(
+                    doc, batches, path, trace_context=trace_context,
+                    check_cancelled=check_cancelled, deadline=deadline,
+                )
+                try:
+                    for batch_indices, batch_output in outputs:
+                        processed_pages += len(batch_indices)
+                        if batch_output is None:
+                            ocr_fail += len(batch_indices)
+                            for idx in batch_indices:
+                                page_results[idx]["source"] = "ocr_failed"
+                            report_progress()
+                            continue
+                        if isinstance(batch_output, _OcrBatchOutput):
+                            texts = batch_output.texts
+                            remapped = _document_scoped_item_ids(_safe_remap_structured_content(
+                                batch_output.structured_content,
+                                batch_indices,
+                            ))
+                            structured_tables.extend(remapped.get("tables") or [])
+                            structured_pages.extend(remapped.get("pages") or [])
+                            structured_quality_by_batch[batch_indices[0]] = remapped
                         else:
-                            page_results[idx]["source"] = "ocr_failed"
-                            ocr_fail += 1
+                            texts = batch_output
+                        for offset, idx in enumerate(batch_indices):
+                            text = texts[offset] if offset < len(texts) else ""
+                            if text.strip():
+                                page_results[idx]["text"] = text
+                                page_results[idx]["source"] = "vlm_ocr"
+                                ocr_ok += 1
+                                recognized_pages += 1
+                            else:
+                                page_results[idx]["source"] = "ocr_failed"
+                                ocr_fail += 1
+                        report_progress()
+                finally:
+                    outputs.close()
 
         full_text = "\n\n".join(page["text"] for page in page_results if page["text"])
         if force_all_pages and skipped_pages > 0:
@@ -433,7 +535,7 @@ def parse_pdf_with_vlm(
                     key=lambda value: (int(value.get("page_idx") or 0), int(value.get("order_index") or 0)),
                 ),
                 "table_count": len(structured_tables),
-                **_merged_structured_quality(structured_quality_payloads),
+                **_merged_structured_quality([structured_quality_by_batch[i] for i in sorted(structured_quality_by_batch)]),
             }
         return ParseResult(
             text=full_text,

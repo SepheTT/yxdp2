@@ -35,7 +35,15 @@ export const WARNING_LABELS: Record<string, string> = {
   invalid_table_units_excluded: "部分表格结构损坏，已保留同页正文及其他表格；原始识别结果仍可核对",
 };
 
+export type DocumentParseProgress = {
+  total_pages: number;
+  processed_pages: number;
+  recognized_pages: number;
+  failed_pages: number;
+};
+
 export type DocumentIngestLike = {
+  parse_progress?: DocumentParseProgress | null;
   availability_state?: DocumentAvailabilityState | string | null;
   ingest_warning_codes?: string[] | null;
   excluded_page_numbers?: number[] | null;
@@ -179,10 +187,20 @@ export function ingestStageBadge(
   doc: DocumentIngestLike | null | undefined,
 ): AvailabilityBadge {
   const availability = availabilityBadge(doc);
-  if (availability.state !== "processing") return availability;
-
   const requestStatus = String(doc?.latest_ingest_request_status ?? "").trim();
   const stage = String(doc?.latest_ingest_stage ?? "").trim();
+  const parsing = requestStatus === "running" && (!stage || stage === "request_created");
+  if (parsing) {
+    const progress = doc?.parse_progress;
+    if (progress && Number.isInteger(progress.total_pages) && progress.total_pages > 0
+      && Number.isInteger(progress.recognized_pages) && progress.recognized_pages >= 0
+      && progress.recognized_pages <= progress.total_pages) {
+      return { state: "processing", tone: "processing",
+        label: `已识别 ${progress.recognized_pages}/${progress.total_pages} 页` };
+    }
+    return { state: "processing", tone: "processing", label: "OCR / 解析中" };
+  }
+  if (availability.state !== "processing") return availability;
   if (!stage || stage === "request_created") {
     return {
       ...availability,
