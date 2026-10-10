@@ -1,0 +1,29 @@
+{
+  "test_databases_remaining": 0,
+  "schema_retained_for_audit": true,
+  "listeners": {
+    "8000": [
+      "37769",
+      "37776"
+    ],
+    "3000": [
+      "38185"
+    ],
+    "8019": [],
+    "8119": [],
+    "6419": []
+  },
+  "main_listener_ids_unchanged": true,
+  "private_ports_closed": true,
+  "head_unchanged": true,
+  "source_sha256": {
+    "backend/app/services/chat_content_work_context_service.py": "5bab0ed26011601988897be24f24e009f4168a7019aa574be8370ea740cbe647",
+    "backend/app/services/tool_runtime/orchestration_tools.py": "6a8e47880c585d666617e71bff55f71bb09414eec890487d8c6b84e8080bcbb6",
+    "backend/tests/unit/test_skill_input_binds_original_request.py": "1092b0772b6bc58720c5907d1b2aca7ba850ffeff14a629ebbacc05f6a7e4381",
+    "backend/tests/unit/test_chat_skill_selection_recovery.py": "c6fe3090cd20ca1d35fd86f2dadde01b711749246579b02397d11000604bce23",
+    "backend/tests/unit/test_tool_runtime_orchestration_tools.py": "f504ed204497492a41229e3411666dd38992df8b3f05125213d6dc22f071db12",
+    "backend/tests/unit/test_default_agent_capability_decision_protocol.py": "9ae538c40112b7b9f16b867969a8237742e271483b1b120542d444e19f0115e4",
+    "scripts/acceptance/offline_manifest.json": "f60821fc208ed957490fb95cdbb595d913baff166435fb26e23a2ad8f4fe6ce1"
+  },
+  "dist_changes": []
+}

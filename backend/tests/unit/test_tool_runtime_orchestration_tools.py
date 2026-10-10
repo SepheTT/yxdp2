@@ -234,7 +234,7 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         return catalog["run_skill"].build_executor(
             run_ctx or _run_ctx(
                 audit_source_context={
-                    "_source": "default_agent_chat",
+                    "_source": "default_agent_chat", "execution_request": "do child work",
                     "chat_session_id": "sess-safe",
                     "runtime_file_ids": ["file-safe"],
                 }
@@ -348,6 +348,7 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
                     "chat_session_id": "sess-safe",
                     "runtime_file_ids": ["file-safe"],
                     "current_user_message": "original request",
+                    "execution_request": "original request",
                 },
                 kb_scope={
                     "doc_ids": ["doc-safe", "doc-safe"],
@@ -579,7 +580,7 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         mock_fetch_one.side_effect = fake_fetch_one
         run_ctx = _run_ctx(
             model_override="qwen3.6-27b",
-            audit_source_context={"_source": "default_agent_chat", "chat_session_id": "sess-safe"},
+            audit_source_context={"_source": "default_agent_chat", "execution_request": "do child work", "chat_session_id": "sess-safe"},
         )
 
         result = self._executor(run_ctx=run_ctx, dispatch_ctx=_dispatch_ctx(host_conn=object()))(

@@ -434,25 +434,42 @@ def resolve_content_source(
     role: str,
     launch_contract: dict[str, Any] | None,
     parent_run_id: str | None = None,
+    frozen_request: str | None = None,
 ) -> dict[str, Any]:
     """Resolve one declared source without trusting model-supplied content or paths."""
 
     source = _content_source(content_source)
     kind = source["kind"]
     if kind == "request":
-        if len(input_text) > MAX_CONTENT_SOURCE_CHARS:
+        # Only Host-owned snapshots may supply request content. A selection
+        # continuation passes its restored execution_request, never the current
+        # confirmation message or the model's tool argument.
+        original_request = (
+            frozen_request if frozen_request is not None
+            else (context or {}).get("original_request")
+        )
+        if not isinstance(original_request, str) or not original_request.strip():
+            raise ContentWorkContextError(
+                "content_source_missing",
+                "无法确认本轮原始请求，请重新发送完整内容后选择能力。",
+            )
+        if len(original_request) > MAX_CONTENT_SOURCE_CHARS:
             raise ContentWorkContextError(
                 "content_source_too_large",
                 f"当前请求超过 {MAX_CONTENT_SOURCE_CHARS} 字符，请缩小范围。",
             )
         return {
-            "input_text": input_text,
+            "input_text": original_request,
             "runtime_file_ids_mode": "existing",
             "host_artifact_input": None,
             "persisted_context": {
                 "schema_version": CONTENT_WORK_CONTEXT_SCHEMA_VERSION,
                 "kind": "request",
-                "original_request": input_text,
+                "original_request": original_request,
+                "input_source": "host_frozen_request",
+                "input_text_chars": len(original_request),
+                "input_text_sha256": _sha256_bytes(original_request.encode("utf-8")),
+                "model_input_text_mismatch": input_text != original_request,
             },
         }
 

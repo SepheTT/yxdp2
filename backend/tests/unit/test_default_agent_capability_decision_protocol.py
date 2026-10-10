@@ -22,7 +22,7 @@ from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchCo
 
 
 def _run_ctx(*, files: bool = False, target: dict | None = None) -> RunToolContext:
-    audit: dict = {"_source": "default_agent_chat"}
+    audit: dict = {"_source": "default_agent_chat", "execution_request": "do work"}
     if files:
         audit["runtime_file_ids"] = ["file-1"]
     if target:

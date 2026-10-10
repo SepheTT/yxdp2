@@ -1,0 +1,26 @@
+{
+  "processes": [
+    {
+      "name": "private-redis",
+      "pid": 27571,
+      "exit_code": 0
+    },
+    {
+      "name": "isolated-backend",
+      "pid": 27572,
+      "exit_code": -15
+    },
+    {
+      "name": "isolated-runtime",
+      "pid": 27583,
+      "exit_code": 0
+    },
+    {
+      "name": "isolated-worker",
+      "pid": 27588,
+      "exit_code": 0
+    }
+  ],
+  "schema_retained_for_audit": "agent_runtime_reqbind_20261011",
+  "completed_cases": 1
+}

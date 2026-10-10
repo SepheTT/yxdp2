@@ -464,5 +464,8 @@
   "packet-record-context-originals": [
     "tests.unit.test_per_check_packet_record_context",
     "tests.unit.test_per_check_packet_record_context_pg"
+  ],
+  "聊天能力输入绑定原始请求": [
+    "backend.tests.unit.test_skill_input_binds_original_request"
   ]
 }
