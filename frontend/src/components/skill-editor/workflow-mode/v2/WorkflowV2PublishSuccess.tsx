@@ -189,7 +189,8 @@ export function WorkflowV2PublishSuccess({
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">发布时间</dt>
-              <dd className="text-foreground">{result?.published_at ?? UNPROVEN_FIELD_TEXT}</dd>
+              <dd className="text-foreground">{result?.published_at && !Number.isNaN(Date.parse(result.published_at))
+                ? new Date(result.published_at).toLocaleString('zh-CN', { hour12: false }) : UNPROVEN_FIELD_TEXT}</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">发布者</dt>

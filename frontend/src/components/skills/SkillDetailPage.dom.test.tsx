@@ -66,7 +66,7 @@ function reset() {
   window.history.replaceState({}, "", "/skills/s");
 }
 afterEach(() => cleanup());
-async function mount() { render(<SkillDetailPage />); await waitFor(() => assert.ok(screen.queryByText("SKILL.md"))); }
+async function mount() { render(<SkillDetailPage />); await waitFor(() => assert.ok(screen.queryByLabelText("当前版本"))); await act(async () => {}); }
 async function tab(label: string) { fireEvent.mouseDown(screen.getByRole("tab", { name: label }), { button: 0, ctrlKey: false }); await act(async () => {}); }
 function select(id: string) { fireEvent.change(screen.getByLabelText("当前版本"), { target: { value: id } }); }
 
@@ -232,4 +232,39 @@ test('workflow trial wrong version is refused without borrowing another result',
   reset();detail.skill_category='workflow';trialVersion='v2';await mount();await tab('运行记录');await tab('发布前试跑');
   await waitFor(()=>assert.ok(screen.queryByRole('button',{name:'查看这次试跑'})));fireEvent.click(screen.getByRole('button',{name:'查看这次试跑'}));
   await waitFor(()=>assert.ok(screen.queryByRole('alert')));assert.equal(screen.queryByText('试跑原结果'),null);
+});
+
+test('real general-category workflow defaults to readonly steps and reads durable trial without form pointer',async()=>{
+  reset();detail.skill_category='general';detail.skill_kind='workflow';noFiles=true;
+  versions[0].authoring_meta={};
+  versions[0].workflow_cards_display_snapshot={steps:[{step_id:'a',label:'说明书禁忌要点摘录',skill_name:'固定子能力',skill_id:'child',skill_version_id:'child-v1',version_label:'固定旧版',node_map:{container:'call',skill:'call',extracts:[],merge:null}}]};
+  await mount();
+  assert.ok(screen.getByRole('tab',{name:'流程步骤'}));
+  assert.equal(screen.getByRole('tab',{name:'流程步骤'}).getAttribute('data-state'),'active');
+  assert.ok(screen.getByText(/说明书禁忌要点摘录/));assert.ok(screen.getByText(/child-v1/));
+  assert.equal(screen.queryByText('暂时没有可查看的文件'),null);
+  assert.equal(calls.some(c=>c[0]==='resources'),false);
+  assert.equal(new URL(screen.getByRole('link',{name:'运行已发布能力'}).getAttribute('href'),'http://localhost').searchParams.get('skill_version_id'),'v1');
+  runDelay=async()=>({items:[{run_id:'pinned',display_title:'流程对话运行',status:'success',created_at:'2026-10-10'}],total:1});
+  await tab('运行记录');await waitFor(()=>assert.ok(screen.queryByText('流程对话运行')));
+  assert.match(screen.getByRole('link',{name:'查看结果'}).getAttribute('href'),/^\/skill-runs\/pinned\?/);
+  await tab('发布前试跑');await waitFor(()=>assert.ok(screen.queryByRole('button',{name:'查看这次试跑'})));
+  assert.deepEqual(calls.find(c=>c[0]==='workflow-trials'),['workflow-trials','s','v1']);
+  assert.match(screen.getByText(/这里只显示当前精确版本/).textContent,/试跑/);
+  fireEvent.click(screen.getByRole('button',{name:'查看这次试跑'}));await waitFor(()=>assert.ok(screen.queryByText('试跑原结果')));
+});
+
+test('general-category workflow public reader sees steps but never private studio history',async()=>{
+  reset();role='viewer';detail.skill_category='general';detail.skill_kind='workflow';
+  versions[0].workflow_cards_display_snapshot={steps:[{step_id:'a',label:'公开步骤',skill_name:'能力名',skill_id:'child',skill_version_id:'fixed',version_label:'固定版',node_map:{container:'call',skill:'call',extracts:[],merge:null}}]};
+  await mount();assert.ok(screen.getByText(/公开步骤/));await tab('运行记录');await tab('发布前试跑');
+  assert.equal(calls.some(c=>c[0]==='workflow-trials'||c[0]==='preview'),false);
+});
+
+test('workflow trial access failure is explicit without borrowing a result',async()=>{
+  reset();detail.skill_category='general';detail.skill_kind='workflow';trialFailure=true;
+  await mount();await tab('运行记录');await tab('发布前试跑');
+  await waitFor(()=>assert.ok(screen.queryByRole('button',{name:'查看这次试跑'})));
+  fireEvent.click(screen.getByRole('button',{name:'查看这次试跑'}));await waitFor(()=>assert.match(screen.getByRole('alert').textContent,/没有访问权限/));
+  assert.equal(screen.queryByText('试跑原结果'),null);
 });
