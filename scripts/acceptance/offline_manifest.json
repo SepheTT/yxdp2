@@ -414,5 +414,8 @@
   ],
   "范围原文行与实际发送窗接线回归": [
     "tests.unit.test_per_object_scope_basis_wiring"
+  ],
+  "创建流程桌面走查：合法接线、流程输入和发布时刻读取": [
+    "tests.unit.test_authoring_walkthrough_ux"
   ]
 }

@@ -147,7 +147,7 @@ mock("@/lib/api", { ...api,
     files: [{ file_id: "uploaded", original_name: "sample.md" }], skipped: [], failed: [], summary: {},
   }; },
 });
-mock("next/navigation", { useRouter: () => ({ push: () => undefined }) });
+mock("next/navigation", { useRouter: () => ({ push: (href: string) => calls.push({ name: 'navigate', args: [href] }) }) });
 mock("@/components/layout/header", { Header: () => <header>现有页头</header> });
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: (props: any) => {
   pickerProps = props;
@@ -381,6 +381,20 @@ async function generate(extra: Partial<AbilityAuthoringFormInput> = {}) {
   if (extra.checks) { fireEvent.click(screen.getByRole("checkbox", { name: "我已核对检查项" })); await settle(); }
   await click("生成草稿");
 }
+test("ability name is a placeholder and legacy unnamed values do not prefix typing", async () => {
+  await mount(); const name = screen.getByLabelText("能力名称") as HTMLInputElement;
+  assert.equal(name.value, ""); assert.equal(name.placeholder, "未命名能力");
+  assert.ok(screen.getByText("未命名能力/"));
+  fireEvent.change(name, { target: { value: "走查能力" } }); await click("保存草稿"); assert.equal(stored.form.name, "走查能力");
+  cleanup(); stored = draft({ ...emptyForm, name: "未命名能力" }); await mount(true);
+  assert.equal((screen.getByLabelText("能力名称") as HTMLInputElement).value, ""); assert.equal(stored.form.name, "未命名能力");
+});
+test("ability generation stays on the form and exposes trial and publish as before", async () => {
+  await generate();
+  assert.equal(window.location.pathname, "/skill-studio/create");
+  assert.equal(calls.some(c => c.name === 'navigate'), false);
+  assert.ok(screen.getByText("试跑与发布")); assert.ok(screen.getByRole("button", { name: "开始试跑" }));
+});
 test("processing cards align left and resume identifies name, type and save time", async () => {
   stored = draft(fullForm({ processing: "table" })); await mount();
   for (const card of screen.getAllByRole("radio")) { assert.ok(card.className.includes("justify-start")); assert.ok(card.firstElementChild?.className.includes("w-full")); }

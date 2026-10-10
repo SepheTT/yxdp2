@@ -26,7 +26,7 @@ def _project(row: dict, *, detail: bool = True) -> dict:
     result = {k: row[k] for k in ('schema_version', 'revision', 'state')}
     result['form_draft_id'] = str(row['form_draft_id'])
     data = row.get('form_json') or {}
-    result['name'] = data.get('name') or '未命名能力'
+    result['name'] = data.get('name') or ('未命名流程' if data.get('mode') == 'workflow' else '未命名能力')
     result['processing'] = data.get('processing') or 'material'
     for key in ('created_at', 'updated_at'):
         result[key] = row[key].isoformat()
@@ -117,7 +117,7 @@ def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20) -> dic
     where = "owner_user_id=%s AND state NOT IN ('published','archived')"
     total = fetch_one(conn, f'SELECT count(*) AS total FROM authoring_form_drafts WHERE {where}', (user_id,))['total']
     rows = fetch_all(conn, f'''SELECT form_draft_id,schema_version,revision,state,created_at,updated_at,
-        jsonb_build_object('name',form_json->'name','processing',form_json->'processing') AS form_json
+        jsonb_build_object('name',form_json->'name','processing',form_json->'processing','mode',form_json->'mode') AS form_json
         FROM authoring_form_drafts WHERE {where}
         ORDER BY updated_at DESC, form_draft_id DESC LIMIT %s OFFSET %s''',
         (user_id, page_size, (page - 1) * page_size))

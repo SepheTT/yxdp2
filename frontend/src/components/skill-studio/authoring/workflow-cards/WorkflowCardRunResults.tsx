@@ -15,7 +15,8 @@ function NodeResult({ entry, purpose, grounding, sourceOwner }: {
   entry: WorkflowV2TraceNode; purpose?: string; grounding?: unknown; sourceOwner?: KnowledgeSourceOwner | null;
 }) {
   const inputs = stepInputFields(entry);
-  const outputs = stepOutputEntries(entry, key => ({ text: '文字结果', object: '数据结果', items: '逐项结果', item_statuses: '逐项状态', values: '整合结果' }[key] || '结果'));
+  const outputs = stepOutputEntries(entry, key => ({ text: '文字结果', object: '数据结果', items: '逐项结果', item_statuses: '逐项状态', values: '整合结果' }[key] || '结果'))
+    .filter(o => !((o.count === 0 || o.count === null) && ['', '[]', '{}'].includes(o.preview.trim())));
   const ownGrounding = stepGrounding(entry, grounding);
   const child = typeof entry.child_run_id === 'string' ? entry.child_run_id : null;
   const [detail, setDetail] = useState<SavedVersionPreviewDetail | null>(null);
@@ -33,10 +34,10 @@ function NodeResult({ entry, purpose, grounding, sourceOwner }: {
   return <div className="space-y-2 rounded-md border p-3 text-sm">
     <p>{entry.label || '处理步骤'} · {entry.status === 'success' ? '已完成' : entry.status === 'failed' ? '失败' : '未完成'}</p>
     {entry.error_code && <p role="alert">{workflowV2ReasonMessage(entry.error_code, '这一步未能完成，请核对输入及该次运行。')}</p>}
-    <p className="text-xs text-muted-foreground">输入与输出为运行记录中的有界摘要；完整结果请打开子运行。</p>
+    <p className="text-xs text-muted-foreground">{inputs.length ? '输入与输出为运行记录中的有界摘要' : '输出为运行记录中的有界摘要；本步未记录可展示的输入摘要'}；完整结果请打开子运行。</p>
     {inputs.map(i => <p key={i.label}>{i.label}：{i.value}</p>)}
     {outputs.map((o, i) => <p className="whitespace-pre-wrap" key={i}>{o.label}{o.count !== null ? ` · ${o.count} 条` : ''}：{o.preview || '仅数量摘要'}</p>)}
-    {!outputs.length && <p className="text-muted-foreground">未记录可展示的输出摘要。</p>}
+    {!outputs.length && <p className="text-muted-foreground">无可展示的结果摘要。</p>}
     {child && (purpose === 'studio_eval' ? <Button size="sm" variant="outline" onClick={() => void openChild()}>打开子运行完整结果</Button>
       : <a className="text-primary underline" href={`/skill-runs/${encodeURIComponent(child)}`}>打开子运行完整结果</a>)}
     {ownGrounding && <AnswerSourcesWithPreview grounding={ownGrounding} owner={sourceOwner || null} />}
