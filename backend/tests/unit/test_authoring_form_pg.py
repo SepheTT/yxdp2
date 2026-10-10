@@ -126,6 +126,16 @@ class AuthoringFormPGTests(unittest.TestCase):
         self.assertEqual(retry, updated)
         self.assertEqual(retry['revision'], 1)
 
+    def test_unnamed_workflow_roundtrip_keeps_blank_input_and_list_display_name(self):
+        saved = self.create({'mode': 'workflow', 'name': '', 'cards': {
+            'schema_version': 'workflow_cards/v1', 'form_revision': 0,
+            'start_fields': [], 'steps': [], 'output_fields': []}})
+        self.assertEqual(saved['form']['name'], '')
+        self.assertEqual(saved['name'], '未命名流程')
+        listed = self.client().get('/api/v1/general-authoring/forms').json()['data']['items']
+        self.assertEqual(listed[0]['name'], '未命名流程')
+        self.assertEqual(self.client().get(self.path(saved)).json()['data']['form']['name'], '')
+
     def test_concurrent_create_same_request_is_unique(self):
         barrier = Barrier(2)
         def create(_):

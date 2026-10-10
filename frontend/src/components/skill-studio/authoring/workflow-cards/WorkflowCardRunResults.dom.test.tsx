@@ -28,6 +28,17 @@ const trace={format:'general_workflow_v2',nodes:[{node_id:'each',label:'逐项�
   {node_id:'body',iteration_index:0,label:'初评',status:'success',child_run_id:'child-old',outputs_summary:{text:{preview:'有界摘要'}}},
   {node_id:'body',iteration_index:1,label:'初评',status:'failed',error_code:'workflow_skill_failed'}]};
 afterEach(()=>{cleanup();calls=[];});
+test('empty structured outputs collapse into one readable empty state without raw arrays',()=>{
+  render(<WorkflowCardRunResults trace={{format:'general_workflow_v2',nodes:[{node_id:'call',label:'摘录',status:'success',outputs_summary:{artifacts:{count:0,preview:'[]'},source_refs:{count:0,preview:'[]'}}}]}} status="success" runId="empty"/>);
+  assert.equal(screen.getAllByText('无可展示的结果摘要。').length,1);
+  assert.equal(screen.queryByText(/0 条|\[\]/),null);
+  assert.ok(screen.getByText(/输出为运行记录中的有界摘要；本步未记录可展示的输入摘要/));
+});
+test('nonempty output and recorded step input metadata are both displayed',()=>{
+  render(<WorkflowCardRunResults trace={{format:'general_workflow_v2',nodes:[{node_id:'call',status:'success',provided_field_keys:['question'],outputs_summary:{text:{preview:'禁忌摘录'},object:{preview:'{}'}}}]}} status="success" runId="input"/>);
+  assert.ok(screen.getByText(/已填写字段：question/)); assert.ok(screen.getByText('文字结果：禁忌摘录'));
+  assert.ok(screen.getByText(/输入与输出为运行记录中的有界摘要/)); assert.equal(screen.queryByText(/未记录可展示的输入摘要/),null);
+});
 test('per card and per object partial warning distinguishes bounded summary and full child result',async()=>{
   child={run_id:'child-old',run_purpose:'studio_eval',skill_version_id:'pinned-v1',status:'success',output:'真实完整输出',skill_version_snapshot:{version_label:'旧版'}};
   render(<WorkflowCardRunResults snapshot={snapshot} trace={trace} status="success" purpose="studio_eval" runId="parent"/>);

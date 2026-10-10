@@ -53,8 +53,11 @@ export function WorkflowSavedCardPage({ skillId, versionId }: { skillId: string;
     } finally { lock.current = false; setBusy(false); }
   }
   const editorHref = withStudioReturnTo(workflowSavedVersionHref(skillId, versionId), workflowCardEditingHref(skillId, versionId));
+  const testHref = withStudioReturnTo(`/skill-studio/flow/${encodeURIComponent(skillId)}?${new URLSearchParams({ version_id: versionId, screen: 'test' })}`, workflowCardEditingHref(skillId, versionId));
   return <><Header breadcrumbs={[{ label: '能力', href: '/skills' }, { label: '流程步骤' }]} /><Main className="min-w-0 space-y-4">
-    <div><h1 className="text-xl font-semibold">已保存流程 · 步骤填写</h1><p className="mt-1 text-sm text-muted-foreground">读取当前精确版本；原填写稿保留为历史，不会覆盖画布中的修改。</p></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-xl font-semibold">已保存流程 · 步骤填写</h1><p className="mt-1 text-sm text-muted-foreground">{projection && !published ? '草稿已保存。下一步：分步试跑与发布，核对每步结果后再确认发布。' : '读取当前精确版本；原填写稿保留为历史，不会覆盖画布中的修改。'}</p></div>
+      {projection && !published && !dirty && !busy && !conflict && <Button asChild><a href={testHref}>分步试跑与发布</a></Button>}
+    </div>
     {busy && <p role="status">正在读取或保存流程步骤…</p>}
     {error && <div role="alert" className="space-y-3 rounded-md border p-4 text-sm"><p>{error}</p><Button variant="outline" disabled={busy} onClick={() => {
       if (!dirty || window.confirm('重新读取将替换本页未保存修改，请先复制需要保留的原文。继续？')) void load();
@@ -70,7 +73,6 @@ export function WorkflowSavedCardPage({ skillId, versionId }: { skillId: string;
       <p className="min-w-0 flex-1 text-xs text-muted-foreground">{dirty ? '有未保存的步骤修改' : '以服务器当前版本为准'}</p>
       <Button variant="outline" asChild><a href={editorHref}>专业编辑（画布）</a></Button>
       {readonlyVersion && <Button asChild><a href={`/skills/${encodeURIComponent(skillId)}?version_id=${encodeURIComponent(versionId)}`}>版本详情与运行记录</a></Button>}
-      {projection && !published && !dirty && <Button asChild disabled={busy || conflict}><a href={withStudioReturnTo(`/skill-studio/flow/${encodeURIComponent(skillId)}?${new URLSearchParams({ version_id: versionId, screen: 'test' })}`, workflowCardEditingHref(skillId, versionId))}>分步试跑与发布</a></Button>}
       {projection?.reversible && !published && <Button disabled={busy || conflict || !dirty} onClick={() => void save()}>保存步骤修改</Button>}
     </div>
   </Main></>;
