@@ -976,7 +976,7 @@ export class AgentRuntimeService {
                 typeof item.parameters !== "object" || item.parameters === null || Array.isArray(item.parameters) ||
                 !["node", "python"].includes(String(item.owner)) ||
                 !["immediate", "async_job"].includes(String(item.execution_mode)) ||
-                !Number.isSafeInteger(item.timeout_ms) || Number(item.timeout_ms) < 1 || Number(item.timeout_ms) > 1_800_000 ||
+                !Number.isSafeInteger(item.timeout_ms) || Number(item.timeout_ms) < 1 || Number(item.timeout_ms) > (name === "run_skill" ? 7_320_000 : 1_800_000) ||
                 !["safe", "never"].includes(String(item.replay_policy)) ||
                 !["read", "draft_write", "artifact_write", "external_write"].includes(String(item.max_effect)))
                 throw new Error("agent_runtime_tool_specs_invalid");

@@ -1,6 +1,7 @@
 import { AgentHarness, DEFAULT_COMPACTION_SETTINGS, uuidv7, } from "@earendil-works/pi-agent-core";
 import { COMPLETION_RECEIPT_FACT_PREFIX, TOOL_RECEIPT_FACT_PREFIX, } from "../providers/yxdp-python-tool-gateway.js";
 import { canonicalDomainHash, canonicalSha256, readRuntimeConstants, validateContract, uuidV5, } from "../contracts.js";
+import { withToolArgumentRecovery } from "./tool-argument-recovery.js";
 const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
 const RUN_TERMINAL_CUSTOM_TYPE = "yxdp.run-terminal.v1";
@@ -381,7 +382,7 @@ export class Phase2ManualDriveAdapter {
         });
     }
     static async create(options) {
-        const tools = options.tools ?? [];
+        const tools = (options.tools ?? []).map(withToolArgumentRecovery);
         const created = await AgentHarness.create({
             session: options.session,
             models: options.models,

@@ -1,0 +1,17 @@
+[
+  {
+    "path": "frontend/src/components/skills/SkillDetailPage.tsx",
+    "matches_HEAD": true,
+    "sha256": "d31b98bc0dfd3d4fa747f56bd36d30ba86024687f2c3a6b52f0f8d1885b0e748"
+  },
+  {
+    "path": "frontend/src/components/skills/SkillDetailPage.dom.test.tsx",
+    "matches_HEAD": true,
+    "sha256": "9a290b26bb240ce31b375764e30cf775fae0c791a3f6bf30a8767eff0f07fe12"
+  },
+  {
+    "path": "backend/tests/unit/test_ability_details.py",
+    "matches_HEAD": true,
+    "sha256": "265f5594cc81324bb12155f8452fdd2e7b165adb859e9e03718d713ed3b6d45a"
+  }
+]

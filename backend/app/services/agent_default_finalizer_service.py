@@ -517,7 +517,7 @@ def _compose_composable_final_text(
     # A selection is Host control, not a model-authored factual answer. Never
     # exempt the model candidate: replace it with the verified fixed status.
     selection_required = bool(
-        capability_status and capability_status.get("kind") == "selection_required"
+        capability_status and capability_status.get("kind") in {"selection_required", "selection_unresolved"}
     )
     candidate = "" if selection_required else candidate_text.strip()
     ordinary: dict[str, Any] | None = None
@@ -605,6 +605,28 @@ def capability_status_for_finalization(
             child_run_exists=bool((child or {}).get("child_exists", True)),
         ):
             return {"kind": "selection_required", "text": "请选择一个能力继续。"}
+    # Pi argument rejection happens before Python dispatch and produces no
+    # selection receipt. A durable discovery must not become a source-QA task
+    # merely because enhanced QA is enabled for this chat.
+    discovery = next((row for row in reversed(rows) if row.get("tool_name") == "list_skills"), None)
+    if discovery and not capability_executed and not any(row.get("tool_name") == "run_skill" for row in rows):
+        result = discovery.get("result_json") or {}
+        candidates = result.get("skills") if isinstance(result.get("skills"), list) else []
+        verified_candidates = [
+            candidate for candidate in candidates
+            if isinstance(candidate, dict) and candidate.get("skill_id") and candidate.get("resolved_version_id")
+        ] if discovery.get("status") == "succeeded" and discovery.get("effect_committed") is True and result.get("ok") is True else []
+        incomplete = result.get("truncated") is True or result.get("ok") is not True
+        if verified_candidates or incomplete:
+            text = "本轮能力选用尚未完成，尚未执行能力。"
+            if verified_candidates:
+                text += "请选择要使用的能力后重新发起请求：\n\n" + "\n".join(
+                    f"- {str(candidate.get('skill_name') or candidate.get('name') or candidate['skill_id'])}（{candidate['skill_id']}）"
+                    for candidate in verified_candidates
+                )
+            else:
+                text += "能力发现结果不完整，暂无可确认的候选，请重新发起能力发现。"
+            return {"kind": "selection_unresolved", "text": text}
     # Group by the actual child target so a successful retry resolves only its
     # own earlier failures, not an unrelated capability's failure.
     targets: dict[tuple[str, str], list[dict[str, Any]]] = {}

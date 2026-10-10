@@ -32,6 +32,8 @@ import {
 } from "../contracts.js";
 
 
+import { withToolArgumentRecovery } from "./tool-argument-recovery.js";
+
 const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
 const RUN_TERMINAL_CUSTOM_TYPE = "yxdp.run-terminal.v1";
@@ -587,7 +589,7 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
   static async create<TContext extends object | undefined = object | undefined>(
     options: Phase2ManualDriveAdapterOptions<TContext>,
   ): Promise<Phase2ManualDriveAdapter<TContext>> {
-    const tools = options.tools ?? [];
+    const tools = (options.tools ?? []).map(withToolArgumentRecovery);
     const created = await AgentHarness.create<TContext>({
       session: options.session,
       models: options.models,

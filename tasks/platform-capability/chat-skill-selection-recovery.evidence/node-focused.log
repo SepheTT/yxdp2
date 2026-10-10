@@ -1,0 +1,281 @@
+TAP version 13
+# Subtest: real Python preflight -> Node model schema -> installed Pi executor accepts every exposed verdict
+ok 1 - real Python preflight -> Node model schema -> installed Pi executor accepts every exposed verdict
+  ---
+  duration_ms: 10.88725
+  type: 'test'
+  ...
+# node:internal/child_process:1120
+#     result.error = new ErrnoException(result.error, 'spawnSync ' + options.file);
+#                    ^
+# <ref *1> Error: spawnSync ../backend/.venv/bin/python ENOENT
+#     at Object.spawnSync (node:internal/child_process:1120:20)
+#     at spawnSync (node:child_process:901:24)
+#     at execFileSync (node:child_process:944:15)
+#     at file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/agent-runtime/dist/test/controlled-action-schema.test.js:54:28
+#     at ModuleJob.run (node:internal/modules/esm/module_job:345:25)
+#     at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:651:26)
+#     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {
+#   errno: -2,
+#   code: 'ENOENT',
+#   syscall: 'spawnSync ../backend/.venv/bin/python',
+#   path: '../backend/.venv/bin/python',
+#   spawnargs: [
+#     '-c',
+#     '\\n' +
+#       'import json, sys\\n' +
+#       'from contextlib import ExitStack\\n' +
+#       'from unittest.mock import patch\\n' +
+#       'from app.services import agent_controlled_excerpt_tool_service as service\\n' +
+#       'from app.services.agent_controlled_excerpt_contract_service import controlled_contract_policy\\n' +
+#       'from app.services.agent_default_tool_spec_service import CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA, COMPOSABLE_QFO_EXECUTOR_SCHEMA\\n' +
+#       '\\n' +
+#       'versions = {\\n' +
+#       '    "v14": "default-agent-medical-document-doctor-test/v14",\\n' +
+#       '    "v15": "default-agent-composable-evidence-completion/v15",\\n' +
+#       '    "v22": "default-agent-composable-review-decisions/v22",\\n' +
+#       '    "v23": "default-agent-composable-review-recovery/v23",\\n' +
+#       '    "v24": "default-agent-composable-delivery/v24",\\n' +
+#       '}\\n' +
+#       'data = json.load(sys.stdin)\\n' +
+#       'rejected = {"candidate_hash": data["baseHash"], "segments": [{"segment_id": "segment-1"}]}\\n' +
+#       'original_validate = service._validate_args\\n' +
+#       '\\n' +
+#       'class BoundaryChecked(RuntimeError):\\n' +
+#       '    pass\\n' +
+#       '\\n' +
+#       'def host_accepts(case):\\n' +
+#       '    passed = False\\n' +
+#       '    def validate(*args, **kwargs):\\n' +
+#       '        nonlocal passed\\n' +
+#       '        result = original_validate(*args, **kwargs)\\n' +
+#       '        passed = True\\n' +
+#       '        return result\\n' +
+#       '    def end_at_boundary(*args, **kwargs):\\n' +
+#       '        raise BoundaryChecked()\\n' +
+#       '    with ExitStack() as stack:\\n' +
+#       '        values = {\\n' +
+#       '            "_contract": ({}, {}, controlled_contract_policy(versions[case["version"]])),\\n' +
+#       '            "_delivery_mode": "source_limited_explanation",\\n' +
+#       '            "_prior_results": [{"_host_state": {"rejected_explanation": rejected}}],\\n' +
+#       '            "_reading_budget": {}, "_expected_actions": set(data["actions"]),\\n' +
+#       '            "_is_composable_qfo": case["version"] != "v14",\\n' +
+#       '            "_terminal_input_projection": {"dispatched_revision_candidate_hash": data["baseHash"]},\\n' +
+#       '            "_fixed_terminal": {},\\n' +
+#       '        }\\n' +
+#       '        for name, value in values.items():\\n' +
+#       '            stack.enter_context(patch.object(service, name, return_value=value))\\n' +
+#       '        stack.enter_context(patch.object(service, "_validate_args", side_effect=validate))\\n' +
+#       '        stack.enter_context(patch.object(service, "_measured_model_input_bytes", side_effect=end_at_boundary))\\n' +
+#       '        try:\\n' +
+#       '            service._execute_controlled_excerpt_tool(None, {"args_json": case["args"], "host_current_round": 1})\\n' +
+#       '        except BoundaryChecked:\\n' +
+#       '            pass\\n' +
+#       '    return passed\\n' +
+#       '\\n' +
+#       'print(json.dumps({\\n' +
+#       '    "tools": {"v14": CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA["function"],\\n' +
+#       '              **{v: COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"] for v in ("v15", "v22", "v23", "v24")}},\\n' +
+#       '    "guidance": service.candidate_revision_guidance({"rejected_explanation": rejected},\\n' +
+#       '        controlled_contract_policy(versions["v23"])),\\n' +
+#       '    "accepted": [host_accepts(case) for case in data["cases"]],\\n' +
+#       '}))\\n'
+#   ],
+#   error: [Circular *1],
+#   status: null,
+#   signal: null,
+#   output: null,
+#   pid: 0,
+#   stdout: undefined,
+#   stderr: undefined
+# }
+# Node.js v22.19.0
+# Subtest: agent-runtime/dist/test/controlled-action-schema.test.js
+not ok 2 - agent-runtime/dist/test/controlled-action-schema.test.js
+  ---
+  duration_ms: 324.702041
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/agent-runtime/dist/test/controlled-action-schema.test.js:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: manual-drive adapter persists run/grant carriers before any synthetic model effect
+ok 3 - manual-drive adapter persists run/grant carriers before any synthetic model effect
+  ---
+  duration_ms: 12.467042
+  type: 'test'
+  ...
+# Subtest: unknown web_search fails explicitly without finalizing a waiting run as completed
+ok 4 - unknown web_search fails explicitly without finalizing a waiting run as completed
+  ---
+  duration_ms: 5.443708
+  type: 'test'
+  ...
+# Subtest: deferred drive remains resumable without a terminal entry
+ok 5 - deferred drive remains resumable without a terminal entry
+  ---
+  duration_ms: 3.835458
+  type: 'test'
+  ...
+# Subtest: critical finalizer failure never commits the raw assistant candidate
+ok 6 - critical finalizer failure never commits the raw assistant candidate
+  ---
+  duration_ms: 2.976709
+  type: 'test'
+  ...
+# Subtest: isolated review truncation retries once without accepting partial tool arguments: repeated=false
+ok 7 - isolated review truncation retries once without accepting partial tool arguments: repeated=false
+  ---
+  duration_ms: 6.411959
+  type: 'test'
+  ...
+# Subtest: isolated review truncation retries once without accepting partial tool arguments: repeated=true
+ok 8 - isolated review truncation retries once without accepting partial tool arguments: repeated=true
+  ---
+  duration_ms: 3.227416
+  type: 'test'
+  ...
+# Subtest: classified review failure closes one failed turn without recovery or completion: agent_review_output_truncated
+ok 9 - classified review failure closes one failed turn without recovery or completion: agent_review_output_truncated
+  ---
+  duration_ms: 1.735
+  type: 'test'
+  ...
+# Subtest: classified review failure closes one failed turn without recovery or completion: agent_review_incomplete:invalid_main_response
+ok 10 - classified review failure closes one failed turn without recovery or completion: agent_review_incomplete:invalid_main_response
+  ---
+  duration_ms: 1.552
+  type: 'test'
+  ...
+# Subtest: length-truncated assistant output fails before host finalization or commit
+ok 11 - length-truncated assistant output fails before host finalization or commit
+  ---
+  duration_ms: 2.861625
+  type: 'test'
+  ...
+# Subtest: rehydrating a faulted harness preserves the session and admits the next turn
+ok 12 - rehydrating a faulted harness preserves the session and admits the next turn
+  ---
+  duration_ms: 6.856875
+  type: 'test'
+  ...
+# Subtest: controlled no-tool terminal gets one durable recovery prompt then fails without a fabricated stop
+ok 13 - controlled no-tool terminal gets one durable recovery prompt then fails without a fabricated stop
+  ---
+  duration_ms: 1.894833
+  type: 'test'
+  ...
+# Subtest: stateful QFO multi-action response is rejected once before either action executes
+ok 14 - stateful QFO multi-action response is rejected once before either action executes
+  ---
+  duration_ms: 1.718
+  type: 'test'
+  ...
+# Subtest: composable completion preflight can recover more than once without committing either draft
+ok 15 - composable completion preflight can recover more than once without committing either draft
+  ---
+  duration_ms: 1.891041
+  type: 'test'
+  ...
+# Subtest: post-Harness finalization failures persist one failed terminal and clear durable ownership
+ok 16 - post-Harness finalization failures persist one failed terminal and clear durable ownership
+  ---
+  duration_ms: 2.63575
+  type: 'test'
+  ...
+# Subtest: manual-drive adapter rejects an empty prepare before parking a Harness operation
+ok 17 - manual-drive adapter rejects an empty prepare before parking a Harness operation
+  ---
+  duration_ms: 0.184625
+  type: 'test'
+  ...
+# Subtest: manual-drive adapter claims the prepare lane before its first await
+ok 18 - manual-drive adapter claims the prepare lane before its first await
+  ---
+  duration_ms: 0.550167
+  type: 'test'
+  ...
+# Subtest: product reconciliation maps an unknown replay-never effect to suspended_manual
+ok 19 - product reconciliation maps an unknown replay-never effect to suspended_manual
+  ---
+  duration_ms: 1.657375
+  type: 'test'
+  ...
+# Subtest: original skill-selection arguments reach the executor as objects
+ok 20 - original skill-selection arguments reach the executor as objects
+  ---
+  duration_ms: 17.872
+  type: 'test'
+  ...
+# Subtest: all tools restore nested JSON objects and arrays
+ok 21 - all tools restore nested JSON objects and arrays
+  ---
+  duration_ms: 7.969083
+  type: 'test'
+  ...
+# Subtest: invalid container stays rejected: invalid_json
+ok 22 - invalid container stays rejected: invalid_json
+  ---
+  duration_ms: 3.973833
+  type: 'test'
+  ...
+# Subtest: invalid container stays rejected: wrong_type
+ok 23 - invalid container stays rejected: wrong_type
+  ---
+  duration_ms: 2.647625
+  type: 'test'
+  ...
+# Subtest: invalid container stays rejected: invalid_schema
+ok 24 - invalid container stays rejected: invalid_schema
+  ---
+  duration_ms: 4.307416
+  type: 'test'
+  ...
+# Subtest: invalid container stays rejected: double_encoded
+ok 25 - invalid container stays rejected: double_encoded
+  ---
+  duration_ms: 2.544042
+  type: 'test'
+  ...
+# Subtest: restoration cannot coerce a nested primitive or remove an extra property
+ok 26 - restoration cannot coerce a nested primitive or remove an extra property
+  ---
+  duration_ms: 7.196458
+  type: 'test'
+  ...
+# Subtest: a schema that permits strings preserves the original string
+ok 27 - a schema that permits strings preserves the original string
+  ---
+  duration_ms: 3.213291
+  type: 'test'
+  ...
+# Subtest: lossy JSON container is rejected: duplicate
+ok 28 - lossy JSON container is rejected: duplicate
+  ---
+  duration_ms: 1.94175
+  type: 'test'
+  ...
+# Subtest: lossy JSON container is rejected: rounded
+ok 29 - lossy JSON container is rejected: rounded
+  ---
+  duration_ms: 1.614875
+  type: 'test'
+  ...
+# Subtest: lossy JSON container is rejected: rounded_decimal
+ok 30 - lossy JSON container is rejected: rounded_decimal
+  ---
+  duration_ms: 1.277667
+  type: 'test'
+  ...
+1..30
+# tests 30
+# suites 0
+# pass 29
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1709.487167
