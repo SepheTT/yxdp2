@@ -1,0 +1,8 @@
+{
+  "source_kind": "public_guideline",
+  "source_pages": 50,
+  "test_pages": 26,
+  "native_text_chars": 49602,
+  "test_pdf_sha256": "f65e528e7b2efff2385ef9f66232d8f0a875a1be6a3c3b2b2345abcfeb3c7021",
+  "same_prior_selection_script_and_page_range": true
+}

@@ -10,6 +10,9 @@ single empty OCR page when the rest of the document parsed successfully.
 from __future__ import annotations
 
 import base64
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import nullcontext
+import threading
 import json
 import logging
 import multiprocessing
@@ -45,6 +48,7 @@ _OCR_CONCURRENCY_DEFAULT = 3
 _OCR_CONCURRENCY_MAX = 4
 _OCR_TOTAL_TIMEOUT_SECONDS = 1740
 _STRUCTURED_REPAIR_CONTRACT = "single_page_table_repair/v1"
+_OCR_REQUEST_BUDGET: Any = None
 
 
 @dataclass
@@ -266,10 +270,11 @@ def _batch_concurrency() -> int:
     return min(_OCR_CONCURRENCY_MAX, _positive_int_env("VLM_OCR_BATCH_CONCURRENCY", _OCR_CONCURRENCY_DEFAULT))
 
 
-def _init_ocr_worker(settings: Any, temp_dir: str) -> None:
+def _init_ocr_worker(settings: Any, temp_dir: str, request_budget: Any = None) -> None:
     # Spawn never inherits DB connections or PyMuPDF objects. Only the already
     # resolved parser settings are transferred; no child loads local config.
-    global get_settings
+    global get_settings, _OCR_REQUEST_BUDGET
+    _OCR_REQUEST_BUDGET = request_budget
     get_settings = lambda: settings
     tempfile.tempdir = temp_dir
 
@@ -329,10 +334,14 @@ def _iter_ocr_batches(doc: Any, batches: list[list[int]], path: Path, *,
         return
 
     # Bound submission as well as execution: at most C PDF batches and C result
-    # payloads are retained. Size splits/repairs stay serial inside each slot.
+    # payloads are retained. Core calls and threaded repairs share one request
+    # budget across all children; size splits remain serial inside each slot.
     with tempfile.TemporaryDirectory(prefix="ocr-batches-") as temp_dir:
-        pool = multiprocessing.get_context("spawn").Pool(
-            concurrency, initializer=_init_ocr_worker, initargs=(get_settings(), temp_dir),
+        context = multiprocessing.get_context("spawn")
+        request_budget = context.BoundedSemaphore(_batch_concurrency())
+        pool = context.Pool(
+            concurrency, initializer=_init_ocr_worker,
+            initargs=(get_settings(), temp_dir, request_budget),
         )
         pending = []
         remaining = iter(batches)
@@ -848,6 +857,97 @@ def _replace_structured_repair_group(
     return _OcrBatchOutput(texts=repaired_texts, structured_content=repaired)
 
 
+def _write_ocr_batch_pdf(doc: Any, page_indices: list[int], path: Path) -> None:
+    import fitz
+
+    with fitz.open() as new_doc:
+        for position, idx in enumerate(page_indices):
+            # Keep shared-resource mappings until the final insertion.
+            new_doc.insert_pdf(doc, from_page=idx, to_page=idx,
+                               final=position == len(page_indices) - 1)
+        new_doc.save(str(path))
+
+
+def _ocr_prepared_batch(path: Path, page_count: int, *, trace_context: dict | None,
+                        request_slot_reserved: bool = False) -> _OcrBatchOutput:
+    result = _parse_pdf_batch_with_vlm(
+        path, on_page_limit="fail", trace_context=trace_context,
+        prepared_page_count=page_count, request_slot_reserved=request_slot_reserved,
+    )
+    if result.parse_status == "failed":
+        raise RuntimeError(f"VLM OCR returned failed for {page_count} pages")
+    texts = [str(result.pages[idx].get("text") or "")
+             if result.pages and idx < len(result.pages)
+             else result.text if page_count == 1 else ""
+             for idx in range(page_count)]
+    structured = (result.metadata or {}).get("structured_content")
+    return _OcrBatchOutput(texts=texts,
+                          structured_content=structured if isinstance(structured, dict) else None)
+
+
+def _collect_structured_repairs(doc: Any, page_indices: list[int], repair_pages: list[int],
+                                trace_context: dict | None) -> dict[int, Any]:
+    """Prepare PDFs serially; only HTTP/response processing runs in threads.
+
+    Reserve the shared process budget before dispatch, so threads never queue
+    at the adapter semaphore. Keep at most C PDFs/futures in the local window.
+    Canonical cancellation/deadline terminates the enclosing process pool.
+    """
+    concurrency = min(_batch_concurrency(), len(repair_pages))
+    budget = _OCR_REQUEST_BUDGET or threading.BoundedSemaphore(concurrency)
+    outputs: dict[int, Any] = {}
+
+    def request(path: Path) -> _OcrBatchOutput:
+        try:
+            return _ocr_prepared_batch(path, 1, trace_context={
+                **(trace_context or {}), "ocr_call_kind": "table_repair",
+            }, request_slot_reserved=True)
+        finally:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            finally:
+                budget.release()
+
+    with tempfile.TemporaryDirectory(prefix="ocr-table-repairs-") as directory:
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            pending = {}
+            remaining = iter(repair_pages)
+            exhausted = False
+            while pending or not exhausted:
+                while len(pending) < concurrency and not exhausted:
+                    local_page_idx = next(remaining, None)
+                    if local_page_idx is None:
+                        exhausted = True
+                        break
+                    if not 0 <= local_page_idx < len(page_indices):
+                        outputs[local_page_idx] = None
+                        continue
+                    budget.acquire()
+                    path = Path(directory) / f"{local_page_idx}.pdf"
+                    try:
+                        _write_ocr_batch_pdf(doc, [page_indices[local_page_idx]], path)
+                        pending[pool.submit(request, path)] = local_page_idx
+                    except Exception as exc:
+                        try:
+                            path.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        finally:
+                            budget.release()
+                        outputs[local_page_idx] = exc
+                if pending:
+                    completed, _ = wait(pending, return_when=FIRST_COMPLETED)
+                    for future in completed:
+                        local_page_idx = pending.pop(future)
+                        try:
+                            outputs[local_page_idx] = future.result()
+                        except Exception as exc:
+                            outputs[local_page_idx] = exc
+    return outputs
+
+
 def _repair_provider_structured_output(
     *,
     doc: Any,
@@ -879,6 +979,7 @@ def _repair_provider_structured_output(
             ),
         )
 
+    singles = _collect_structured_repairs(doc, page_indices, repair_pages, trace_context)
     replacements: dict[int, tuple[str, dict[str, Any], list[dict[str, Any]]]] = {}
     for local_page_idx in repair_pages:
         if not 0 <= local_page_idx < len(page_indices):
@@ -890,15 +991,8 @@ def _repair_provider_structured_output(
                     suspect_item_count=int(contract["suspect_item_count"]),
                 ),
             )
-        try:
-            single = _ocr_batch(
-                doc,
-                [page_indices[local_page_idx]],
-                original_path,
-                trace_context={**(trace_context or {}), "ocr_call_kind": "table_repair"},
-                allow_structured_repair=False,
-            )
-        except Exception:
+        single = singles[local_page_idx]
+        if isinstance(single, Exception):
             # The primary batch already supplied text and page identities.
             # Failure of an optional table repair must not erase that batch.
             return _OcrBatchOutput(
@@ -963,20 +1057,10 @@ def _ocr_batch(
     trace_context: dict | None = None,
     allow_structured_repair: bool = True,
 ) -> _OcrBatchOutput:
-    import fitz
-
-    new_doc = fitz.open()
-    for position, idx in enumerate(page_indices):
-        # Retain the source graft map until the final insertion. Otherwise shared
-        # fonts/images are copied for every page and falsely trigger size splits
-        # that execute serially inside a single concurrency slot.
-        new_doc.insert_pdf(doc, from_page=idx, to_page=idx, final=position == len(page_indices) - 1)
-
     tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
+    tmp.close()
     try:
-        new_doc.save(tmp.name)
-        new_doc.close()
-        tmp.close()
+        _write_ocr_batch_pdf(doc, page_indices, Path(tmp.name))
 
         file_size = Path(tmp.name).stat().st_size
         max_batch_size_mb = _batch_max_size_mb()
@@ -1016,28 +1100,12 @@ def _ocr_batch(
         if file_size > _MAX_UPLOAD_BYTES:
             raise ValueError(f"Batch PDF too large: {file_size} bytes (limit {_MAX_UPLOAD_BYTES})")
 
-        result = _parse_pdf_batch_with_vlm(
-            Path(tmp.name),
-            on_page_limit="fail",
-            trace_context=trace_context,
-        )
-        if result.parse_status == "failed":
-            raise RuntimeError(f"VLM OCR returned failed for {len(page_indices)} pages")
-
-        texts: list[str] = []
-        for idx in range(len(page_indices)):
-            if result.pages and idx < len(result.pages):
-                texts.append(str(result.pages[idx].get("text") or ""))
-            else:
-                texts.append(result.text if len(page_indices) == 1 else "")
-
+        output = _ocr_prepared_batch(Path(tmp.name), len(page_indices), trace_context=trace_context)
+        texts, structured = output.texts, output.structured_content
         logger.info(
             "vlm_ocr_parser: OCR batch OK for %s: %d pages, %d chars",
-            original_path.name,
-            len(page_indices),
-            sum(len(text) for text in texts),
+            original_path.name, len(page_indices), sum(len(text) for text in texts),
         )
-        structured = (result.metadata or {}).get("structured_content") if result.metadata else None
         if isinstance(structured, dict) and allow_structured_repair:
             return _repair_provider_structured_output(
                 doc=doc,
@@ -1337,17 +1405,22 @@ def _parse_pdf_batch_with_vlm(
     on_page_limit: str = "fail",
     trace_context: dict | None = None,
     preserve_raw_response: bool = False,
+    prepared_page_count: int | None = None,
+    request_slot_reserved: bool = False,
 ) -> ParseResult:
     """Send a prepared PDF batch to the OCR adapter layout_parsing."""
     s = get_settings()
-    try:
-        import fitz
-        doc = fitz.open(str(path))
-    except Exception as exc:
-        _warn("pdf_open_failed", path, str(exc))
-        return _failed_result(total_pages=0)
-
-    total_pages = len(doc)
+    doc = None
+    if prepared_page_count is None:
+        try:
+            import fitz
+            doc = fitz.open(str(path))
+        except Exception as exc:
+            _warn("pdf_open_failed", path, str(exc))
+            return _failed_result(total_pages=0)
+        total_pages = len(doc)
+    else:
+        total_pages = prepared_page_count
     skipped_pages = 0
     tmp_path: Path | None = None
 
@@ -1387,14 +1460,16 @@ def _parse_pdf_batch_with_vlm(
         }
 
         started = time.monotonic()
-        response = _post_layout_parsing_with_retries(
-            api_url=api_url,
-            payload=payload,
-            headers=headers,
-            timeout_seconds=s.vlm_ocr_timeout_seconds,
-            retry_local_timeout=s.vlm_ocr_retry_local_timeout,
-            path=path,
-        )
+        budget = _OCR_REQUEST_BUDGET if not request_slot_reserved else None
+        with budget if budget is not None else nullcontext():
+            response = _post_layout_parsing_with_retries(
+                api_url=api_url,
+                payload=payload,
+                headers=headers,
+                timeout_seconds=s.vlm_ocr_timeout_seconds,
+                retry_local_timeout=s.vlm_ocr_retry_local_timeout,
+                path=path,
+            )
         if response is None:
             return _failed_result(total_pages=total_pages)
 
@@ -1427,7 +1502,8 @@ def _parse_pdf_batch_with_vlm(
                 raw_response_transport_sha256=hashlib.sha256(response.content).hexdigest())
         return result
     finally:
-        doc.close()
+        if doc is not None:
+            doc.close()
         if tmp_path is not None:
             try:
                 tmp_path.unlink(missing_ok=True)

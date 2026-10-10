@@ -226,7 +226,7 @@ class DocumentPartialIngestTests(unittest.TestCase):
 
     def test_failed_optional_repair_preserves_primary_batch_for_local_isolation(self):
         parsed = self.parsed()
-        with fitz.open(self.path) as doc, patch.object(parser, "_ocr_batch", side_effect=RuntimeError("VLM OCR returned failed")):
+        with fitz.open(self.path) as doc, patch.object(parser, "_ocr_prepared_batch", side_effect=RuntimeError("VLM OCR returned failed")):
             output = parser._repair_provider_structured_output(
                 doc=doc, page_indices=[0, 1, 2], original_path=self.path,
                 texts=[page["text"] for page in parsed.pages],

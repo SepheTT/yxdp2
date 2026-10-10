@@ -1,0 +1,3 @@
+{"pg_stat_activity": 32, "gate": "start", "suite": "real"}
+REAL_UPLOAD_FAILED RuntimeError
+{"elapsed_seconds": null, "total_pages": null, "ocr_pages": null, "failed_pages": null, "status": null, "ingest_status": null, "last_completed_stage": null, "failure_code": null, "cleanup": {"database_deleted": true, "redis_stopped": true, "scratch_deleted": true}}

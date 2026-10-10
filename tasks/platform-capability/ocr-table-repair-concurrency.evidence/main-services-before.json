@@ -1,0 +1,16 @@
+{
+  "8000": {
+    "listener_pids": [
+      "35125",
+      "35295"
+    ],
+    "http_status": 200
+  },
+  "3000": {
+    "listener_pids": [
+      "35750"
+    ],
+    "http_status": 200
+  },
+  "isolated_adapter_port_free": true
+}
