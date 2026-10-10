@@ -1,4 +1,5 @@
 "use client";
+import { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -6,7 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { WorkflowCards, WorkflowCard } from '../../authoring/workflow-cards/workflow-card-types';
 import { moveWorkflowCard } from '../../authoring/workflow-cards/workflow-card-model';
-import { emptyCard, cardSources, selectCardVersion, contractForPin } from './workflow-form-model';
+import { emptyCard, cardSources, selectCardVersion, contractForPin, changeCardHandling } from './workflow-form-model';
 import { SourcePicker, WorkflowCardInputMapping } from './WorkflowCardInputMapping';
 import { pinKey, useWorkflowCatalog } from './use-workflow-catalog';
 
@@ -14,6 +15,7 @@ export function WorkflowCardForm({ cards, disabled, onChange, onCreateAbility }:
   cards: WorkflowCards; disabled: boolean; onChange: (cards: WorkflowCards) => void; onCreateAbility?: (stepId: string) => void;
 }) {
   const catalog = useWorkflowCatalog(cards);
+  const [handlingNotices, setHandlingNotices] = useState<Record<string, string>>({});
   function patch(id: string, changes: Partial<WorkflowCard>) { onChange({ ...cards, steps: cards.steps.map(s => s.step_id === id ? { ...s, ...changes } : s) }); }
   return <>
     <Card className="min-w-0"><CardHeader><CardTitle className="text-base">开始时提供什么</CardTitle>
@@ -62,11 +64,18 @@ export function WorkflowCardForm({ cards, disabled, onChange, onCreateAbility }:
             <p className="text-xs text-muted-foreground">带着这一步的描述去创建，发布后返回；其他步骤的版本保持原选择。</p></div>}
           {step.skill_ref && !contract && <p role="status" className="text-xs text-muted-foreground">{rawContract ? '这个版本当前不能调用，请换一个已发布版本。' : '正在核对所选版本的输入要求…'}</p>}
           <div className="space-y-2"><label htmlFor={`step-${step.step_id}-handling`} className="text-sm">怎么处理</label>
-            <Select value={step.handling || 'none'} disabled={disabled} onValueChange={value => patch(step.step_id, { handling: value === 'none' ? null : value as 'each' | 'all', items_source: null, inputs: {}, handoff: [] })}>
+            <Select value={step.handling || 'none'} disabled={disabled} onValueChange={value => {
+              const result = changeCardHandling(cards, step.step_id, value === 'none' ? null : value as 'each' | 'all', Object.values(catalog.contracts));
+              setHandlingNotices(n => ({ ...n, [step.step_id]: result.cleared.length
+                ? `切换处理方式后，以下接线因结构变化已清空：${result.cleared.join('、')}。仍需使用的请重新选择来源；其他合法接线已保留。`
+                : '处理方式已切换，原有合法接线已保留。' }));
+              onChange(result.cards);
+            }}>
               <SelectTrigger id={`step-${step.step_id}-handling`} aria-label={`步骤 ${index + 1} 的处理方式`}><SelectValue /></SelectTrigger><SelectContent className="max-w-[calc(100vw-2rem)]">
                 <SelectItem className="min-w-0 whitespace-normal break-words" value="none">请选择处理方式</SelectItem><SelectItem className="min-w-0 whitespace-normal break-words" value="each">逐个处理</SelectItem><SelectItem className="min-w-0 whitespace-normal break-words" value="all">整体处理</SelectItem>
               </SelectContent></Select>
           </div>
+          {handlingNotices[step.step_id] && <p role="status" className="text-sm text-muted-foreground">{handlingNotices[step.step_id]}</p>}
           {step.handling === 'each' && <SourcePicker id={`step-${step.step_id}-items_source`} label={`步骤 ${index + 1} 的对象列表`} value={step.items_source} sources={upstream} disabled={disabled} onChange={items_source => patch(step.step_id, { items_source })} />}
           <details className="min-w-0 text-sm"><summary className="cursor-pointer text-muted-foreground">整合多个上游结果（选填）</summary><div className="mt-3 space-y-3">
             {step.collect_sources.map((item, i) => <div key={item.key} className="space-y-2">

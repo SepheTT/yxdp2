@@ -22,7 +22,7 @@ import { TrialCompare } from "./TrialCompare";
 import { SectionFields } from "./SectionFields";
 import { assetPath, processingOptions, sections } from "./form-content";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { normalizeStudioReturnHref, workflowChildFormHref, workflowSavedVersionHref, workflowParentFormHref, workflowCardEditingHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
+import { normalizeStudioReturnHref, workflowChildFormHref, workflowParentFormHref, workflowCardEditingHref } from "@/lib/skill-studio-navigation";
 import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
 import { WorkflowCardDraftPreview } from "./workflow-cards/WorkflowCardDraftPreview";
 import { useWorkflowReturn } from "./workflow-cards/use-workflow-return";
@@ -183,7 +183,7 @@ function FormEntryPage() {
       <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-4">
           <Card><CardContent className="pt-6"><label htmlFor="ability-name" className="mb-2 block text-sm font-medium">{workflow ? "流程名称" : "能力名称"}</label>
-            <Input id="ability-name" readOnly={disabled} value={form.name} onChange={event => { if (!disabled) update({ name: event.target.value }); }} placeholder="起一个容易辨认的名字" />
+            <Input id="ability-name" readOnly={disabled} value={form.name === (workflow ? "未命名流程" : "未命名能力") ? "" : form.name} onChange={event => { if (!disabled) update({ name: event.target.value }); }} placeholder={workflow ? "未命名流程" : "未命名能力"} />
             <p className="mt-2 text-xs text-muted-foreground">可以先保存原文，以后再补齐。</p></CardContent></Card>
           <SectionFields form={form} disabled={disabled} analysis={workflow ? undefined : analysis}
             stepsSlot={workflow ? <WorkflowCardForm cards={form.cards} disabled={disabled || busy || uploading || pending.length > 0} onChange={cards => state.change({ ...form, cards })} onCreateAbility={id => void returning.create(id)} /> : undefined} onChange={(key, value) => update({ [key]: value })}
@@ -250,11 +250,11 @@ function FormEntryPage() {
           {missing.length > 0 && <p>以后生成前需要填写：{missing.map(item => item.title).join("、")}。现在可以先保存。</p>}
         </div>
         <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || (!dirty && !!state.draft)} onClick={() => void state.save()}>保存草稿</Button>
-        {workflow && state.generated && !state.generationStale && <Button disabled={busy || disabled || dirty} onClick={() => router.push(withStudioReturnTo(workflowSavedVersionHref(state.generated!.skill_id, state.generated!.version_id), workflowCardEditingHref(state.generated!.skill_id, state.generated!.version_id)))}>打开已保存版本</Button>}
+        {workflow && state.generated && !state.generationStale && <Button disabled={busy || disabled || dirty} onClick={() => router.push(workflowCardEditingHref(state.generated!.skill_id, state.generated!.version_id))}>打开已保存版本</Button>}
         {(!state.generated || state.generationStale) && (prepared?.prepared_hash && !dirty
           ? <Button disabled={busy || disabled || uploading || pending.length > 0 || missing.length > 0 || !!prepared.issues.length
               || (!workflow && (analysis.mustFix || prepared.checks_status !== "empty" && !state.reviewed))} onClick={() => void state.generate().then(result => {
-                if (result && workflow) router.push(withStudioReturnTo(workflowSavedVersionHref(result.skill_id, result.version_id), workflowCardEditingHref(result.skill_id, result.version_id)));
+                if (result && workflow) router.push(workflowCardEditingHref(result.skill_id, result.version_id));
               })}>生成草稿</Button>
           : <Button disabled={busy || disabled || uploading || pending.length > 0 || missing.length > 0} onClick={() => void state.prepare()}>核对并准备草稿</Button>)}
       </div>

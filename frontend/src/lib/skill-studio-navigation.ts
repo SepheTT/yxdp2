@@ -175,7 +175,7 @@ export function workflowParentFormHref(parentId: string): string {
   return `/skill-studio/create?${new URLSearchParams({ draft_id: parentId })}`;
 }
 export function workflowSavedVersionHref(skillId: string, versionId: string): string {
-  return `/skills/${encodeURIComponent(skillId)}/edit?${new URLSearchParams({ version_id: versionId })}`;
+  return `/skill-studio/flow/${encodeURIComponent(skillId)}?${new URLSearchParams({ version_id: versionId })}`;
 }
 
 export function workflowCardEditingHref(skillId: string, versionId: string): string {

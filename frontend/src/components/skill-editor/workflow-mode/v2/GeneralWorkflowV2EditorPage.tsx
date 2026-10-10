@@ -5,7 +5,7 @@ import { normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CheckCircle2, CircleDashed, Loader2, MessageSquare, Play, XCircle } from "lucide-react";
-import { toast } from "sonner";
+import { useToast } from "@/components/Toast";
 import { useAuth } from "@/lib/auth-context";
 
 import { Header } from "@/components/layout/header";
@@ -89,6 +89,7 @@ const AUTOSAVE_DELAY_MS = 900;
  * 测试 / 发布 are states of it. Nothing here is a second editor product.
  */
 export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
+  const toast = useToast();
   const router = useRouter();
   const { user } = useAuth();
   const searchParams = useSearchParams();
