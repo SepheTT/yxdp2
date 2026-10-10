@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import logging
 import asyncio
+import json
+import time
+import uuid
+import re
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -16,6 +20,7 @@ from app.backends.vllm import VllmBackend
 from app.backends.zhipu_cloud import ZhipuCloudBackend
 from app.config import AdapterConfigError, Settings, get_settings
 from app.models.schemas import LayoutParsingRequest
+from app.timing import current_timing, utc_now
 from app.trace import parse_trace_context
 
 logger = logging.getLogger(__name__)
@@ -26,7 +31,10 @@ async def lifespan(_app: FastAPI):
     settings = get_settings()
     logging.basicConfig(level=getattr(logging, settings.adapter_log_level.upper(), logging.INFO))
     settings.validate()
+    # INFO HTTP client logs contain signed upload/download URLs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     _app.state.mineru_slots = asyncio.Semaphore(settings.ocr_batch_concurrency)
+    _app.state.ocr_inflight = 0
     yield
 
 
@@ -98,16 +106,64 @@ async def layout_parsing(
     x_trace_context: str | None = Header(default=None, alias="X-Trace-Context"),
 ):
     settings = get_settings()
-    _require_internal_token(authorization, settings)
     trace_headers = parse_trace_context(x_trace_context)
-    logger.info(
-        "ocr_adapter layout_parsing backend=%s request_id=%s",
-        settings.ocr_backend,
-        trace_headers.get("X-Request-Id"),
-    )
-    if settings.ocr_backend in {"mineru_api", "mineru_selfhost"}:
-        # One shared adapter budget also protects selfhost from multiple documents
-        # or workers. Slots cover submit/poll/download, not just the submit POST.
-        async with app.state.mineru_slots:
-            return await _backend(settings).call(payload, trace_headers=trace_headers)
-    return await _backend(settings).call(payload, trace_headers=trace_headers)
+    started = time.monotonic()
+    receipt = {
+        "event": "ocr_adapter_call", "call_id": uuid.uuid4().hex,
+        "backend": settings.ocr_backend, "started_at": utc_now(),
+        "page_count": None, "semaphore_wait_seconds": 0.0,
+        "create_batch_seconds": 0.0, "upload_seconds": 0.0,
+        "submit_seconds": 0.0, "poll_seconds": 0.0,
+        "poll_count": 0, "poll_sleep_seconds": 0.0,
+        "download_seconds": 0.0, "result_poll_count": 0,
+        "normalize_seconds": 0.0, "status": "error",
+        "inflight_at_start": getattr(app.state, "ocr_inflight", 0),
+    }
+    # Only our opaque batch nonce is logged; arbitrary trace IDs may contain PHI.
+    batch_id = trace_headers.get("X-Ocr-Batch-Id", "")
+    if re.fullmatch(r"[0-9a-f]{32}", batch_id):
+        receipt["parser_batch_id"] = batch_id
+    call_kind = trace_headers.get("X-Ocr-Call-Kind", "")
+    if call_kind in {"batch", "size_split", "table_repair", "page_coverage_repair", "empty_rotation"}:
+        receipt["call_kind"] = call_kind
+    context = current_timing.set(receipt)
+    acquired = False
+    entered = False
+    waiting = None
+    try:
+        _require_internal_token(authorization, settings)
+        if settings.ocr_backend in {"mineru_api", "mineru_selfhost"}:
+            waiting = time.monotonic()
+            await app.state.mineru_slots.acquire()
+            acquired = True
+            receipt["semaphore_wait_seconds"] = round(time.monotonic() - waiting, 6)
+        app.state.ocr_inflight = getattr(app.state, "ocr_inflight", 0) + 1
+        entered = True
+        receipt["inflight_at_acquire"] = app.state.ocr_inflight
+        result = await _backend(settings).call(payload, trace_headers=trace_headers)
+        if receipt["page_count"] is None:
+            count = (result.get("data_info") or {}).get("num_pages")
+            if isinstance(count, int):
+                receipt["page_count"] = count
+        receipt["status"] = "success"
+        receipt["http_status"] = 200
+        return result
+    except asyncio.CancelledError:
+        receipt["status"] = "cancelled"
+        raise
+    except (OcrBackendError, HTTPException) as exc:
+        receipt["http_status"] = exc.status_code
+        # Error messages/provider payloads are deliberately excluded.
+        raise
+    finally:
+        if waiting is not None and not acquired:
+            receipt["semaphore_wait_seconds"] = round(time.monotonic() - waiting, 6)
+        if entered:
+            app.state.ocr_inflight -= 1
+        if acquired:
+            app.state.mineru_slots.release()
+        receipt["inflight_at_end"] = getattr(app.state, "ocr_inflight", 0)
+        receipt["ended_at"] = utc_now()
+        receipt["total_seconds"] = round(time.monotonic() - started, 6)
+        current_timing.reset(context)
+        logger.info("ocr_timing %s", json.dumps(receipt, separators=(",", ":")))

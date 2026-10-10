@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="675" viewBox="0 0 1120 675">
+<rect width="100%" height="100%" fill="white"/>
+<style>text{font-family:Arial,sans-serif;font-size:12px}.heading{font-size:16px;font-weight:bold}</style>
+<text x="18" y="24" class="heading">26-page guideline OCR: bounded slots and serial repairs</text>
+<text x="18" y="44">Blue: batch / size split; orange: table repair. Time from parser submission (seconds).</text>
+<line x1="200.0" y1="66" x2="200.0" y2="655" stroke="#ddd"/>
+<text x="193.0" y="61">0</text>
+<line x1="282.0" y1="66" x2="282.0" y2="655" stroke="#ddd"/>
+<text x="275.0" y="61">20</text>
+<line x1="364.0" y1="66" x2="364.0" y2="655" stroke="#ddd"/>
+<text x="357.0" y="61">40</text>
+<line x1="446.0" y1="66" x2="446.0" y2="655" stroke="#ddd"/>
+<text x="439.0" y="61">60</text>
+<line x1="528.0" y1="66" x2="528.0" y2="655" stroke="#ddd"/>
+<text x="521.0" y="61">80</text>
+<line x1="610.0" y1="66" x2="610.0" y2="655" stroke="#ddd"/>
+<text x="603.0" y="61">100</text>
+<line x1="692.0" y1="66" x2="692.0" y2="655" stroke="#ddd"/>
+<text x="685.0" y="61">120</text>
+<line x1="774.0" y1="66" x2="774.0" y2="655" stroke="#ddd"/>
+<text x="767.0" y="61">140</text>
+<line x1="856.0" y1="66" x2="856.0" y2="655" stroke="#ddd"/>
+<text x="849.0" y="61">160</text>
+<line x1="937.9999999999999" y1="66" x2="937.9999999999999" y2="655" stroke="#ddd"/>
+<text x="930.9999999999999" y="61">180</text>
+<line x1="1019.9999999999999" y1="66" x2="1019.9999999999999" y2="655" stroke="#ddd"/>
+<text x="1012.9999999999999" y="61">200</text>
+<text x="18" y="85" class="heading">Before</text>
+<text x="18" y="110">#1 slot 1 / 2 pages</text>
+<rect x="201.09" y="97" width="80.70" height="16" fill="#3b78c6" rx="2"/>
+<text x="287.79" y="110">poll 18.6s</text>
+<text x="18" y="135">#2 slot 0 / 6 pages</text>
+<rect x="201.45" y="122" width="90.75" height="16" fill="#3b78c6" rx="2"/>
+<text x="298.20" y="135">poll 20.7s</text>
+<text x="18" y="160">#3 slot 0 / 1 pages</text>
+<rect x="293.28" y="147" width="37.90" height="16" fill="#e68a33" rx="2"/>
+<text x="337.18" y="160">poll 8.3s</text>
+<text x="18" y="185">#4 slot 0 / 1 pages</text>
+<rect x="331.37" y="172" width="38.08" height="16" fill="#e68a33" rx="2"/>
+<text x="375.45" y="185">poll 8.3s</text>
+<text x="18" y="210">#5 slot 0 / 1 pages</text>
+<rect x="369.67" y="197" width="63.03" height="16" fill="#e68a33" rx="2"/>
+<text x="438.70" y="210">poll 14.5s</text>
+<text x="18" y="235">#6 slot 0 / 1 pages</text>
+<rect x="432.91" y="222" width="71.92" height="16" fill="#e68a33" rx="2"/>
+<text x="510.83" y="235">poll 16.6s</text>
+<text x="18" y="260">#7 slot 0 / 1 pages</text>
+<rect x="505.10" y="247" width="58.65" height="16" fill="#e68a33" rx="2"/>
+<text x="569.75" y="260">poll 12.4s</text>
+<text x="18" y="285">#8 slot 0 / 1 pages</text>
+<rect x="563.94" y="272" width="122.57" height="16" fill="#e68a33" rx="2"/>
+<text x="692.51" y="285">poll 29.0s</text>
+<text x="18" y="310">#9 slot 0 / 6 pages</text>
+<rect x="687.00" y="297" width="149.60" height="16" fill="#3b78c6" rx="2"/>
+<text x="842.60" y="310">poll 35.1s</text>
+<text x="18" y="335">#10 slot 0 / 6 pages</text>
+<rect x="837.64" y="322" width="73.18" height="16" fill="#3b78c6" rx="2"/>
+<text x="916.82" y="335">poll 16.5s</text>
+<text x="18" y="360">#11 slot 0 / 6 pages</text>
+<rect x="911.71" y="347" width="106.08" height="16" fill="#3b78c6" rx="2"/>
+<text x="1023.79" y="360">poll 24.7s</text>
+<text x="18" y="385" class="heading">After</text>
+<text x="18" y="410">#1 slot 1 / 2 pages</text>
+<rect x="201.06" y="397" width="80.18" height="16" fill="#3b78c6" rx="2"/>
+<text x="287.23" y="410">poll 18.6s</text>
+<text x="18" y="435">#2 slot 0 / 24 pages</text>
+<rect x="201.20" y="422" width="139.03" height="16" fill="#3b78c6" rx="2"/>
+<text x="346.22" y="435">poll 32.9s</text>
+<text x="18" y="460">#3 slot 0 / 1 pages</text>
+<rect x="343.05" y="447" width="29.18" height="16" fill="#e68a33" rx="2"/>
+<text x="378.23" y="460">poll 6.2s</text>
+<text x="18" y="485">#4 slot 0 / 1 pages</text>
+<rect x="372.44" y="472" width="54.23" height="16" fill="#e68a33" rx="2"/>
+<text x="432.67" y="485">poll 12.4s</text>
+<text x="18" y="510">#5 slot 0 / 1 pages</text>
+<rect x="426.90" y="497" width="54.06" height="16" fill="#e68a33" rx="2"/>
+<text x="486.96" y="510">poll 12.4s</text>
+<text x="18" y="535">#6 slot 0 / 1 pages</text>
+<rect x="481.20" y="522" width="79.79" height="16" fill="#e68a33" rx="2"/>
+<text x="566.98" y="535">poll 18.5s</text>
+<text x="18" y="560">#7 slot 0 / 1 pages</text>
+<rect x="561.28" y="547" width="54.39" height="16" fill="#e68a33" rx="2"/>
+<text x="621.67" y="560">poll 12.4s</text>
+<text x="18" y="585">#8 slot 0 / 1 pages</text>
+<rect x="615.87" y="572" width="54.26" height="16" fill="#e68a33" rx="2"/>
+<text x="676.13" y="585">poll 12.4s</text>
+<text x="18" y="610">#9 slot 0 / 1 pages</text>
+<rect x="670.32" y="597" width="54.21" height="16" fill="#e68a33" rx="2"/>
+<text x="730.54" y="610">poll 12.5s</text>
+<text x="18" y="635">#10 slot 0 / 1 pages</text>
+<rect x="724.74" y="622" width="87.67" height="16" fill="#e68a33" rx="2"/>
+<text x="818.40" y="635">poll 20.6s</text>
+</svg>

@@ -36,6 +36,7 @@ from app.backends.mineru_common import (  # re-export: keep module-level symbols
     _TextOnlyHtmlParser,
     extract_structured_content,
 )
+from app.timing import stage, set_page_count, poll_attempt, poll_sleep
 from app.config import Settings
 from app.models.schemas import LayoutParsingRequest, LayoutParsingResponse
 
@@ -55,6 +56,13 @@ class MineruApiBackend:
         trace_headers: dict[str, str],
     ) -> dict[str, Any]:
         pdf_bytes = _decode_pdf_data_uri(req.file)
+        import fitz
+        # Physical input pages, independent of provider output pagination.
+        try:
+            with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
+                set_page_count(doc.page_count)
+        except Exception:
+            pass  # Timing must not change the pre-existing invalid-PDF contract.
         request_id = trace_headers.get("X-Request-Id") or "adapter"
         data_id = _make_data_id(request_id, local_sequence=0)
         filename = f"{data_id}.pdf"
@@ -62,24 +70,29 @@ class MineruApiBackend:
 
         try:
             async with httpx.AsyncClient() as client:
-                batch_id, upload_url = await self._create_batch(client, filename=filename, data_id=data_id)
-                await self._upload_file(client, upload_url=upload_url, pdf_bytes=pdf_bytes)
-                result_item = await self._poll_result(client, batch_id=batch_id, data_id=data_id, filename=filename)
+                with stage("create_batch"):
+                    batch_id, upload_url = await self._create_batch(client, filename=filename, data_id=data_id)
+                with stage("upload"):
+                    await self._upload_file(client, upload_url=upload_url, pdf_bytes=pdf_bytes)
+                with stage("poll"):
+                    result_item = await self._poll_result(client, batch_id=batch_id, data_id=data_id, filename=filename)
                 full_zip_url = _extract_full_zip_url(result_item)
-                zip_bytes = await self._download_zip(client, full_zip_url=full_zip_url)
+                with stage("download"):
+                    zip_bytes = await self._download_zip(client, full_zip_url=full_zip_url)
 
-            normalized = _normalize_zip_output(
-                zip_bytes,
-                request_id=request_id,
-                model=self._settings.mineru_model_version,
-                batch_id=batch_id,
-                data_id=data_id,
-                max_uncompressed_mb=self._settings.mineru_zip_max_uncompressed_mb,
-            )
-            try:
-                LayoutParsingResponse.model_validate(normalized)
-            except ValidationError as exc:
-                raise OcrBackendError(502, "backend_invalid_schema", str(exc)) from exc
+            with stage("normalize"):
+                normalized = _normalize_zip_output(
+                    zip_bytes,
+                    request_id=request_id,
+                    model=self._settings.mineru_model_version,
+                    batch_id=batch_id,
+                    data_id=data_id,
+                    max_uncompressed_mb=self._settings.mineru_zip_max_uncompressed_mb,
+                )
+                try:
+                    LayoutParsingResponse.model_validate(normalized)
+                except ValidationError as exc:
+                    raise OcrBackendError(502, "backend_invalid_schema", str(exc)) from exc
             return normalized
         except OcrBackendError as exc:
             if batch_id and exc.retryable is None:
@@ -164,6 +177,7 @@ class MineruApiBackend:
         deadline = time.monotonic() + self._settings.mineru_poll_timeout_seconds
         last_state = ""
         while time.monotonic() < deadline:
+            poll_attempt()
             response = await client.get(
                 url,
                 headers=self._auth_headers(),
@@ -174,7 +188,7 @@ class MineruApiBackend:
             item = _find_result_item(body, data_id=data_id, filename=filename)
             if item is None:
                 last_state = _get_str(body, "state") or _get_str(body, "status") or "result_missing"
-                await asyncio.sleep(self._settings.mineru_poll_interval_seconds)
+                await poll_sleep(self._settings.mineru_poll_interval_seconds)
                 continue
             state = (_get_str(item, "state") or _get_str(item, "status") or "").strip().lower()
             last_state = state or last_state
@@ -185,7 +199,7 @@ class MineruApiBackend:
                 raise OcrBackendError(502, "mineru_task_failed", f"MinerU task failed: {message[:200]}")
             if state not in _PENDING_STATES:
                 logger.info("MinerU task state not final yet: batch_id=%s data_id=%s state=%s", batch_id, data_id, state)
-            await asyncio.sleep(self._settings.mineru_poll_interval_seconds)
+            await poll_sleep(self._settings.mineru_poll_interval_seconds)
         raise OcrBackendError(
             504,
             "backend_timeout",

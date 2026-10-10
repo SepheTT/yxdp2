@@ -22,6 +22,7 @@ from app.backends.mineru_common import (
     _get_str,
     _response_json,
 )
+from app.timing import stage, set_page_count, poll_attempt, poll_sleep
 from app.config import Settings
 from app.models.schemas import LayoutParsingRequest, LayoutParsingResponse
 
@@ -38,6 +39,7 @@ class MineruSelfhostBackend:
         s = self._settings
         pdf_bytes = _decode_pdf_data_uri(req.file)
         page_count = _count_pdf_pages(pdf_bytes)
+        set_page_count(page_count)
         request_id = trace_headers.get("X-Request-Id") or "adapter"
         base = s.mineru_selfhost_api_base.rstrip("/")
         submit_attempted = False
@@ -46,32 +48,36 @@ class MineruSelfhostBackend:
             async with httpx.AsyncClient() as client:
                 # 即将发起 POST /tasks：保守视为"可能已提交"，后续错误一律不可重试
                 submit_attempted = True
-                task_id = await self._submit(client, base, pdf_bytes)
+                with stage("submit"):
+                    task_id = await self._submit(client, base, pdf_bytes)
                 deadline = time.monotonic() + s.mineru_poll_timeout_seconds
-                await self._poll(client, base, task_id, deadline)
-                result = await self._fetch_result(client, base, task_id, deadline)
-            md, content_list = _extract_result(result)
-            layout_details, mode_info = _build_layout_details(
-                md, content_list, page_count, ab_enabled=s.mineru_selfhost_ab_enabled
-            )
-            normalized = {
-                "md_results": md,
-                "layout_details": layout_details,
-                "data_info": {
-                    "num_pages": page_count,
-                    "backend": "mineru_selfhost",
-                    "task_id": task_id,
-                    "physical_page_count": page_count,
-                    **mode_info,
-                },
-                "structured_content": _structured_content(content_list, mode_info),
-                "usage": {},
-                "request_id": request_id,
-            }
-            try:
-                LayoutParsingResponse.model_validate(normalized)
-            except ValidationError as exc:
-                raise OcrBackendError(502, "backend_invalid_schema", str(exc)) from exc
+                with stage("poll"):
+                    await self._poll(client, base, task_id, deadline)
+                with stage("download"):
+                    result = await self._fetch_result(client, base, task_id, deadline)
+            with stage("normalize"):
+                md, content_list = _extract_result(result)
+                layout_details, mode_info = _build_layout_details(
+                    md, content_list, page_count, ab_enabled=s.mineru_selfhost_ab_enabled
+                )
+                normalized = {
+                    "md_results": md,
+                    "layout_details": layout_details,
+                    "data_info": {
+                        "num_pages": page_count,
+                        "backend": "mineru_selfhost",
+                        "task_id": task_id,
+                        "physical_page_count": page_count,
+                        **mode_info,
+                    },
+                    "structured_content": _structured_content(content_list, mode_info),
+                    "usage": {},
+                    "request_id": request_id,
+                }
+                try:
+                    LayoutParsingResponse.model_validate(normalized)
+                except ValidationError as exc:
+                    raise OcrBackendError(502, "backend_invalid_schema", str(exc)) from exc
             return normalized
         except OcrBackendError as exc:
             # 已尝试提交后的错误一律不可重试，避免业务后端 5xx/timeout 重试导致重复 POST /tasks
@@ -125,6 +131,7 @@ class MineruSelfhostBackend:
         s = self._settings
         last = ""
         while time.monotonic() < deadline:
+            poll_attempt()
             resp = await client.get(
                 f"{base}/tasks/{task_id}",
                 headers=self._headers(),
@@ -138,7 +145,7 @@ class MineruSelfhostBackend:
             if state in _FAILED_STATES:
                 msg = _get_str(body, "error") or state
                 raise OcrBackendError(502, "mineru_task_failed", f"MinerU selfhost task failed: {msg[:200]}")
-            await asyncio.sleep(s.mineru_poll_interval_seconds)
+            await poll_sleep(s.mineru_poll_interval_seconds)
         raise OcrBackendError(
             504,
             "backend_timeout",
@@ -164,6 +171,7 @@ class MineruSelfhostBackend:
                 s.mineru_download_timeout_seconds,
                 max(0.1, deadline - time.monotonic()),
             )
+            poll_attempt(result=True)
             resp = await client.get(
                 f"{base}/tasks/{task_id}/result",
                 headers=self._headers(),
@@ -187,7 +195,7 @@ class MineruSelfhostBackend:
                     "MinerU selfhost result not ready before deadline",
                     retryable=False,
                 )
-            await asyncio.sleep(s.mineru_poll_interval_seconds)
+            await poll_sleep(s.mineru_poll_interval_seconds)
 
     def _headers(self) -> dict[str, str]:
         token = self._settings.mineru_selfhost_token
