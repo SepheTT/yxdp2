@@ -442,5 +442,8 @@
     "tests.unit.test_per_check_packet_input",
     "tests.unit.test_per_check_packet_pg",
     "tests.unit.test_per_check_packet_table_pg"
+  ],
+  "ocr_table_repair_concurrency": [
+    "tests.unit.test_ocr_table_repair_concurrency"
   ]
 }

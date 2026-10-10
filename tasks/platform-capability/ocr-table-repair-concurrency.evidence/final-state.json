@@ -1,0 +1,25 @@
+{
+  "observed_test_database_count": 6,
+  "remaining_observed_test_database_count": 0,
+  "private_scratch_removed": true,
+  "private_redis_port_closed": true,
+  "private_adapter_port_closed": true,
+  "private_qdrant_collection_absent": true,
+  "8000": {
+    "listener_pids": [
+      "35125",
+      "35295"
+    ],
+    "http_status": 200,
+    "same_listener_pids": true
+  },
+  "3000": {
+    "listener_pids": [
+      "35750"
+    ],
+    "http_status": 200,
+    "same_listener_pids": true
+  },
+  "frozen_source_hashes_unchanged": true,
+  "head_unchanged": true
+}

@@ -1,0 +1,11 @@
+{
+  "files": {
+    "backend/app/parsing/vlm_ocr_parser.py": "da8067df062d566d8fe003a99964a5f12348c9514055bc0056a87129e6a3bba2",
+    "backend/tests/unit/test_ocr_table_repair_concurrency.py": "4c9c5ff21ed04c122aa39abe79a4070127459a90a279210a310a98bc22fed9eb",
+    "backend/tests/unit/test_pdf_router.py": "e0ebde80f5c447b7eadb01f026560ba8dc8fbdd8d438e6bf7f717de93866738e",
+    "backend/tests/unit/test_document_partial_ingest.py": "df8c1be02bf8304ae3f63dd652bf0b099cb2be91b68951d2debe0c5a85a3d3c2",
+    "scripts/acceptance/offline_manifest.json": "aad3654164ebcaced2754c64a3a19ec1ea52ae24937b270c153f0b6322b99a68"
+  },
+  "head": "751547e231cc036a49083faf32bab3335027b57d",
+  "ast": "pass"
+}

@@ -1,0 +1,83 @@
+{
+  "worker_outcome": {
+    "doc_id": "2300b0ba-00a2-420b-8106-274f3f7321e8",
+    "request_id": "dir_c2ea6652d7400901ac54f6803811984a",
+    "status": "failed",
+    "stage": "qdrant_staged",
+    "code": "index_failed"
+  },
+  "worker_counts": {
+    "complete": 1,
+    "failed": 0
+  },
+  "ingest_status": "failed",
+  "last_completed_stage": "pg_staged",
+  "failure_code": "index_failed",
+  "durable_progress": {
+    "total_pages": 26,
+    "processed_pages": 26,
+    "recognized_pages": 26,
+    "failed_pages": 0,
+    "lease_epoch": 1,
+    "updated_at": "2026-10-10T10:24:53.414342+00:00"
+  },
+  "parser_completed_receipt": {
+    "stage": "parser_completed",
+    "outputs": {
+      "outcome": "built",
+      "parse_status": "success",
+      "total_pages": 26
+    },
+    "completed_at": "2026-10-10T10:24:53.814573+00:00"
+  },
+  "elapsed_seconds": 91.698,
+  "total_pages": 26,
+  "ocr_pages": 26,
+  "failed_pages": 0,
+  "status": "success",
+  "text_chars": 48058,
+  "text_sha256": "d9454cea71f5328fb84853f1438eb67a0edbefe86432244189e72f6ec8f68d77",
+  "page_hashes": [
+    "ae1165e3e1fc786ab8482d29d0b3ffce18a968711f29f34992f71367d1ee5133",
+    "241a26a548e0d8d289f03fa01f13ce5864ccf49db1e3813e7712462fb7c47ac7",
+    "3f1a919b01468c22708bf71b125114e53daeb0d672ccba3bc34d5ec951a04bc1",
+    "ee8edede74b8d8ca767b6a07952fe6ddb5f8923f6555864c168969baaeea61a2",
+    "eef62ce959c0ae2991739499202cd7a756770673a68fe9aa55c61f3ae77ef041",
+    "c9c37f5f48dc4ca525d003096661669ceab60770f5673707cc84063246b41667",
+    "ee3dc8fc7bc0f1fc86e56c6256fc44cd875f2247e53f75c7fc82f8e83111b65b",
+    "9e234dd95ef9e5eb47578ec038adc28977c45ce5b76fae8df82c45312dba18f7",
+    "404ca38e4b4305fbcdc2e5d84bb9a4c8f260d3021b8f564912477e9a558271a0",
+    "f2c32ed55b87ef9241204d722cecfb3b485cc16c2095c204cbbd744ed8bf76be",
+    "c7b7119f77a29ed174baafdfcc23543b42987251e8f68a07e0f5ac3e439f9c14",
+    "23c3872345f8aa0aa93d6a98349af0ea96e9668812c3010df4d49098a99c9cd3",
+    "bfb37033937a0e1d493fb9eddf8288cde1d41c2f5f3e013dfa369f181a9e1b99",
+    "6b40e2a6c64253f8b01dddeaf578fecd6514bdf30703e3d376f7231da6919960",
+    "8a7b9e7a3231633691cca8d2f3755bf5bdb783c72459e58bf6406d69765ee0e4",
+    "b983c87ba65a2761bf6a1588e23ef493731aeedc436045064ccff384007594bd",
+    "6662212f2ace3b2bb1a5d63e38ba3b6835923566e674f5c4cd5d50ffca83a0d2",
+    "a7069187f291a8b28ee8cac21f6dbad6655a56ec81b0b82521e5ae31e6923d83",
+    "fcc17f7891e595025d131d0d94f9c90a3baeea09ac0429631e195d4e62a2c1a6",
+    "d62dc73edb76cf4039ef367c6fd826fda80ca862e540e887496bd1a3a1ab4b48",
+    "ab1199ce93ec841abd2a78d7574a56432124620df5523a91461cea56780322df",
+    "42df2fc67e8e9afdf7cda13380a5f3b7dddf7119d9acfd65666d99043537b39e",
+    "3f2e06cc374e982b2e6678d795c33edcf506e03d42a3530615521208654a1047",
+    "3b76169fd1b1d6ceaeabcde0dec19de270afc58e09fbf8c5035480b7dab532e6",
+    "9b9ec4b9186346b5c6bdec67c6f2b086e985fe3e80dada325697a0eedb215b6c",
+    "70dffb27cae3c981763824231dc23da1c663bae335b5e77a19cdabdcd32c27a8"
+  ],
+  "concurrency": 3,
+  "isolation": {
+    "private_database": true,
+    "private_redis": true,
+    "redis_port": 65236,
+    "agent_runtime_schema_isolated": true,
+    "qdrant_collection_isolated": true,
+    "formal_upload_handler": true,
+    "arq_worker": true
+  },
+  "cleanup": {
+    "database_deleted": true,
+    "redis_stopped": true,
+    "scratch_deleted": true
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "focused": {
+    "tests": 112,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "adapter": {
+    "tests": 64,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "platform": {
+    "tests": 2599,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "new_tests": 10,
+  "real_ocr_runs": 1,
+  "real_adapter_calls": 10,
+  "final_source_hashes_unchanged": true,
+  "manifest_append_only": true,
+  "pg_start_gates": {
+    "focused_initial": 40,
+    "focused_retry": [
+      46,
+      39
+    ],
+    "focused_final": 40,
+    "platform_initial": 37,
+    "platform_final": 37,
+    "real": 40
+  }
+}

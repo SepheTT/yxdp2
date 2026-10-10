@@ -1079,10 +1079,10 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
             "tables": [],
         }
 
-        with patch(
+        with patch("app.parsing.vlm_ocr_parser._write_ocr_batch_pdf"), patch(
             "app.parsing.vlm_ocr_parser._native_table_candidate_local_pages",
             return_value=set(),
-        ), patch("app.parsing.vlm_ocr_parser._ocr_batch") as retry:
+        ), patch("app.parsing.vlm_ocr_parser._ocr_prepared_batch") as retry:
             output = _repair_provider_structured_output(
                 doc=MagicMock(),
                 page_indices=[5],
@@ -1119,11 +1119,11 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
             },
         )
 
-        with patch(
+        with patch("app.parsing.vlm_ocr_parser._write_ocr_batch_pdf"), patch(
             "app.parsing.vlm_ocr_parser._native_table_candidate_local_pages",
             return_value={0},
         ), patch(
-            "app.parsing.vlm_ocr_parser._ocr_batch",
+            "app.parsing.vlm_ocr_parser._ocr_prepared_batch",
             return_value=single_page,
         ) as retry:
             repaired = _repair_provider_structured_output(
@@ -1142,7 +1142,7 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
         self.assertEqual(len(repaired.structured_content["tables"]), 1)
         self.assertTrue(repaired.structured_content["structured_repair_events"][0]["success"])
         retry.assert_called_once()
-        self.assertFalse(retry.call_args.kwargs["allow_structured_repair"])
+        self.assertTrue(retry.call_args.kwargs["request_slot_reserved"])
 
     def test_structured_table_repair_replaces_all_declared_table_pages_atomically(self):
         from app.parsing.vlm_ocr_parser import (
@@ -1191,9 +1191,9 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
                 },
             )
 
-        with patch(
-            "app.parsing.vlm_ocr_parser._ocr_batch",
-            side_effect=[single_page_output("新第一页"), single_page_output("新第二页")],
+        with patch("app.parsing.vlm_ocr_parser._write_ocr_batch_pdf"), patch(
+            "app.parsing.vlm_ocr_parser._ocr_prepared_batch",
+            side_effect=lambda path, *args, **kwargs: [single_page_output("新第一页"), single_page_output("新第二页")][int(path.stem)],
         ) as retry:
             repaired = _repair_provider_structured_output(
                 doc=MagicMock(),
@@ -1216,7 +1216,7 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
         self.assertEqual(event["repair_http_attempt_limit"], 8)
         self.assertTrue(event["success"])
         self.assertEqual(retry.call_count, 2)
-        self.assertTrue(all(call.kwargs["allow_structured_repair"] is False for call in retry.call_args_list))
+        self.assertTrue(all(call.kwargs["request_slot_reserved"] is True for call in retry.call_args_list))
 
     def test_structured_table_repair_discards_partial_results_when_one_retry_fails(self):
         from app.parsing.vlm_ocr_parser import _OcrBatchOutput, _repair_provider_structured_output
@@ -1272,7 +1272,7 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
             },
         )
 
-        with patch("app.parsing.vlm_ocr_parser._ocr_batch", side_effect=[successful, failed]):
+        with patch("app.parsing.vlm_ocr_parser._write_ocr_batch_pdf"), patch("app.parsing.vlm_ocr_parser._ocr_prepared_batch", side_effect=lambda path, *args, **kwargs: [successful, failed][int(path.stem)]):
             repaired = _repair_provider_structured_output(
                 doc=MagicMock(),
                 page_indices=[5, 6],
