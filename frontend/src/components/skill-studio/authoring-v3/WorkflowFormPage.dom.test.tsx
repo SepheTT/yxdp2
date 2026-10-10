@@ -30,6 +30,7 @@ let stored = draft();
 const forms = new Map<string, AuthoringFormDraft>();
 const navigations: string[] = [];
 let catalogFailure = false;
+let missingPublicationTime = false;
 let returnFailure: Error | null = null;
 let generateFailure: Error | null = null;
 let contractDelay: (() => Promise<any>) | null = null;
@@ -144,7 +145,7 @@ mock("@/lib/api", { ...api,
   },
   getSkillDetail: async () => ({ visibility_scope: "user" }),
   listSkillVersions: async (id: string) => id === 'ability' ? [
-    { skill_version_id: 'v1', version_label: '第一版', is_published: true, published_at: '2026-10-01T10:00:00Z' },
+    { skill_version_id: 'v1', version_label: '第一版', is_published: true, published_at: missingPublicationTime ? null : '2026-10-01T10:00:00Z' },
     { skill_version_id: 'v2', version_label: '第二版', is_published: true, published_at: '2026-10-08T10:00:00Z' },
     { skill_version_id: 'unpublished', version_label: '未发布版本', is_published: false },
   ] : id === 'flow' && savedPublished ? [{skill_version_id:'published',is_published:true,workflow_cards_display_snapshot:{steps:[{step_id:'old',label:'已发布旧业务步骤',skill_name:'已固定能力',skill_id:'ability',skill_version_id:'v1',version_label:'第一版',node_map:{container:'call',skill:'call',merge:null,extracts:[]}}]}}] : versionPublished ? [{ skill_version_id: 'version-one', is_published: true }] : [],
@@ -179,6 +180,42 @@ mock("@/components/skill-editor/TestRunner", { __esModule: true, default: (props
 const { render, cleanup, fireEvent, screen, within } = require("@testing-library/react") as typeof import("@testing-library/react");
 const { FormPage } = require("./FormPage") as typeof import("./FormPage");
 const { AssetRoleDialog } = require("./AssetRoleDialog") as typeof import("./AssetRoleDialog");
+
+test('workflow name is a placeholder for new and legacy unnamed drafts, typing replaces it', async () => {
+  const f = emptyWorkflowForm(); install(f); await mount();
+  const name = screen.getByLabelText('流程名称') as HTMLInputElement;
+  assert.equal(name.value, ''); assert.equal(name.placeholder, '未命名流程');
+  fireEvent.change(name, { target: { value: '走查流程' } }); await click('保存草稿'); assert.equal(stored.form.name, '走查流程');
+  cleanup(); install({ ...f, name: '未命名流程' }); await mount();
+  assert.equal((screen.getByLabelText('流程名称') as HTMLInputElement).value, '');
+  assert.equal(stored.form.name, '未命名流程', 'opening a legacy draft does not rewrite it');
+});
+test('each and all keep legal input binding and child delivery and clear only removed final port', async () => {
+  const f = workflow(); const s = f.cards.steps[0]; s.handling = 'each'; s.skill_ref = { skill_id: 'ability', skill_version_id: 'v1' };
+  s.inputs.input = { source: { scope: 'start', output_key: 'input', path: [] }, encoding: 'native' };
+  s.handoff = [{ key: 'result', label: '文字结果', source: { scope: 'step', step_id: 'first', output_key: 'text', path: [] } }];
+  f.cards.output_fields = [{ key: 'result', label: '最终结果', primary: true, nullable: false, source: { scope: 'step', step_id: 'first', output_key: 'items', path: [] } }];
+  install(f); await mount(); await choose('步骤 1 的处理方式', '整体处理');
+  assert.ok(within(screen.getByRole('region', { name: '步骤 1' })).getByText(/最终主要结果.*已保留/));
+  assert.equal(screen.queryByText('原来源已不可用，请重新选择'), null);
+  await click('保存草稿'); const saved = (stored.form as WorkflowAuthoringFormInput).cards;
+  assert.deepEqual(saved.steps[0].inputs, s.inputs); assert.deepEqual(saved.steps[0].handoff, s.handoff); assert.deepEqual(saved.output_fields, []);
+  await choose('最终主要结果', '步骤 1 · 文字结果'); await choose('步骤 1 的处理方式', '逐个处理');
+  await choose('步骤 1 的处理方式', '整体处理'); await click('保存草稿');
+  assert.deepEqual((stored.form as WorkflowAuthoringFormInput).cards.steps[0].inputs, s.inputs);
+  assert.deepEqual((stored.form as WorkflowAuthoringFormInput).cards.steps[0].handoff, s.handoff);
+});
+test('published version choices display supplied publication times and exclude drafts', async () => {
+  install(); await mount();
+  fireEvent.keyDown(screen.getByRole('combobox', { name: '步骤 1 的能力' }), { key: 'ArrowDown' }); await settle();
+  assert.ok(screen.getByRole('option', { name: /整理材料 · 第一版 · .* 发布/ }));
+  assert.ok(screen.getByRole('option', { name: /整理材料 · 第二版 · .* 发布/ }));
+  assert.equal(screen.queryByText(/发布时间未记录/), null); assert.equal(screen.queryByText(/未发布版本/), null);
+  cleanup(); missingPublicationTime = true; await mount();
+  fireEvent.keyDown(screen.getByRole('combobox', { name: '步骤 1 的能力' }), { key: 'ArrowDown' }); await settle();
+  assert.ok(screen.getByRole('option', { name: '整理材料 · 第一版 · 发布时间未记录' }));
+  assert.ok(screen.getByRole('option', { name: /整理材料 · 第二版 · .* 发布/ }));
+});
 async function settle() { await React.act(async () => { await Promise.resolve(); await Promise.resolve(); }); }
 async function mount(id = "parent", extra = "") {
   window.history.replaceState(null, "", `/skill-studio/create?draft_id=${id}${extra}`);
@@ -189,6 +226,7 @@ function edit(key: string, value: string) { fireEvent.change(input(key), { targe
 function button(label: string) { return screen.getByRole("button", { name: label }); }
 async function click(label: string) { fireEvent.click(button(label)); await settle(); }
 afterEach(() => {
+  missingPublicationTime = false;
   cleanup(); calls.length = 0; stored = draft(); saveError = null; loadError = null; delayedSave = null;
   savedProjection = { reversible: true, cards: workflow().cards, step_node_map: {}, execution_definition_hash: 'execution', draft_etag_hash: 'etag', cards_hash: 'cards-hash' }; savedPublished = false; cardsSaveFailure = null;
   normalizeServer = false;
@@ -267,11 +305,12 @@ test('required input source encoding and actual delivery are explicit choices', 
   await choose('步骤 1 实际交出的结果', '文字结果'); await click('保存草稿');
   const s = (stored.form as WorkflowAuthoringFormInput).cards.steps[0]; assert.equal(s.inputs.input.encoding, 'json_text'); assert.equal(s.handoff[0].source.output_key, 'text');
 });
-test('each objects and all handling reset typed choices and keep raw four fields', async () => {
+test('switching to all clears the obsolete object list and explains the change at this step', async () => {
   const f = workflow(); f.cards.start_fields[0].type = 'list<file>'; f.cards.steps[0].description = '逐个'; f.cards.steps[0].handoff_text = '整理结果'; install(f); await mount();
   await choose('步骤 1 的处理方式', '逐个处理'); await choose('步骤 1 的对象列表', '开始输入 · 输入材料');
   await choose('步骤 1 的处理方式', '整体处理'); await click('保存草稿');
   const s = (stored.form as WorkflowAuthoringFormInput).cards.steps[0]; assert.equal(s.items_source, null); assert.equal(s.description, '逐个'); assert.equal(s.handoff_text, '整理结果');
+  assert.ok(within(screen.getByRole('region', { name: '步骤 1' })).getByText(/本步的对象列表.*请重新选择来源/));
 });
 test('shared reference picker samples and role dialog remain in workflow form', async () => {
   install(); await mount(); await click('选择依据资料'); await click('选定指南');
@@ -294,11 +333,11 @@ test('expired generation retains saved design and allows prepare again', async (
   const f = workflow(); f.cards.steps.forEach(s => { s.skill_ref = { skill_id: 'ability', skill_version_id: 'v1' }; }); install(f); await mount(); await click('核对并准备草稿');
   generateFailure = new api.ApiRequestError(410, 'expired', 'session_expired', 'session_expired'); await click('生成草稿'); assert.ok(screen.getByRole('alert'));
   assert.equal(navigations.length, 0); assert.equal(input('purpose').value, f.purpose); generateFailure = null; await click('核对并准备草稿'); await click('生成草稿');
-  assert.ok(navigations[navigations.length - 1].startsWith('/skills/skill-one/edit?version_id=version-one&returnTo=')); assert.equal(screen.queryByTestId('authoring-trial'), null);
+  assert.equal(navigations[navigations.length - 1], '/skill-studio/create?mode=workflow&skill_id=skill-one&version_id=version-one'); assert.equal(screen.queryByTestId('authoring-trial'), null);
 });
 test('restored saved workflow offers exact version without another generate or ability publication', async () => {
   const d = install(); d.generation = { ...prepared(), source_revision: d.revision, apply_result: { skill_id: 'flow', version_id: 'fixed-flow', editor_url: '/skills/flow/edit' } }; await mount();
-  await click('打开已保存版本'); assert.ok(navigations[navigations.length - 1].startsWith('/skills/flow/edit?version_id=fixed-flow&returnTo='));
+  await click('打开已保存版本'); assert.equal(navigations[navigations.length - 1], '/skill-studio/create?mode=workflow&skill_id=flow&version_id=fixed-flow');
   assert.equal(calls.some(c => ['generate', 'publish'].includes(c.name)), false);
 });
 test('stale restored prepared draft is not executable and still restores text', async () => {
@@ -361,11 +400,15 @@ test('saved exact graph cards are authoritative and writes use both host hashes 
   assert.equal((screen.getByLabelText('步骤 1 做什么') as HTMLTextAreaElement).value, '画布最新标签');
   const testHref=new URL(screen.getByRole('link',{name:'分步试跑与发布'}).getAttribute('href')!, 'http://localhost');
   assert.equal(testHref.pathname,'/skill-studio/flow/flow');assert.equal(testHref.searchParams.get('version_id'),'precise');assert.equal(testHref.searchParams.get('screen'),'test');
+  assert.equal(testHref.searchParams.get('returnTo'), '/skill-studio/create?mode=workflow&skill_id=flow&version_id=precise');
+  assert.ok(screen.getByText(/下一步：分步试跑与发布/));
+  assert.ok(screen.getByRole('link', { name: '分步试跑与发布' }).compareDocumentPosition(screen.getByLabelText('开始输入 1 的名称')) & Node.DOCUMENT_POSITION_FOLLOWING, 'next action appears before the cards');
   fireEvent.change(screen.getByLabelText('步骤 1 做什么'), { target: { value: '修改当前版本' } }); await click('保存步骤修改');
   const call = calls.find(c => c.name === 'save-cards')!; assert.deepEqual(call.args.slice(0, 2), ['flow', 'precise']);
   assert.equal(call.args[2].expected_draft_etag_hash, 'etag'); assert.equal(call.args[2].expected_cards_hash, 'cards-hash');
   assert.equal(calls.some(c => ['update', 'create', 'generate'].includes(c.name)), false);
   const link = screen.getByRole('link', { name: '专业编辑（画布）' }) as HTMLAnchorElement;
+  assert.equal(new URL(link.href).pathname, '/skill-studio/flow/flow');
   assert.ok(link.href.includes('version_id=precise')); assert.ok(link.href.includes('returnTo='));
 });
 test('unreversible graph displays all nodes read-only and cannot be simplified or overwritten', async () => {

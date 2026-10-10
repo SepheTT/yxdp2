@@ -185,7 +185,7 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
   const rawInput = version.input_schema;
   if (rawInput) {
     if (
-      rawInput.source === "prompt_editor" &&
+      (rawInput.source === "prompt_editor" || rawInput.source === "workflow_v2_start") &&
       Array.isArray(rawInput.fields)
     ) {
       input_schema = rawInput.fields as FieldSchema[];

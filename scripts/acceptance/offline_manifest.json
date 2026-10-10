@@ -418,5 +418,8 @@
   "流程发布后详情精确记录输入说明与发布反馈": [
     "tests.unit.test_workflow_detail_runs_pg",
     "tests.unit.test_workflow_detail_runs_frontend"
+  ],
+  "创建流程桌面走查：合法接线、流程输入和发布时刻读取": [
+    "tests.unit.test_authoring_walkthrough_ux"
   ]
 }

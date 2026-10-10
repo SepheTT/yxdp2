@@ -1282,6 +1282,20 @@ def _create_auto_sandbox_run_for_import(
 
 def _hydrate_version(row: dict, *, conn=None) -> dict:
     item = dict(row)
+    # Publish snapshots already record the exact version's first publication.
+    # created_at/skill.updated_at/listing.published_at are different events.
+    item['published_at'] = None
+    if row.get('snapshot_path'):
+        from app.services.skill_snapshot_service import get_version_snapshot
+        try:
+            snapshot = get_version_snapshot(row['skill_id'], row['skill_version_id'])
+            if (isinstance(snapshot, dict) and snapshot.get('skill_id') == row['skill_id']
+                    and snapshot.get('version_id') == row['skill_version_id']):
+                timestamp = snapshot.get('published_at')
+                if isinstance(timestamp, str) and timestamp.strip():
+                    item['published_at'] = timestamp
+        except (OSError, ValueError):
+            pass  # Missing/unreadable historical records remain explicitly unknown.
     from app.services.workflow_cards_service import workflow_cards_display_snapshot
     cards_display = workflow_cards_display_snapshot(row, conn=conn)
     if cards_display:

@@ -15,5 +15,7 @@ class WorkflowFormPageFrontendTests(unittest.TestCase):
             cwd=frontend, env=dict(os.environ, NODE_PATH=str(deps)), capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('tests 33', result.stdout)
-        self.assertIn('pass 33', result.stdout)
+        self.assertIn('tests 36', result.stdout)
+        self.assertIn('pass 36', result.stdout)
+        for status in ('fail', 'cancelled', 'skipped', 'todo'):
+            self.assertIn(f'ℹ {status} 0', result.stdout)
