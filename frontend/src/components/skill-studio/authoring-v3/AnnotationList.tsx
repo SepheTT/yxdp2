@@ -61,7 +61,7 @@ export function AnnotationList({ field, value, state, selected, onSelect }: {
         {(!range || state.stale) && <p className="text-xs text-muted-foreground">{state.stale ? "原文已变化，请重新分析后定位。" : item.anchor.status === "ambiguous" ? "这段文字出现多次，请在本栏核对；未标记某一次。" : "未能准确定位，请在本栏核对。"}</p>}
         <div className="flex flex-wrap gap-2"><Button variant="ghost" size="sm" onClick={() => { onSelect(item.id); focusAnnotation(item, value, state.stale); }}>定位原文</Button>
           {!hard && <Button variant="ghost" size="sm" disabled={state.stale} onClick={() => state.ignore(item.id)}>{ignored ? "恢复建议" : "忽略建议"}</Button>}</div>
-        {item.related_locations.map((location, index) => <Button key={index} variant="link" size="sm" className="h-auto max-w-full whitespace-normal text-left" onClick={() => {
+        {item.related_locations.filter(location => !location.step_id && location.field_key === location.section).map((location, index) => <Button key={index} variant="link" size="sm" className="h-auto max-w-full whitespace-normal text-left" onClick={() => {
           const element = document.getElementById(`form-${location.field_key}`); element?.scrollIntoView({ block: "center", behavior: "smooth" }); element?.focus();
         }}>另见原文：{location.quote}</Button>)}
       </div>;
