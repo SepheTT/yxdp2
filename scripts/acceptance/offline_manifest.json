@@ -464,5 +464,8 @@
   "packet-record-context-originals": [
     "tests.unit.test_per_check_packet_record_context",
     "tests.unit.test_per_check_packet_record_context_pg"
+  ],
+  "packet-issue-partial-reference-gate": [
+    "tests.unit.test_per_check_packet_issue_gate"
   ]
 }
