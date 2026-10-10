@@ -55,7 +55,7 @@ class ShapeAndObjectBasis(unittest.TestCase):
                 packets.parse(self.response(dict(bad,rows=json.dumps(bad['rows']))),resource)
             with self.assertRaises(ValueError):
                 packets.parse(self.response(dict(bad,rows=self.malformed_rows(bad))),resource)
-        for bad in [dict(args,rows=args['rows']*2),dict(args,rows=[dict(cells=args['rows'][0]['cells']),dict(basis=[])]),dict(args,extra=True)]:
+        for bad in [dict(args,rows=args['rows']*2),dict(args,rows=[dict(cells=args['rows'][0]['cells']),dict(basis=[],extra=True)]),dict(args,extra=True)]:
             with self.assertRaises(ValueError):packets.parse(self.response(bad),resource)
         with self.assertRaises(ValueError):packets.parse(dict(self.response(args),finish_reason='length'),resource)
 

@@ -235,7 +235,7 @@ def validate_snapshot(snapshot):
         raise ItemIdentityError('check_items_snapshot_invalid')
 
 
-def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, source_ranges=None):
+def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, source_ranges=None, packet_scope=False):
     """Resolve sent intervals, optionally narrowed by host-owned original rows.
 
     Row boundaries must survive adjacent-send merging: typography normalization
@@ -274,7 +274,7 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, sou
                 reason = authorize_source(source, ref, registry=registry,run_id=run_id,context=context,conn=conn,delivery=delivery)
                 if reason:
                     pass
-                elif 'page_no' in claim and (type(claim['page_no']) is not int or claim['page_no'] != source.get('page_no')):
+                elif not packet_scope and 'page_no' in claim and (type(claim['page_no']) is not int or claim['page_no'] != source.get('page_no')):
                     reason = 'source_page_mismatch'
                 else:
                     # Adjacent sent ranges may merge; gaps never merge. No full-text fallback.
@@ -284,7 +284,7 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, sou
                                   for lo,hi in ranges if max(lo,a)<min(hi,b)]
                     for lo,hi in ranges:
                         resolved, error = registry.resolve_window(ref,start=lo,end=hi)
-                        if resolved and item_quote_supported(quote,resolved['excerpt']):
+                        if resolved and (quote in resolved['excerpt'] if packet_scope else item_quote_supported(quote,resolved['excerpt'])):
                             # The matched physical window, not invented model offsets.
                             position=resolved['excerpt'].find(quote)
                             if position >= 0:

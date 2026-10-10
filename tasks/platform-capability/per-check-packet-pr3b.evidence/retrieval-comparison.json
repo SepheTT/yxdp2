@@ -1,0 +1,470 @@
+{
+  "generative_calls": 0,
+  "scope_text_present": true,
+  "records": [
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "variant": "before",
+      "query_hash": "d7bd94bac6697b2b27d05bcb6c850a2f941ca8cd61df30f74ced59b13dabebc1",
+      "query_chars": 161,
+      "units": [
+        {
+          "rank": 1,
+          "page_no": 5,
+          "chars": 392,
+          "text_hash": "c3f043423bdf28cf6811e085f141198e781ff897ee51456a5430777382832bc2",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 0
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 2,
+          "page_no": 21,
+          "chars": 394,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2",
+          "term_counts": {
+            "手术": 1,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 1,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 3,
+          "page_no": 5,
+          "chars": 328,
+          "text_hash": "b58f2f0980e094d6383fd307ab068c1aff4d086fcb28da6d8f4bd482e814ee6c",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        }
+      ],
+      "search_error": false
+    },
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "variant": "after",
+      "query_hash": "c8d78a7e643bd5e12dfbd92ff68c167d6e4ab74e234fd7119e54996cb6211f94",
+      "query_chars": 283,
+      "units": [
+        {
+          "rank": 1,
+          "page_no": 5,
+          "chars": 392,
+          "text_hash": "c3f043423bdf28cf6811e085f141198e781ff897ee51456a5430777382832bc2",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 0
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 2,
+          "page_no": 5,
+          "chars": 328,
+          "text_hash": "b58f2f0980e094d6383fd307ab068c1aff4d086fcb28da6d8f4bd482e814ee6c",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 3,
+          "page_no": 21,
+          "chars": 394,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2",
+          "term_counts": {
+            "手术": 1,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 1,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        }
+      ],
+      "search_error": false
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "variant": "before",
+      "query_hash": "54819acf130d30970479917cb1bd71717a6be67f211ecae5cc5dd36d86a78fa2",
+      "query_chars": 155,
+      "units": [
+        {
+          "rank": 1,
+          "page_no": 21,
+          "chars": 394,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2",
+          "term_counts": {
+            "手术": 1,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 1,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 2,
+          "page_no": 5,
+          "chars": 392,
+          "text_hash": "c3f043423bdf28cf6811e085f141198e781ff897ee51456a5430777382832bc2",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 0
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 3,
+          "page_no": 82,
+          "chars": 385,
+          "text_hash": "b451c294d22c5cab389ab6c674226e288366ed36325f42ca05634fe829179b5f",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        }
+      ],
+      "search_error": false
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "variant": "after",
+      "query_hash": "a508423c5d33011d9fb9daae6dbd63c4843197ff86833aa0f613fc10903d2f1f",
+      "query_chars": 287,
+      "units": [
+        {
+          "rank": 1,
+          "page_no": 5,
+          "chars": 392,
+          "text_hash": "c3f043423bdf28cf6811e085f141198e781ff897ee51456a5430777382832bc2",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 0
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 2,
+          "page_no": 82,
+          "chars": 385,
+          "text_hash": "b451c294d22c5cab389ab6c674226e288366ed36325f42ca05634fe829179b5f",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 3,
+          "page_no": 21,
+          "chars": 394,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2",
+          "term_counts": {
+            "手术": 1,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 1,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        }
+      ],
+      "search_error": false
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "variant": "before",
+      "query_hash": "d7bd94bac6697b2b27d05bcb6c850a2f941ca8cd61df30f74ced59b13dabebc1",
+      "query_chars": 161,
+      "units": [
+        {
+          "rank": 1,
+          "page_no": 5,
+          "chars": 392,
+          "text_hash": "c3f043423bdf28cf6811e085f141198e781ff897ee51456a5430777382832bc2",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 0
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 2,
+          "page_no": 21,
+          "chars": 394,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2",
+          "term_counts": {
+            "手术": 1,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 1,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 3,
+          "page_no": 5,
+          "chars": 328,
+          "text_hash": "b58f2f0980e094d6383fd307ab068c1aff4d086fcb28da6d8f4bd482e814ee6c",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        }
+      ],
+      "search_error": false
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "variant": "after",
+      "query_hash": "c8d78a7e643bd5e12dfbd92ff68c167d6e4ab74e234fd7119e54996cb6211f94",
+      "query_chars": 283,
+      "units": [
+        {
+          "rank": 1,
+          "page_no": 5,
+          "chars": 392,
+          "text_hash": "c3f043423bdf28cf6811e085f141198e781ff897ee51456a5430777382832bc2",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 0
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 2,
+          "page_no": 5,
+          "chars": 328,
+          "text_hash": "b58f2f0980e094d6383fd307ab068c1aff4d086fcb28da6d8f4bd482e814ee6c",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 3,
+          "page_no": 21,
+          "chars": 394,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2",
+          "term_counts": {
+            "手术": 1,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 1,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        }
+      ],
+      "search_error": false
+    },
+    {
+      "object_no": 7,
+      "check_id": "duration",
+      "variant": "before",
+      "query_hash": "54819acf130d30970479917cb1bd71717a6be67f211ecae5cc5dd36d86a78fa2",
+      "query_chars": 155,
+      "units": [
+        {
+          "rank": 1,
+          "page_no": 21,
+          "chars": 394,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2",
+          "term_counts": {
+            "手术": 1,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 1,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 2,
+          "page_no": 5,
+          "chars": 392,
+          "text_hash": "c3f043423bdf28cf6811e085f141198e781ff897ee51456a5430777382832bc2",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 0
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 3,
+          "page_no": 82,
+          "chars": 385,
+          "text_hash": "b451c294d22c5cab389ab6c674226e288366ed36325f42ca05634fe829179b5f",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        }
+      ],
+      "search_error": false
+    },
+    {
+      "object_no": 7,
+      "check_id": "duration",
+      "variant": "after",
+      "query_hash": "a508423c5d33011d9fb9daae6dbd63c4843197ff86833aa0f613fc10903d2f1f",
+      "query_chars": 287,
+      "units": [
+        {
+          "rank": 1,
+          "page_no": 5,
+          "chars": 392,
+          "text_hash": "c3f043423bdf28cf6811e085f141198e781ff897ee51456a5430777382832bc2",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 0,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 0
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 2,
+          "page_no": 82,
+          "chars": 385,
+          "text_hash": "b451c294d22c5cab389ab6c674226e288366ed36325f42ca05634fe829179b5f",
+          "term_counts": {
+            "手术": 0,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 0,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        },
+        {
+          "rank": 3,
+          "page_no": 21,
+          "chars": 394,
+          "text_hash": "ee53c7b9742ebb421f70d0e2522956fc534f9f9e9d55a5aee16f81195442f4d2",
+          "term_counts": {
+            "手术": 1,
+            "围手术期": 0,
+            "预防": 1,
+            "头孢": 0,
+            "切口": 1,
+            "24小时": 0,
+            "疗程": 1
+          },
+          "incomplete_section": true
+        }
+      ],
+      "search_error": false
+    }
+  ]
+}

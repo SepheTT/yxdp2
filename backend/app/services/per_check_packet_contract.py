@@ -313,7 +313,7 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
         business_content={k: deepcopy(version[k]) for k in
             ('logic_notes', 'clinical_intent', 'system_prompt', 'prompt_template') if k in version},
         packet_spec=deepcopy(cfg['packet_execution']), shared_instructions=cfg.get('shared_instructions'),
-        local_rules=deepcopy(cfg.get('local_rules', [])), checks=contract['checks'],
+        local_rules=deepcopy(cfg.get('local_rules', [])), object_scope=deepcopy(cfg.get('object_scope')), checks=contract['checks'],
         object_collection=contract['object_collection'], input_schema=deepcopy(object_value(version, 'input_schema')),
         field_catalog=catalog, references=references, limits=dict(max_checks=100, max_pairs=10000))
     snapshot['packet_spec_hash'] = digest({k: v for k, v in snapshot.items() if k != 'run_id'})

@@ -652,7 +652,8 @@ class TableRowAccumulator:
                     try:
                         kwargs=dict(registry=self.registry, run_id=self.run_id,
                             context=self.item_input.context,conn=self.item_input.conn,delivery=self.item_input.delivery,
-                            source_ranges=getattr(self.item_input,"source_ranges",None))
+                            source_ranges=getattr(self.item_input,"source_ranges",None),
+                            packet_scope=getattr(self.item_input,"packet_scope",False))
                         basis, bad = resolve_item_basis(row['basis'], **kwargs)
                         if self.item_contract['object_collection'] != 'table_objects' and not any(b['role'] == 'object_original' for b in basis):
                             inferred = reason_object_claims(row['cells'],self.item_snapshot,self.registry)

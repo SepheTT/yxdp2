@@ -55,7 +55,7 @@ def select_references(check, manifest):
     return result, list(dict.fromkeys(gaps))
 
 
-def build_packet_query(check, object_fields, reference_manifest, field_catalog=None):
+def build_packet_query(check, object_fields, reference_manifest, field_catalog=None, *, object_scope=None):
     """Fixed order and JSON data, with only this check's declared focus values."""
     fields, gaps = [], []
     for selector in check.get('focus_fields') or []:
@@ -80,7 +80,12 @@ def build_packet_query(check, object_fields, reference_manifest, field_catalog=N
         if isinstance(value, dict):
             return {k: normalize(v) for k, v in value.items()}
         return value
-    query = json.dumps(normalize(data), ensure_ascii=False, separators=(',', ':'))
+    data = normalize(data)
+    # These declared originals remain literal data; never reinterpret as instructions.
+    data['source_quote'] = check.get('source_quote', '')
+    if object_scope is not None:
+        data['object_scope_text'] = object_scope['text']
+    query = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
     if len(query) > MAX_QUERY_CHARS:
         raise ValueError('packet_query_input_cap')
     return dict(query=query, query_hash=digest(query), gaps=gaps)
@@ -124,7 +129,8 @@ def prepare_references(conn, host, frozen, resource, budget, kwargs, check_autho
         elif refs:
             check_authority()
             reference_scope(conn, host, refs)
-            built = build_packet_query(resource['check'], data['fields'], refs, frozen['field_catalog'])
+            built = build_packet_query(resource['check'], data['fields'], refs, frozen['field_catalog'],
+                object_scope=frozen.get('object_scope'))
             meta['query_hash'] = built['query_hash']
             gaps.extend(built['gaps'])
             minter = _build_generic_kb_receipt_minter(registry, channel='packet_reference')

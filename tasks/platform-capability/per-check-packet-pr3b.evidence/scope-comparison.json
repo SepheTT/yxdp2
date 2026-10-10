@@ -1,0 +1,124 @@
+{
+  "runs": [
+    {
+      "run_id": "c599c20e-ffb4-422d-9e4c-38bd9b53558b",
+      "batches": [
+        {
+          "scope_text_hash": "0833846708ec9df42ed9db4eac65e9a4abdbbdefe1a989878eed25cd990ff2e0",
+          "original_rows_hash": "56bf6e941ed86291c83dd6ac260b5b49c0a400f6030e72b6c4399fa1c34fb369",
+          "decisions": [
+            {
+              "object_no": 1,
+              "raw_decision": "uncertain",
+              "qualified_decision": "uncertain",
+              "gap_code": null
+            },
+            {
+              "object_no": 2,
+              "raw_decision": "in_scope",
+              "qualified_decision": "in_scope",
+              "gap_code": null
+            },
+            {
+              "object_no": 3,
+              "raw_decision": "out_of_scope",
+              "qualified_decision": "out_of_scope",
+              "gap_code": null
+            },
+            {
+              "object_no": 4,
+              "raw_decision": "out_of_scope",
+              "qualified_decision": "out_of_scope",
+              "gap_code": null
+            },
+            {
+              "object_no": 5,
+              "raw_decision": "out_of_scope",
+              "qualified_decision": "out_of_scope",
+              "gap_code": null
+            },
+            {
+              "object_no": 6,
+              "raw_decision": "uncertain",
+              "qualified_decision": "uncertain",
+              "gap_code": null
+            },
+            {
+              "object_no": 7,
+              "raw_decision": "in_scope",
+              "qualified_decision": "in_scope",
+              "gap_code": null
+            },
+            {
+              "object_no": 8,
+              "raw_decision": "out_of_scope",
+              "qualified_decision": "out_of_scope",
+              "gap_code": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "dfa7174b-d264-49ca-b880-cf3e3141abd2",
+      "batches": [
+        {
+          "scope_text_hash": "0833846708ec9df42ed9db4eac65e9a4abdbbdefe1a989878eed25cd990ff2e0",
+          "original_rows_hash": "56bf6e941ed86291c83dd6ac260b5b49c0a400f6030e72b6c4399fa1c34fb369",
+          "decisions": [
+            {
+              "object_no": 1,
+              "raw_decision": "uncertain",
+              "qualified_decision": "uncertain",
+              "gap_code": null
+            },
+            {
+              "object_no": 2,
+              "raw_decision": "uncertain",
+              "qualified_decision": "uncertain",
+              "gap_code": null
+            },
+            {
+              "object_no": 3,
+              "raw_decision": "out_of_scope",
+              "qualified_decision": "out_of_scope",
+              "gap_code": null
+            },
+            {
+              "object_no": 4,
+              "raw_decision": "out_of_scope",
+              "qualified_decision": "out_of_scope",
+              "gap_code": null
+            },
+            {
+              "object_no": 5,
+              "raw_decision": "uncertain",
+              "qualified_decision": "uncertain",
+              "gap_code": null
+            },
+            {
+              "object_no": 6,
+              "raw_decision": "uncertain",
+              "qualified_decision": "uncertain",
+              "gap_code": null
+            },
+            {
+              "object_no": 7,
+              "raw_decision": "in_scope",
+              "qualified_decision": "in_scope",
+              "gap_code": null
+            },
+            {
+              "object_no": 8,
+              "raw_decision": "uncertain",
+              "qualified_decision": "uncertain",
+              "gap_code": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "scope_text_identical": true,
+  "original_rows_identical": true
+}
