@@ -1,0 +1,12 @@
+{
+  "test_hashes_match": true,
+  "temporary_dependency_links_removed": [
+    "backend/.venv",
+    "frontend/node_modules",
+    "agent-runtime/node_modules"
+  ],
+  "test_database_exists": false,
+  "private_capture_exists": false,
+  "forbidden_body_fields": 0,
+  "logs_reduced_to_test_codes_and_counts": true
+}

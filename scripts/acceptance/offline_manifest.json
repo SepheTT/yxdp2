@@ -448,5 +448,8 @@
   ],
   "PACK-PR2 submission containers and frozen object ownership": [
     "tests.unit.test_per_check_packet_shape_object_basis"
+  ],
+  "逐项小包宿主资料检索与实际交付": [
+    "tests.unit.test_per_check_packet_retrieval"
   ]
 }

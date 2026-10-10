@@ -49,7 +49,7 @@ class PacketInputs(unittest.TestCase):
         data=adapter.read(acc.item_snapshot['objects'][0],check,lambda:None)
         self.assertNotIn('packet_reference_preparation_pending',data['gaps'])
         del check['references']
-        self.assertIn('packet_reference_preparation_pending',adapter.read(acc.item_snapshot['objects'][0],check,lambda:None)['gaps'])
+        self.assertNotIn('packet_reference_preparation_pending',adapter.read(acc.item_snapshot['objects'][0],check,lambda:None)['gaps'])
 
     def test_medication_related_fields_only_from_declared_group_sources(self):
         registry=HostReceiptRegistry(request_id='r',scope=SCOPE_SKILL_KB,run_id='r');registry.windowed_delivery=True

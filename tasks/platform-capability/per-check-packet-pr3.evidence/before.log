@@ -1,0 +1,4 @@
+test_packet_anchor_read_keeps_matched_unit_instead_of_chapter_heading (tests.unit.test_per_check_packet_retrieval.PacketReferences.test_packet_anchor_read_keeps_matched_unit_instead_of_chapter_heading) ... FAIL
+FAIL: test_packet_anchor_read_keeps_matched_unit_instead_of_chapter_heading (tests.unit.test_per_check_packet_retrieval.PacketReferences.test_packet_anchor_read_keeps_matched_unit_instead_of_chapter_heading)
+Ran 1 test in 0.002s
+FAILED (failures=1)

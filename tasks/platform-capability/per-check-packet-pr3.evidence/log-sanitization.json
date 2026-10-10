@@ -1,0 +1,96 @@
+{
+  "logs": [
+    {
+      "file": "focused-final.log",
+      "original_hash": "0940ca6133e5a0fa21fbd54ed1a2849932e9f7314257bc1619109f0d2d1de71c",
+      "delivered_hash": "f4103a589e88c0adb68e247c27c18406a34f7cc87d8d3a948e3e79e08791c642",
+      "kept_lines": 124
+    },
+    {
+      "file": "platform-final.log",
+      "original_hash": "b144f7766b05557fdbad3f0d5090adaea31908e357076cf2811777f81fe2bb47",
+      "delivered_hash": "fdb178d1c7c398c503c2212d123e0d88736f7cb159dc71ce4e72451363da618c",
+      "kept_lines": 2555
+    },
+    {
+      "file": "focused-final4.log",
+      "original_hash": "6fb48d9617869d28526ed1bd5bed1ddb772a2e47afb6f54aa6e798b4e9f9f179",
+      "delivered_hash": "e342fa7d061ac54493eb79d79263e8f875f1362e3a8d5b2b76d5d33e00ea7567",
+      "kept_lines": 122
+    },
+    {
+      "file": "focused-final3.log",
+      "original_hash": "551c4700a91e6f5505afdb885086a75a11f17feb8c19eec7a38022e7f53b7f0b",
+      "delivered_hash": "bbe9037782f1756443c293ca6d0dbc26e571e4f6073ab4fc5ddf0846134e8a62",
+      "kept_lines": 122
+    },
+    {
+      "file": "focused-final2.log",
+      "original_hash": "0d19123a3d6bf52d8780e1bfd1227e737ca92faa09eebde6f20851bfa7901f0a",
+      "delivered_hash": "6430392400a67d53ca3ae766c504104b29a378b56fd06529f0c25cf3ae0aa969",
+      "kept_lines": 121
+    },
+    {
+      "file": "platform.log",
+      "original_hash": "75d62773a191cce0ba57cf98fa8ef1c793250e40fef3d1f24a5c5fa053105df7",
+      "delivered_hash": "b8904b10c5334aa6f9c9a65727fa5e8947f1e78db74c3629a781afbc840e50e8",
+      "kept_lines": 2553
+    },
+    {
+      "file": "before-shared-block.log",
+      "original_hash": "fd3ba6431df6ee19e78688dc2085b477f50c9d115973288c8b161d43e571468a",
+      "delivered_hash": "a2025d60b756515caaf71eac21c13056e053ed2ebdc4db8a92d270feb0688cdf",
+      "kept_lines": 4
+    },
+    {
+      "file": "before.log",
+      "original_hash": "fd3ba6431df6ee19e78688dc2085b477f50c9d115973288c8b161d43e571468a",
+      "delivered_hash": "a2025d60b756515caaf71eac21c13056e053ed2ebdc4db8a92d270feb0688cdf",
+      "kept_lines": 4
+    },
+    {
+      "file": "focused.log",
+      "original_hash": "033d5b145395556a0856fa760b2808425c507e7e408cd4d7e9672b895a473d83",
+      "delivered_hash": "fab0ad291610d44843b9fc5ff7516596fad743d1aad11d67c843992c0a1bcb8e",
+      "kept_lines": 125
+    }
+  ],
+  "isolation_metadata": [
+    {
+      "phase": "isolation-platform",
+      "file": "database-connections.log",
+      "bytes": 471525,
+      "hash": "b44b583339a542fe9d5fc28e41dc8443c3e8bd96565de52be0621de13eb29d0a"
+    },
+    {
+      "phase": "isolation-platform",
+      "file": "nonlocal-attempts.log",
+      "bytes": 0,
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "phase": "isolation-before",
+      "file": "database-connections.log",
+      "bytes": 50,
+      "hash": "0c43c55ad0762a8c2e687847337317fa7728617af213097e93383cfbcbb1488d"
+    },
+    {
+      "phase": "isolation-before",
+      "file": "nonlocal-attempts.log",
+      "bytes": 0,
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "phase": "isolation-focused",
+      "file": "database-connections.log",
+      "bytes": 75500,
+      "hash": "1b6ffc035c75d78bcba981a29bc6d4417c8d1b0036131322671106bc1a9f8a2a"
+    },
+    {
+      "phase": "isolation-focused",
+      "file": "nonlocal-attempts.log",
+      "bytes": 0,
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

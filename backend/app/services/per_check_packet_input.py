@@ -102,10 +102,6 @@ class PacketInput:
                 if not values:
                     gaps.append('packet_field_unavailable')
                 fields.append(dict(selector=selector,values=values))
-        # PR3 owns selector/query/section preparation. Pending references never
-        # become a citation grant or trigger a model search in this executor.
-        if check.get('references') != []:
-            gaps.append('packet_reference_preparation_pending')
         originals = list({digest(r):r for r in originals}.values())
         refs = {r['source']['source_ref'] for r in originals}
         windows = [deepcopy(w) for ref,w in self.host.registry.delivery_windows.items() if ref in refs]

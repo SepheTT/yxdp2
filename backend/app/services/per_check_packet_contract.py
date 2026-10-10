@@ -309,6 +309,7 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
         raise ValueError('packet_version_identity_required')
     snapshot = dict(mode=MODE, packet_spec_version=1, execution_available=True,
         run_id=run_id, skill_version_id=version['skill_version_id'], content_hash=content_hash,
+        skill_id=version.get('skill_id'),
         business_content={k: deepcopy(version[k]) for k in
             ('logic_notes', 'clinical_intent', 'system_prompt', 'prompt_template') if k in version},
         packet_spec=deepcopy(cfg['packet_execution']), shared_instructions=cfg.get('shared_instructions'),
