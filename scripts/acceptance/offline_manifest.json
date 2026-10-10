@@ -411,5 +411,8 @@
   ],
   "深度检索宿主结束后任务未完成展示与离线DOM": [
     "tests.unit.test_agent_activity_terminal_frontend"
+  ],
+  "范围原文行与实际发送窗接线回归": [
+    "tests.unit.test_per_object_scope_basis_wiring"
   ]
 }

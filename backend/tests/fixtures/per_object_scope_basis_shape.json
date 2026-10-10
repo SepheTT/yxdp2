@@ -1,0 +1,1148 @@
+{
+  "s1": {
+    "objects": [
+      {
+        "rows": [
+          {
+            "source_index": 0,
+            "quote_group": 0,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 0,
+            "quote_group": 1,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 0,
+            "quote_group": 2,
+            "ascii_start_count": 1,
+            "ascii_end_count": 0,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 0,
+            "quote_group": 3,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 0,
+            "quote_group": 2,
+            "ascii_start_count": 1,
+            "ascii_end_count": 0,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 0,
+            "quote_group": 4,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 0,
+            "quote_group": 5,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 6,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 7,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 8,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 9,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 10,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 11,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 12,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 13,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 14,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 15,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 16,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 17,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 2,
+            "quote_group": 18,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 2,
+            "quote_group": 19,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      }
+    ],
+    "windows": [
+      {
+        "fields": [
+          "actually_sent",
+          "end",
+          "prepared",
+          "returned",
+          "sent_ranges",
+          "source",
+          "source_ref",
+          "start",
+          "text",
+          "text_hash"
+        ],
+        "source_fields": [
+          "citation_eligible",
+          "content_hash",
+          "coordinates",
+          "encounter_id",
+          "end",
+          "excerpt",
+          "general_run_id",
+          "original_page_url",
+          "page_no",
+          "parse_run_id",
+          "qa_run_id",
+          "quality",
+          "record_document_id",
+          "representation",
+          "returned",
+          "returned_at",
+          "returned_to",
+          "source_kind",
+          "source_ref",
+          "source_role",
+          "start",
+          "table_rows",
+          "tool_call_id",
+          "unit_id",
+          "upload_document_id",
+          "version_id"
+        ],
+        "table_row_count": 29,
+        "sent_range_count": 7
+      },
+      {
+        "fields": [
+          "actually_sent",
+          "end",
+          "prepared",
+          "returned",
+          "sent_ranges",
+          "source",
+          "source_ref",
+          "start",
+          "text",
+          "text_hash"
+        ],
+        "source_fields": [
+          "citation_eligible",
+          "content_hash",
+          "coordinates",
+          "encounter_id",
+          "end",
+          "excerpt",
+          "general_run_id",
+          "original_page_url",
+          "page_no",
+          "parse_run_id",
+          "qa_run_id",
+          "quality",
+          "record_document_id",
+          "representation",
+          "returned",
+          "returned_at",
+          "returned_to",
+          "source_kind",
+          "source_ref",
+          "source_role",
+          "start",
+          "table_rows",
+          "tool_call_id",
+          "unit_id",
+          "upload_document_id",
+          "version_id"
+        ],
+        "table_row_count": 28,
+        "sent_range_count": 12
+      },
+      {
+        "fields": [
+          "actually_sent",
+          "end",
+          "prepared",
+          "returned",
+          "sent_ranges",
+          "source",
+          "source_ref",
+          "start",
+          "text",
+          "text_hash"
+        ],
+        "source_fields": [
+          "citation_eligible",
+          "content_hash",
+          "coordinates",
+          "encounter_id",
+          "end",
+          "excerpt",
+          "general_run_id",
+          "original_page_url",
+          "page_no",
+          "parse_run_id",
+          "qa_run_id",
+          "quality",
+          "record_document_id",
+          "representation",
+          "returned",
+          "returned_at",
+          "returned_to",
+          "source_kind",
+          "source_ref",
+          "source_role",
+          "start",
+          "table_rows",
+          "tool_call_id",
+          "unit_id",
+          "upload_document_id",
+          "version_id"
+        ],
+        "table_row_count": 28,
+        "sent_range_count": 2
+      }
+    ]
+  },
+  "s4": {
+    "objects": [
+      {
+        "rows": [
+          {
+            "source_index": 0,
+            "quote_group": 0,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "uncertain"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 0,
+            "quote_group": 1,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "uncertain"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 2,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 3,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 4,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 5,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "uncertain"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 6,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 2,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "in_scope"
+      },
+      {
+        "rows": [
+          {
+            "source_index": 1,
+            "quote_group": 7,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          },
+          {
+            "source_index": 1,
+            "quote_group": 7,
+            "ascii_start_count": 1,
+            "ascii_end_count": 1,
+            "fields": [
+              "source",
+              "text"
+            ],
+            "source_fields": [
+              "end",
+              "source_ref",
+              "start"
+            ]
+          }
+        ],
+        "source_count": 4,
+        "source_fields": [
+          "citation_eligible",
+          "generation_id",
+          "page_no",
+          "parse_run_id",
+          "read_original",
+          "row_no",
+          "unit_id",
+          "version_id"
+        ],
+        "proposed_code": "out_of_scope"
+      }
+    ],
+    "windows": [
+      {
+        "fields": [
+          "actually_sent",
+          "end",
+          "prepared",
+          "returned",
+          "sent_ranges",
+          "source",
+          "source_ref",
+          "start",
+          "text",
+          "text_hash"
+        ],
+        "source_fields": [
+          "citation_eligible",
+          "content_hash",
+          "coordinates",
+          "encounter_id",
+          "end",
+          "excerpt",
+          "general_run_id",
+          "original_page_url",
+          "page_no",
+          "parse_run_id",
+          "qa_run_id",
+          "quality",
+          "record_document_id",
+          "representation",
+          "returned",
+          "returned_at",
+          "returned_to",
+          "source_kind",
+          "source_ref",
+          "source_role",
+          "start",
+          "table_rows",
+          "tool_call_id",
+          "unit_id",
+          "upload_document_id",
+          "version_id"
+        ],
+        "table_row_count": 29,
+        "sent_range_count": 2
+      },
+      {
+        "fields": [
+          "actually_sent",
+          "end",
+          "prepared",
+          "returned",
+          "sent_ranges",
+          "source",
+          "source_ref",
+          "start",
+          "text",
+          "text_hash"
+        ],
+        "source_fields": [
+          "citation_eligible",
+          "content_hash",
+          "coordinates",
+          "encounter_id",
+          "end",
+          "excerpt",
+          "general_run_id",
+          "original_page_url",
+          "page_no",
+          "parse_run_id",
+          "qa_run_id",
+          "quality",
+          "record_document_id",
+          "representation",
+          "returned",
+          "returned_at",
+          "returned_to",
+          "source_kind",
+          "source_ref",
+          "source_role",
+          "start",
+          "table_rows",
+          "tool_call_id",
+          "unit_id",
+          "upload_document_id",
+          "version_id"
+        ],
+        "table_row_count": 28,
+        "sent_range_count": 7
+      }
+    ]
+  }
+}

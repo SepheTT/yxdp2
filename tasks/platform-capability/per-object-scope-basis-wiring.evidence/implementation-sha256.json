@@ -1,0 +1,7 @@
+{
+  "backend/app/services/check_items_contract.py": "1b08aec993e13fe94c8cead62d0faec21552e85739335ffd6ada0d301af14ba9",
+  "backend/app/services/per_object_scope_service.py": "c011c539bc4a162c016dfa94e36c145d21080fe9892ca933cc07dc6637825113",
+  "backend/tests/unit/test_per_object_scope_basis_wiring.py": "5f28d1784911024c013a6ba1d2260bdab42aa3c0e6f3b861cee76759660a1137",
+  "backend/tests/fixtures/per_object_scope_basis_shape.json": "1165c47ad888f35974dfc70b80bdb813dd05ce14b59e444fca4a7957341f6f4a",
+  "scripts/acceptance/offline_manifest.json": "e1c1cbe415b45660679ad8ad24f02341f020bf0bf36306b16dff8c55b63b97d2"
+}

@@ -235,8 +235,14 @@ def validate_snapshot(snapshot):
         raise ItemIdentityError('check_items_snapshot_invalid')
 
 
-def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery):
-    """Resolve exact sent intervals first; domain owners remain authority for ACL."""
+def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, source_ranges=None):
+    """Resolve sent intervals, optionally narrowed by host-owned original rows.
+
+    Row boundaries must survive adjacent-send merging: typography normalization
+    must not join two objects' numeric tokens or select a duplicate in another
+    row. The restriction never grants bytes absent from actual transport.
+    Domain owners remain authority for ACL; model offsets are not accepted.
+    """
     from app.services.patient_record_result_contract import _record_ref
     accepted, rejected = [], []
     if registry is None or registry.run_id != run_id or not registry.windowed_delivery:
@@ -272,7 +278,11 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery):
                     reason = 'source_page_mismatch'
                 else:
                     # Adjacent sent ranges may merge; gaps never merge. No full-text fallback.
-                    for lo,hi in sent_ranges(window):
+                    ranges = sent_ranges(window)
+                    if source_ranges is not None:
+                        ranges = [(max(lo,a),min(hi,b)) for a,b in source_ranges.get(ref,[])
+                                  for lo,hi in ranges if max(lo,a)<min(hi,b)]
+                    for lo,hi in ranges:
                         resolved, error = registry.resolve_window(ref,start=lo,end=hi)
                         if resolved and item_quote_supported(quote,resolved['excerpt']):
                             # The matched physical window, not invented model offsets.
