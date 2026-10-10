@@ -74,7 +74,10 @@ def trial_proof(conn, skill_id, version_id, run_id):
         AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL
         AND request_hash IS NOT NULL ORDER BY created_at DESC LIMIT 1''', (run_id, SKILL_RUN_TASK, MODEL, run_id))
     from app.services.record_per_object_fanout import enabled as per_object_enabled, real_trial_audits
-    if per_object_enabled(version):
+    from app.services.per_check_packet_service import is_parent as packet_parent, real_trial_audits as packet_trial_audits
+    if '_packet_execution' in loads_json(run.get('options_json'),{}):
+        audit=packet_trial_audits(conn,run)
+    elif per_object_enabled(version):
         audit = real_trial_audits(conn,run)
     if not audit:
         raise ValueError('encounter_trial_real_model_required')

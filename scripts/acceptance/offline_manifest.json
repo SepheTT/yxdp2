@@ -427,5 +427,11 @@
   ],
   "能力随附文件原字节上传、不自动入库与资料库中性状态": [
     "tests.unit.test_authoring_attachments_not_knowledge"
+  ],
+  "PACK-PR2 executor and source-bound packets": [
+    "tests.unit.test_per_check_packet_executor",
+    "tests.unit.test_per_check_packet_input",
+    "tests.unit.test_per_check_packet_pg",
+    "tests.unit.test_per_check_packet_table_pg"
   ]
 }

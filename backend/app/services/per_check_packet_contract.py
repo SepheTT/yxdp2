@@ -1,4 +1,4 @@
-"""Declaration and immutable content only. No executor, retrieval or evidence grant."""
+"""Declaration, immutable content and fail-closed executor admission."""
 from copy import deepcopy
 import hashlib
 import json
@@ -307,7 +307,7 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
     cfg = object_value(version, 'skill_config')
     if not run_id or not version.get('skill_version_id') or not content_hash:
         raise ValueError('packet_version_identity_required')
-    snapshot = dict(mode=MODE, packet_spec_version=1, execution_available=False,
+    snapshot = dict(mode=MODE, packet_spec_version=1, execution_available=True,
         run_id=run_id, skill_version_id=version['skill_version_id'], content_hash=content_hash,
         business_content={k: deepcopy(version[k]) for k in
             ('logic_notes', 'clinical_intent', 'system_prompt', 'prompt_template') if k in version},
@@ -331,15 +331,27 @@ def validate_packet_snapshot(snapshot, *, run_id, version_id):
 def public_packet_snapshot(snapshot):
     if snapshot is None:
         return None
-    return dict(mode=snapshot['mode'], execution_available=False, packet_spec_version=1,
+    return dict(mode=snapshot['mode'], execution_available=packet_executor_available(), packet_spec_version=1,
         packet_spec_hash=snapshot['packet_spec_hash'], limits=deepcopy(snapshot['limits']),
         checks=[dict(check_id=c['check_id'], label=c['label']) for c in snapshot['checks']])
 
 
+def packet_executor_available():
+    from app.services.per_check_packet_service import executor_available
+    return executor_available()
+
+
 def require_packet_executor(options):
-    # Activation is exclusively the persisted run snapshot, never the live draft.
+    # Activation is exclusively the persisted run snapshot, never a live draft.
     if isinstance(options, dict) and INTERNAL_KEY in options:
-        raise ValueError('packet_executor_not_available')
+        if not packet_executor_available():
+            raise ValueError('packet_executor_not_available')
+        frozen=options[INTERNAL_KEY]
+        validate_packet_snapshot(frozen,run_id=frozen.get('run_id'),version_id=frozen.get('skill_version_id'))
+        if frozen.get('object_collection') not in ('table_objects','medication_entries'):
+            raise ValueError('packet_input_adapter_not_available')
+        if any(c.get('local_rule_ids') or c.get('basis_policy') for c in frozen['checks']):
+            raise ValueError('packet_pr4_policy_not_available')
 
 
 def preview_packet_declaration(version):
@@ -356,6 +368,6 @@ def preview_packet_declaration(version):
         for field in ('source_quote', 'input_scope'):
             if not check.get(field):
                 gaps.append(check.get('check_id', '') + ':' + field + '_required')
-    return dict(mode=MODE, execution_available=False, structural_only=True, input_delivery='not_prepared',
+    return dict(mode=MODE, execution_available=packet_executor_available(), structural_only=True, input_delivery='not_prepared',
         shared_instructions=deepcopy(cfg.get('shared_instructions')), local_rules=deepcopy(cfg.get('local_rules', [])),
         checks=deepcopy(checks), gaps=gaps, declaration_hash=digest(dict(config=cfg, contract=contract)))

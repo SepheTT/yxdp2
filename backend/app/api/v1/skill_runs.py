@@ -348,6 +348,9 @@ def continue_batch_check_endpoint(
     run_id: str, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
+    from app.services.per_check_packet_service import is_parent as packet_parent, continue_parent as continue_packets
+    if packet_parent(conn,run_id):
+        return ok(continue_packets(conn,run_id,user_id=current_user.user_id))
     from app.services.record_per_object_fanout import is_parent, continue_parent
     if is_parent(conn, run_id):
         return ok(continue_parent(conn, run_id, user_id=current_user.user_id))

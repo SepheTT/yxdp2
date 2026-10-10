@@ -1,0 +1,50 @@
+{
+  "status": "baseline_reference_current_freeze_pending",
+  "s4": [
+    {
+      "object_id_hash": "d6579795c38e01895843121452a52b746f6ab62ed44d2d7fa337274a8ef24a47",
+      "reference": "outside"
+    },
+    {
+      "object_id_hash": "ef8d65bf64752aa7ae13eac17266928ef8b6af45ec82b2cf480c7fc8c74dcf30",
+      "reference": "must_continue"
+    },
+    {
+      "object_id_hash": "341457277f01c635670e943815910151d3fb5a078c23c5cd1a49d1feeced38d3",
+      "reference": "uncertain"
+    },
+    {
+      "object_id_hash": "7feed16748d0692d63646c30f6ae828f016f1e52c82d11540f4e3cf46ae56d7b",
+      "reference": "outside"
+    },
+    {
+      "object_id_hash": "0e8c74ed225c4a44f39b677dc643bf3249ffe93ad71d59d566f84474c212f140",
+      "reference": "outside"
+    },
+    {
+      "object_id_hash": "49ce20bc093da790ec32b706533c5094ea662651dab204f5055abdb9c8e4cf67",
+      "reference": "outside"
+    },
+    {
+      "object_id_hash": "398ba8906f68156b6ce034d08e14a0f15edff9da9009fb614a832e8d483562e1",
+      "reference": "must_continue"
+    },
+    {
+      "object_id_hash": "3e9e736814d90fb6bc0b6ca3b7ec43e332af8fd672d4951a0fb7eb3200d4f767",
+      "reference": "outside"
+    }
+  ],
+  "must_continue_object_nos": [
+    2,
+    7
+  ],
+  "uncertain_object_nos": [
+    3
+  ],
+  "rules": [
+    "范围外对象保留全部项host_scope；不计作模型逐项检查",
+    "对象2、7必须实际派发各检查项；对象3未确认前继续",
+    "逐包核实际发送原文与所需字段；目录或未发送原文不计交付",
+    "逐項核结论、引用适用性、剂型与条款；seal和技术完成不代替医学核对"
+  ]
+}

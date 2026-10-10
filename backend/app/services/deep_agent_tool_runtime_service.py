@@ -3719,6 +3719,7 @@ def run_tool_runtime_agent(
     external_write_test_mode: str = "real",
     evidence_input: Any = None,
     table_object_binding: dict | None = None,
+    packet_snapshot: dict | None = None,
 ) -> dict:
     """Run imported bundle skills with structured tool-calling in the sandbox.
 
@@ -4143,6 +4144,8 @@ def run_tool_runtime_agent(
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in input_tools]
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in input_tools}
                 input_adapter = BoundDocumentInput if bound_record_enabled(version_meta) else RecordSkillInput
+                if packet_snapshot is not None:
+                    version_meta={**version_meta,"_packet_snapshot":packet_snapshot}
                 record_input = input_adapter(conn=host_conn, run_id=run_id,
                     context=run_tool_context.encounter_context, version=version_meta,
                     tool_set=runtime_tool_set, registry=dispatch_ctx.knowledge_receipt_registry,
@@ -4156,7 +4159,9 @@ def run_tool_runtime_agent(
                         coverage_snapshot=table_rows.item_snapshot,notice='object_id使用冻结object_ids，导航不是原文。'),ensure_ascii=False)))
                 if getattr(record_input, 'object_scope', None) is not None:
                     max_steps = min(max_steps, record_input.plan['limits']['max_outer_model_attempts'])
-                if getattr(record_input, 'per_object', False) and record_input.object_scope is None:
+                from app.services.per_check_packet_contract import INTERNAL_KEY
+                packet_active = packet_snapshot is not None
+                if getattr(record_input, 'per_object', False) and record_input.object_scope is None and not packet_active:
                     from app.services.record_per_object_fanout import run as run_object_fanout
                     result = run_object_fanout(record_input, table_rows, version_meta,
                         original_input=original_input_records,
@@ -4190,6 +4195,30 @@ def run_tool_runtime_agent(
                 allowed = {'append_table_rows','search_skill_kb','read_skill_kb_section'}
                 runtime_tool_set.schemas[:] = [s for s in runtime_tool_set.schemas if s['function']['name'] in allowed]
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in allowed}
+
+            from app.services.per_check_packet_contract import INTERNAL_KEY
+            if packet_snapshot is not None:
+                from app.services.per_check_packet_service import run as run_packets
+                if table_rows is None or table_rows.item_snapshot is None:
+                    raise DeepAgentError('packet_input_adapter_not_available')
+                if table_items:
+                    table_rows.item_input.table_binding=table_object_binding
+                    table_rows.item_input.table_user_input=user_input
+                result=run_packets(table_rows,version_meta,budget=loop_budget,
+                    call_model=_call_llm_with_tools,kwargs={**llm_kwargs,'force_tool':True,
+                        'source_context':dict(source_kind='general_run',source_id=run_id,general_run_id=run_id,run_id=run_id)},
+                    original_input=original_input_records,table_message=table_original_message,
+                    progress=lambda **event:emit(**event))
+                result['trace']['steps']=[*trace_steps,*(record_input.steps if record_input is not None else [])]
+                candidates=table_artifact(result['output_object'])
+                valid,rejected=_filter_invalid_output_artifacts(output_dir,candidates)
+                if rejected or not valid:
+                    raise DeepAgentError('structured_table_artifact_invalid',partial_trace=result['trace'])
+                result['artifacts']=_persist_artifacts(run_id,output_dir,valid)
+                if not result['artifacts']:
+                    raise DeepAgentError('structured_table_artifact_missing',partial_trace=result['trace'])
+                result['trace']['persist_receipt']=build_persist_receipt(valid,result['artifacts'],rejected=rejected)
+                return result
 
             from app.services.evidence_floor_service import evidence_prompt
             messages: list[dict[str, Any]] = [

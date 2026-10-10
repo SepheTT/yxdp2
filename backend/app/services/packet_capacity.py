@@ -1,0 +1,69 @@
+"""Four shared PostgreSQL session slots, and the existing parent HTTP budget.
+
+Only packet/scope transports enter these slots. Session locks do not expire
+while an HTTP call is still alive; connection loss releases them automatically.
+"""
+from contextlib import contextmanager
+import hashlib
+import time
+
+from app.core.database import fetch_one
+from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
+from app.services.material_blocks.run_budget import estimate_tokens
+
+CONCURRENCY = 4
+
+
+def slot_key(index):
+    return int.from_bytes(hashlib.sha256(f'per-check-packet:slot:{index}'.encode()).digest()[:8], 'big', signed=True)
+
+
+@contextmanager
+def transport_slot(conn, check=lambda: None):
+    held = None
+    try:
+        while held is None:
+            check()
+            for index in range(CONCURRENCY):
+                if fetch_one(conn, 'SELECT pg_try_advisory_lock(%s) AS acquired', (slot_key(index),))['acquired']:
+                    held = index
+                    break
+            conn.commit()  # No idle read transaction during queuing or HTTP.
+            if held is None:
+                time.sleep(.05)
+        check()
+        conn.commit()  # Authority checks may open a new read transaction.
+        yield held
+    finally:
+        if held is not None:
+            fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (slot_key(held),))
+            conn.commit()
+
+
+class PacketBudget(ToolLoopBudget):
+    """No final ACK reserve. Logical rounds are persisted by the packet owner.
+
+    Do not set finalizing: the transport uses that flag to disable retries.
+    HTTP attempts, S/O/C and the parent clock remain independently enforced.
+    """
+    def __init__(self, parent):
+        self.__dict__ = dict(parent.__dict__)
+        self.reserve_seconds = 0
+        self.finalizing = False
+        self.input_observer = self.message_compactor = self.output_observer = None
+        self.admission_check = None
+        self.total_input = self.attempts = 0
+        if parent.max_attempts is not None:
+            self.max_attempts = max(0, parent.max_attempts - parent.attempts)
+
+    def admit(self, payload):
+        if self.admission_check is not None:
+            self.admission_check()
+        if self.remaining() <= 0:
+            raise ToolLoopBudgetExceeded('time_cap')
+        if estimate_tokens(payload) > self.max_input:
+            raise ToolLoopBudgetExceeded('input_cap')
+        if self.max_attempts is not None and self.attempts >= self.max_attempts:
+            raise ToolLoopBudgetExceeded('model_attempt_cap')
+        if self.max_total_input is not None and self.total_input + estimate_tokens(payload) > self.max_total_input:
+            raise ToolLoopBudgetExceeded('cumulative_input_cap')

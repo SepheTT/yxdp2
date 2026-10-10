@@ -1,0 +1,72 @@
+{
+  "platform": {
+    "tests": 2565,
+    "seconds": 635.365,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "status": "OK",
+    "failure_names": [],
+    "error_names": []
+  },
+  "focused": {
+    "tests": 34,
+    "seconds": 24.474,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "status": "OK",
+    "failure_names": [],
+    "error_names": []
+  },
+  "test_all": {
+    "tests": 14730,
+    "seconds": 1095.305,
+    "failures": 2,
+    "errors": 0,
+    "skipped": 114,
+    "status": "FAILED (failures=2, skipped=114)",
+    "failure_names": [
+      "test_general_tasks_api_is_indirect_view_consumer (tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests.test_general_tasks_api_is_indirect_view_consumer)",
+      "test_production_skill_runs_view_consumer_roster_matches_diagnostic (tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests.test_production_skill_runs_view_consumer_roster_matches_diagnostic)"
+    ],
+    "error_names": []
+  },
+  "test_all_exit_code": 1,
+  "baseline_failure_reference": "baseline-tests.json",
+  "hmac": {
+    "tests": 3,
+    "passed": 3,
+    "seconds": 0.14,
+    "log": "hmac.log"
+  },
+  "source_files": 22,
+  "source_hashes_match": {
+    "packet-release": true,
+    "platform-release": true,
+    "test-all-release": true
+  },
+  "manifest_append_only": true,
+  "manifest_groups_before": 99,
+  "manifest_groups_after": 100,
+  "index_empty": true,
+  "diff_check_passed": true,
+  "remaining_task_test_databases": 0,
+  "task_dependency_symlinks_removed": [
+    "frontend/node_modules",
+    "agent-runtime/node_modules"
+  ],
+  "existing_codex_out_preserved": true,
+  "head": "0d9d57ed791bfeade219bd307b7e718ac2056d4f",
+  "branch": "feat/per-check-packet-pr2-executor",
+  "frontend_changed": false,
+  "tsc": "not_applicable",
+  "real_model_calls": 0,
+  "real_acceptance": "pending_local_execution_and_confirmed_pr1_metadata",
+  "real_runner_final_syntax_valid": true,
+  "real_runner_final_help_starts_no_backend": true,
+  "real_runner_sha256": {
+    "run_real.py": "24595d73dca94133199d256c40a2931a3290e598bf2e38e8dabbfdd4823bd1eb",
+    "serve_isolated.py": "4885a1600a62982d39b0f46aa9f160c7c608644e2b2d13933f0cfd3d95057383"
+  }
+}

@@ -59,7 +59,11 @@ class ScopeFanoutPG(unittest.TestCase):
         return dict(tool_calls=[dict(id='scope-call',type='function',function=dict(name='submit_object_scope',arguments=json.dumps(dict(decisions=decisions),ensure_ascii=False)))])
 
     def test_all_excluded_zero_children_real_matrix_export_and_seal(self):
-        rid,report=self.exercise()
+        with patch('app.services.packet_capacity.transport_slot') as packet_slot, \
+                patch.object(fanout.store,'lock_parent_for_submission') as packet_lock:
+            rid,report=self.exercise()
+        packet_slot.assert_not_called()
+        packet_lock.assert_not_called()
         self.assertEqual(len(self.scope_calls),1)
         self.assertEqual(self.calls,{})
         self.assertEqual(report['completion']['host_scope_pairs'],12)

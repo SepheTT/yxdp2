@@ -1,0 +1,1427 @@
+test_cancel_late_response_does_not_replace_cancelled_ledger (tests.unit.test_per_check_packet_pg.PacketPG.test_cancel_late_response_does_not_replace_cancelled_ledger) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+Exception ignored in: <function ConnectionPool.__del__ at 0x107b94400>
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py", line 122, in __del__
+    gather(*workers, timeout=5.0, timeout_hint=hint)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/_acompat.py", line 152, in gather
+    t.join(timeout)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/threading.py", line 1116, in join
+    raise RuntimeError("cannot join current thread")
+RuntimeError: cannot join current thread
+Tool runtime execution failed for run d0760abf-8517-4113-9ace-50b744354d27
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (d0760abf-8517-4113-9ace-50b744354d27, check_packets, 0, null, null, null, per_check_packet/v1, a372832b60dc422aef7783c5a781fe9caa7602f09dc95ba540b92f948149f587, {"item_key": "a372832b60dc422aef7783c5a781fe9caa7602f09dc95ba540..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:22.112964+00:00, 2026-10-10T06:46:22.112964+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+Streamed deep_agent execution failed for run_id=d0760abf-8517-4113-9ace-50b744354d27
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (d0760abf-8517-4113-9ace-50b744354d27, check_packets, 0, null, null, null, per_check_packet/v1, a372832b60dc422aef7783c5a781fe9caa7602f09dc95ba540b92f948149f587, {"item_key": "a372832b60dc422aef7783c5a781fe9caa7602f09dc95ba540..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:22.112964+00:00, 2026-10-10T06:46:22.112964+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+public run-stream error for run_id=d0760abf-8517-4113-9ace-50b744354d27
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (d0760abf-8517-4113-9ace-50b744354d27, check_packets, 0, null, null, null, per_check_packet/v1, a372832b60dc422aef7783c5a781fe9caa7602f09dc95ba540b92f948149f587, {"item_key": "a372832b60dc422aef7783c5a781fe9caa7602f09dc95ba540..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:22.112964+00:00, 2026-10-10T06:46:22.112964+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+FAIL
+test_missing_reference_preserves_proposed_decision_and_manual (tests.unit.test_per_check_packet_pg.PacketPG.test_missing_reference_preserves_proposed_decision_and_manual) ... Tool runtime execution failed for run e91da536-503e-42fc-a359-ce9310b59664
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (e91da536-503e-42fc-a359-ce9310b59664, check_packets, 0, null, null, null, per_check_packet/v1, 47890b726c8433e7c46031d26464788a87a2f034768b014c3387bec12bf76fd2, {"item_key": "47890b726c8433e7c46031d26464788a87a2f034768b014c33..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:22.577321+00:00, 2026-10-10T06:46:22.577321+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+Streamed deep_agent execution failed for run_id=e91da536-503e-42fc-a359-ce9310b59664
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (e91da536-503e-42fc-a359-ce9310b59664, check_packets, 0, null, null, null, per_check_packet/v1, 47890b726c8433e7c46031d26464788a87a2f034768b014c3387bec12bf76fd2, {"item_key": "47890b726c8433e7c46031d26464788a87a2f034768b014c33..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:22.577321+00:00, 2026-10-10T06:46:22.577321+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+public run-stream error for run_id=e91da536-503e-42fc-a359-ce9310b59664
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (e91da536-503e-42fc-a359-ce9310b59664, check_packets, 0, null, null, null, per_check_packet/v1, 47890b726c8433e7c46031d26464788a87a2f034768b014c3387bec12bf76fd2, {"item_key": "47890b726c8433e7c46031d26464788a87a2f034768b014c33..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:22.577321+00:00, 2026-10-10T06:46:22.577321+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+FAIL
+test_one_basis_correction_reuses_v1_qualification (tests.unit.test_per_check_packet_pg.PacketPG.test_one_basis_correction_reuses_v1_qualification) ... Tool runtime execution failed for run e96910b8-6ca0-49dd-b4d3-ca669d713f0b
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (e96910b8-6ca0-49dd-b4d3-ca669d713f0b, check_packets, 0, null, null, null, per_check_packet/v1, 0f5a360e42dd17fcde917ffffc1ef5e9e30de67c650d2bfb89c3476b417a0daf, {"item_key": "0f5a360e42dd17fcde917ffffc1ef5e9e30de67c650d2bfb89..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:23.029945+00:00, 2026-10-10T06:46:23.029945+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+Streamed deep_agent execution failed for run_id=e96910b8-6ca0-49dd-b4d3-ca669d713f0b
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (e96910b8-6ca0-49dd-b4d3-ca669d713f0b, check_packets, 0, null, null, null, per_check_packet/v1, 0f5a360e42dd17fcde917ffffc1ef5e9e30de67c650d2bfb89c3476b417a0daf, {"item_key": "0f5a360e42dd17fcde917ffffc1ef5e9e30de67c650d2bfb89..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:23.029945+00:00, 2026-10-10T06:46:23.029945+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+public run-stream error for run_id=e96910b8-6ca0-49dd-b4d3-ca669d713f0b
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (e96910b8-6ca0-49dd-b4d3-ca669d713f0b, check_packets, 0, null, null, null, per_check_packet/v1, 0f5a360e42dd17fcde917ffffc1ef5e9e30de67c650d2bfb89c3476b417a0daf, {"item_key": "0f5a360e42dd17fcde917ffffc1ef5e9e30de67c650d2bfb89..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:23.029945+00:00, 2026-10-10T06:46:23.029945+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+FAIL
+test_real_stream_saves_each_pair_artifact_and_common_seal (tests.unit.test_per_check_packet_pg.PacketPG.test_real_stream_saves_each_pair_artifact_and_common_seal) ... Tool runtime execution failed for run 63b9047c-ff7f-457c-ab80-0a8513ea17a4
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (63b9047c-ff7f-457c-ab80-0a8513ea17a4, check_packets, 0, null, null, null, per_check_packet/v1, 3798665cd8fdbeac7c5b6e862fb550faa1fbdf1b58edf9c7477b9ed5c4bf55a7, {"item_key": "3798665cd8fdbeac7c5b6e862fb550faa1fbdf1b58edf9c747..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:23.548154+00:00, 2026-10-10T06:46:23.548154+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+Streamed deep_agent execution failed for run_id=63b9047c-ff7f-457c-ab80-0a8513ea17a4
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (63b9047c-ff7f-457c-ab80-0a8513ea17a4, check_packets, 0, null, null, null, per_check_packet/v1, 3798665cd8fdbeac7c5b6e862fb550faa1fbdf1b58edf9c7477b9ed5c4bf55a7, {"item_key": "3798665cd8fdbeac7c5b6e862fb550faa1fbdf1b58edf9c747..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:23.548154+00:00, 2026-10-10T06:46:23.548154+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+public run-stream error for run_id=63b9047c-ff7f-457c-ab80-0a8513ea17a4
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (63b9047c-ff7f-457c-ab80-0a8513ea17a4, check_packets, 0, null, null, null, per_check_packet/v1, 3798665cd8fdbeac7c5b6e862fb550faa1fbdf1b58edf9c7477b9ed5c4bf55a7, {"item_key": "3798665cd8fdbeac7c5b6e862fb550faa1fbdf1b58edf9c747..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:23.548154+00:00, 2026-10-10T06:46:23.548154+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+FAIL
+test_scope_exclusion_only_dispatches_uncertain (tests.unit.test_per_check_packet_pg.PacketPG.test_scope_exclusion_only_dispatches_uncertain) ... Tool runtime execution failed for run 8ec36121-8b1b-4a9d-8e2b-407b819a44cd
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (8ec36121-8b1b-4a9d-8e2b-407b819a44cd, check_packets, 0, null, null, null, per_check_packet/v1, 44958180b9237c8fc84ec274de64e7da42b07ec32e003403a4b17a54dee9165f, {"item_key": "44958180b9237c8fc84ec274de64e7da42b07ec32e003403a4..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:24.252908+00:00, 2026-10-10T06:46:24.252908+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+Streamed deep_agent execution failed for run_id=8ec36121-8b1b-4a9d-8e2b-407b819a44cd
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (8ec36121-8b1b-4a9d-8e2b-407b819a44cd, check_packets, 0, null, null, null, per_check_packet/v1, 44958180b9237c8fc84ec274de64e7da42b07ec32e003403a4b17a54dee9165f, {"item_key": "44958180b9237c8fc84ec274de64e7da42b07ec32e003403a4..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:24.252908+00:00, 2026-10-10T06:46:24.252908+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+public run-stream error for run_id=8ec36121-8b1b-4a9d-8e2b-407b819a44cd
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (8ec36121-8b1b-4a9d-8e2b-407b819a44cd, check_packets, 0, null, null, null, per_check_packet/v1, 44958180b9237c8fc84ec274de64e7da42b07ec32e003403a4b17a54dee9165f, {"item_key": "44958180b9237c8fc84ec274de64e7da42b07ec32e003403a4..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:24.252908+00:00, 2026-10-10T06:46:24.252908+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+FAIL
+test_second_shape_failure_is_technical_incomplete (tests.unit.test_per_check_packet_pg.PacketPG.test_second_shape_failure_is_technical_incomplete) ... Tool runtime execution failed for run 8ff914c9-ebb9-407f-b126-24988b9b6252
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (8ff914c9-ebb9-407f-b126-24988b9b6252, check_packets, 0, null, null, null, per_check_packet/v1, 20821806bd20f41dfa46a975bdccccd4ceb3e84d4e83768a4bebac0b71f03348, {"item_key": "20821806bd20f41dfa46a975bdccccd4ceb3e84d4e83768a4b..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:24.750265+00:00, 2026-10-10T06:46:24.750265+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+Streamed deep_agent execution failed for run_id=8ff914c9-ebb9-407f-b126-24988b9b6252
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (8ff914c9-ebb9-407f-b126-24988b9b6252, check_packets, 0, null, null, null, per_check_packet/v1, 20821806bd20f41dfa46a975bdccccd4ceb3e84d4e83768a4bebac0b71f03348, {"item_key": "20821806bd20f41dfa46a975bdccccd4ceb3e84d4e83768a4b..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:24.750265+00:00, 2026-10-10T06:46:24.750265+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+public run-stream error for run_id=8ff914c9-ebb9-407f-b126-24988b9b6252
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (8ff914c9-ebb9-407f-b126-24988b9b6252, check_packets, 0, null, null, null, per_check_packet/v1, 20821806bd20f41dfa46a975bdccccd4ceb3e84d4e83768a4bebac0b71f03348, {"item_key": "20821806bd20f41dfa46a975bdccccd4ceb3e84d4e83768a4b..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:24.750265+00:00, 2026-10-10T06:46:24.750265+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+FAIL
+test_single_shape_correction_no_ack_or_history (tests.unit.test_per_check_packet_pg.PacketPG.test_single_shape_correction_no_ack_or_history) ... Tool runtime execution failed for run b63ce929-4257-46e0-88f6-51d80b5372b4
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (b63ce929-4257-46e0-88f6-51d80b5372b4, check_packets, 0, null, null, null, per_check_packet/v1, 09351838c8af4edc472eef3e7a53274dc233377abcb17bfb919cd0de30a2ec28, {"item_key": "09351838c8af4edc472eef3e7a53274dc233377abcb17bfb91..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:25.317518+00:00, 2026-10-10T06:46:25.317518+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+Streamed deep_agent execution failed for run_id=b63ce929-4257-46e0-88f6-51d80b5372b4
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (b63ce929-4257-46e0-88f6-51d80b5372b4, check_packets, 0, null, null, null, per_check_packet/v1, 09351838c8af4edc472eef3e7a53274dc233377abcb17bfb919cd0de30a2ec28, {"item_key": "09351838c8af4edc472eef3e7a53274dc233377abcb17bfb91..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:25.317518+00:00, 2026-10-10T06:46:25.317518+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+public run-stream error for run_id=b63ce929-4257-46e0-88f6-51d80b5372b4
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (b63ce929-4257-46e0-88f6-51d80b5372b4, check_packets, 0, null, null, null, per_check_packet/v1, 09351838c8af4edc472eef3e7a53274dc233377abcb17bfb919cd0de30a2ec28, {"item_key": "09351838c8af4edc472eef3e7a53274dc233377abcb17bfb91..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:25.317518+00:00, 2026-10-10T06:46:25.317518+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+FAIL
+test_sync_and_worker_have_same_frozen_dispatch (tests.unit.test_per_check_packet_pg.PacketPG.test_sync_and_worker_have_same_frozen_dispatch) ... Tool runtime execution failed for run 6e5ad2b3-3473-4179-bef5-a44a2c3227d2
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (6e5ad2b3-3473-4179-bef5-a44a2c3227d2, check_packets, 0, null, null, null, per_check_packet/v1, bda713843cef8d271ca60d2e5b812fca8cf23f90376d807ac40a361027db7ee2, {"item_key": "bda713843cef8d271ca60d2e5b812fca8cf23f90376d807ac4..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:25.785668+00:00, 2026-10-10T06:46:25.785668+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+ERROR
+test_transport_failure_isolated_without_replay (tests.unit.test_per_check_packet_pg.PacketPG.test_transport_failure_isolated_without_replay) ... Tool runtime execution failed for run 173e5ee3-f042-4df9-b7ca-8ab8b046ff93
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (173e5ee3-f042-4df9-b7ca-8ab8b046ff93, check_packets, 0, null, null, null, per_check_packet/v1, f273a592faf15d4fa4028e765e36c9b4631695e47b0e5f17d895704ab6959bba, {"item_key": "f273a592faf15d4fa4028e765e36c9b4631695e47b0e5f17d8..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:26.322520+00:00, 2026-10-10T06:46:26.322520+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+Streamed deep_agent execution failed for run_id=173e5ee3-f042-4df9-b7ca-8ab8b046ff93
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (173e5ee3-f042-4df9-b7ca-8ab8b046ff93, check_packets, 0, null, null, null, per_check_packet/v1, f273a592faf15d4fa4028e765e36c9b4631695e47b0e5f17d895704ab6959bba, {"item_key": "f273a592faf15d4fa4028e765e36c9b4631695e47b0e5f17d8..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:26.322520+00:00, 2026-10-10T06:46:26.322520+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+public run-stream error for run_id=173e5ee3-f042-4df9-b7ca-8ab8b046ff93
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (173e5ee3-f042-4df9-b7ca-8ab8b046ff93, check_packets, 0, null, null, null, per_check_packet/v1, f273a592faf15d4fa4028e765e36c9b4631695e47b0e5f17d895704ab6959bba, {"item_key": "f273a592faf15d4fa4028e765e36c9b4631695e47b0e5f17d8..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:26.322520+00:00, 2026-10-10T06:46:26.322520+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+FAIL
+
+======================================================================
+ERROR: test_sync_and_worker_have_same_frozen_dispatch (tests.unit.test_per_check_packet_pg.PacketPG.test_sync_and_worker_have_same_frozen_dispatch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 50, in executor_lock
+    yield acquired
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 311, in run
+    store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 130, in insert_table
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 152, in execute
+    conn.execute(query, params)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.CheckViolation: new row for relation "workflow_v2_iteration_items" violates check constraint "workflow_iteration_profile_check"
+DETAIL:  Failing row contains (6e5ad2b3-3473-4179-bef5-a44a2c3227d2, check_packets, 0, null, null, null, per_check_packet/v1, bda713843cef8d271ca60d2e5b812fca8cf23f90376d807ac40a361027db7ee2, {"item_key": "bda713843cef8d271ca60d2e5b812fca8cf23f90376d807ac4..., null, {}, pending, 0, [], null, null, 2026-10-10T06:46:25.785668+00:00, 2026-10-10T06:46:25.785668+00:00).
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4206, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 254, in run
+    with store.executor_lock(conn,run_id) as free:
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_v2_iteration_store.py", line 53, in executor_lock
+    fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 2103, in run_skill_sync
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6328, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 2423, in run_skill_sync
+    original_input=submission_input(version, input_text, conn=conn, run_id=run_id),
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/common_result_exit_service.py", line 92, in submission_input
+    row = fetch_one(host, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 122, in test_sync_and_worker_have_same_frozen_dispatch
+    self.calls={};rid,report,parent=self.exercise(entry)
+                                    ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 102, in exercise
+    with self.connection() as conn:tasks.run_skill_sync(conn,skill_id=self.sid,version=self.version,input_text=data['input_text'],
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 2478, in run_skill_sync
+    finish_packet_run(conn, run_id)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_service.py", line 386, in finish_terminal_run
+    row=fetch_one(conn,'SELECT status,options_json FROM general_runs WHERE run_id=%s',(run_id,))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/core/database.py", line 147, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/connection.py", line 300, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.InFailedSqlTransaction: current transaction is aborted, commands ignored until end of transaction block
+
+======================================================================
+FAIL: test_cancel_late_response_does_not_replace_cancelled_ledger (tests.unit.test_per_check_packet_pg.PacketPG.test_cancel_late_response_does_not_replace_cancelled_ledger)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 175, in test_cancel_late_response_does_not_replace_cancelled_ledger
+    self.failure='cancel';rid,report,parent=self.exercise()
+                                            ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 106, in exercise
+    self.assertIsNotNone(parent['output_object_json'],parent['error_text'])
+AssertionError: unexpectedly None : tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+
+======================================================================
+FAIL: test_missing_reference_preserves_proposed_decision_and_manual (tests.unit.test_per_check_packet_pg.PacketPG.test_missing_reference_preserves_proposed_decision_and_manual)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 141, in test_missing_reference_preserves_proposed_decision_and_manual
+    self.failure='missing_reference';rid,report,_=self.exercise()
+                                                  ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 106, in exercise
+    self.assertIsNotNone(parent['output_object_json'],parent['error_text'])
+AssertionError: unexpectedly None : tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+
+======================================================================
+FAIL: test_one_basis_correction_reuses_v1_qualification (tests.unit.test_per_check_packet_pg.PacketPG.test_one_basis_correction_reuses_v1_qualification)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 135, in test_one_basis_correction_reuses_v1_qualification
+    self.failure='basis_once';rid,report,_=self.exercise()
+                                           ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 106, in exercise
+    self.assertIsNotNone(parent['output_object_json'],parent['error_text'])
+AssertionError: unexpectedly None : tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+
+======================================================================
+FAIL: test_real_stream_saves_each_pair_artifact_and_common_seal (tests.unit.test_per_check_packet_pg.PacketPG.test_real_stream_saves_each_pair_artifact_and_common_seal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 113, in test_real_stream_saves_each_pair_artifact_and_common_seal
+    rid,report,parent=self.exercise()
+                      ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 106, in exercise
+    self.assertIsNotNone(parent['output_object_json'],parent['error_text'])
+AssertionError: unexpectedly None : tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+
+======================================================================
+FAIL: test_scope_exclusion_only_dispatches_uncertain (tests.unit.test_per_check_packet_pg.PacketPG.test_scope_exclusion_only_dispatches_uncertain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 167, in test_scope_exclusion_only_dispatches_uncertain
+    rid,report,_=self.exercise()
+                 ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 106, in exercise
+    self.assertIsNotNone(parent['output_object_json'],parent['error_text'])
+AssertionError: unexpectedly None : tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+
+======================================================================
+FAIL: test_second_shape_failure_is_technical_incomplete (tests.unit.test_per_check_packet_pg.PacketPG.test_second_shape_failure_is_technical_incomplete)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 147, in test_second_shape_failure_is_technical_incomplete
+    self.failure='shape_twice';rid,report,_=self.exercise()
+                                            ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 106, in exercise
+    self.assertIsNotNone(parent['output_object_json'],parent['error_text'])
+AssertionError: unexpectedly None : tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+
+======================================================================
+FAIL: test_single_shape_correction_no_ack_or_history (tests.unit.test_per_check_packet_pg.PacketPG.test_single_shape_correction_no_ack_or_history)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 128, in test_single_shape_correction_no_ack_or_history
+    self.failure='shape_once';rid,report,_=self.exercise()
+                                           ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 106, in exercise
+    self.assertIsNotNone(parent['output_object_json'],parent['error_text'])
+AssertionError: unexpectedly None : tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+
+======================================================================
+FAIL: test_transport_failure_isolated_without_replay (tests.unit.test_per_check_packet_pg.PacketPG.test_transport_failure_isolated_without_replay)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 153, in test_transport_failure_isolated_without_replay
+    self.failure='transport';rid,report,_=self.exercise()
+                                          ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_per_check_packet_pg.py", line 106, in exercise
+    self.assertIsNotNone(parent['output_object_json'],parent['error_text'])
+AssertionError: unexpectedly None : tool runtime failed: current transaction is aborted, commands ignored until end of transaction block
+
+----------------------------------------------------------------------
+Ran 9 tests in 6.538s
+
+FAILED (failures=8, errors=1)

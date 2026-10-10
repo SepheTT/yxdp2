@@ -1,0 +1,560 @@
+test_capacity_keeps_original_deadline_and_input_output_caps (tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_capacity_keeps_original_deadline_and_input_output_caps) ... ok
+test_correction_does_not_carry_failed_answer_or_patient_values (tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_correction_does_not_carry_failed_answer_or_patient_values) ... ok
+test_payload_constant_when_unrelated_objects_and_checks_added (tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_payload_constant_when_unrelated_objects_and_checks_added) ... ok
+test_shape_rejects_multiple_rows_wrong_pair_and_extra_keys (tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_shape_rejects_multiple_rows_wrong_pair_and_extra_keys) ... ok
+test_two_logical_rounds_do_not_consume_final_reserve_or_disable_http_retry (tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_two_logical_rounds_do_not_consume_final_reserve_or_disable_http_retry) ... ok
+test_cancel_late_response_does_not_replace_cancelled_ledger (tests.unit.test_per_check_packet_pg.PacketPG.test_cancel_late_response_does_not_replace_cancelled_ledger) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+Exception ignored in: <function ConnectionPool.__del__ at 0x109a54400>
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py", line 122, in __del__
+    gather(*workers, timeout=5.0, timeout_hint=hint)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/_acompat.py", line 152, in gather
+    t.join(timeout)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/threading.py", line 1116, in join
+    raise RuntimeError("cannot join current thread")
+RuntimeError: cannot join current thread
+ok
+test_four_transport_slots_shared_by_scope_and_packets_across_connections (tests.unit.test_per_check_packet_pg.PacketPG.test_four_transport_slots_shared_by_scope_and_packets_across_connections) ... ok
+test_missing_reference_preserves_proposed_decision_and_manual (tests.unit.test_per_check_packet_pg.PacketPG.test_missing_reference_preserves_proposed_decision_and_manual) ... ok
+test_one_basis_correction_reuses_v1_qualification (tests.unit.test_per_check_packet_pg.PacketPG.test_one_basis_correction_reuses_v1_qualification) ... ok
+test_packet_attempt_status_and_profile_cas_across_connections (tests.unit.test_per_check_packet_pg.PacketPG.test_packet_attempt_status_and_profile_cas_across_connections) ... ok
+test_real_stream_saves_each_pair_artifact_and_common_seal (tests.unit.test_per_check_packet_pg.PacketPG.test_real_stream_saves_each_pair_artifact_and_common_seal) ... ok
+test_restore_successes_no_model_reissue (tests.unit.test_per_check_packet_pg.PacketPG.test_restore_successes_no_model_reissue) ... ok
+test_restore_unknown_call_closes_without_reissue (tests.unit.test_per_check_packet_pg.PacketPG.test_restore_unknown_call_closes_without_reissue) ... ok
+test_scope_exclusion_only_dispatches_uncertain (tests.unit.test_per_check_packet_pg.PacketPG.test_scope_exclusion_only_dispatches_uncertain) ... ok
+test_second_shape_failure_is_technical_incomplete (tests.unit.test_per_check_packet_pg.PacketPG.test_second_shape_failure_is_technical_incomplete) ... ok
+test_single_shape_correction_no_ack_or_history (tests.unit.test_per_check_packet_pg.PacketPG.test_single_shape_correction_no_ack_or_history) ... ok
+test_sync_and_worker_have_same_frozen_dispatch (tests.unit.test_per_check_packet_pg.PacketPG.test_sync_and_worker_have_same_frozen_dispatch) ... ok
+test_transport_failure_isolated_without_replay (tests.unit.test_per_check_packet_pg.PacketPG.test_transport_failure_isolated_without_replay) ... ok
+test_absent_declaration_is_noop_even_for_legacy_shape (tests.unit.test_per_check_packet_contract.PacketContracts.test_absent_declaration_is_noop_even_for_legacy_shape) ... ok
+test_absent_packet_preserves_legacy_dto_role_sequence_normalization (tests.unit.test_per_check_packet_contract.PacketContracts.test_absent_packet_preserves_legacy_dto_role_sequence_normalization) ... ok
+test_content_roundtrip_draft_and_normalizers_no_field_loss (tests.unit.test_per_check_packet_contract.PacketContracts.test_content_roundtrip_draft_and_normalizers_no_field_loss) ... ok
+test_existing_version_fingerprint_includes_content_without_new_hash_policy (tests.unit.test_per_check_packet_contract.PacketContracts.test_existing_version_fingerprint_includes_content_without_new_hash_policy) ... ok
+test_explicit_cross_check_dependency_and_missing_original_scope_rejected (tests.unit.test_per_check_packet_contract.PacketContracts.test_explicit_cross_check_dependency_and_missing_original_scope_rejected) ... ok
+test_external_options_rejected_at_nested_boundary (tests.unit.test_per_check_packet_contract.PacketContracts.test_external_options_rejected_at_nested_boundary) ... ok
+test_external_writes_and_delegated_writes_rejected (tests.unit.test_per_check_packet_contract.PacketContracts.test_external_writes_and_delegated_writes_rejected) ... ok
+test_hash_stable_through_json_roundtrip_and_changes_with_content (tests.unit.test_per_check_packet_contract.PacketContracts.test_hash_stable_through_json_roundtrip_and_changes_with_content) ... ok
+test_illegal_packet_spec_and_prerequisites_fail_closed (tests.unit.test_per_check_packet_contract.PacketContracts.test_illegal_packet_spec_and_prerequisites_fail_closed) ... ok
+test_invalid_selector_shape_scope_and_unknown_key_rejected (tests.unit.test_per_check_packet_contract.PacketContracts.test_invalid_selector_shape_scope_and_unknown_key_rejected) ... ok
+test_local_rule_association_and_locator_hash_are_structural_only (tests.unit.test_per_check_packet_contract.PacketContracts.test_local_rule_association_and_locator_hash_are_structural_only) ... ok
+test_missing_optional_fields_leave_legacy_serialization_identical (tests.unit.test_per_check_packet_contract.PacketContracts.test_missing_optional_fields_leave_legacy_serialization_identical) ... ok
+test_optional_null_normalization_is_hash_stable (tests.unit.test_per_check_packet_contract.PacketContracts.test_optional_null_normalization_is_hash_stable) ... ok
+test_pending_content_does_not_change_legacy_prompt_or_v1_roles (tests.unit.test_per_check_packet_contract.PacketContracts.test_pending_content_does_not_change_legacy_prompt_or_v1_roles) ... ok
+test_preview_explicitly_reports_unprepared_originals (tests.unit.test_per_check_packet_contract.PacketContracts.test_preview_explicitly_reports_unprepared_originals) ... ok
+test_public_projection_excludes_original_and_internal_options (tests.unit.test_per_check_packet_contract.PacketContracts.test_public_projection_excludes_original_and_internal_options) ... ok
+test_references_inherit_empty_and_acl_narrowing_are_distinct (tests.unit.test_per_check_packet_contract.PacketContracts.test_references_inherit_empty_and_acl_narrowing_are_distinct) ... ok
+test_runtime_disabled_and_old_run_does_not_adopt_live_packet (tests.unit.test_per_check_packet_contract.PacketContracts.test_runtime_disabled_and_old_run_does_not_adopt_live_packet) ... ok
+test_snapshot_detached_from_live_version_and_bound_to_run_version (tests.unit.test_per_check_packet_contract.PacketContracts.test_snapshot_detached_from_live_version_and_bound_to_run_version) ... ok
+test_v2_fields_preserved_but_never_consumed_as_v1_policy (tests.unit.test_per_check_packet_contract.PacketContracts.test_v2_fields_preserved_but_never_consumed_as_v1_policy) ... ok
+test_existing_old_run_does_not_adopt_later_live_packet_declaration (tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_existing_old_run_does_not_adopt_later_live_packet_declaration) ... ok
+test_external_snapshot_injection_rejected_before_persistence (tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_external_snapshot_injection_rejected_before_persistence) ... ok
+test_general_queue_freezes_internal_options_and_worker_stops (tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_general_queue_freezes_internal_options_and_worker_stops) ... General task 78229df6-c1ba-4df5-b8ee-ebfd71ef23fd failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5549, in _run_task
+    require_packet_executor(loads_json((run_row or {}).get('options_json'), {}))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_contract.py", line 348, in require_packet_executor
+    raise ValueError('packet_executor_not_available')
+ValueError: packet_executor_not_available
+ok
+test_resave_omitting_config_preserves_packet_content_and_existing_marker (tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_resave_omitting_config_preserves_packet_content_and_existing_marker) ... ok
+test_saved_preview_api_freezes_then_refuses_execution_without_model (tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_saved_preview_api_freezes_then_refuses_execution_without_model) ... Streamed deep_agent execution failed for run_id=c488079d-7ec6-4fb8-aa3b-51cb8f7599ff
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5253, in _execute_deep_agent
+    require_packet_executor(runtime_options)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_contract.py", line 348, in require_packet_executor
+    raise ValueError('packet_executor_not_available')
+ValueError: packet_executor_not_available
+public run-stream error for run_id=c488079d-7ec6-4fb8-aa3b-51cb8f7599ff
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5253, in _execute_deep_agent
+    require_packet_executor(runtime_options)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/per_check_packet_contract.py", line 348, in require_packet_executor
+    raise ValueError('packet_executor_not_available')
+ValueError: packet_executor_not_available
+ok
+test_preview_stream_failed_result_keeps_error_and_steps (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_failed_result_keeps_error_and_steps) ... ok
+test_preview_stream_fatal_keeps_error_and_steps (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_fatal_keeps_error_and_steps) ... Streamed deep_agent execution failed for run_id=3a04f18e-1904-41eb-b2e4-3ee6bc9e0a62
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4700, in run_tool_runtime_agent
+    response = _call_llm_with_tools(
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_check_items_streamed_run.py", line 77, in model
+    raise ItemIdentityError('synthetic_source_identity_failure')
+app.services.check_items_contract.ItemIdentityError: synthetic_source_identity_failure
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_check_items_streamed_run.py", line 82, in execute
+    self.raw_result = self.real_execute(*args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6320, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: synthetic_source_identity_failure
+public run-stream error for run_id=3a04f18e-1904-41eb-b2e4-3ee6bc9e0a62
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4700, in run_tool_runtime_agent
+    response = _call_llm_with_tools(
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_check_items_streamed_run.py", line 77, in model
+    raise ItemIdentityError('synthetic_source_identity_failure')
+app.services.check_items_contract.ItemIdentityError: synthetic_source_identity_failure
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_check_items_streamed_run.py", line 82, in execute
+    self.raw_result = self.real_execute(*args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6320, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: synthetic_source_identity_failure
+ok
+test_preview_stream_missing (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_missing) ... ok
+test_preview_stream_original_basis (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_original_basis) ... ok
+test_preview_stream_reason_original (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_reason_original) ... ok
+test_preview_stream_rejected_seal_keeps_steps (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_rejected_seal_keeps_steps) ... Streamed deep_agent execution failed for run_id=c8d80558-ae22-4510-a1ac-ff0dc8b3b176
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1157, in _finish_streamed_execution
+    result = submit_result(result, version=version, run_id=run_id,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/common_result_exit_service.py", line 200, in submit_result
+    raise exc
+ValueError: check_items_host_submission_required
+public run-stream error for run_id=c8d80558-ae22-4510-a1ac-ff0dc8b3b176
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1157, in _finish_streamed_execution
+    result = submit_result(result, version=version, run_id=run_id,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/common_result_exit_service.py", line 200, in submit_result
+    raise exc
+ValueError: check_items_host_submission_required
+ok
+test_preview_stream_success (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_preview_stream_success) ... ok
+test_queued_failed_result_keeps_error_and_steps (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_failed_result_keeps_error_and_steps) ... ok
+test_queued_fatal_keeps_error_and_steps (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_fatal_keeps_error_and_steps) ... General task b15c231f-da6c-4145-a457-1bfc0392a2f8 failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4700, in run_tool_runtime_agent
+    response = _call_llm_with_tools(
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_check_items_streamed_run.py", line 77, in model
+    raise ItemIdentityError('synthetic_source_identity_failure')
+app.services.check_items_contract.ItemIdentityError: synthetic_source_identity_failure
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5751, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/tests/unit/test_check_items_streamed_run.py", line 82, in execute
+    self.raw_result = self.real_execute(*args, **kwargs)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6320, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: synthetic_source_identity_failure
+ok
+test_queued_missing (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_missing) ... ok
+test_queued_original_basis (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_original_basis) ... ok
+test_queued_reason_original (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_reason_original) ... ok
+test_queued_rejected_seal_keeps_steps (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_rejected_seal_keeps_steps) ... General task 94b2c755-0a95-4f2b-b4d1-605c72e592a3 failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5794, in _run_task
+    result = submit_result(result, version=version,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/common_result_exit_service.py", line 200, in submit_result
+    raise exc
+ValueError: check_items_host_submission_required
+ok
+test_queued_success (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_queued_success) ... ok
+test_sync_failed_result_keeps_error_and_steps (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_failed_result_keeps_error_and_steps) ... ok
+test_sync_fatal_keeps_error_and_steps (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_fatal_keeps_error_and_steps) ... ok
+test_sync_missing (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_missing) ... ok
+test_sync_original_basis (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_original_basis) ... ok
+test_sync_reason_original (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_reason_original) ... ok
+test_sync_rejected_seal_keeps_steps (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_rejected_seal_keeps_steps) ... ok
+test_sync_success (tests.unit.test_check_items_streamed_run.CheckItemsEntriesPG.test_sync_success) ... ok
+test_duplicate_occurrence_and_shortened_quote_remain_manual (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_duplicate_occurrence_and_shortened_quote_remain_manual) ... ok
+test_fatal_identity_diagnostics_include_pair_and_ref (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_fatal_identity_diagnostics_include_pair_and_ref) ... ok
+test_final_local_recheck_downgrades_only_saved_item_without_rematching (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_final_local_recheck_downgrades_only_saved_item_without_rematching) ... ok
+test_item_schema_requires_object_basis_and_explains_scope (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_item_schema_requires_object_basis_and_explains_scope) ... ok
+test_local_record_receipt_errors_reject_only_claim (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_local_record_receipt_errors_reject_only_claim) ... ok
+test_malformed_sent_range_is_local_citation_gap (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_malformed_sent_range_is_local_citation_gap) ... ok
+test_missing_projected_identity_is_local_and_later_item_finishes (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_missing_projected_identity_is_local_and_later_item_finishes) ... ok
+test_real_identity_permission_and_version_failures_remain_fatal (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_real_identity_permission_and_version_failures_remain_fatal) ... ok
+test_reason_fake_quote_does_not_recover_partial_name_or_wrong_dose (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_reason_fake_quote_does_not_recover_partial_name_or_wrong_dose) ... ok
+test_reason_quote_recovers_delivered_object_for_scope_codes (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_reason_quote_recovers_delivered_object_for_scope_codes) ... ok
+test_reason_recovery_never_supplies_reference_role (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_reason_recovery_never_supplies_reference_role) ... ok
+test_reason_recovery_preserves_explicit_bad_claim (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_reason_recovery_preserves_explicit_bad_claim) ... ok
+test_reason_returned_unsent_gaps_and_other_object_are_not_basis (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_reason_returned_unsent_gaps_and_other_object_are_not_basis) ... ok
+test_unquoted_whole_sent_original_can_be_recovered (tests.unit.test_check_items_basis_identity.BasisIdentityTests.test_unquoted_whole_sent_original_can_be_recovered) ... ok
+test_slim_original_keeps_identity_for_delivery_and_item_authorization (tests.unit.test_check_items_basis_identity.OriginalProjectionTests.test_slim_original_keeps_identity_for_delivery_and_item_authorization) ... ok
+test_budget_closing_has_only_submit_two_rounds_in_both_domains (tests.unit.test_check_items_basis_correction.BasisCorrection.test_budget_closing_has_only_submit_two_rounds_in_both_domains) ... ok
+test_failed_retry_and_unattempted_stay_manual_no_second_chance (tests.unit.test_check_items_basis_correction.BasisCorrection.test_failed_retry_and_unattempted_stay_manual_no_second_chance) ... ok
+test_manual_alternative_and_shared_label_basis_allowance (tests.unit.test_check_items_basis_correction.BasisCorrection.test_manual_alternative_and_shared_label_basis_allowance) ... ok
+test_missing_roles_and_rejected_quote_correct_once_in_both_domains (tests.unit.test_check_items_basis_correction.BasisCorrection.test_missing_roles_and_rejected_quote_correct_once_in_both_domains) ... ok
+test_non_basis_gaps_do_not_offer_and_fatal_identity_is_not_retryable (tests.unit.test_check_items_basis_correction.BasisCorrection.test_non_basis_gaps_do_not_offer_and_fatal_identity_is_not_retryable) ... ok
+test_object_scope_and_literal_gaps_use_the_same_one_chance (tests.unit.test_check_items_basis_correction.BasisCorrection.test_object_scope_and_literal_gaps_use_the_same_one_chance) ... ok
+test_other_saved_item_cannot_be_rewritten_and_all_checks_rerun (tests.unit.test_check_items_basis_correction.BasisCorrection.test_other_saved_item_cannot_be_rewritten_and_all_checks_rerun) ... ok
+test_rejected_page_ref_and_format_reasons_are_specific (tests.unit.test_check_items_basis_correction.BasisCorrection.test_rejected_page_ref_and_format_reasons_are_specific) ... ok
+test_authoring_schema_transports_strict_choice (tests.unit.test_check_items_reason_consistency.ItemGuard.test_authoring_schema_transports_strict_choice) ... ok
+test_correction_rechecks_evidence_and_does_not_infer_issue (tests.unit.test_check_items_reason_consistency.ItemGuard.test_correction_rechecks_evidence_and_does_not_infer_issue) ... ok
+test_default_and_strict_declaration (tests.unit.test_check_items_reason_consistency.ItemGuard.test_default_and_strict_declaration) ... ok
+test_exact_labels_and_no_keyword_guessing (tests.unit.test_check_items_reason_consistency.ItemGuard.test_exact_labels_and_no_keyword_guessing) ... ok
+test_failed_second_attempt_stays_manual (tests.unit.test_check_items_reason_consistency.ItemGuard.test_failed_second_attempt_stays_manual) ... ok
+test_missing_or_mismatched_label_downgrades (tests.unit.test_check_items_reason_consistency.ItemGuard.test_missing_or_mismatched_label_downgrades) ... ok
+test_one_correction_and_sealed_duplicate_protection (tests.unit.test_check_items_reason_consistency.ItemGuard.test_one_correction_and_sealed_duplicate_protection) ... ok
+test_record_role_semantics_unchanged (tests.unit.test_check_items_reason_consistency.ItemGuard.test_record_role_semantics_unchanged) ... ok
+test_strict_missing_reference_downgrades_and_default_passes (tests.unit.test_check_items_reason_consistency.ItemGuard.test_strict_missing_reference_downgrades_and_default_passes) ... ok
+test_actual_native_loop_late_continuation_and_durable_old_report_exit (tests.unit.test_bound_document_delivery.BoundDeliveryPG.test_actual_native_loop_late_continuation_and_durable_old_report_exit) ... ok
+test_index_read_alias_routes_to_common_record_reader (tests.unit.test_bound_document_delivery.BoundInputTests.test_index_read_alias_routes_to_common_record_reader) ... ok
+test_large_schema_declaration_keeps_legacy_caps (tests.unit.test_bound_document_delivery.BoundInputTests.test_large_schema_declaration_keeps_legacy_caps) ... ok
+test_new_budget_delivers_all_61_plus_medications (tests.unit.test_bound_document_delivery.BoundInputTests.test_new_budget_delivers_all_61_plus_medications) ... ok
+test_record_attempt_caps_are_removed_but_input_total_time_caps_remain (tests.unit.test_bound_document_delivery.BoundInputTests.test_record_attempt_caps_are_removed_but_input_total_time_caps_remain) ... ok
+test_s1_s4_navigation_is_sent_100_percent_page_by_page_with_one_observer (tests.unit.test_bound_document_delivery.BoundInputTests.test_s1_s4_navigation_is_sent_100_percent_page_by_page_with_one_observer) ... ok
+test_shared_observer_composes_with_existing_consumer (tests.unit.test_bound_document_delivery.BoundInputTests.test_shared_observer_composes_with_existing_consumer) ... ok
+test_actual_prefix_cannot_authorize_unsent_tail_or_gap (tests.unit.test_bound_document_delivery.DeliveryTests.test_actual_prefix_cannot_authorize_unsent_tail_or_gap) ... ok
+test_compaction_keeps_full_host_evidence_and_cannot_activate_unsent_original (tests.unit.test_bound_document_delivery.DeliveryTests.test_compaction_keeps_full_host_evidence_and_cannot_activate_unsent_original) ... ok
+test_durable_window_restore_preserves_send_state_and_rejects_tamper_and_foreign_run (tests.unit.test_bound_document_delivery.DeliveryTests.test_durable_window_restore_preserves_send_state_and_rejects_tamper_and_foreign_run) ... ok
+test_generic_finalizer_notice_does_not_widen_or_erase_sent_prefix (tests.unit.test_bound_document_delivery.DeliveryTests.test_generic_finalizer_notice_does_not_widen_or_erase_sent_prefix) ... ok
+test_navigation_is_not_original_and_role_comes_from_host (tests.unit.test_bound_document_delivery.DeliveryTests.test_navigation_is_not_original_and_role_comes_from_host) ... ok
+test_new_public_window_receipts_restore_losslessly_and_old_receipts_keep_shape (tests.unit.test_bound_document_delivery.DeliveryTests.test_new_public_window_receipts_restore_losslessly_and_old_receipts_keep_shape) ... ok
+test_old_report_consumer_uses_actual_windows_even_without_delivery_adapter_and_after_restore (tests.unit.test_bound_document_delivery.DeliveryTests.test_old_report_consumer_uses_actual_windows_even_without_delivery_adapter_and_after_restore) ... ok
+test_prepare_return_and_actual_send_are_three_distinct_states (tests.unit.test_bound_document_delivery.DeliveryTests.test_prepare_return_and_actual_send_are_three_distinct_states) ... ok
+test_same_unit_continuations_are_distinct_and_late_window_is_citable (tests.unit.test_bound_document_delivery.DeliveryTests.test_same_unit_continuations_are_distinct_and_late_window_is_citable) ... ok
+test_capacity_limit_rejects_before_dispatch (tests.unit.test_record_per_object_fanout.FanoutContracts.test_capacity_limit_rejects_before_dispatch) ... ok
+test_child_reference_restored_only_in_original_child_registry (tests.unit.test_record_per_object_fanout.FanoutContracts.test_child_reference_restored_only_in_original_child_registry) ... ok
+test_context_or_sibling_row_cannot_replace_object_original (tests.unit.test_record_per_object_fanout.FanoutContracts.test_context_or_sibling_row_cannot_replace_object_original) ... ok
+test_narrative_char_scope_excludes_same_unit_neighbor (tests.unit.test_record_per_object_fanout.FanoutContracts.test_narrative_char_scope_excludes_same_unit_neighbor) ... ok
+test_new_marker_opt_in_and_legacy_unchanged (tests.unit.test_record_per_object_fanout.FanoutContracts.test_new_marker_opt_in_and_legacy_unchanged) ... ok
+test_physical_rows_keep_header_and_target_without_sibling_body (tests.unit.test_record_per_object_fanout.FanoutContracts.test_physical_rows_keep_header_and_target_without_sibling_body) ... ok
+test_real_owner_enrichment_retains_all_occurrences_rows_and_shared_fields (tests.unit.test_record_per_object_fanout.FanoutContracts.test_real_owner_enrichment_retains_all_occurrences_rows_and_shared_fields) ... ok
+test_same_name_same_unit_without_row_or_char_identity_is_manual (tests.unit.test_record_per_object_fanout.FanoutContracts.test_same_name_same_unit_without_row_or_char_identity_is_manual) ... ok
+test_unknown_row_offsets_preserve_physical_unit_without_fabrication (tests.unit.test_record_per_object_fanout.FanoutContracts.test_unknown_row_offsets_preserve_physical_unit_without_fabrication) ... ok
+test_arbitrary_preclaim_failures_close_objects_without_failing_parent (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_arbitrary_preclaim_failures_close_objects_without_failing_parent) ... ok
+test_bound_guidelines_pass_all_children_and_parent_adoption (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_bound_guidelines_pass_all_children_and_parent_adoption) ... ok
+test_budget_expired_recovery_preserves_completed_objects (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_budget_expired_recovery_preserves_completed_objects) ... ok
+test_called_count_excludes_unclaimed_child_and_retains_prior_started_attempt (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_called_count_excludes_unclaimed_child_and_retains_prior_started_attempt) ... ok
+test_child_quota_error_is_local_and_retains_success (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_child_quota_error_is_local_and_retains_success) ... ok
+test_child_tampering_and_foreign_object_are_rejected (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_child_tampering_and_foreign_object_are_rejected) ... ok
+test_continue_completed_parent_does_not_queue (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_continue_completed_parent_does_not_queue) ... ok
+test_continue_refuses_changed_exact_version (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_continue_refuses_changed_exact_version) ... ok
+test_continue_surface_retries_only_failed_object_through_original_worker (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_continue_surface_retries_only_failed_object_through_original_worker) ... ok
+test_draft_trial_children_execute_without_ready_status (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_draft_trial_children_execute_without_ready_status) ... ok
+test_failed_object_retry_preserves_successes_and_attempt_history (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_failed_object_retry_preserves_successes_and_attempt_history) ... ok
+test_formal_draft_still_rejected_before_execution (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_formal_draft_still_rejected_before_execution) ... ok
+test_formal_published_not_ready_still_rejected (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_formal_published_not_ready_still_rejected) ... ok
+test_identity_failure_fails_parent (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_identity_failure_fails_parent) ... Streamed deep_agent execution failed for run_id=fd0b61e0-7833-44a1-bffd-52f3d34e6c89
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4166, in run_tool_runtime_agent
+    result = run_object_fanout(record_input, table_rows, version_meta,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/record_per_object_fanout.py", line 530, in run
+    dispatch_items([r for r in rows if r['item_key'] not in excluded],concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_item_dispatch.py", line 61, in dispatch_items
+    check()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/record_per_object_fanout.py", line 415, in check
+    authority()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/record_per_object_fanout.py", line 407, in authority
+    revalidate(conn,record_input.context)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/patient_record_run_context.py", line 105, in revalidate
+    current,version,run=start_run_context(conn,context['general_run_id'],context.get('qa_run_id'),lock=lock)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/patient_record_run_context.py", line 82, in start_run_context
+    raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+fastapi.exceptions.HTTPException: 409: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6320, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+public run-stream error for run_id=fd0b61e0-7833-44a1-bffd-52f3d34e6c89
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 4166, in run_tool_runtime_agent
+    result = run_object_fanout(record_input, table_rows, version_meta,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/record_per_object_fanout.py", line 530, in run
+    dispatch_items([r for r in rows if r['item_key'] not in excluded],concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/workflow_item_dispatch.py", line 61, in dispatch_items
+    check()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/record_per_object_fanout.py", line 415, in check
+    authority()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/record_per_object_fanout.py", line 407, in authority
+    revalidate(conn,record_input.context)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/patient_record_run_context.py", line 105, in revalidate
+    current,version,run=start_run_context(conn,context['general_run_id'],context.get('qa_run_id'),lock=lock)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/patient_record_run_context.py", line 82, in start_run_context
+    raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+fastapi.exceptions.HTTPException: 409: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 901, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 1155, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/skill_run_service.py", line 882, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_run_lifecycle_service.py", line 461, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/general_task_service.py", line 5467, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-packpr2/backend/app/services/deep_agent_tool_runtime_service.py", line 6320, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: PATIENT_RECORD_CONTENT_CHANGED_RETRY
+ok
+test_non_streamed_entry_uses_same_fanout (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_non_streamed_entry_uses_same_fanout) ... ok
+test_normative_conclusion_without_reference_stays_manual (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_normative_conclusion_without_reference_stays_manual) ... ok
+test_one_object_failure_isolated_and_other_objects_complete (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_one_object_failure_isolated_and_other_objects_complete) ... ok
+test_parent_cancel_keeps_sealed_results_and_denominator (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_parent_cancel_keeps_sealed_results_and_denominator) ... ok
+test_quota_classification_survives_interrupted_child_result (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_quota_classification_survives_interrupted_child_result) ... ok
+test_reference_revocation_keeps_child_parent_and_sibling_results (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results) ... ok
+test_success_recovery_rebuilds_without_model_calls (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_success_recovery_rebuilds_without_model_calls) ... ok
+test_synthetic_fanout_cannot_satisfy_real_publish_gate (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_synthetic_fanout_cannot_satisfy_real_publish_gate) ... ok
+test_terminal_preview_cancel_cleans_residue_and_preserves_live_writer (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_terminal_preview_cancel_cleans_residue_and_preserves_live_writer) ... ok
+test_three_objects_independent_same_version_and_12_pairs (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_three_objects_independent_same_version_and_12_pairs) ... ok
+test_timeout_retains_live_child_and_other_successes (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_timeout_retains_live_child_and_other_successes) ... ok
+test_trial_child_rechecks_current_admin_permission (tests.unit.test_record_per_object_fanout.FanoutEntriesPG.test_trial_child_rechecks_current_admin_permission) ... ok
+test_compile_and_strict_admission (tests.unit.test_user_table_call_skill.CallSkillContracts.test_compile_and_strict_admission) ... ok
+test_custom_conclusion_and_whole_output_preserved (tests.unit.test_user_table_call_skill.CallSkillContracts.test_custom_conclusion_and_whole_output_preserved) ... ok
+test_default_reviewer_can_search_repeatedly_with_mock_model (tests.unit.test_user_table_call_skill.CallSkillContracts.test_default_reviewer_can_search_repeatedly_with_mock_model) ... ok
+test_each_finding_uses_own_citation_and_fake_quote_downgrades (tests.unit.test_user_table_call_skill.CallSkillContracts.test_each_finding_uses_own_citation_and_fake_quote_downgrades) ... ok
+test_group_render_keeps_all_rows_fields_repeats_and_empty (tests.unit.test_user_table_call_skill.CallSkillContracts.test_group_render_keeps_all_rows_fields_repeats_and_empty) ... ok
+test_merged_title_multilevel_and_duplicate_leaves (tests.unit.test_user_table_call_skill.CallSkillContracts.test_merged_title_multilevel_and_duplicate_leaves) ... ok
+test_published_child_pin_input_contract_and_manifest (tests.unit.test_user_table_call_skill.CallSkillContracts.test_published_child_pin_input_contract_and_manifest) ... ok
+test_real_output_without_object_facts_cannot_borrow_unrelated_receipts (tests.unit.test_user_table_call_skill.CallSkillContracts.test_real_output_without_object_facts_cannot_borrow_unrelated_receipts) ... ok
+test_actual_finalized_child_contract_reaches_table_node (tests.unit.test_user_table_call_skill.CallSkillPG.test_actual_finalized_child_contract_reaches_table_node) ... ok
+test_child_timeout_isolated_and_other_object_trace_survives (tests.unit.test_user_table_call_skill.CallSkillPG.test_child_timeout_isolated_and_other_object_trace_survives) ... table object 0 failed: 该步骤超过了允许的执行时间
+ok
+test_control_heartbeat_does_not_borrow_pool_connection (tests.unit.test_user_table_call_skill.CallSkillPG.test_control_heartbeat_does_not_borrow_pool_connection) ... ok
+test_coordinator_calls_each_child_and_retains_child_tools_sources (tests.unit.test_user_table_call_skill.CallSkillPG.test_coordinator_calls_each_child_and_retains_child_tools_sources) ... ok
+test_failure_isolated_parent_finishes_and_resume_keeps_success (tests.unit.test_user_table_call_skill.CallSkillPG.test_failure_isolated_parent_finishes_and_resume_keeps_success) ... table object 0 failed: 该能力没有成功完成
+ok
+test_fifty_mock_child_runs_finish_with_failure_and_keep_readable_reason (tests.unit.test_user_table_call_skill.CallSkillPG.test_fifty_mock_child_runs_finish_with_failure_and_keep_readable_reason) ... table object 0 failed: 该能力没有成功完成
+workflow_v2 child skill run failed on judge: synthetic unexpected reviewer exception
+table object 1 failed: 调用该能力失败（RuntimeError）
+ok
+test_fifty_objects_initialization_failure_is_saved_and_dispatch_continues (tests.unit.test_user_table_call_skill.CallSkillPG.test_fifty_objects_initialization_failure_is_saved_and_dispatch_continues) ... table object 0 failed: PoolTimeout: couldn't get a connection after 5.00 sec
+table object 25 failed: RuntimeError: synthetic unexpected object failure
+ok
+test_heartbeat_keeps_long_table_live_and_expires_at_budget (tests.unit.test_user_table_call_skill.CallSkillPG.test_heartbeat_keeps_long_table_live_and_expires_at_budget) ... ok
+test_parallelism_two_three_four_and_failure_does_not_stop_dispatch (tests.unit.test_user_table_call_skill.CallSkillPG.test_parallelism_two_three_four_and_failure_does_not_stop_dispatch) ... table object 0 failed: RuntimeError: synthetic child failure
+table object 0 failed: RuntimeError: synthetic child failure
+table object 0 failed: RuntimeError: synthetic child failure
+ok
+test_real_output_with_unrelated_input_through_coordinator_is_manual (tests.unit.test_user_table_call_skill.CallSkillPG.test_real_output_with_unrelated_input_through_coordinator_is_manual) ... ok
+test_record_evidence_persists_through_coordinator_without_borrowing_kb_sources (tests.unit.test_user_table_call_skill.CallSkillPG.test_record_evidence_persists_through_coordinator_without_borrowing_kb_sources) ... ok
+test_served_unadopted_receipt_is_evidence_but_foreign_and_unsealed_are_not (tests.unit.test_user_table_call_skill.CallSkillPG.test_served_unadopted_receipt_is_evidence_but_foreign_and_unsealed_are_not) ... ok
+test_unsealed_foreign_and_visible_fake_citations_downgrade (tests.unit.test_user_table_call_skill.CallSkillPG.test_unsealed_foreign_and_visible_fake_citations_downgrade) ... ok
+test_expanded_schema_does_not_enlarge_legacy_child_wait (tests.unit.test_batch_child_budget.ChildBudgetTests.test_expanded_schema_does_not_enlarge_legacy_child_wait) ... ok
+test_janitor_uses_new_frozen_formula (tests.unit.test_batch_child_budget.ChildBudgetTests.test_janitor_uses_new_frozen_formula) ... ok
+test_material_default_explicit_and_template_limits (tests.unit.test_batch_child_budget.ChildBudgetTests.test_material_default_explicit_and_template_limits) ... ok
+test_non_material_default_and_invalid_plan_does_not_silently_fallback (tests.unit.test_batch_child_budget.ChildBudgetTests.test_non_material_default_and_invalid_plan_does_not_silently_fallback) ... ok
+test_parent_uses_whole_scheduling_waves_and_frozen_child_wait (tests.unit.test_batch_child_budget.ChildBudgetTests.test_parent_uses_whole_scheduling_waves_and_frozen_child_wait) ... ok
+test_waiter_accepts_material_child_finishing_after_300_seconds (tests.unit.test_batch_child_budget.ChildBudgetTests.test_waiter_accepts_material_child_finishing_after_300_seconds) ... ok
+test_freeze_persists_budget_and_concurrency_reconfiguration_cannot_shorten_it (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_freeze_persists_budget_and_concurrency_reconfiguration_cannot_shorten_it) ... ok
+test_late_saved_success_is_reconciled_without_rerun_or_unknown_reason (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_late_saved_success_is_reconciled_without_rerun_or_unknown_reason) ... ok
+test_legacy_parent_can_upgrade_budget_without_recreating_frozen_children (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_legacy_parent_can_upgrade_budget_without_recreating_frozen_children) ... ok
+test_terminal_child_with_live_lock_is_unfinished_without_aborting_other_items (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_terminal_child_with_live_lock_is_unfinished_without_aborting_other_items) ... ok
+test_timeout_confirmed_cancel_is_still_not_completed_and_other_report_survives (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_timeout_confirmed_cancel_is_still_not_completed_and_other_report_survives) ... ok
+test_timeout_partial_parent_summary_and_continue_only_unfinished (tests.unit.test_batch_child_budget.ChildTimeoutPG.test_timeout_partial_parent_summary_and_continue_only_unfinished) ... ok
+test_batch_common_seal_binds_input_attempt_decisions_and_delivery (tests.unit.test_per_object_scope_service.ScopeValidation.test_batch_common_seal_binds_input_attempt_decisions_and_delivery) ... ok
+test_batch_swapped_ref_and_header_only_never_excludes (tests.unit.test_per_object_scope_service.ScopeValidation.test_batch_swapped_ref_and_header_only_never_excludes) ... ok
+test_duplicate_missing_unknown_cross_object_and_invalid_quote (tests.unit.test_per_object_scope_service.ScopeValidation.test_duplicate_missing_unknown_cross_object_and_invalid_quote) ... ok
+test_in_scope_with_invalid_original_quote_is_uncertain_and_continues (tests.unit.test_per_object_scope_service.ScopeValidation.test_in_scope_with_invalid_original_quote_is_uncertain_and_continues) ... ok
+test_one_check_requiring_reference_continues_entire_object (tests.unit.test_per_object_scope_service.ScopeValidation.test_one_check_requiring_reference_continues_entire_object) ... ok
+test_one_must_continue_among_many_excluded (tests.unit.test_per_object_scope_service.ScopeValidation.test_one_must_continue_among_many_excluded) ... ok
+test_only_actual_table_header_and_reliable_subspans_are_sent (tests.unit.test_per_object_scope_service.ScopeValidation.test_only_actual_table_header_and_reliable_subspans_are_sent) ... ok
+test_original_rows_unreliable_offsets_ocr_and_truncation_continue (tests.unit.test_per_object_scope_service.ScopeValidation.test_original_rows_unreliable_offsets_ocr_and_truncation_continue) ... ok
+test_prepared_not_sent_never_excludes (tests.unit.test_per_object_scope_service.ScopeValidation.test_prepared_not_sent_never_excludes) ... ok
+test_recovery_only_downgrades_never_upgrades_to_exclusion (tests.unit.test_per_object_scope_service.ScopeValidation.test_recovery_only_downgrades_never_upgrades_to_exclusion) ... ok
+test_request_is_bounded_ordered_whole_objects_and_no_checks_history (tests.unit.test_per_object_scope_service.ScopeValidation.test_request_is_bounded_ordered_whole_objects_and_no_checks_history) ... ok
+test_schema_only_format_repair_trigger (tests.unit.test_per_object_scope_service.ScopeValidation.test_schema_only_format_repair_trigger) ... ok
+test_single_batch_full_exclusion_84_and_32_no_model_submissions (tests.unit.test_per_object_scope_service.ScopeValidation.test_single_batch_full_exclusion_84_and_32_no_model_submissions) ... ok
+test_all_excluded_zero_children_real_matrix_export_and_seal (tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_all_excluded_zero_children_real_matrix_export_and_seal) ... ok
+test_one_format_repair_no_ack_and_resume_no_duplicate_scope_call (tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_one_format_repair_no_ack_and_resume_no_duplicate_scope_call) ... ok
+test_scope_trial_requires_matching_successful_parent_http_audit (tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_scope_trial_requires_matching_successful_parent_http_audit) ... ok
+test_uncertain_routes_to_real_child_only_and_full_denominator (tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_uncertain_routes_to_real_child_only_and_full_denominator) ... ok
+test_before_wiring_reproduces_both_rejection_codes (tests.unit.test_per_object_scope_basis_wiring.ScopeBasisWiring.test_before_wiring_reproduces_both_rejection_codes) ... ok
+test_cross_object_quote_and_navigation_ref_rejected (tests.unit.test_per_object_scope_basis_wiring.ScopeBasisWiring.test_cross_object_quote_and_navigation_ref_rejected) ... ok
+test_extracted_private_shared_source_shapes (tests.unit.test_per_object_scope_basis_wiring.ScopeBasisWiring.test_extracted_private_shared_source_shapes) ... ok
+test_matching_quote_does_not_replace_snapshot_row_ownership (tests.unit.test_per_object_scope_basis_wiring.ScopeBasisWiring.test_matching_quote_does_not_replace_snapshot_row_ownership) ... ok
+test_other_batch_sent_cannot_supply_this_row (tests.unit.test_per_object_scope_basis_wiring.ScopeBasisWiring.test_other_batch_sent_cannot_supply_this_row) ... ok
+test_read_and_return_without_transport_still_rejected (tests.unit.test_per_object_scope_basis_wiring.ScopeBasisWiring.test_read_and_return_without_transport_still_rejected) ... ok
+test_recovery_does_not_upgrade_old_uncertain_decisions (tests.unit.test_per_object_scope_basis_wiring.ScopeBasisWiring.test_recovery_does_not_upgrade_old_uncertain_decisions) ... ok
+test_shared_table_adjacent_numeric_rows_and_duplicate_originals (tests.unit.test_per_object_scope_basis_wiring.ScopeBasisWiring.test_shared_table_adjacent_numeric_rows_and_duplicate_originals) ... ok
+test_substring_numeric_boundary_still_rejected (tests.unit.test_per_object_scope_basis_wiring.ScopeBasisWiring.test_substring_numeric_boundary_still_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 206 tests in 80.517s
+
+OK
