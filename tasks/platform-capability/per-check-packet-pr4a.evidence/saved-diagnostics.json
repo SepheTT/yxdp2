@@ -1,0 +1,188 @@
+{
+  "baseline_metrics": {
+    "http_attempts": 27,
+    "logical_calls": 27,
+    "prompt_tokens": 110692,
+    "seconds": 112.941
+  },
+  "objects_same_as_plain_query": true,
+  "packets": [
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "conclusion_code": "manual_required",
+      "proposed_conclusion_code": null,
+      "input_gap_codes": [
+        "packet_reference_incomplete_section"
+      ],
+      "context_gap_count": 0,
+      "rejected_citations": [],
+      "reference_preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "seconds": 1.177,
+        "delivered_chars": 959,
+        "incomplete_section": true,
+        "stop_reason": "read_limit"
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "conclusion_code": "manual_required",
+      "proposed_conclusion_code": null,
+      "input_gap_codes": [
+        "packet_reference_incomplete_section"
+      ],
+      "context_gap_count": 0,
+      "rejected_citations": [
+        {
+          "code": "quote_not_actually_sent",
+          "role": "object_original",
+          "page_no": null
+        }
+      ],
+      "reference_preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "seconds": 0.711,
+        "delivered_chars": 1123,
+        "incomplete_section": true,
+        "stop_reason": "read_limit"
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "first_dose_timing",
+      "conclusion_code": "manual_required",
+      "proposed_conclusion_code": null,
+      "input_gap_codes": [
+        "packet_reference_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "context_gap_count": 0,
+      "rejected_citations": [],
+      "reference_preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "seconds": 0.887,
+        "delivered_chars": 1186,
+        "incomplete_section": true,
+        "stop_reason": "read_limit"
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "pediatric_dose",
+      "conclusion_code": "manual_required",
+      "proposed_conclusion_code": null,
+      "input_gap_codes": [
+        "packet_reference_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "context_gap_count": 0,
+      "rejected_citations": [],
+      "reference_preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "seconds": 0.74,
+        "delivered_chars": 1176,
+        "incomplete_section": true,
+        "stop_reason": "read_limit"
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "conclusion_code": "manual_required",
+      "proposed_conclusion_code": null,
+      "input_gap_codes": [
+        "packet_reference_incomplete_section"
+      ],
+      "context_gap_count": 0,
+      "rejected_citations": [],
+      "reference_preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "seconds": 0.732,
+        "delivered_chars": 959,
+        "incomplete_section": true,
+        "stop_reason": "read_limit"
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "duration",
+      "conclusion_code": "manual_required",
+      "proposed_conclusion_code": null,
+      "input_gap_codes": [
+        "packet_reference_incomplete_section"
+      ],
+      "context_gap_count": 0,
+      "rejected_citations": [],
+      "reference_preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "seconds": 0.699,
+        "delivered_chars": 1123,
+        "incomplete_section": true,
+        "stop_reason": "read_limit"
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "first_dose_timing",
+      "conclusion_code": "manual_required",
+      "proposed_conclusion_code": null,
+      "input_gap_codes": [
+        "packet_reference_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "context_gap_count": 0,
+      "rejected_citations": [],
+      "reference_preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "seconds": 0.836,
+        "delivered_chars": 1186,
+        "incomplete_section": true,
+        "stop_reason": "read_limit"
+      }
+    },
+    {
+      "object_no": 7,
+      "check_id": "pediatric_dose",
+      "conclusion_code": "manual_required",
+      "proposed_conclusion_code": null,
+      "input_gap_codes": [
+        "packet_reference_unavailable",
+        "packet_reference_incomplete_section"
+      ],
+      "context_gap_count": 0,
+      "rejected_citations": [
+        {
+          "code": "quote_not_actually_sent",
+          "role": "reference_original",
+          "page_no": null
+        }
+      ],
+      "reference_preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "seconds": 0.829,
+        "delivered_chars": 1176,
+        "incomplete_section": true,
+        "stop_reason": "read_limit"
+      }
+    }
+  ],
+  "baseline_input_gap_pairs": 16
+}

@@ -469,6 +469,9 @@ def freeze_packet_run_options(version, run_id, options, *, conn=None):
     if contract['object_collection'] == 'medication_entries':
         from app.services.patient_record_medication_tool import ENTRY_FIELDS
         catalog.update(object=ENTRY_FIELDS, related_objects=ENTRY_FIELDS)
+        catalog['context'] = list(dict.fromkeys([*catalog['context'],
+            *(s['field_key'] for c in contract['checks'] for s in c['input_scope'].get('fields') or []
+              if s.get('record_source'))]))
     from app.services.per_check_packet_retrieval import freeze_references
     options[INTERNAL_KEY] = freeze_packet_version(version, run_id=run_id,
         references=freeze_references(conn, (options.get('kb_scope') or {}).get('doc_ids', [])),

@@ -1,0 +1,155 @@
+[
+  {
+    "document_type": "病案首页",
+    "start_page": 1,
+    "end_page": 2,
+    "units": 88,
+    "ocr_units": 0,
+    "fields": [
+      {
+        "field_key": "age",
+        "matching_units": 2,
+        "association_anchor_occurrences": null
+      },
+      {
+        "field_key": "weight",
+        "matching_units": 2,
+        "association_anchor_occurrences": null
+      }
+    ]
+  },
+  {
+    "document_type": "入院记录",
+    "start_page": 3,
+    "end_page": 5,
+    "units": 96,
+    "ocr_units": 0,
+    "fields": [
+      {
+        "field_key": "age",
+        "matching_units": 2,
+        "association_anchor_occurrences": null
+      },
+      {
+        "field_key": "weight",
+        "matching_units": 1,
+        "association_anchor_occurrences": null
+      }
+    ]
+  },
+  {
+    "document_type": "手术记录",
+    "start_page": 11,
+    "end_page": 11,
+    "units": 29,
+    "ocr_units": 0,
+    "fields": [
+      {
+        "field_key": "incision_category",
+        "matching_units": 2,
+        "association_anchor_occurrences": 1
+      },
+      {
+        "field_key": "procedure_name",
+        "matching_units": 3,
+        "association_anchor_occurrences": 1
+      },
+      {
+        "field_key": "procedure_end",
+        "matching_units": 0,
+        "association_anchor_occurrences": 1
+      },
+      {
+        "field_key": "incision_start",
+        "matching_units": 0,
+        "association_anchor_occurrences": 1
+      }
+    ]
+  },
+  {
+    "document_type": "体温单",
+    "start_page": 64,
+    "end_page": 64,
+    "units": 7,
+    "ocr_units": 7,
+    "fields": [
+      {
+        "field_key": "weight",
+        "matching_units": 1,
+        "association_anchor_occurrences": null
+      }
+    ]
+  },
+  {
+    "document_type": "麻醉记录",
+    "start_page": 74,
+    "end_page": 74,
+    "units": 2,
+    "ocr_units": 0,
+    "fields": [
+      {
+        "field_key": "procedure_end",
+        "matching_units": 1,
+        "association_anchor_occurrences": null
+      },
+      {
+        "field_key": "incision_start",
+        "matching_units": 1,
+        "association_anchor_occurrences": null
+      },
+      {
+        "field_key": "anesthesia_start",
+        "matching_units": 1,
+        "association_anchor_occurrences": null
+      }
+    ]
+  },
+  {
+    "document_type": "麻醉记录",
+    "start_page": 77,
+    "end_page": 77,
+    "units": 4,
+    "ocr_units": 0,
+    "fields": [
+      {
+        "field_key": "procedure_end",
+        "matching_units": 0,
+        "association_anchor_occurrences": null
+      },
+      {
+        "field_key": "incision_start",
+        "matching_units": 0,
+        "association_anchor_occurrences": null
+      },
+      {
+        "field_key": "anesthesia_start",
+        "matching_units": 0,
+        "association_anchor_occurrences": null
+      }
+    ]
+  },
+  {
+    "document_type": "麻醉记录",
+    "start_page": 78,
+    "end_page": 80,
+    "units": 72,
+    "ocr_units": 2,
+    "fields": [
+      {
+        "field_key": "procedure_end",
+        "matching_units": 0,
+        "association_anchor_occurrences": null
+      },
+      {
+        "field_key": "incision_start",
+        "matching_units": 0,
+        "association_anchor_occurrences": null
+      },
+      {
+        "field_key": "anesthesia_start",
+        "matching_units": 0,
+        "association_anchor_occurrences": null
+      }
+    ]
+  }
+]

@@ -40,6 +40,7 @@ class PacketInput:
         self.run_id = accumulator.run_id
         self.table = self.snapshot['object_collection'] == 'table_objects'
         self.table_originals = []
+        self.record_context = None
         if self.table:
             import json
             self.table_originals = json.loads(table_message['content'])['table_originals']
@@ -81,6 +82,8 @@ class PacketInput:
             originals.extend(r for group in rows for r in group['rows'])
             groups = set(target.get('groups') or [])
             for selector in selectors:
+                if selector.get('record_source'):
+                    continue  # Prepared once, after the unchanged reference stage.
                 key, scope = selector['field_key'], selector['scope']
                 entries = ([target] if scope=='object' else
                     [e for oid,e in expected.items() if oid!=obj['object_id'] and groups.intersection(e.get('groups') or [])]
@@ -109,3 +112,11 @@ class PacketInput:
             raise ItemIdentityError('packet_input_window_missing')
         registry = staged_registry(self.run_id,windows)
         return dict(originals=originals,fields=fields,gaps=list(dict.fromkeys(gaps)),windows=registry.export_delivery_windows())
+
+    def append_context(self, resource, budget, kwargs, authority):
+        if self.table or not any(s.get('record_source') for s in resource['check']['input_scope'].get('fields') or []):
+            return resource
+        if self.record_context is None:
+            from app.services.per_check_packet_record_context import RecordContext
+            self.record_context = RecordContext(self.host)
+        return self.record_context.append(resource, budget, kwargs, authority)
