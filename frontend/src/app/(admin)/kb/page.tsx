@@ -46,7 +46,7 @@ import {
   uploadKbLibraryDocuments,
 } from "@/lib/api";
 import {
-  availabilityBadge,
+  ingestStageBadge,
   canReprocessDocument,
   countByAvailability,
   warningMessages,
@@ -129,6 +129,28 @@ export default function KbPage(): JSX.Element {
     void loadAll();
     void listDepartments().then(setDeptList).catch(() => {});
   }, []);
+
+  const hasProcessingDocuments = documents.some((doc) =>
+    ingestStageBadge(doc).state === "processing" || ["queued", "running"].includes(doc.latest_ingest_request_status ?? ""),
+  );
+  useEffect(() => {
+    if (!hasProcessingDocuments) return;
+    let active = true;
+    let inFlight = false;
+    const timer = window.setInterval(async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const next = await listKbDocuments();
+        if (active) setDocuments(next);
+      } catch {
+        // Retain the last known state; the next bounded polling tick retries.
+      } finally {
+        inFlight = false;
+      }
+    }, 2000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [hasProcessingDocuments]);
 
   function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => {
@@ -599,18 +621,18 @@ export default function KbPage(): JSX.Element {
                                   <span>
                                     <Badge
                                       variant={
-                                        availabilityBadge(record).tone === "failed"
+                                        ingestStageBadge(record).tone === "failed"
                                           ? "danger"
-                                          : availabilityBadge(record).tone === "ready"
+                                          : ingestStageBadge(record).tone === "ready"
                                             ? "success"
-                                            : availabilityBadge(record).tone === "warning"
+                                            : ingestStageBadge(record).tone === "warning"
                                               ? "warning"
                                               : "secondary"
                                       }
                                       className="cursor-default text-xs"
-                                      data-testid={`kb-availability-${availabilityBadge(record).state}`}
+                                      data-testid={`kb-availability-${ingestStageBadge(record).state}`}
                                     >
-                                      {availabilityBadge(record).label}
+                                      {ingestStageBadge(record).label}
                                     </Badge>
                                   </span>
                                 </TooltipTrigger>
@@ -719,6 +741,7 @@ export default function KbPage(): JSX.Element {
         open={previewOpen}
         onOpenChange={setPreviewOpen}
         docId={previewDocId}
+        document={documents.find((item) => item.doc_id === previewDocId)}
       />
     </>
   );

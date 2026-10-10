@@ -224,6 +224,14 @@ async function run() {
     return view;
   }
 
+  {
+    const view = await mount(makeFile({ doc_id: "ocr-doc", availability_state: "processing", parse_status: "running",
+      latest_ingest_request_status: "running", latest_ingest_stage: "request_created",
+      parse_progress: { total_pages: 24, processed_pages: 8, recognized_pages: 8, failed_pages: 0 } }), NO_KNOWLEDGE);
+    assert.equal(view.getByTestId("file-detail-parse-progress").textContent?.trim(), "已识别 8/24 页");
+    cleanup();
+  }
+
   // The two old user-facing viewers are replaced by exactly one content entry.
   {
     const view = await mount(

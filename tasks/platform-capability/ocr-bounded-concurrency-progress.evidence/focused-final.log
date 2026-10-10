@@ -1,0 +1,383 @@
+test_bound_order_and_monotonic_progress_with_out_of_order_completion (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_bound_order_and_monotonic_progress_with_out_of_order_completion) ... SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+ok
+test_cancel_stops_refill_and_joins_children (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_cancel_stops_refill_and_joins_children) ... SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+ok
+test_configuration_is_default_three_and_clamped_to_four (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_configuration_is_default_three_and_clamped_to_four) ... vlm_ocr_parser: invalid VLM_OCR_BATCH_CONCURRENCY='bad'; using default 3
+ok
+test_retry_and_nonretryable_failure_keep_page_local_semantics (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_retry_and_nonretryable_failure_keep_page_local_semantics) ... SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+VLM OCR api_retryable_status for tmpa0_s0hk1.pdf: attempt 1/4 HTTP 503; retrying in 0s
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+VLM OCR api_server_error for tmpiphnbf6m.pdf: HTTP 504: {"error": {"retryable": false}}
+vlm_ocr_parser: OCR batch failed (2 pages)
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
+VLM OCR force_ocr_incomplete for synthetic.pdf: 2 OCR pages failed, 0 pages skipped
+ok
+test_total_timeout_joins_children_without_unbounded_retry (tests.unit.test_ocr_bounded_concurrency.OcrBoundedConcurrencyTests.test_total_timeout_joins_children_without_unbounded_retry) ... ok
+test_api_projection_and_old_or_malformed_receipts_fallback (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_api_projection_and_old_or_malformed_receipts_fallback) ... ok
+test_progress_durable_monotonic_and_not_a_stage_completion (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_progress_durable_monotonic_and_not_a_stage_completion) ... ok
+test_reclaimed_lease_resets_only_its_own_progress (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_reclaimed_lease_resets_only_its_own_progress) ... ok
+test_stale_owner_terminal_and_invalid_progress_cannot_write (tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_stale_owner_terminal_and_invalid_progress_cannot_write) ... ok
+test_arq_cancel_signals_the_sync_parser (tests.unit.test_ocr_parse_progress.OcrWorkerCancellationTests.test_arq_cancel_signals_the_sync_parser) ... ERROR
+test_empty_text_layer_fails_without_ocr_failed_count (tests.unit.test_pdf_router.TestFastParser.test_empty_text_layer_fails_without_ocr_failed_count) ... ok
+test_all_files_empty_text_writes_error (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_all_files_empty_text_writes_error) ... ok
+test_empty_text_with_manual_notes_still_errors (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_empty_text_with_manual_notes_still_errors) ... ok
+test_force_vlm_ocr_failure_does_not_use_historical_page_cache (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_force_vlm_ocr_failure_does_not_use_historical_page_cache) ... ok
+test_legacy_normal_no_alerts (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_legacy_normal_no_alerts) ... ok
+test_missing_pdf_cache_fallback_requires_operator_escape_hatch (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_missing_pdf_cache_fallback_requires_operator_escape_hatch) ... ok
+test_missing_pdf_default_env_fails_closed_without_runtime_override (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_missing_pdf_default_env_fails_closed_without_runtime_override) ... ok
+test_missing_pdf_fails_closed_even_when_page_cache_exists (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_missing_pdf_fails_closed_even_when_page_cache_exists) ... ok
+test_missing_strategy_defaults_to_force_vlm_ocr (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_missing_strategy_defaults_to_force_vlm_ocr) ... ok
+test_multi_file_parse_preserves_file_metadata_and_file_local_page_numbers (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_multi_file_parse_preserves_file_metadata_and_file_local_page_numbers) ... ok
+test_one_file_failed_in_batch_writes_warning (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_one_file_failed_in_batch_writes_warning)
+One failed file + one successful file → warning names the failed file. ... ok
+test_real_failed_pages_writes_warning (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_real_failed_pages_writes_warning) ... ok
+test_single_file_failed_writes_error_not_warning (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_single_file_failed_writes_error_not_warning)
+Single file review that fails → error (all files empty). ... ok
+test_skipped_pages_writes_warning (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_skipped_pages_writes_warning) ... ok
+test_strategy_read_from_runtime_options (tests.unit.test_pdf_router.TestParsePdfNodeAlerts.test_strategy_read_from_runtime_options) ... ok
+test_force_vlm_ocr_router_disabled_fails_closed (tests.unit.test_pdf_router.TestPdfRouter.test_force_vlm_ocr_router_disabled_fails_closed) ... PDF engine router disabled; refusing force_vlm_ocr parse: test.pdf
+ok
+test_missing_strategy_defaults_to_force_vlm_ocr (tests.unit.test_pdf_router.TestPdfRouter.test_missing_strategy_defaults_to_force_vlm_ocr) ... ok
+test_non_pdf_uses_non_pdf_parser (tests.unit.test_pdf_router.TestPdfRouter.test_non_pdf_uses_non_pdf_parser) ... ok
+test_removed_adaptive_fails_closed (tests.unit.test_pdf_router.TestPdfRouter.test_removed_adaptive_fails_closed) ... PDF parse_strategy=adaptive has been removed after P1-B strategy backfill
+ok
+test_removed_opendataloader_fails_closed (tests.unit.test_pdf_router.TestPdfRouter.test_removed_opendataloader_fails_closed) ... PDF parse_strategy=opendataloader has been removed after P1-B strategy backfill
+ok
+test_router_disabled_forces_fast (tests.unit.test_pdf_router.TestPdfRouter.test_router_disabled_forces_fast) ... PDF engine router disabled; falling back to fast parser: test.pdf
+ok
+test_strategy_fast (tests.unit.test_pdf_router.TestPdfRouter.test_strategy_fast) ... ok
+test_strategy_force_vlm_ocr_requires_all_pages (tests.unit.test_pdf_router.TestPdfRouter.test_strategy_force_vlm_ocr_requires_all_pages) ... ok
+test_strategy_legacy_is_removed (tests.unit.test_pdf_router.TestPdfRouter.test_strategy_legacy_is_removed) ... PDF parse_strategy=legacy has been removed after P1-B strategy backfill
+ok
+test_strategy_mineru_table_first_requires_all_pages (tests.unit.test_pdf_router.TestPdfRouter.test_strategy_mineru_table_first_requires_all_pages) ... ok
+test_strategy_unknown_fails_closed (tests.unit.test_pdf_router.TestPdfRouter.test_strategy_unknown_fails_closed) ... Unknown PDF parse_strategy=unknown_engine; refusing to parse
+ok
+test_strategy_vlm_ocr_enabled (tests.unit.test_pdf_router.TestPdfRouter.test_strategy_vlm_ocr_enabled) ... ok
+test_strategy_vlm_ocr_truncate_mode (tests.unit.test_pdf_router.TestPdfRouter.test_strategy_vlm_ocr_truncate_mode) ... ok
+test_new_flag_explicit_false_overrides_old_true (tests.unit.test_pdf_router.TestRouterEnabledFlag.test_new_flag_explicit_false_overrides_old_true) ... ok
+test_new_flag_explicit_true (tests.unit.test_pdf_router.TestRouterEnabledFlag.test_new_flag_explicit_true) ... ok
+test_new_flag_none_falls_back_to_old (tests.unit.test_pdf_router.TestRouterEnabledFlag.test_new_flag_none_falls_back_to_old) ... ok
+test_force_vlm_ocr_batches_large_documents_conservatively (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_force_vlm_ocr_batches_large_documents_conservatively) ... ok
+test_force_vlm_ocr_calls_ocr_for_text_layer_pages (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_force_vlm_ocr_calls_ocr_for_text_layer_pages) ... ok
+test_force_vlm_ocr_multiple_page_failures_still_fails_closed (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_force_vlm_ocr_multiple_page_failures_still_fails_closed) ... VLM OCR force_ocr_incomplete for text.pdf: 2 OCR pages failed, 0 pages skipped
+ok
+test_force_vlm_ocr_preserves_and_remaps_batch_structured_content (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_force_vlm_ocr_preserves_and_remaps_batch_structured_content) ... ok
+test_force_vlm_ocr_recovers_empty_rotated_page (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_force_vlm_ocr_recovers_empty_rotated_page) ... ok
+test_force_vlm_ocr_single_page_failure_continues_with_warning_count (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_force_vlm_ocr_single_page_failure_continues_with_warning_count) ... VLM OCR force_ocr_partial_page_loss for text.pdf: 1 OCR page failed; continuing with 1 parsed OCR pages
+ok
+test_malformed_structured_page_index_does_not_crash_ocr_text_parse (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_malformed_structured_page_index_does_not_crash_ocr_text_parse) ... vlm_ocr_parser: discarding malformed structured OCR sidecar: structured_page_idx_invalid
+ok
+test_recursive_structured_merge_discards_bad_sidecar_without_raising (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_recursive_structured_merge_discards_bad_sidecar_without_raising) ... vlm_ocr_parser: discarding malformed structured OCR sidecar: structured_page_idx_invalid
+ok
+test_recursive_structured_merge_preserves_plural_pagination_modes (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_recursive_structured_merge_preserves_plural_pagination_modes) ... ok
+test_recursive_structured_merge_uses_physical_page_count_for_sparse_second_half (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_recursive_structured_merge_uses_physical_page_count_for_sparse_second_half) ... ok
+test_selective_ocr_preserves_original_page_number (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_selective_ocr_preserves_original_page_number) ... ok
+test_selective_ocr_skips_blank_non_raster_pages (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_selective_ocr_skips_blank_non_raster_pages) ... ok
+test_structured_repair_events_remap_with_batch_page_indexes (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_structured_repair_events_remap_with_batch_page_indexes) ... ok
+test_structured_table_contract_detects_empty_item_on_mixed_page (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_structured_table_contract_detects_empty_item_on_mixed_page) ... ok
+test_structured_table_contract_does_not_infer_table_from_code_or_numbered_prose (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_structured_table_contract_does_not_infer_table_from_code_or_numbered_prose) ... ok
+test_structured_table_contract_rejects_balanced_duplicate_identities (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_structured_table_contract_rejects_balanced_duplicate_identities) ... ok
+test_structured_table_contract_rejects_empty_page_item_with_full_top_level_table (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_structured_table_contract_rejects_empty_page_item_with_full_top_level_table) ... ok
+test_structured_table_contract_rejects_page_top_content_divergence (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_structured_table_contract_rejects_page_top_content_divergence) ... ok
+test_structured_table_contract_requires_standard_markdown_table_syntax (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_structured_table_contract_requires_standard_markdown_table_syntax) ... ok
+test_structured_table_repair_discards_partial_results_when_one_retry_fails (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_structured_table_repair_discards_partial_results_when_one_retry_fails) ... ok
+test_structured_table_repair_does_not_retry_unmarked_no_table_content (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_structured_table_repair_does_not_retry_unmarked_no_table_content) ... ok
+test_structured_table_repair_recovers_native_candidate_degraded_to_paragraph (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_structured_table_repair_recovers_native_candidate_degraded_to_paragraph) ... ok
+test_structured_table_repair_replaces_all_declared_table_pages_atomically (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_structured_table_repair_replaces_all_declared_table_pages_atomically) ... ok
+test_text_layer_pages_do_not_call_ocr (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_text_layer_pages_do_not_call_ocr) ... ok
+test_truncate_marks_extra_ocr_pages_failed (tests.unit.test_pdf_router.TestSelectiveVlmOcrParser.test_truncate_marks_extra_ocr_pages_failed) ... ok
+test_200_pages_fail_mode_returns_failed (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_200_pages_fail_mode_returns_failed) ... VLM OCR page_limit_exceeded for test.pdf: 200 pages > limit 50
+ok
+test_200_pages_truncate_mode_correct_counts (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_200_pages_truncate_mode_correct_counts) ... ok
+test_30_pages_under_limit_both_modes_same (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_30_pages_under_limit_both_modes_same) ... ok
+test_4xx_returns_failed (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_4xx_returns_failed) ... VLM OCR api_client_error for test.pdf: HTTP 400: Bad Request
+ok
+test_502_retries_then_succeeds (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_502_retries_then_succeeds) ... VLM OCR api_retryable_status for test.pdf: attempt 1/4 HTTP 502; retrying in 2s
+ok
+test_5xx_returns_failed (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_5xx_returns_failed) ... VLM OCR api_server_error for test.pdf: HTTP 500: {'id': 'test-id', 'request_id': 'req-123', 'model': 'glm-ocr', 'data_info': {'num_pages': 3}, 'md_results': '# Title\n\nContent', 'layout_details': [[{'index': 0, 'content': 'Page 1 text', 'label': 'text'}], [{'index': 0, 'content': 'Page 2 text', 'label': 'text'}], [{'index': 0, 'content': 'Page 3 text', 'label': 'text'}]], 'usage': {'total_tokens': 1000}}
+ok
+test_backend_timeout_504_without_retryable_false_still_retries (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_backend_timeout_504_without_retryable_false_still_retries) ... VLM OCR api_retryable_status for test.pdf: attempt 1/4 HTTP 504; retrying in 2s
+VLM OCR api_retryable_status for test.pdf: attempt 2/4 HTTP 504; retrying in 6s
+VLM OCR api_retryable_status for test.pdf: attempt 3/4 HTTP 504; retrying in 12s
+VLM OCR api_server_error for test.pdf: HTTP 504: {"error": {"type": "backend_timeout", "message": "legacy provider timed out"}}
+ok
+test_data_info_num_pages_mismatch_does_not_override_local (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_data_info_num_pages_mismatch_does_not_override_local)
+data_info.num_pages differs from local → warning only, local wins. ... VLM OCR page count mismatch for test.pdf: API reports 99, local expects 3
+ok
+test_empty_content_elements_skipped (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_empty_content_elements_skipped)
+Elements with empty or whitespace content → skipped. ... ok
+test_empty_md_results_returns_failed (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_empty_md_results_returns_failed) ... VLM OCR empty_response for test.pdf: md_results is empty or missing
+ok
+test_file_too_large_returns_failed_no_api_call (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_file_too_large_returns_failed_no_api_call) ... VLM OCR pdf_too_large for test.pdf: upload file 62914560 bytes > 52428800
+ok
+test_json_parse_error_returns_failed (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_json_parse_error_returns_failed) ... VLM OCR response_parse_error for test.pdf: invalid json
+ok
+test_layout_details_page_count_mismatch_returns_failed (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_layout_details_page_count_mismatch_returns_failed)
+layout_details has 2 pages but PDF has 5 → fail. ... VLM OCR response_page_mismatch for test.pdf: layout_details has 2 pages, expected 5
+ok
+test_layout_elements_sorted_by_index (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_layout_elements_sorted_by_index)
+Elements out of order in layout_details → sorted by index. ... ok
+test_malformed_elements_in_layout_details_skipped (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_malformed_elements_in_layout_details_skipped)
+Non-dict, null content, or missing content entries → skipped gracefully. ... ok
+test_missing_md_results_returns_failed (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_missing_md_results_returns_failed) ... VLM OCR empty_response for test.pdf: md_results is empty or missing
+ok
+test_multi_page_no_layout_details_returns_failed (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_multi_page_no_layout_details_returns_failed)
+Multi-page PDF with missing layout_details → must fail. ... VLM OCR response_page_mismatch for test.pdf: layout_details is missing
+ok
+test_normal_3_page_success (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_normal_3_page_success) ... ok
+test_page_numbers_are_1_indexed (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_page_numbers_are_1_indexed) ... ok
+test_pdf_open_failure_returns_failed (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_pdf_open_failure_returns_failed) ... VLM OCR pdf_open_failed for test.pdf: corrupted PDF
+ok
+test_post_submission_502_retryable_false_does_not_retry (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_post_submission_502_retryable_false_does_not_retry) ... VLM OCR api_server_error for test.pdf: HTTP 502: {"error": {"type": "backend_invalid_zip", "message": "MinerU returned invalid zip", "retryable": false}}
+ok
+test_request_body_has_correct_model_and_base64 (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_request_body_has_correct_model_and_base64) ... ok
+test_request_uses_internal_token_and_trace_context (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_request_uses_internal_token_and_trace_context) ... ok
+test_single_page_no_layout_details_uses_md_results (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_single_page_no_layout_details_uses_md_results)
+Single-page PDF with missing layout_details → fallback to md_results. ... ok
+test_structured_backend_timeout_504_does_not_retry (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_structured_backend_timeout_504_does_not_retry) ... VLM OCR api_server_error for test.pdf: HTTP 504: {"error": {"type": "backend_timeout", "message": "MinerU timed out", "retryable": false}}
+ok
+test_timeout_retry_can_be_disabled (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_timeout_retry_can_be_disabled) ... VLM OCR api_timeout for test.pdf: timeout after 180s
+ok
+test_timeout_returns_failed (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_timeout_returns_failed) ... VLM OCR api_timeout_retry for test.pdf: attempt 1/4 timeout after 180s
+VLM OCR api_timeout_retry for test.pdf: attempt 2/4 timeout after 180s
+VLM OCR api_timeout_retry for test.pdf: attempt 3/4 timeout after 180s
+VLM OCR api_timeout for test.pdf: timeout after 180s
+ok
+test_trace_context_header_drops_oversized_payload (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_trace_context_header_drops_oversized_payload) ... vlm_ocr_parser: dropping oversized trace_context header (6524 bytes)
+ok
+test_trace_context_header_filters_sensitive_keys (tests.unit.test_pdf_router.TestVlmOcrLayoutParsing.test_trace_context_header_filters_sensitive_keys) ... ok
+test_50_physical_pages_keep_two_blanks_without_ocr_or_page_shift (tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_50_physical_pages_keep_two_blanks_without_ocr_or_page_shift) ... ok
+test_batch_local_item_ids_become_unique_across_batches (tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_batch_local_item_ids_become_unique_across_batches) ... ok
+test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary (tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary) ... ok
+test_failed_optional_repair_preserves_primary_batch_for_local_isolation (tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_failed_optional_repair_preserves_primary_batch_for_local_isolation) ... ok
+test_faint_vector_image_annotation_and_extraction_failure_are_not_blank (tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_faint_vector_image_annotation_and_extraction_failure_are_not_blank) ... ok
+test_local_content_conflict_missing_candidate_and_duplicate_isolate_page (tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_local_content_conflict_missing_candidate_and_duplicate_isolate_page) ... ok
+test_local_empty_table_excludes_only_its_page_and_preserves_raw_parse (tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_local_empty_table_excludes_only_its_page_and_preserves_raw_parse) ... ok
+test_opt_out_and_no_usable_content_still_fail (tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_opt_out_and_no_usable_content_still_fail) ... ok
+test_parser_identity_changes_only_for_full_page_strategies (tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_parser_identity_changes_only_for_full_page_strategies) ... ok
+test_repair_failure_preserves_provider_pagination_and_precise_reason (tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_repair_failure_preserves_provider_pagination_and_precise_reason) ... ok
+test_untrusted_pagination_and_cross_page_identity_still_fail (tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_untrusted_pagination_and_cross_page_identity_still_fail) ... ok
+test_create_success (tests.unit.test_library_api.TestCreateFolder.test_create_success) ... ok
+test_empty_name_raises (tests.unit.test_library_api.TestCreateFolder.test_empty_name_raises) ... ok
+test_whitespace_name_raises (tests.unit.test_library_api.TestCreateFolder.test_whitespace_name_raises) ... ok
+test_delete_empty_folder (tests.unit.test_library_api.TestDeleteFolder.test_delete_empty_folder) ... ok
+test_delete_non_empty_files_raises (tests.unit.test_library_api.TestDeleteFolder.test_delete_non_empty_files_raises) ... ok
+test_delete_not_found (tests.unit.test_library_api.TestDeleteFolder.test_delete_not_found) ... ok
+test_delete_with_child_folders_raises (tests.unit.test_library_api.TestDeleteFolder.test_delete_with_child_folders_raises) ... ok
+test_archive_duplicate_groups_archives_non_keeper (tests.unit.test_library_api.TestDuplicateFileGroups.test_archive_duplicate_groups_archives_non_keeper) ... ok
+test_list_duplicate_groups_recommends_best_keeper (tests.unit.test_library_api.TestDuplicateFileGroups.test_list_duplicate_groups_recommends_best_keeper) ... ok
+test_download_file_inline_returns_file_response (tests.unit.test_library_api.TestFilePreviewEndpoints.test_download_file_inline_returns_file_response) ... ok
+test_download_file_invalid_storage_key_returns_file_missing (tests.unit.test_library_api.TestFilePreviewEndpoints.test_download_file_invalid_storage_key_returns_file_missing) ... Failed to resolve storage_key=../escape.pdf in legacy mode
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/app/api/v1/library.py", line 818, in _resolve_library_file_response
+    file_path = require_local_path(row)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+app.core.storage.StorageKeyError: STORAGE_KEY_PATH_TRAVERSAL
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/app/core/storage.py", line 243, in require_local_path
+    key_path = storage.local_path(key)
+               ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/app/core/storage.py", line 143, in local_path
+    return self._resolve(key)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/app/core/storage.py", line 119, in _resolve
+    normalized = normalize_storage_key(key)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/app/core/storage.py", line 54, in normalize_storage_key
+    raise StorageKeyError("STORAGE_KEY_PATH_TRAVERSAL")
+app.core.storage.StorageKeyError: STORAGE_KEY_PATH_TRAVERSAL
+ok
+test_download_file_missing_on_disk_returns_file_missing (tests.unit.test_library_api.TestFilePreviewEndpoints.test_download_file_missing_on_disk_returns_file_missing) ... ok
+test_download_file_uses_storage_key_suffix_when_name_missing (tests.unit.test_library_api.TestFilePreviewEndpoints.test_download_file_uses_storage_key_suffix_when_name_missing) ... ok
+test_text_preview_rejects_unsupported_binary_types (tests.unit.test_library_api.TestFilePreviewEndpoints.test_text_preview_rejects_unsupported_binary_types) ... ok
+test_text_preview_returns_envelope (tests.unit.test_library_api.TestFilePreviewEndpoints.test_text_preview_returns_envelope) ... ok
+test_admin_can_write_other_user_file (tests.unit.test_library_api.TestFileWritePermission.test_admin_can_write_other_user_file) ... ok
+test_admin_can_write_system_file (tests.unit.test_library_api.TestFileWritePermission.test_admin_can_write_system_file) ... ok
+test_delete_other_user_file_blocked (tests.unit.test_library_api.TestFileWritePermission.test_delete_other_user_file_blocked) ... ok
+test_delete_system_file_blocked_for_non_admin (tests.unit.test_library_api.TestFileWritePermission.test_delete_system_file_blocked_for_non_admin) ... ok
+test_non_admin_blocked_from_system_file (tests.unit.test_library_api.TestFileWritePermission.test_non_admin_blocked_from_system_file) ... ok
+test_non_owner_blocked_from_user_file (tests.unit.test_library_api.TestFileWritePermission.test_non_owner_blocked_from_user_file) ... ok
+test_owner_can_write_own_file (tests.unit.test_library_api.TestFileWritePermission.test_owner_can_write_own_file) ... ok
+test_patch_system_file_allowed_for_admin (tests.unit.test_library_api.TestFileWritePermission.test_patch_system_file_allowed_for_admin) ... ok
+test_patch_system_file_blocked_for_non_admin (tests.unit.test_library_api.TestFileWritePermission.test_patch_system_file_blocked_for_non_admin) ... ok
+test_create_system_folder_allowed_for_admin (tests.unit.test_library_api.TestFolderWritePermission.test_create_system_folder_allowed_for_admin) ... ok
+test_create_system_folder_blocked_for_non_admin (tests.unit.test_library_api.TestFolderWritePermission.test_create_system_folder_blocked_for_non_admin) ... ok
+test_delete_other_user_folder_blocked (tests.unit.test_library_api.TestFolderWritePermission.test_delete_other_user_folder_blocked) ... ok
+test_rename_system_folder_blocked_for_non_admin (tests.unit.test_library_api.TestFolderWritePermission.test_rename_system_folder_blocked_for_non_admin) ... ok
+test_found_returns_dict (tests.unit.test_library_api.TestGetFileOrRaise.test_found_returns_dict) ... ok
+test_not_found_raises (tests.unit.test_library_api.TestGetFileOrRaise.test_not_found_raises) ... ok
+test_serialize_library_file_row_marks_probe_failures_explicitly (tests.unit.test_library_api.TestGetFileOrRaise.test_serialize_library_file_row_marks_probe_failures_explicitly) ... ok
+test_exact_binding_is_counted_as_a_document_knowledge_reference (tests.unit.test_library_api.TestGetFileReferences.test_exact_binding_is_counted_as_a_document_knowledge_reference) ... ok
+test_hash_candidate_is_not_passed_off_as_a_real_reference (tests.unit.test_library_api.TestGetFileReferences.test_hash_candidate_is_not_passed_off_as_a_real_reference)
+A matching hash must not inflate the delete-confirmation count, and it ... ok
+test_references_counts (tests.unit.test_library_api.TestGetFileReferences.test_references_counts) ... ok
+test_run_state_is_exposed_so_the_ui_can_tell_retryable_from_terminal (tests.unit.test_library_api.TestGetFileReferences.test_run_state_is_exposed_so_the_ui_can_tell_retryable_from_terminal)
+`recoverable_run` covers both "retry this" and "this failed for good". ... ok
+test_list_excludes_deleted (tests.unit.test_library_api.TestListFolders.test_list_excludes_deleted) ... ok
+test_list_returns_folders (tests.unit.test_library_api.TestListFolders.test_list_returns_folders) ... ok
+test_scope_filter (tests.unit.test_library_api.TestListFolders.test_scope_filter) ... ok
+test_category_ai_generated (tests.unit.test_library_api.TestListLibraryFiles.test_category_ai_generated) ... ok
+test_category_chat_attachments (tests.unit.test_library_api.TestListLibraryFiles.test_category_chat_attachments) ... ok
+test_category_my_files (tests.unit.test_library_api.TestListLibraryFiles.test_category_my_files) ... ok
+test_category_my_files_includes_document_distillation (tests.unit.test_library_api.TestListLibraryFiles.test_category_my_files_includes_document_distillation)
+Document-knowledge intake writes into the shared files table; the owner ... ok
+test_category_system_knowledge_base (tests.unit.test_library_api.TestListLibraryFiles.test_category_system_knowledge_base) ... ok
+test_default_shows_active_only (tests.unit.test_library_api.TestListLibraryFiles.test_default_shows_active_only) ... ok
+test_document_distillation_stays_out_of_other_categories (tests.unit.test_library_api.TestListLibraryFiles.test_document_distillation_stays_out_of_other_categories) ... ok
+test_folder_filter_empty_string (tests.unit.test_library_api.TestListLibraryFiles.test_folder_filter_empty_string) ... ok
+test_hide_system_kb_for_kill_switch (tests.unit.test_library_api.TestListLibraryFiles.test_hide_system_kb_for_kill_switch) ... ok
+test_index_status_filter (tests.unit.test_library_api.TestListLibraryFiles.test_index_status_filter) ... ok
+test_latest_ingest_request_fields_are_batch_attached (tests.unit.test_library_api.TestListLibraryFiles.test_latest_ingest_request_fields_are_batch_attached) ... ok
+test_lifecycle_status_all_disables_default_filter (tests.unit.test_library_api.TestListLibraryFiles.test_lifecycle_status_all_disables_default_filter) ... ok
+test_lifecycle_status_filter (tests.unit.test_library_api.TestListLibraryFiles.test_lifecycle_status_filter) ... ok
+test_linked_skill_filter (tests.unit.test_library_api.TestListLibraryFiles.test_linked_skill_filter) ... ok
+test_list_view_heals_stale_missing_status (tests.unit.test_library_api.TestListLibraryFiles.test_list_view_heals_stale_missing_status) ... ok
+test_list_view_status_refresh_failure_does_not_break_listing (tests.unit.test_library_api.TestListLibraryFiles.test_list_view_status_refresh_failure_does_not_break_listing) ... Failed to persist live storage status refresh
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/app/services/library_file_service.py", line 527, in refresh_storage_status_for_rows
+    executemany(conn, _REFRESH_STORAGE_STATUS_SQL, updates)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: db busy
+ok
+test_pagination (tests.unit.test_library_api.TestListLibraryFiles.test_pagination) ... ok
+test_result_shape (tests.unit.test_library_api.TestListLibraryFiles.test_result_shape) ... ok
+test_result_shape_probes_disk_in_list_view (tests.unit.test_library_api.TestListLibraryFiles.test_result_shape_probes_disk_in_list_view) ... ok
+test_scope_filter (tests.unit.test_library_api.TestListLibraryFiles.test_scope_filter) ... ok
+test_search_query (tests.unit.test_library_api.TestListLibraryFiles.test_search_query) ... ok
+test_storage_status_exact_filter (tests.unit.test_library_api.TestListLibraryFiles.test_storage_status_exact_filter) ... ok
+test_storage_status_usable_filter_excludes_known_missing_local_files (tests.unit.test_library_api.TestListLibraryFiles.test_storage_status_usable_filter_excludes_known_missing_local_files) ... ok
+test_candidate_asset_is_resolved_server_side_from_the_active_version (tests.unit.test_library_api.TestParsedContentRoutes.test_candidate_asset_is_resolved_server_side_from_the_active_version) ... ok
+test_candidate_asset_maps_unavailable_source_to_422 (tests.unit.test_library_api.TestParsedContentRoutes.test_candidate_asset_maps_unavailable_source_to_422) ... ok
+test_exact_owner_review_and_version_conflict (tests.unit.test_library_api.TestParsedContentRoutes.test_exact_owner_review_and_version_conflict) ... ok
+test_file_id_route_still_handles_normal_file_ids (tests.unit.test_library_api.TestParsedContentRoutes.test_file_id_route_still_handles_normal_file_ids) ... ok
+test_file_reader_can_open_unified_parsed_content (tests.unit.test_library_api.TestParsedContentRoutes.test_file_reader_can_open_unified_parsed_content) ... ok
+test_file_reader_can_open_verified_document_structure (tests.unit.test_library_api.TestParsedContentRoutes.test_file_reader_can_open_verified_document_structure) ... ok
+test_only_admin_exact_owner_can_create_figure_graph_repair (tests.unit.test_library_api.TestParsedContentRoutes.test_only_admin_exact_owner_can_create_figure_graph_repair) ... ok
+test_only_admin_exact_owner_can_create_structure_repair (tests.unit.test_library_api.TestParsedContentRoutes.test_only_admin_exact_owner_can_create_structure_repair) ... ok
+test_only_admin_exact_owner_can_review_figure (tests.unit.test_library_api.TestParsedContentRoutes.test_only_admin_exact_owner_can_review_figure) ... ok
+test_structure_repair_returns_source_location_detail (tests.unit.test_library_api.TestParsedContentRoutes.test_structure_repair_returns_source_location_detail) ... ok
+test_structure_repair_routes_map_missing_or_changed_source (tests.unit.test_library_api.TestParsedContentRoutes.test_structure_repair_routes_map_missing_or_changed_source) ... ok
+test_structure_repair_status_is_owner_scoped (tests.unit.test_library_api.TestParsedContentRoutes.test_structure_repair_status_is_owner_scoped) ... ok
+test_archive (tests.unit.test_library_api.TestPatchLibraryFile.test_archive) ... ok
+test_archive_non_active_raises (tests.unit.test_library_api.TestPatchLibraryFile.test_archive_non_active_raises) ... ok
+test_invalid_lifecycle_action (tests.unit.test_library_api.TestPatchLibraryFile.test_invalid_lifecycle_action) ... ok
+test_move_to_folder (tests.unit.test_library_api.TestPatchLibraryFile.test_move_to_folder) ... ok
+test_no_changes_raises (tests.unit.test_library_api.TestPatchLibraryFile.test_no_changes_raises) ... ok
+test_rename (tests.unit.test_library_api.TestPatchLibraryFile.test_rename) ... ok
+test_restore (tests.unit.test_library_api.TestPatchLibraryFile.test_restore) ... ok
+test_restore_non_archived_raises (tests.unit.test_library_api.TestPatchLibraryFile.test_restore_non_archived_raises) ... ok
+test_unset_folder (tests.unit.test_library_api.TestPatchLibraryFile.test_unset_folder) ... ok
+test_rename_empty_name (tests.unit.test_library_api.TestRenameFolder.test_rename_empty_name) ... ok
+test_rename_not_found (tests.unit.test_library_api.TestRenameFolder.test_rename_not_found) ... ok
+test_rename_success (tests.unit.test_library_api.TestRenameFolder.test_rename_success) ... ok
+test_canonical_document_knowledge_file_can_reparse (tests.unit.test_library_api.TestReprocessFile.test_canonical_document_knowledge_file_can_reparse)
+Once the file has a canonical parse run there is only one index left, ... ok
+test_document_knowledge_file_without_parse_run_still_blocked (tests.unit.test_library_api.TestReprocessFile.test_document_knowledge_file_without_parse_run_still_blocked)
+A kb_documents row alone is not enough: the file only leaves the ... ok
+test_mineru_rebuild_does_not_infer_pdf_from_stored_path (tests.unit.test_library_api.TestReprocessFile.test_mineru_rebuild_does_not_infer_pdf_from_stored_path) ... ok
+test_mineru_rebuild_rejects_chat_pdf (tests.unit.test_library_api.TestReprocessFile.test_mineru_rebuild_rejects_chat_pdf) ... ok
+test_mineru_rebuild_uses_explicit_strategy_for_library_pdf (tests.unit.test_library_api.TestReprocessFile.test_mineru_rebuild_uses_explicit_strategy_for_library_pdf) ... ok
+test_not_yet_canonical_document_knowledge_file_cannot_run_generic_kb_reprocess (tests.unit.test_library_api.TestReprocessFile.test_not_yet_canonical_document_knowledge_file_cannot_run_generic_kb_reprocess)
+Before the file has a canonical parse run its index of record is ... ok
+test_reprocess_chat_artifact_rejected (tests.unit.test_library_api.TestReprocessFile.test_reprocess_chat_artifact_rejected) ... ok
+test_reprocess_existing_doc_creates_reparse_request (tests.unit.test_library_api.TestReprocessFile.test_reprocess_existing_doc_creates_reparse_request)
+D2: an explicit user reprocess is a `reparse` — it must allocate a new ... ok
+test_reprocess_legacy_sqlite_without_existing_doc_rejected_before_ingest (tests.unit.test_library_api.TestReprocessFile.test_reprocess_legacy_sqlite_without_existing_doc_rejected_before_ingest) ... ok
+test_reprocess_no_existing_doc (tests.unit.test_library_api.TestReprocessFile.test_reprocess_no_existing_doc) ... ok
+test_reprocess_reports_deferred_while_paused (tests.unit.test_library_api.TestReprocessFile.test_reprocess_reports_deferred_while_paused)
+§8.1 paused: the request is not created, and the caller must be told ... ok
+test_reprocess_restores_parse_state_when_queue_unavailable (tests.unit.test_library_api.TestReprocessFile.test_reprocess_restores_parse_state_when_queue_unavailable)
+A failed enqueue must not leave the UI claiming "processing", and it ... ok
+test_import_library_router (tests.unit.test_library_api.TestRouterImport.test_import_library_router) ... ok
+test_saved_artifacts_route_beats_file_id_catchall (tests.unit.test_library_api.TestSavedArtifactsRouteOrder.test_saved_artifacts_route_beats_file_id_catchall) ... ok
+test_already_deleted_raises (tests.unit.test_library_api.TestSoftDeleteFile.test_already_deleted_raises) ... ok
+test_chat_upload_delete_cleans_kb_records (tests.unit.test_library_api.TestSoftDeleteFile.test_chat_upload_delete_cleans_kb_records) ... ok
+test_soft_delete (tests.unit.test_library_api.TestSoftDeleteFile.test_soft_delete) ... ok
+test_admin_can_archive_strict_incompatible_rows (tests.unit.test_library_api.TestStorageIntegrityAdminAPI.test_admin_can_archive_strict_incompatible_rows) ... ok
+test_admin_can_fetch_storage_integrity_overview (tests.unit.test_library_api.TestStorageIntegrityAdminAPI.test_admin_can_fetch_storage_integrity_overview) ... ok
+test_admin_can_run_storage_integrity_scan (tests.unit.test_library_api.TestStorageIntegrityAdminAPI.test_admin_can_run_storage_integrity_scan) ... ok
+test_archive_strict_incompatible_requires_confirm (tests.unit.test_library_api.TestStorageIntegrityAdminAPI.test_archive_strict_incompatible_requires_confirm) ... ok
+test_archive_strict_incompatible_returns_409_when_storage_maintenance_lock_is_busy (tests.unit.test_library_api.TestStorageIntegrityAdminAPI.test_archive_strict_incompatible_returns_409_when_storage_maintenance_lock_is_busy) ... ok
+test_member_cannot_access_storage_integrity_overview (tests.unit.test_library_api.TestStorageIntegrityAdminAPI.test_member_cannot_access_storage_integrity_overview) ... ok
+test_pre_cutover_scan_requires_phase (tests.unit.test_library_api.TestStorageIntegrityAdminAPI.test_pre_cutover_scan_requires_phase) ... ok
+test_scan_rejects_invalid_recent_grace_minutes (tests.unit.test_library_api.TestStorageIntegrityAdminAPI.test_scan_rejects_invalid_recent_grace_minutes) ... ok
+test_scan_rejects_invalid_ui_source_note (tests.unit.test_library_api.TestStorageIntegrityAdminAPI.test_scan_rejects_invalid_ui_source_note) ... ok
+test_scan_rejects_phase_without_pre_cutover (tests.unit.test_library_api.TestStorageIntegrityAdminAPI.test_scan_rejects_phase_without_pre_cutover) ... ok
+test_scan_rejects_unsupported_note_keys (tests.unit.test_library_api.TestStorageIntegrityAdminAPI.test_scan_rejects_unsupported_note_keys) ... ok
+test_scan_returns_409_when_storage_maintenance_lock_is_busy (tests.unit.test_library_api.TestStorageIntegrityAdminAPI.test_scan_returns_409_when_storage_maintenance_lock_is_busy) ... ok
+test_audit_event_includes_event_operation_and_ts (tests.unit.test_library_api.TestSystemKbAuditLog.test_audit_event_includes_event_operation_and_ts) ... ok
+test_system_kb_delete_failure_writes_audit_log (tests.unit.test_library_api.TestSystemKbAuditLog.test_system_kb_delete_failure_writes_audit_log) ... ok
+test_system_kb_patch_failure_writes_audit_log (tests.unit.test_library_api.TestSystemKbAuditLog.test_system_kb_patch_failure_writes_audit_log) ... ok
+test_system_kb_reprocess_failure_writes_audit_log (tests.unit.test_library_api.TestSystemKbAuditLog.test_system_kb_reprocess_failure_writes_audit_log) ... ok
+test_system_folder_create_returns_503_when_disabled (tests.unit.test_library_api.TestSystemKbFeatureFlag.test_system_folder_create_returns_503_when_disabled) ... ok
+test_system_folder_delete_returns_503_when_disabled (tests.unit.test_library_api.TestSystemKbFeatureFlag.test_system_folder_delete_returns_503_when_disabled) ... ok
+test_system_folder_rename_returns_503_when_disabled (tests.unit.test_library_api.TestSystemKbFeatureFlag.test_system_folder_rename_returns_503_when_disabled) ... ok
+test_system_kb_delete_returns_503_when_disabled (tests.unit.test_library_api.TestSystemKbFeatureFlag.test_system_kb_delete_returns_503_when_disabled) ... ok
+test_system_kb_folder_scope_returns_503_when_disabled (tests.unit.test_library_api.TestSystemKbFeatureFlag.test_system_kb_folder_scope_returns_503_when_disabled) ... ok
+test_system_kb_list_returns_503_when_disabled (tests.unit.test_library_api.TestSystemKbFeatureFlag.test_system_kb_list_returns_503_when_disabled) ... ok
+test_system_kb_patch_returns_503_when_disabled (tests.unit.test_library_api.TestSystemKbFeatureFlag.test_system_kb_patch_returns_503_when_disabled) ... ok
+test_system_kb_reprocess_returns_503_when_disabled (tests.unit.test_library_api.TestSystemKbFeatureFlag.test_system_kb_reprocess_returns_503_when_disabled) ... ok
+test_get_file_has_visibility (tests.unit.test_library_api.TestVisibilityEnforcement.test_get_file_has_visibility) ... ok
+test_list_files_has_visibility (tests.unit.test_library_api.TestVisibilityEnforcement.test_list_files_has_visibility) ... ok
+test_list_folders_has_visibility (tests.unit.test_library_api.TestVisibilityEnforcement.test_list_folders_has_visibility) ... ok
+test_admin_includes_legacy (tests.unit.test_library_api.TestVisibilityWhere.test_admin_includes_legacy) ... ok
+test_custom_alias (tests.unit.test_library_api.TestVisibilityWhere.test_custom_alias) ... ok
+test_regular_user (tests.unit.test_library_api.TestVisibilityWhere.test_regular_user) ... ok
+test_listing_with_a_document_exposes_warning_codes (tests.unit.test_kb_document_list_contract.KbDocumentListContractTests.test_listing_with_a_document_exposes_warning_codes) ... ok
+
+======================================================================
+ERROR: test_arq_cancel_signals_the_sync_parser (tests.unit.test_ocr_parse_progress.OcrWorkerCancellationTests.test_arq_cancel_signals_the_sync_parser)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/async_case.py", line 90, in _callTestMethod
+    if self._callMaybeAsync(method) is not None:
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/async_case.py", line 112, in _callMaybeAsync
+    return self._asyncioRunner.run(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/base_events.py", line 654, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/tests/unit/test_ocr_parse_progress.py", line 94, in test_arq_cancel_signals_the_sync_parser
+    from app import kb_worker
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-ocrpar/backend/app/kb_worker.py", line 18, in <module>
+    from arq.connections import RedisSettings
+ModuleNotFoundError: No module named 'arq.connections'; 'arq' is not a package
+
+----------------------------------------------------------------------
+Ran 239 tests in 9.796s
+
+FAILED (errors=1)
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.

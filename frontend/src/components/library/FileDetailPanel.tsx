@@ -48,6 +48,7 @@ import {
 import {
   activationBlockedReasonLabel,
   availabilityBadge,
+  ingestStageBadge,
   canRebuildWithMinerU,
   canReprocessDocument,
   hasNewerFailedAttempt,
@@ -492,6 +493,7 @@ export default function FileDetailPanel({
   const supportsArchive = !isSystemKbFile && file.source_channel !== "chat_upload" && file.source_channel !== "chat_artifact";
   const isDocumentKnowledgeSourceFile = file.source_channel === "document_distillation";
   const availability = availabilityBadge(file);
+  const ingest = ingestStageBadge(file);
   const ingestWarnings = warningMessages(file);
   const showsNewerFailedAttempt =
     hasNewerFailedAttempt(file) && availability.state !== "processing";
@@ -614,6 +616,11 @@ export default function FileDetailPanel({
           <Badge variant={fileAvailability.tone} className="text-badge px-1.5 py-0 h-5" data-testid="file-availability-badge">
             {fileAvailability.label}
           </Badge>
+          {ingest.state === "processing" && file.doc_id && !file.is_authoring_attachment ? (
+            <span className="text-xs text-muted-foreground tabular-nums" data-testid="file-detail-parse-progress" aria-live="polite">
+              {ingest.label}
+            </span>
+          ) : null}
           {showSourceQa ? (
             <Badge
               variant={SOURCE_QA_VARIANT[sourceQaState] ?? "secondary"}

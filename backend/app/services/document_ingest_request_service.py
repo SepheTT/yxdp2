@@ -363,12 +363,14 @@ class LeaseHeartbeat:
         lease_epoch: int,
         interval_seconds: float = contract.LEASE_RENEW_INTERVAL_SECONDS,
         conn_factory: Any = None,
+        cancel_event: Any = None,
     ) -> None:
         self.request_id = request_id
         self.lease_owner_token = lease_owner_token
         self.lease_epoch = int(lease_epoch)
         self._interval = float(interval_seconds)
         self._conn_factory = conn_factory or get_conn
+        self._cancel_event = cancel_event
         self._stop = threading.Event()
         self._lost: LeaseLost | None = None
         self._thread: threading.Thread | None = None
@@ -403,6 +405,8 @@ class LeaseHeartbeat:
 
     def check(self) -> None:
         """Raise if renewal already observed the loss, without a round trip."""
+        if self._cancel_event is not None and self._cancel_event.is_set():
+            raise RuntimeError("ingest_cancelled")
         if self._lost is not None:
             raise self._lost
 
@@ -451,6 +455,46 @@ class LeaseHeartbeat:
 def load_stage_receipts(request_row: dict[str, Any]) -> dict[str, Any]:
     receipts = loads_json(request_row.get("stage_receipts_json"), {})
     return receipts if isinstance(receipts, dict) else {}
+
+
+def parse_progress(request_row: dict[str, Any]) -> dict[str, int] | None:
+    """Optional advisory progress; never a completed-stage or admission receipt."""
+    value = load_stage_receipts(request_row).get("parser_progress")
+    if not isinstance(value, dict):
+        return None
+    fields = ("total_pages", "processed_pages", "recognized_pages", "failed_pages")
+    if any(isinstance(value.get(f), bool) or not isinstance(value.get(f), int) for f in fields):
+        return None
+    total, processed, recognized, failed = (value[f] for f in fields)
+    if not 0 <= recognized <= processed <= total or failed != processed - recognized or total <= 0:
+        return None
+    return {f: value[f] for f in fields}
+
+
+def record_parse_progress(conn: Any, *, request_id: str, lease_owner_token: str,
+                          lease_epoch: int, progress: dict[str, int]) -> None:
+    current = assert_lease(conn, request_id=request_id, lease_owner_token=lease_owner_token, lease_epoch=lease_epoch)
+    receipts = load_stage_receipts(current)
+    value = {**progress, "lease_epoch": int(lease_epoch), "updated_at": utc_now_iso()}
+    valid = parse_progress({"stage_receipts_json": dumps_json({"parser_progress": value})})
+    if valid is None:
+        raise ValueError("invalid_parse_progress")
+    old = receipts.get("parser_progress") or {}
+    if old.get("lease_epoch") == lease_epoch:
+        if old.get("total_pages") != value["total_pages"]:
+            raise ValueError("parse_progress_total_changed")
+        if (value["processed_pages"] < old.get("processed_pages", 0)
+                or value["recognized_pages"] < old.get("recognized_pages", 0)):
+            return
+    receipts["parser_progress"] = value
+    row = fetch_one(conn, """UPDATE document_ingest_requests
+        SET stage_receipts_json=%s, updated_at=%s
+        WHERE request_id=%s AND lease_owner_token=%s AND lease_epoch=%s
+          AND request_status='running' AND (lease_expires_at IS NULL OR lease_expires_at >= NOW())
+        RETURNING request_id""",
+        (dumps_json(receipts), value["updated_at"], request_id, lease_owner_token, int(lease_epoch)))
+    if not row:
+        raise LeaseLost(request_id)
 
 
 def record_incremental_request_identity(

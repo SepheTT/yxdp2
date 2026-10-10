@@ -1,0 +1,60 @@
+{
+  "changed_page_stats": [
+    {
+      "page": 5,
+      "before_chars": 2040,
+      "after_chars": 2041,
+      "similarity": 0.999755
+    },
+    {
+      "page": 6,
+      "before_chars": 1723,
+      "after_chars": 1725,
+      "similarity": 0.99884
+    },
+    {
+      "page": 7,
+      "before_chars": 1697,
+      "after_chars": 1700,
+      "similarity": 0.996762
+    },
+    {
+      "page": 8,
+      "before_chars": 951,
+      "after_chars": 951,
+      "similarity": 0.998948
+    },
+    {
+      "page": 9,
+      "before_chars": 1535,
+      "after_chars": 1535,
+      "similarity": 0.999349
+    },
+    {
+      "page": 12,
+      "before_chars": 1074,
+      "after_chars": 1073,
+      "similarity": 0.99674
+    },
+    {
+      "page": 13,
+      "before_chars": 1365,
+      "after_chars": 1366,
+      "similarity": 0.998902
+    },
+    {
+      "page": 15,
+      "before_chars": 1633,
+      "after_chars": 1632,
+      "similarity": 0.999081
+    },
+    {
+      "page": 17,
+      "before_chars": 1213,
+      "after_chars": 1217,
+      "similarity": 0.997531
+    }
+  ],
+  "changed_pages": 9,
+  "compared_pages": 24
+}

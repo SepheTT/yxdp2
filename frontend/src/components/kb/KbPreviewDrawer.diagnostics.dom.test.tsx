@@ -60,7 +60,16 @@ Object.defineProperty(globalThis, "fetch", {
 async function run() {
   const { fireEvent, render, waitFor } = await import("@testing-library/react");
   const { KbPreviewDrawer } = await import("./KbPreviewDrawer");
-  const view = render(<KbPreviewDrawer open onOpenChange={() => {}} docId="doc-1" />);
+  const pending = { availability_state: "processing", latest_ingest_request_status: "running",
+    latest_ingest_stage: "request_created", parse_progress: { total_pages: 24, processed_pages: 6, recognized_pages: 6, failed_pages: 0 } };
+  const view = render(<KbPreviewDrawer open onOpenChange={() => {}} docId="doc-1" document={pending} />);
+  assert.equal(view.getByTestId("kb-preview-parse-progress").textContent?.trim(), "已识别 6/24 页");
+  view.rerender(<KbPreviewDrawer open onOpenChange={() => {}} docId="doc-1" document={{ ...pending,
+    parse_progress: { ...pending.parse_progress, processed_pages: 12, recognized_pages: 12 } }} />);
+  assert.equal(view.getByTestId("kb-preview-parse-progress").textContent?.trim(), "已识别 12/24 页");
+  view.rerender(<KbPreviewDrawer open onOpenChange={() => {}} docId="doc-1" document={{
+    availability_state: "ready", latest_ingest_request_status: "success", latest_ingest_stage: "activated" }} />);
+  assert.equal(view.queryByTestId("kb-preview-parse-progress"), null);
   await waitFor(() => assert.ok(view.getByText("指导原则.pdf")));
   assert.equal(previewCalls, 0, "opening diagnostics must not spend an embedding");
 

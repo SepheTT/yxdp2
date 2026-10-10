@@ -1,0 +1,8 @@
+{
+  "base_commit": "0d9d57ed791bfeade219bd307b7e718ac2056d4f",
+  "branch": "feat/ocr-bounded-concurrency-progress",
+  "manifest_existing_entries_unchanged": true,
+  "new_manifest_groups": 1,
+  "new_db_tables": 0,
+  "new_db_columns": 0
+}
