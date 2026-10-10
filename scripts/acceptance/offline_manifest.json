@@ -415,6 +415,9 @@
   "范围原文行与实际发送窗接线回归": [
     "tests.unit.test_per_object_scope_basis_wiring"
   ],
+  "AI批注用户可见栏目引用与中文正文及离线DOM": [
+    "tests.unit.test_authoring_annotation_user_facing"
+  ],
   "流程发布后详情精确记录输入说明与发布反馈": [
     "tests.unit.test_workflow_detail_runs_pg",
     "tests.unit.test_workflow_detail_runs_frontend"

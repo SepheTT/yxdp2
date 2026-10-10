@@ -1,6 +1,8 @@
 """PR1 pure projection and PR3 exact target analysis; no form API/business writes."""
 from __future__ import annotations
 
+import re
+
 from app.schemas.authoring_annotations import (
     AnalysisSnapshot, AnalysisTarget, Anchor, Annotation, AnnotationProjection,
     Location, ModelAnnotationOutput, RuleEvidence, Utf16Range, content_hash,
@@ -104,7 +106,61 @@ def _platform_annotation(snapshot, item, field):
     return Annotation(id=_annotation_id(snapshot, {k: v.model_dump() if hasattr(v, 'model_dump') else v for k, v in values.items()}), **values)
 
 
-def _validate_model_locations(target: AnalysisTarget, output: ModelAnnotationOutput):
+# Only prose is translated. Locations, quote bytes, anchors and identities stay
+# intact so exact source navigation and ignored-annotation recovery still work.
+_USER_TERMS = {
+    'purpose': '用途', 'input': '输入说明', 'checks': '检查项和判断规则',
+    'steps': '处理步骤', 'output': '输出要求', 'basis': '依据资料说明',
+    'notes': '注意事项和举例', 'assets': '随附文件', 'files': '随附文件',
+    'input_sample': '输入样例', 'output_sample': '输出样例',
+    'template': '模板', 'reference': '参考文件', 'script': '脚本',
+    'readme': '使用说明', 'file_id': '文件编号', 'file_hash': '文件校验信息',
+    'basis_file_ids': '依据资料', 'field_key': '栏目', 'processing': '处理方式',
+    'context': '相关信息',
+}
+_USER_TERM_PATTERN = re.compile(
+    r'(?<![A-Za-z0-9_])(' + '|'.join(map(re.escape, _USER_TERMS)) + r')(?![A-Za-z0-9_])',
+    re.IGNORECASE,
+)
+
+
+def _user_words(text: str | None) -> str | None:
+    return _USER_TERM_PATTERN.sub(lambda match: _USER_TERMS[match[0].lower()], text) if text is not None else None
+
+
+def _column_original(location) -> bool:
+    # Seven textarea originals have the section itself as their field key.
+    # name/processing/assets are contextual facts, never another column quote.
+    return location.step_id is None and location.field_key == location.section
+
+
+def _user_facing_projection(projection: AnnotationProjection, *, mode: str) -> AnnotationProjection:
+    annotations = []
+    for annotation in projection.annotations:
+        changes = {}
+        if mode == 'ability':
+            changes['related_locations'] = tuple(ref for ref in annotation.related_locations if _column_original(ref))
+        if annotation.source == 'model':
+            changes.update(problem=_user_words(annotation.problem), advice=_user_words(annotation.advice))
+        annotations.append(annotation.model_copy(update=changes))
+    required = tuple(info.model_copy(update=dict(label=_user_words(info.label), reason=_user_words(info.reason)))
+                     for info in projection.required_information)
+    return projection.model_copy(update=dict(annotations=tuple(annotations), required_information=required))
+
+
+def _user_facing_dependencies(dependencies):
+    # Exact-name/header matching has already finished. Translating display words
+    # earlier would change a model information request's presence/missing result.
+    comparisons = tuple(item.model_copy(update=dict(
+        label=_user_words(item.label), message=_user_words(item.message),
+        model_information=item.model_information.model_copy(update=dict(
+            label=_user_words(item.model_information.label), reason=_user_words(item.model_information.reason)))
+            if item.model_information else None)) if item.layer == 'model_information' else item
+        for item in dependencies.comparisons)
+    return dependencies.model_copy(update={'comparisons': comparisons})
+
+
+def _validate_model_locations(target: AnalysisTarget, output: ModelAnnotationOutput, *, mode: str):
     fields = {location_of(f): f for f in target.fields}
     related = {location_of(f): f for f in (*target.fields, *target.context)}
     for annotation in output.annotations:
@@ -112,6 +168,8 @@ def _validate_model_locations(target: AnalysisTarget, output: ModelAnnotationOut
             continue  # discarded in projection; its references never reach the user
         for ref in annotation.related_locations:
             field = related.get(location_of(ref))
+            if field is not None and mode == 'ability' and not _column_original(field):
+                continue  # reject non-column references; projection discards them
             if field is None or ref.quote not in field.text:
                 raise AnnotationOutputError('envelope_quote_mismatch')
     for info in output.required_information:
@@ -146,7 +204,7 @@ def deduplicate_annotations(annotations, *, rule_ids=None) -> tuple[Annotation, 
     return tuple(result.values())
 
 
-def project_annotations(snapshot: AnalysisSnapshot, target_id: str,
+def _project_annotations(snapshot: AnalysisSnapshot, target_id: str,
                         model_output: str | ModelAnnotationOutput | None = None) -> AnnotationProjection:
     """Validate the whole target, project independent issues, then downgrade AI.
 
@@ -161,7 +219,7 @@ def project_annotations(snapshot: AnalysisSnapshot, target_id: str,
               else model_output if model_output is not None else ModelAnnotationOutput())
     if not isinstance(output, ModelAnnotationOutput):
         raise TypeError('model_output must be strict JSON or ModelAnnotationOutput')
-    fields = _validate_model_locations(target, output)
+    fields = _validate_model_locations(target, output, mode=snapshot.mode)
     catalog, unknown, unavailable = build_cannot_do_catalog(snapshot)
     items = [item for item in catalog if item.scope in fields]
     annotations = [_platform_annotation(snapshot, item, fields[item.scope]) for item in items]
@@ -187,6 +245,11 @@ def project_annotations(snapshot: AnalysisSnapshot, target_id: str,
         annotations=deduplicate_annotations(annotations, rule_ids=rule_ids), required_information=output.required_information,
         unprojected_checks=tuple(c for c in unknown if c.location in fields),
         unavailable_checks=tuple(c for c in unavailable if c.location in fields))
+
+
+def project_annotations(snapshot: AnalysisSnapshot, target_id: str,
+                        model_output: str | ModelAnnotationOutput | None = None) -> AnnotationProjection:
+    return _user_facing_projection(_project_annotations(snapshot, target_id, model_output), mode=snapshot.mode)
 
 
 # PR3: target-level exact calls. These methods accept trusted offline snapshots;
@@ -265,19 +328,28 @@ class AuthoringAnnotationAnalysisService:
     def _envelope(snapshot, target_id, dependency, output=None, usage=None):
         from app.schemas.authoring_analysis import TargetAnalysisEnvelope
         from app.services.authoring_dependency_service import compare_dependencies
-        projection = project_annotations(snapshot, target_id, output)
+        projection = _project_annotations(snapshot, target_id, output)
         comparison = compare_dependencies(dependency.contract, dependency.sample,
             mapping=dependency.mapping, required_information=projection.required_information)
-        return TargetAnalysisEnvelope(projection=projection, dependencies=comparison, usage=usage)
+        return TargetAnalysisEnvelope(projection=_user_facing_projection(projection, mode=snapshot.mode),
+            dependencies=_user_facing_dependencies(comparison), usage=usage)
 
     @staticmethod
     def _state(payload):
         import json
         from app.schemas.authoring_analysis import AnalysisState, TargetAnalysisState, TargetAnalysisEnvelope
+        def public_envelope(values):
+            envelope = TargetAnalysisEnvelope.model_validate_json(json.dumps(values))
+            # Redis may still contain projections generated before this policy.
+            # Normalize on read without rewriting the frozen snapshot or state.
+            projection = _user_facing_projection(envelope.projection, mode=payload['frozen_snapshot']['mode'])
+            return envelope.model_copy(update={'projection': projection,
+                'dependencies': _user_facing_dependencies(envelope.dependencies)})
+
         targets = tuple(TargetAnalysisState(**{k: t[k] for k in (
             'target_id', 'status', 'reason_code', 'attempt_id', 'attempt_count', 'model_analyzed')},
             attempts_json=json.dumps(t['attempts'], ensure_ascii=False, sort_keys=True),
-            envelope=TargetAnalysisEnvelope.model_validate_json(json.dumps(t['envelope'])))
+            envelope=public_envelope(t['envelope']))
             for t in payload['targets'])
         no_issues = all(not t.envelope.projection.annotations and
                         not t.envelope.projection.unprojected_checks and
