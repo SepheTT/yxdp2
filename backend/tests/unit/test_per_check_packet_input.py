@@ -56,15 +56,15 @@ class PacketInputs(unittest.TestCase):
         def entry(oid,group):return dict(entry_id=oid,groups=[group],sources=[dict(unit_id=oid,page_no=1,row_no=1)],
             field_sources=dict(dose_raw=[dict(unit_id=oid,page_no=1,row_no=1)]),dose_raw='原剂量')
         expected={oid:entry(oid,group) for oid,group in [('target','g'),('related','g'),('other','h')]}
-        snapshot=dict(object_collection='medication_entries',objects=[dict(object_id=oid,sources=e['sources']) for oid,e in expected.items()])
+        snapshot=dict(object_collection='medication_entries',object_ids=list(expected),objects=[dict(object_id=oid,sources=e['sources']) for oid,e in expected.items()])
         host=SimpleNamespace(conn=None,run_id='r',registry=registry,delivery=SimpleNamespace(expected=expected))
         acc=SimpleNamespace(item_input=host,item_snapshot=snapshot,run_id='r')
         adapter=PacketInput(acc)
         seen=[]
         def read(host,snapshot,check):
             values=[]
-            for obj in snapshot['objects']:
-                oid=obj['object_id'];seen.append(oid)
+            for oid in snapshot['object_ids']:
+                seen.append(oid)
                 source=dict(source_ref=oid,source_kind='record',source_role='object',general_run_id='r',start=0,end=3)
                 if oid not in registry.delivery_windows:
                     registry.prepare_window(oid,start=0,end=3,text='合成行',source=source);registry.return_window(oid)

@@ -442,5 +442,8 @@
     "tests.unit.test_per_check_packet_input",
     "tests.unit.test_per_check_packet_pg",
     "tests.unit.test_per_check_packet_table_pg"
+  ],
+  "PACK-PR2 submission containers and frozen object ownership": [
+    "tests.unit.test_per_check_packet_shape_object_basis"
   ]
 }

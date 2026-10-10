@@ -1,0 +1,199 @@
+{
+  "baseline_format_failures": 5,
+  "baseline_not_for_object_items": 8,
+  "http_attempts": 32,
+  "logical_calls": 32,
+  "input_tokens": 58469,
+  "http_status_counts": {
+    "200": 32
+  },
+  "finish_counts": {
+    "tool_calls": 31
+  },
+  "serialized_rows_responses": 8,
+  "failed_packet_round_shapes": [
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "round": 0,
+      "rows_type": "list",
+      "nested_json_valid": true,
+      "tool_call_count": 1,
+      "finish_reason": "tool_calls"
+    },
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "round": 1,
+      "rows_type": "str",
+      "nested_json_valid": false,
+      "tool_call_count": 1,
+      "finish_reason": "tool_calls"
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "round": 0,
+      "rows_type": "list",
+      "nested_json_valid": true,
+      "tool_call_count": 1,
+      "finish_reason": "tool_calls"
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "round": 1,
+      "rows_type": "str",
+      "nested_json_valid": false,
+      "tool_call_count": 1,
+      "finish_reason": "tool_calls"
+    },
+    {
+      "object_no": 6,
+      "check_id": "pediatric_dose",
+      "round": 0,
+      "rows_type": "list",
+      "nested_json_valid": true,
+      "tool_call_count": 1,
+      "finish_reason": "tool_calls"
+    },
+    {
+      "object_no": 6,
+      "check_id": "pediatric_dose",
+      "round": 1,
+      "rows_type": "str",
+      "nested_json_valid": false,
+      "tool_call_count": 1,
+      "finish_reason": "tool_calls"
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "round": 0,
+      "rows_type": "list",
+      "nested_json_valid": true,
+      "tool_call_count": 1,
+      "finish_reason": "tool_calls"
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "round": 1,
+      "rows_type": "str",
+      "nested_json_valid": false,
+      "tool_call_count": 1,
+      "finish_reason": "tool_calls"
+    },
+    {
+      "object_no": 7,
+      "check_id": "pediatric_dose",
+      "round": 0,
+      "rows_type": "list",
+      "nested_json_valid": true,
+      "tool_call_count": 1,
+      "finish_reason": "tool_calls"
+    },
+    {
+      "object_no": 7,
+      "check_id": "pediatric_dose",
+      "round": 1,
+      "rows_type": "str",
+      "nested_json_valid": false,
+      "tool_call_count": 1,
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "packet_original_counts": {
+    "9": 16
+  },
+  "verified_but_wrong_object": [
+    {
+      "object_no": 1,
+      "check_id": "duration",
+      "claims": [
+        {
+          "frozen_owner_nos": [
+            7
+          ],
+          "own_object": false,
+          "exact_quote_in_packet": true
+        },
+        {
+          "frozen_owner_nos": [
+            2
+          ],
+          "own_object": false,
+          "exact_quote_in_packet": true
+        }
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "first_dose_timing",
+      "claims": [
+        {
+          "frozen_owner_nos": [
+            7
+          ],
+          "own_object": false,
+          "exact_quote_in_packet": true
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "first_dose_timing",
+      "claims": [
+        {
+          "frozen_owner_nos": [
+            7
+          ],
+          "own_object": false,
+          "exact_quote_in_packet": true
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "duration",
+      "claims": [
+        {
+          "frozen_owner_nos": [
+            2
+          ],
+          "own_object": false,
+          "exact_quote_in_packet": true
+        },
+        {
+          "frozen_owner_nos": [
+            7
+          ],
+          "own_object": false,
+          "exact_quote_in_packet": true
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "first_dose_timing",
+      "claims": [
+        {
+          "frozen_owner_nos": [
+            7
+          ],
+          "own_object": false,
+          "exact_quote_in_packet": true
+        }
+      ]
+    }
+  ],
+  "file_hashes": {
+    "s4-evidence.json": "4df64c86a516adb4fe4eeaf5bd711739b7523c5c3ec521e50378293887772983",
+    "s4.stream": "86c212b309d9d313b915451d4ebc4a704fa986cd7e090bf0c14181878b75bce7",
+    "backend.log": "98c5f80da14f19e72e831415265d08773eb05f7eedc1eeb468525bf15342b378"
+  },
+  "stream_code_occurrences": {
+    "packet_submission_shape": 0,
+    "object_original_not_for_object": 8
+  }
+}

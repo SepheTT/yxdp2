@@ -75,8 +75,10 @@ class PacketPG(unittest.TestCase):
         cells=dict(object_id=key[0],check_id=key[1],conclusion_code=code,conclusion='未见可疑' if code=='no_concern' else '不适用',
             reason='【未见可疑】材料不足' if code=='no_concern' else '【不适用】合成对象在范围外',recommendation='请人工核对')
         basis=[dict(source_ref=originals[0]['source']['source_ref'],quote=originals[0]['text'])]
-        if self.failure=='basis_once' and len(self.calls[key])==1:basis=[]
+        if self.failure in ('basis_once','basis_then_miswrapped') and len(self.calls[key])==1:basis=[]
         args=dict(columns=COLUMNS,start_row=0,rows=[dict(cells=cells,basis=basis)])
+        if self.failure=='basis_then_miswrapped' and len(self.calls[key])==2:
+            args['rows']='[{"cells":'+json.dumps(cells)+', '+json.dumps(dict(basis=basis))+']'
         return dict(tool_calls=[dict(id='packet',type='function',function=dict(name='append_table_rows',arguments=json.dumps(args,ensure_ascii=False)))])
 
     def exercise(self,entry='stream',resume=False):
@@ -154,6 +156,15 @@ class PacketPG(unittest.TestCase):
         self.assertTrue(all(len(v)==2 for v in self.calls.values()))
         self.assertTrue(all(i['submission_correction']['attempts']==1 for i in report['items']))
         self.assertEqual(report['completion']['resolved_pairs'],12)
+
+    def test_last_round_real_wrapper_keeps_qualified_pair_and_common_seal(self):
+        self.failure='basis_then_miswrapped';rid,report,_=self.exercise()
+        self.assertTrue(all(len(v)==2 for v in self.calls.values()))
+        self.assertEqual(report['completion']['resolved_pairs'],12)
+        self.assertEqual(report['completion']['host_missing_pairs'],0)
+        with self.connection() as conn:
+            rows=store.packet_items(conn,rid)
+            self.assertTrue(all(r['status']=='success' and not r['error_code'] for r in rows))
 
     def test_missing_reference_preserves_proposed_decision_and_manual(self):
         self.failure='missing_reference';rid,report,_=self.exercise()

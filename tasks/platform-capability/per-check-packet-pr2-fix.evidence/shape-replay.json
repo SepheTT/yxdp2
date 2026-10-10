@@ -1,0 +1,41 @@
+{
+  "prior": {
+    "final_rounds": 16,
+    "final_parser_shape_rejections": 0,
+    "previously_failed_shapes_accepted": 5
+  },
+  "real": {
+    "final_rounds": 16,
+    "final_parser_shape_rejections": 0,
+    "previously_failed_shapes_accepted": 2
+  },
+  "remaining_live_not_for_object": [
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "basis_status": {
+        "object_original": "unverified",
+        "reference_original": "not_required"
+      },
+      "accepted_object_citations": 0,
+      "rejected_codes": {
+        "source_page_mismatch": 1
+      }
+    },
+    {
+      "object_no": 2,
+      "check_id": "pediatric_dose",
+      "basis_status": {
+        "object_original": "unverified",
+        "reference_original": "not_required"
+      },
+      "accepted_object_citations": 0,
+      "rejected_codes": {
+        "source_page_mismatch": 1
+      }
+    }
+  ],
+  "real_packet_original_counts": {
+    "1": 16
+  }
+}
