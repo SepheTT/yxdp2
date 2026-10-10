@@ -331,9 +331,9 @@ def upload_library_files(
 
     is_authoring_upload = effective_origin == "authoring_form"
     if is_authoring_upload:
-        # The form needs original script assets before any skill/version exists.
+        # The form needs original assets before any skill/version exists.
         # Keep ordinary document uploads unchanged; never route through the
-        # published-skill script writer or execute/ingest uploaded code.
+        # published-skill script writer or execute/ingest uploaded assets.
         from app.services.upload_service import ALLOWED_EXTENSIONS
         if visibility_scope not in (None, "user") or _is_system_kb_category(library_category):
             raise HTTPException(status_code=400, detail="AUTHORING_UPLOAD_USER_SCOPE_REQUIRED")
@@ -425,7 +425,9 @@ def upload_library_files(
         else (
             SYSTEM_KB_SOURCE_CHANNEL
             if is_system_kb_upload
-            else ("chat_upload" if is_chat_upload else "library_upload")
+            else ("chat_upload" if is_chat_upload else (
+                "authoring_form_upload" if is_authoring_upload else "library_upload"
+            ))
         )
     )
     effective_kb_tier = (
@@ -610,14 +612,15 @@ def upload_library_files(
     # Create placeholder kb_documents and enqueue async ingest.
     # Chat uploads stay session-only: no kb_documents row, no ingest queue task,
     # no durable OCR/MinerU parse — they only ever get the inline text extracted
-    # above. Durable Library documents get their canonical strategy from
+    # above. Form attachments keep only their original bytes. Durable Library
+    # documents get their canonical strategy from
     # create_pending_kb_document itself.
     from app.services.kb_service import IngestEnqueueError
     enqueue_failed: list[dict] = []
     enqueue_failed_file_ids: set[str] = set()
-    document_uploads = [rec for rec in result.uploaded if not (
-        is_authoring_upload and Path(rec.get("original_name") or "").suffix.lower() in _ALLOWED_SCRIPT_EXTENSIONS
-    )]
+    # Every form attachment is a raw capability asset, regardless of suffix.
+    # Only an explicit later library/KB operation may make it a document.
+    document_uploads = [] if is_authoring_upload else result.uploaded
     if not is_chat_upload:
         for rec in document_uploads:
             doc_meta = create_pending_kb_document(

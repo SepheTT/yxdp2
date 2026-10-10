@@ -199,6 +199,37 @@ async function run() {
   );
   const { default: FileTable } = await import("./FileTable");
 
+  // New attachments and the server's historical compatibility projection use
+  // the same neutral presentation, even if a legacy KB row says failed.
+  filesPayload = { items: [
+    makeFile("new-attachment", null, "none", { doc_id: null, is_authoring_attachment: true }),
+    makeFile("legacy-attachment", "legacy-doc", "failed", {
+      is_authoring_attachment: true, parse_status: "failed", index_status: "failed",
+      availability_state: "failed", document_source_qa_summary: { state: "failed" },
+    }),
+    makeFile("missing-attachment", null, "none", {
+      doc_id: null, is_authoring_attachment: true, stored_file_exists: false, storage_status: "missing",
+    }),
+    makeFile("normal-failure", "normal-doc", "failed", {
+      parse_status: "failed", index_status: "failed", availability_state: "failed",
+      document_source_qa_summary: { state: "failed" },
+    }),
+  ], total: 4, page: 1, page_size: 20 };
+  const attachments = render(<FileTable category="my_files" folderId={null} scope="user"
+    selectedFileId={null} onSelectFile={() => {}} refreshKey={0} />);
+  await waitFor(() => assert.ok(attachments.getByTestId("library-file-row-legacy-attachment")));
+  for (const id of ["new-attachment", "legacy-attachment"]) {
+    const row = within(attachments.getByTestId(`library-file-row-${id}`));
+    assert.equal(row.getByTestId("library-file-status").textContent, "能力随附文件");
+    assert.equal(row.getByTestId("document-knowledge-primary").textContent, "不进知识库");
+    assert.equal(row.queryByText(/处理失败|暂不可用|未建立/), null);
+  }
+  assert.notEqual(within(attachments.getByTestId("library-file-row-missing-attachment"))
+    .getByTestId("library-file-status").textContent, "能力随附文件", "physical source loss stays visible");
+  assert.equal(within(attachments.getByTestId("library-file-row-normal-failure"))
+    .getByTestId("document-knowledge-primary").textContent, "暂不可用");
+  cleanup();
+
   // ── §6.4 状态矩阵，纯函数逐行 ────────────────────────────────────────
   const base = { projectionEnabled: true, projectionLoading: false, projectionFailed: false };
 

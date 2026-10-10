@@ -9247,6 +9247,8 @@ export type LibraryFile = {
   owner_user_id: string;
   folder_id: string | null;
   source_channel: string;
+  /** Raw capability attachment; no knowledge processing was requested. */
+  is_authoring_attachment?: boolean;
   lifecycle_status: "active" | "archived" | "deleted";
   /** Server-resolved; the row must not infer 文档知识 state from other fields. */
   document_knowledge_summary?: DocumentKnowledgeSummary;

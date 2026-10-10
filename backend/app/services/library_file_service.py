@@ -34,7 +34,7 @@ from app.services.object_access_policy import build_object_read_where, _lookup_u
 from app.services.upload_service import first_structured_runtime_file_name
 
 
-_PERSONAL_LIBRARY_SOURCE_SQL = "('library_upload', 'kb_submission', 'legacy', 'kb_upload')"
+_PERSONAL_LIBRARY_SOURCE_SQL = "('library_upload', 'authoring_form_upload', 'kb_submission', 'legacy', 'kb_upload')"
 logger = logging.getLogger(__name__)
 _REFRESH_STORAGE_STATUS_SQL = """
     UPDATE files
@@ -119,7 +119,7 @@ def list_library_files(
         params.append(user_id)
         where_clauses.append(
             "("
-            "f.source_channel IN ('library_upload', 'kb_submission', 'document_distillation') "
+            "f.source_channel IN ('library_upload', 'authoring_form_upload', 'kb_submission', 'document_distillation') "
             "OR (f.source_channel = 'legacy' AND f.owner_user_id = %s) "
             "OR (f.source_channel = 'kb_upload' AND f.owner_user_id = %s)"
             ")"
@@ -268,6 +268,7 @@ def list_library_files(
                f.folder_id, f.source_channel, f.lifecycle_status,
                f.created_at,
                kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status, kd.parse_strategy,
+               kd.last_parse_error_text,
                kd.is_searchable, kd.graph_status,
                kd.availability_state, kd.ingest_warning_codes_json,
                kd.active_parse_run_id, kd.latest_parse_run_id,
@@ -285,6 +286,7 @@ def list_library_files(
     rows = refresh_storage_status_for_rows(conn, [dict(row) for row in fetch_all(conn, data_sql, tuple(data_params))])
     _attach_latest_ingest_request_fields(conn, rows)
 
+    _attach_legacy_authoring_attachment_fields(conn, rows, knowledge_map)
     items = [_serialize_library_file_row(row, include_probe=False) for row in rows]
     _attach_document_knowledge_summary(items, knowledge_map)
     _attach_document_source_qa_summary(
@@ -300,6 +302,54 @@ def list_library_files(
         "page": page,
         "page_size": page_size,
     }
+
+
+def _attach_legacy_authoring_attachment_fields(
+    conn,
+    items: list[dict[str, Any]],
+    knowledge_map: dict[str, dict[str, Any]],
+) -> None:
+    """Read-only compatibility for old raw assets whose origin was not stored.
+
+    A form reference alone must never conceal a document failure: require the
+    unsupported-type failure, no usable knowledge, and only automatic ingest
+    attempts. Any explicit reparse keeps the ordinary document status.
+    """
+    candidates = [str(item["file_id"]) for item in items if (
+        item.get("source_channel") == "library_upload"
+        and item.get("visibility_scope") == "user"
+        and item.get("parse_status") == "failed"
+        and str(item.get("last_parse_error_text") or "").startswith("unsupported_source_type:")
+        and not item.get("is_searchable")
+        and not item.get("active_parse_run_id")
+        and str(item["file_id"]) not in knowledge_map
+    )]
+    if not candidates:
+        return
+    placeholders = ",".join(["%s"] * len(candidates))
+    legacy_rows = fetch_all(conn, f"""
+        SELECT f.file_id
+          FROM files f JOIN kb_documents kd ON kd.source_file_id = f.file_id
+         WHERE f.file_id IN ({placeholders})
+           AND f.source_channel = 'library_upload' AND f.visibility_scope = 'user'
+           AND kd.parse_status = 'failed' AND NOT COALESCE(kd.is_searchable, FALSE)
+           AND kd.active_parse_run_id IS NULL
+           AND kd.last_parse_error_text LIKE 'unsupported_source_type:%%'
+           AND EXISTS (
+               SELECT 1 FROM authoring_form_drafts afd
+                WHERE afd.owner_user_id = f.owner_user_id
+                  AND afd.form_json->'assets' @> jsonb_build_array(
+                      jsonb_build_object('file_id', f.file_id)))
+           AND NOT EXISTS (
+               SELECT 1 FROM document_ingest_requests ir
+                WHERE ir.source_document_id = kd.doc_id
+                  AND (ir.operation_kind <> 'ensure'
+                       OR ir.created_by NOT IN ('library_upload', 'startup_repair')))
+    """, tuple(candidates))
+    legacy_ids = {str(row["file_id"]) for row in legacy_rows}
+    for item in items:
+        if str(item["file_id"]) in legacy_ids:
+            item["is_authoring_attachment"] = True
 
 
 def _attach_document_knowledge_summary(
@@ -496,6 +546,12 @@ def _serialize_library_file_row(row: dict[str, Any], *, include_probe: bool = Tr
         "owner_user_id": row.get("owner_user_id"),
         "folder_id": row.get("folder_id"),
         "source_channel": row.get("source_channel"),
+        # A later explicit ingest creates a document and restores its ordinary
+        # status. Keep the original file's provenance and lifecycle intact.
+        "is_authoring_attachment": bool(
+            row.get("is_authoring_attachment")
+            or (row.get("source_channel") == "authoring_form_upload" and not row.get("doc_id"))
+        ),
         "lifecycle_status": row.get("lifecycle_status"),
         "created_at": row.get("created_at"),
         "storage_backend": row.get("storage_backend"),

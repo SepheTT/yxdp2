@@ -446,9 +446,12 @@ export default function FileTable({
               <TableBody>
                 {files.map((file) => {
                   const sourceAvailability = getFileAvailabilityLabel(file);
-                  const ingestAvailability = file.doc_id ? ingestStageBadge(file) : null;
+                  const ingestAvailability = file.doc_id && !file.is_authoring_attachment ? ingestStageBadge(file) : null;
                   const documentId = file.document_knowledge_summary?.document_id || "";
-                  const cell = resolveLibraryDocumentKnowledgeCell({
+                  const cell: LibraryDocumentKnowledgeCell = file.is_authoring_attachment ? {
+                    primary: { label: "不进知识库", tone: "none", progressPercent: null },
+                    secondary: { kind: "empty" },
+                  } : resolveLibraryDocumentKnowledgeCell({
                     availability: file.document_knowledge_summary?.availability,
                     sourceQaState: file.document_source_qa_summary?.state,
                     projection: documentId ? projections[documentId] : null,
@@ -495,7 +498,8 @@ export default function FileTable({
                           availability contract. Source failures remain visible
                           below an ingest badge instead of being overwritten. */}
                       <Badge
-                        variant={ingestAvailability
+                        variant={file.is_authoring_attachment && sourceAvailability.label === "可用"
+                          ? "secondary" : ingestAvailability
                           ? statusBadgeVariant(ingestAvailability.tone)
                           : sourceAvailability.tone}
                         className="text-[11px] px-1.5 py-0 h-5"
@@ -504,7 +508,8 @@ export default function FileTable({
                           ? `原文件已上传；${ingestAvailability.label}`
                           : sourceAvailability.detail}
                       >
-                        {ingestAvailability?.label ?? sourceAvailability.label}
+                        {file.is_authoring_attachment && sourceAvailability.label === "可用"
+                          ? "能力随附文件" : ingestAvailability?.label ?? sourceAvailability.label}
                       </Badge>
                       {ingestAvailability && sourceAvailability.label !== "可用" ? (
                         <div className="mt-1 text-[10px] text-danger-fg" data-testid="library-source-status">
