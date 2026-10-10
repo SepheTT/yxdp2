@@ -1,0 +1,19 @@
+{
+  "backend/app/services/per_check_packet_service.py": "f230c09e33d495a29bdbe699cb2d93d0924ef39a9443288794df3a1cffcd17f5",
+  "backend/app/services/structured_table_result_service.py": "c544caf15607aff8d8506955d65a4f019cfa74e4fce3970537551805f33e91f5",
+  "backend/tests/unit/test_per_check_packet_issue_gate.py": "795570f03ec125872c9595ad13006eb52f0ac0b7b1d82904706dabac82f9ea70",
+  "scripts/acceptance/offline_manifest.json": "eab5e675f2b04fdcf53580b5aaabf27fb1016d7f80968dbf272e0bd85d5fedb8",
+  "tasks/platform-capability/per-check-packet-issue-gate.report.md": "8d8047188ba3cc167a86bdbef68860cdcabbe8cec87a15f659b54e78cb522478",
+  "tasks/platform-capability/per-check-packet-issue-gate.evidence/reason_categories.py": "3089266549d115f898fa3b3b3e09419a3032b0afbd7a3b78fe63493600965a10",
+  "tasks/platform-capability/per-check-packet-issue-gate.evidence/run_tests.py": "76422ab057dc1ea671ad748727277451d19ea059b73f510fb4071af2db875c47",
+  "tasks/platform-capability/per-check-packet-issue-gate.evidence/safe_exec.py": "85f518bf557386bf7ed6b6c1564bca448d279cc74194e1cd488bfbbaf2a231f6",
+  "tasks/platform-capability/per-check-packet-issue-gate.evidence/serve_isolated.py": "b97e0100a75b8fdaa56bb0e4168294bd238efabd3b58b9f50444fd50e0e8af08",
+  "tasks/platform-capability/per-check-packet-issue-gate.evidence/instruction_flags.py": "13e5103e8978fc96fef889355f462fa826c2e9c8c722dc2ed9821508a47451b6",
+  "tasks/platform-capability/per-check-packet-issue-gate.evidence/run_real_s4.py": "60b5ee5f1097d8e507e3f3af5173f862d20e85258b15d692d41260a7c7d40084",
+  "tasks/platform-capability/per-check-packet-issue-gate.evidence/diagnose.py": "ab8fee407d53338bd80d73d51af9de4a71ae448697e96ec846efcda6bb15abb2",
+  "tasks/platform-capability/per-check-packet-issue-gate.evidence/recover_summary.py": "7370a14ef57db3c0274c520c47dd09da0241b5ad1be7260338c32112c705b784",
+  "tasks/platform-capability/per-check-packet-issue-gate.evidence/analyze_context.py": "1c872e234bea15f68cb18932cec271544fdc5ec9aa51ba3d24e3d65f0ac3f33c",
+  "tasks/platform-capability/per-check-packet-issue-gate.evidence/final_state.py": "869ebee416be40e134f3c6503010ce947f755deb4b07769c66894ec8c47d5818",
+  "tasks/platform-capability/per-check-packet-issue-gate.evidence/status.py": "616da551529abf5d3dd6ccf114dcb8424c6b8d5a06e19cb3b95890964386a43c",
+  "tasks/platform-capability/per-check-packet-issue-gate.evidence/inventory.py": "e0a2be37b0f0243a58710699d8e0431e7e64c65c70547cfdfe20461a41f3e265"
+}

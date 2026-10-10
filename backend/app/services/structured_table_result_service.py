@@ -666,10 +666,22 @@ class TableRowAccumulator:
                     table_domain = self.item_contract['object_collection'] == 'table_objects'
                     gaps = [] if table_domain else literal_gaps(row['cells'],basis)
                     scope_gaps = []
-                    if getattr(self.item_input,"packet_scope",False) and self.item_input.input_gaps:
-                        scope_gaps.append("input_gap")
+                    packet_scope = getattr(self.item_input, "packet_scope", False)
+                    if packet_scope and self.item_input.input_gaps:
+                        # Partial reference coverage cannot erase a directly supported
+                        # issue. Only accepted originals qualify; all other floors
+                        # (ownership, literal claims, rejected citations) still apply.
+                        roles = {b['role'] for b in basis}
+                        supported_issue = (row['cells']['conclusion_code'] == 'issue'
+                            and 'object_original' in roles
+                            and bool(roles & {'reference_original', 'local_rule_original'}))
+                        partial_reference_only = all(g in {
+                            'packet_reference_incomplete_section', 'read_limit'
+                        } for g in self.item_input.input_gaps)
+                        if not (supported_issue and partial_reference_only):
+                            scope_gaps.append("input_gap")
                     if table_domain:
-                        if self.item_input.input_gaps:
+                        if self.item_input.input_gaps and not packet_scope:
                             scope_gaps.append('input_gap')
                         from app.services.check_items_contract import object_basis_present
                         if any(b['role']=='object_original' for b in basis) and not object_basis_present(self.item_snapshot,key[0],basis,self.registry):

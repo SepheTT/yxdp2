@@ -1,0 +1,319 @@
+{
+  "draft_exists": true,
+  "published": false,
+  "runtime_mode": "deep_agent",
+  "execution_protocol": "tool_runtime_v1",
+  "check_count": 4,
+  "input_field_count": 2,
+  "directory_complete": true,
+  "documents": [
+    {
+      "document_type": "病案首页",
+      "start_page": 1,
+      "end_page": 2,
+      "units": 88
+    },
+    {
+      "document_type": "入院记录",
+      "start_page": 3,
+      "end_page": 5,
+      "units": 96
+    },
+    {
+      "document_type": "other",
+      "start_page": 6,
+      "end_page": 7,
+      "units": 77
+    },
+    {
+      "document_type": "other",
+      "start_page": 7,
+      "end_page": 8,
+      "units": 41
+    },
+    {
+      "document_type": "other",
+      "start_page": 8,
+      "end_page": 8,
+      "units": 5
+    },
+    {
+      "document_type": "other",
+      "start_page": 8,
+      "end_page": 9,
+      "units": 17
+    },
+    {
+      "document_type": "other",
+      "start_page": 9,
+      "end_page": 9,
+      "units": 9
+    },
+    {
+      "document_type": "other",
+      "start_page": 9,
+      "end_page": 9,
+      "units": 11
+    },
+    {
+      "document_type": "other",
+      "start_page": 9,
+      "end_page": 9,
+      "units": 4
+    },
+    {
+      "document_type": "other",
+      "start_page": 9,
+      "end_page": 10,
+      "units": 11
+    },
+    {
+      "document_type": "other",
+      "start_page": 10,
+      "end_page": 10,
+      "units": 11
+    },
+    {
+      "document_type": "手术记录",
+      "start_page": 11,
+      "end_page": 11,
+      "units": 29
+    },
+    {
+      "document_type": "出院记录",
+      "start_page": 12,
+      "end_page": 13,
+      "units": 64
+    },
+    {
+      "document_type": "other",
+      "start_page": 14,
+      "end_page": 14,
+      "units": 20
+    },
+    {
+      "document_type": "other",
+      "start_page": 15,
+      "end_page": 16,
+      "units": 50
+    },
+    {
+      "document_type": "other",
+      "start_page": 17,
+      "end_page": 17,
+      "units": 7
+    },
+    {
+      "document_type": "other",
+      "start_page": 18,
+      "end_page": 18,
+      "units": 9
+    },
+    {
+      "document_type": "other",
+      "start_page": 19,
+      "end_page": 19,
+      "units": 17
+    },
+    {
+      "document_type": "other",
+      "start_page": 20,
+      "end_page": 20,
+      "units": 9
+    },
+    {
+      "document_type": "other",
+      "start_page": 21,
+      "end_page": 21,
+      "units": 9
+    },
+    {
+      "document_type": "other",
+      "start_page": 22,
+      "end_page": 23,
+      "units": 5
+    },
+    {
+      "document_type": "other",
+      "start_page": 24,
+      "end_page": 25,
+      "units": 2
+    },
+    {
+      "document_type": "other",
+      "start_page": 26,
+      "end_page": 28,
+      "units": 85
+    },
+    {
+      "document_type": "other",
+      "start_page": 29,
+      "end_page": 29,
+      "units": 35
+    },
+    {
+      "document_type": "other",
+      "start_page": 30,
+      "end_page": 30,
+      "units": 41
+    },
+    {
+      "document_type": "other",
+      "start_page": 31,
+      "end_page": 31,
+      "units": 32
+    },
+    {
+      "document_type": "other",
+      "start_page": 32,
+      "end_page": 32,
+      "units": 39
+    },
+    {
+      "document_type": "other",
+      "start_page": 33,
+      "end_page": 33,
+      "units": 91
+    },
+    {
+      "document_type": "other",
+      "start_page": 34,
+      "end_page": 34,
+      "units": 86
+    },
+    {
+      "document_type": "other",
+      "start_page": 35,
+      "end_page": 35,
+      "units": 163
+    },
+    {
+      "document_type": "other",
+      "start_page": 36,
+      "end_page": 36,
+      "units": 157
+    },
+    {
+      "document_type": "other",
+      "start_page": 37,
+      "end_page": 37,
+      "units": 37
+    },
+    {
+      "document_type": "other",
+      "start_page": 38,
+      "end_page": 38,
+      "units": 27
+    },
+    {
+      "document_type": "other",
+      "start_page": 39,
+      "end_page": 43,
+      "units": 418
+    },
+    {
+      "document_type": "other",
+      "start_page": 44,
+      "end_page": 44,
+      "units": 140
+    },
+    {
+      "document_type": "other",
+      "start_page": 45,
+      "end_page": 45,
+      "units": 63
+    },
+    {
+      "document_type": "other",
+      "start_page": 46,
+      "end_page": 47,
+      "units": 183
+    },
+    {
+      "document_type": "other",
+      "start_page": 48,
+      "end_page": 48,
+      "units": 29
+    },
+    {
+      "document_type": "other",
+      "start_page": 49,
+      "end_page": 57,
+      "units": 165
+    },
+    {
+      "document_type": "other",
+      "start_page": 58,
+      "end_page": 58,
+      "units": 1
+    },
+    {
+      "document_type": "other",
+      "start_page": 59,
+      "end_page": 59,
+      "units": 8
+    },
+    {
+      "document_type": "other",
+      "start_page": 60,
+      "end_page": 61,
+      "units": 2
+    },
+    {
+      "document_type": "other",
+      "start_page": 62,
+      "end_page": 63,
+      "units": 29
+    },
+    {
+      "document_type": "体温单",
+      "start_page": 64,
+      "end_page": 64,
+      "units": 7
+    },
+    {
+      "document_type": "other",
+      "start_page": 65,
+      "end_page": 65,
+      "units": 8
+    },
+    {
+      "document_type": "other",
+      "start_page": 66,
+      "end_page": 73,
+      "units": 28
+    },
+    {
+      "document_type": "麻醉记录",
+      "start_page": 74,
+      "end_page": 74,
+      "units": 2
+    },
+    {
+      "document_type": "other",
+      "start_page": 75,
+      "end_page": 75,
+      "units": 89
+    },
+    {
+      "document_type": "other",
+      "start_page": 76,
+      "end_page": 76,
+      "units": 9
+    },
+    {
+      "document_type": "麻醉记录",
+      "start_page": 77,
+      "end_page": 77,
+      "units": 4
+    },
+    {
+      "document_type": "麻醉记录",
+      "start_page": 78,
+      "end_page": 80,
+      "units": 72
+    }
+  ],
+  "skill_count": 3881,
+  "package_count": 81
+}

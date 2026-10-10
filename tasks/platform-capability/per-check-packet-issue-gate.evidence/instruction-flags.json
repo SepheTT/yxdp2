@@ -1,0 +1,338 @@
+[
+  {
+    "check_id": "selection",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "selection",
+    "field": "instruction",
+    "text_hash": "f7547faaa75af0acdf5be13110922a0c44f97439494a75d34e15afdbd24ec65b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "selection",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "duration",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "duration",
+    "field": "instruction",
+    "text_hash": "58472a5c47fa4c24bb5d4bbab923a97d9f2addb6181d7da80dbbe7f6754a982a",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "duration",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "first_dose_timing",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "first_dose_timing",
+    "field": "instruction",
+    "text_hash": "9c67380e455e8bdeeab499f48d5d2dd401dcf331f73f906b3339be0419e63f56",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "first_dose_timing",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "pediatric_dose",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "pediatric_dose",
+    "field": "instruction",
+    "text_hash": "6169fd0da9acc977b02f362eec344e9397f2e105dc671fda0ea77f3c0b7a92cf",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "pediatric_dose",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "selection",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "selection",
+    "field": "instruction",
+    "text_hash": "f7547faaa75af0acdf5be13110922a0c44f97439494a75d34e15afdbd24ec65b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "selection",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "duration",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "duration",
+    "field": "instruction",
+    "text_hash": "58472a5c47fa4c24bb5d4bbab923a97d9f2addb6181d7da80dbbe7f6754a982a",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "duration",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "first_dose_timing",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "first_dose_timing",
+    "field": "instruction",
+    "text_hash": "9c67380e455e8bdeeab499f48d5d2dd401dcf331f73f906b3339be0419e63f56",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "first_dose_timing",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "pediatric_dose",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "pediatric_dose",
+    "field": "instruction",
+    "text_hash": "6169fd0da9acc977b02f362eec344e9397f2e105dc671fda0ea77f3c0b7a92cf",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "pediatric_dose",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "selection",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "selection",
+    "field": "instruction",
+    "text_hash": "f7547faaa75af0acdf5be13110922a0c44f97439494a75d34e15afdbd24ec65b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "selection",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "duration",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "duration",
+    "field": "instruction",
+    "text_hash": "58472a5c47fa4c24bb5d4bbab923a97d9f2addb6181d7da80dbbe7f6754a982a",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "duration",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "first_dose_timing",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "first_dose_timing",
+    "field": "instruction",
+    "text_hash": "9c67380e455e8bdeeab499f48d5d2dd401dcf331f73f906b3339be0419e63f56",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "first_dose_timing",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "pediatric_dose",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "pediatric_dose",
+    "field": "instruction",
+    "text_hash": "6169fd0da9acc977b02f362eec344e9397f2e105dc671fda0ea77f3c0b7a92cf",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "pediatric_dose",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "selection",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "selection",
+    "field": "instruction",
+    "text_hash": "f7547faaa75af0acdf5be13110922a0c44f97439494a75d34e15afdbd24ec65b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "selection",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "duration",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "duration",
+    "field": "instruction",
+    "text_hash": "58472a5c47fa4c24bb5d4bbab923a97d9f2addb6181d7da80dbbe7f6754a982a",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "duration",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "first_dose_timing",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "first_dose_timing",
+    "field": "instruction",
+    "text_hash": "9c67380e455e8bdeeab499f48d5d2dd401dcf331f73f906b3339be0419e63f56",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "first_dose_timing",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "pediatric_dose",
+    "field": "shared",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "pediatric_dose",
+    "field": "instruction",
+    "text_hash": "6169fd0da9acc977b02f362eec344e9397f2e105dc671fda0ea77f3c0b7a92cf",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  },
+  {
+    "check_id": "pediatric_dose",
+    "field": "local",
+    "text_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "unconditional_gap_manual": false,
+    "missing_manual": false
+  }
+]
