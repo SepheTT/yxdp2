@@ -1,0 +1,17 @@
+    if kind == "request":
+        if len(input_text) > MAX_CONTENT_SOURCE_CHARS:
+            raise ContentWorkContextError(
+                "content_source_too_large",
+                f"当前请求超过 {MAX_CONTENT_SOURCE_CHARS} 字符，请缩小范围。",
+            )
+        return {
+            "input_text": input_text,
+            "runtime_file_ids_mode": "existing",
+            "host_artifact_input": None,
+            "persisted_context": {
+                "schema_version": CONTENT_WORK_CONTEXT_SCHEMA_VERSION,
+                "kind": "request",
+                "original_request": input_text,
+            },
+        }
+

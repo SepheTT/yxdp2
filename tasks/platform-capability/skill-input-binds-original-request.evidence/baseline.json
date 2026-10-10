@@ -1,0 +1,19 @@
+{
+  "main_listeners": {
+    "8000": [
+      "37769",
+      "37776"
+    ],
+    "3000": [
+      "38185"
+    ]
+  },
+  "branch": "fix/skill-input-binds-original-request",
+  "head": "5cb985674689a6d805dc1fbb16ad1439ea966a04",
+  "files": {
+    "backend/app/services/chat_content_work_context_service.py": "5bab0ed26011601988897be24f24e009f4168a7019aa574be8370ea740cbe647",
+    "backend/app/services/tool_runtime/orchestration_tools.py": "6a8e47880c585d666617e71bff55f71bb09414eec890487d8c6b84e8080bcbb6",
+    "backend/tests/unit/test_skill_input_binds_original_request.py": "96b488fb7c5a2b79019ebfc752287b75e154f43cce9f9647e9f633c69baeba30",
+    "backend/tests/unit/test_chat_skill_selection_recovery.py": "c6fe3090cd20ca1d35fd86f2dadde01b711749246579b02397d11000604bce23"
+  }
+}

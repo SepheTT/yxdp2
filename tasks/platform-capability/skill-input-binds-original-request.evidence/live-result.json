@@ -1,0 +1,207 @@
+{
+  "session_id": "aed71ce1-ad30-5cdc-9073-60853b7b5613",
+  "turns": [],
+  "synthetic_chars": 7820,
+  "synthetic_sha256": "7e94dd11f8348ca6384c3a1151e80434f81fd3c3f32f0b5b9bc35f38a0d47a4b",
+  "children": [
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "status": "success",
+      "parent_run_id": null,
+      "created_at": "2026-10-10T17:29:22.213121+00:00",
+      "started_at": "2026-10-10T17:29:22.213121+00:00",
+      "ended_at": "2026-10-10T17:31:14.878457+00:00",
+      "input_text_chars": 2000,
+      "input_text_sha256": "0f293bb8b88350b201d8fd5d2ce4bd439eb6b479050b59049cddc5f188683695",
+      "equals_original": false,
+      "contains_full_original": false,
+      "original_body_sha256": null,
+      "input_source": null,
+      "recorded_chars": null,
+      "model_input_text_mismatch": null
+    }
+  ],
+  "model_calls": 20,
+  "model_audits": [
+    {
+      "run_id": "agent_run_70bafe07744d31c30c4b4190f65299b56a5b96b4b849631c",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 4259
+    },
+    {
+      "run_id": "agent_run_70bafe07744d31c30c4b4190f65299b56a5b96b4b849631c",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 5647
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 16203
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 2298
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 2619
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 2464
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 14370
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 5469
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 5264
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 6522
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 7189
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 1650
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 1797
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 2348
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 1873
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 8970
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 13133
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 3370
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 10255
+    },
+    {
+      "run_id": "4e93c8c4-512f-444c-87d5-723dff3f151f",
+      "task_name": "general_task",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 1404
+    }
+  ],
+  "seconds": 128.477,
+  "completion_receipts": [
+    {
+      "run_id": "agent_run_70bafe07744d31c30c4b4190f65299b56a5b96b4b849631c",
+      "qualified": true,
+      "failure_codes": []
+    }
+  ],
+  "tools": [
+    {
+      "run_id": "agent_run_70bafe07744d31c30c4b4190f65299b56a5b96b4b849631c",
+      "name": "list_skills",
+      "model_input_chars": 0
+    },
+    {
+      "run_id": "agent_run_70bafe07744d31c30c4b4190f65299b56a5b96b4b849631c",
+      "name": "request_skill_selection",
+      "model_input_chars": 0
+    }
+  ]
+}
