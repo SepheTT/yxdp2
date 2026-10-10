@@ -1,0 +1,51 @@
+{
+  "failed_startup_empty_schema_removed": true,
+  "failed_startup_schemas": [
+    {
+      "schema": "agent_runtime_skillselect_20261010",
+      "sessions": 0,
+      "removed": true
+    },
+    {
+      "schema": "agent_runtime_skillselect_20261011",
+      "sessions": 0,
+      "removed": true
+    },
+    {
+      "schema": "agent_runtime_skillselect_20261011b",
+      "sessions": 0,
+      "removed": true
+    },
+    {
+      "schema": "agent_runtime_skillselect_20261011c",
+      "sessions": 0,
+      "removed": true
+    }
+  ],
+  "remaining_task_test_databases": [],
+  "canonical_before": {
+    "8000": [
+      "37769",
+      "37776"
+    ],
+    "3000": [
+      "38185"
+    ]
+  },
+  "canonical_after": {
+    "8000": [
+      "37769",
+      "37776"
+    ],
+    "3000": [
+      "38185"
+    ]
+  },
+  "canonical_listener_pids_unchanged": true,
+  "private_listeners_after_cleanup": {
+    "8018": [],
+    "8118": [],
+    "6418": []
+  },
+  "private_ports_closed": true
+}

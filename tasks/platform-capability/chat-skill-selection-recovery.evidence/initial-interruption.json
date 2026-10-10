@@ -1,0 +1,6 @@
+{
+  "runner_pid": 84571,
+  "acceptance_pid": 85595,
+  "reason": "existing fixture cleanup stalled with no SQL activity or table-count progress",
+  "at": 1791645855.201062
+}

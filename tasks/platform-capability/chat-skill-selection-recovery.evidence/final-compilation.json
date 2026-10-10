@@ -1,0 +1,12 @@
+[
+  {
+    "check": "final-noEmit",
+    "exit_code": 0,
+    "seconds": 2.357
+  },
+  {
+    "check": "final-build",
+    "exit_code": 0,
+    "seconds": 2.398
+  }
+]

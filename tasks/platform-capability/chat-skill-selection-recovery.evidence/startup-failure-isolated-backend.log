@@ -1,0 +1,81 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/uvicorn/__main__.py", line 4, in <module>
+    uvicorn.main()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/click/core.py", line 1485, in __call__
+    return self.main(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/click/core.py", line 1406, in main
+    rv = self.invoke(ctx)
+         ^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/click/core.py", line 1269, in invoke
+    return ctx.invoke(self.callback, **ctx.params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/click/core.py", line 824, in invoke
+    return callback(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/uvicorn/main.py", line 433, in main
+    run(
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/uvicorn/main.py", line 606, in run
+    server.run()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/uvicorn/server.py", line 75, in run
+    return asyncio_run(self.serve(sockets=sockets), loop_factory=self.config.get_loop_factory())
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/uvicorn/_compat.py", line 30, in asyncio_run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "uvloop/loop.pyx", line 1518, in uvloop.loop.Loop.run_until_complete
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/uvicorn/server.py", line 79, in serve
+    await self._serve(sockets)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/uvicorn/server.py", line 86, in _serve
+    config.load()
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/uvicorn/config.py", line 441, in load
+    self.loaded_app = import_from_string(self.app)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/.venv/lib/python3.11/site-packages/uvicorn/importer.py", line 19, in import_from_string
+    module = importlib.import_module(module_str)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/importlib/__init__.py", line 126, in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen importlib._bootstrap>", line 1204, in _gcd_import
+  File "<frozen importlib._bootstrap>", line 1176, in _find_and_load
+  File "<frozen importlib._bootstrap>", line 1147, in _find_and_load_unlocked
+  File "<frozen importlib._bootstrap>", line 690, in _load_unlocked
+  File "<frozen importlib._bootstrap_external>", line 940, in exec_module
+  File "<frozen importlib._bootstrap>", line 241, in _call_with_frames_removed
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/tasks/platform-capability/chat-skill-selection-recovery.evidence/live_backend.py", line 1, in <module>
+    from app.main import app
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/main.py", line 20, in <module>
+    from app.api.v1.general_tasks import router as general_tasks_router
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/api/v1/general_tasks.py", line 24, in <module>
+    from app.services.skill_run_router_service import map_general_task_error
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/services/skill_run_router_service.py", line 58, in <module>
+    from app.services.skill_service import _normalize_runtime_adapter
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/services/skill_service.py", line 47, in <module>
+    from app.skills_runtime.compiler import compile_skill
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/skills_runtime/compiler.py", line 5, in <module>
+    from app.llm.integration import llm_compile_skill
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/llm/integration.py", line 5, in <module>
+    from app.llm.client import get_llm_client
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/llm/client.py", line 27, in <module>
+    from app.services.llm_registry_service import (
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/services/llm_registry_service.py", line 1265, in <module>
+    _RESOLVER = ProviderResolver()
+                ^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/services/llm_registry_service.py", line 1121, in __init__
+    self.settings = settings or get_settings()
+                                ^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/core/config.py", line 1145, in get_settings
+    return _get_settings_cached()
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/core/config.py", line 630, in _get_settings_cached
+    storage_root = _resolve_storage_root(repo_root)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/backend/app/core/config.py", line 507, in _resolve_storage_root
+    raise RuntimeError(
+RuntimeError: STORAGE_ROOT resolves inside the git worktree, which can delete uploaded source files during repo cleanup. Move STORAGE_ROOT outside the repo (for example /Users/ryan/.yxdp2/storage, or another durable absolute path) or set ALLOW_UNSAFE_REPO_STORAGE=[redacted] only for an explicit throwaway environment.

@@ -1,0 +1,58 @@
+TAP version 13
+# Subtest: original skill-selection arguments reach the executor as objects
+ok 1 - original skill-selection arguments reach the executor as objects
+  ---
+  duration_ms: 17.391375
+  type: 'test'
+  ...
+# Subtest: all tools restore nested JSON objects and arrays
+ok 2 - all tools restore nested JSON objects and arrays
+  ---
+  duration_ms: 4.828625
+  type: 'test'
+  ...
+# Subtest: invalid container stays rejected: invalid_json
+ok 3 - invalid container stays rejected: invalid_json
+  ---
+  duration_ms: 3.611458
+  type: 'test'
+  ...
+# Subtest: invalid container stays rejected: wrong_type
+ok 4 - invalid container stays rejected: wrong_type
+  ---
+  duration_ms: 3.367375
+  type: 'test'
+  ...
+# Subtest: invalid container stays rejected: invalid_schema
+ok 5 - invalid container stays rejected: invalid_schema
+  ---
+  duration_ms: 4.673083
+  type: 'test'
+  ...
+# Subtest: invalid container stays rejected: double_encoded
+ok 6 - invalid container stays rejected: double_encoded
+  ---
+  duration_ms: 5.044583
+  type: 'test'
+  ...
+# Subtest: restoration cannot coerce a nested primitive or remove an extra property
+ok 7 - restoration cannot coerce a nested primitive or remove an extra property
+  ---
+  duration_ms: 3.245542
+  type: 'test'
+  ...
+# Subtest: a schema that permits strings preserves the original string
+ok 8 - a schema that permits strings preserves the original string
+  ---
+  duration_ms: 2.819458
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 365.266708

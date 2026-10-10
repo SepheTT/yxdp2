@@ -1,0 +1,27 @@
+{
+  "head": "14c086b859f55f0ff0584dd3d2432c7c19f0c6ae",
+  "head_matches_live_validation": true,
+  "tested_core_source_hashes_unchanged": true,
+  "manifest_original_groups_unchanged_and_new_group_at_end": true,
+  "task_file_hashes": {
+    "agent-runtime/dist/runtime/agent-runtime.js": "bb86513ef3587ce7a48578419a9a757b85c6762f14b2b246d6100ade6cc8780f",
+    "agent-runtime/dist/runtime/agent-runtime.js.map": "4e68de60ee6b750ff2d3e336324531e23c7157712850fbd756fd6ac1c40c456f",
+    "agent-runtime/dist/runtime/manual-drive-adapter.js": "ef5591edb906c10d3891c17fe893b53bebb4532e112b5b6df1c682ee13853197",
+    "agent-runtime/dist/runtime/manual-drive-adapter.js.map": "512b53599437d8307e00d64ee6ddfbb949c624d4cbf8018e3af3c2d579e1179f",
+    "agent-runtime/dist/runtime/tool-argument-recovery.d.ts": "e75fb5a746b5912cf4a5a6cb6c126776b8a9098d245c3210aafcef5c9b8b77c9",
+    "agent-runtime/dist/runtime/tool-argument-recovery.js": "a6d6791a8ff56c04d20544df0506467ff4d35446da707ff2b9c910e4535007e1",
+    "agent-runtime/dist/runtime/tool-argument-recovery.js.map": "0f206ed646991b3e479aa76a8e48d8e8e79eb4d19bc95b641704dc1384f51d9f",
+    "agent-runtime/dist/test/tool-argument-recovery.test.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+    "agent-runtime/dist/test/tool-argument-recovery.test.js": "a45ca9de71e18a7fbf16b8b2dbe8571ef84e86abfc915eb1b8943a418d91bb8e",
+    "agent-runtime/dist/test/tool-argument-recovery.test.js.map": "f714d40d273840a6c0ea157fb9db3d85e207ebc8702f69871d1e74e51075822f",
+    "agent-runtime/src/runtime/manual-drive-adapter.ts": "11cbf855898c06c73bfbff3e031297aa55aa56ea1d0f5fdbd44e40bb9ab43ad4",
+    "agent-runtime/src/runtime/tool-argument-recovery.ts": "3b8d8ede13c903c9d0fe8150633f7a71c6a4bc2890e6c33fda9d3ce8f0cc134c",
+    "agent-runtime/src/test/tool-argument-recovery.test.ts": "405bb23865a72eef96586115e512747f73af2639be5464722722166c11aa7ee2",
+    "backend/app/api/internal/agent_runtime.py": "32576ca16ad4f22cf198cfd2dbb00536eb16f80dc82cd1d5059eb95ba24e46ac",
+    "backend/app/services/agent_default_finalizer_service.py": "efc6a0de21981f76536b54209d1c792d58664237f9ccda50479cc2d76849c668",
+    "backend/tests/unit/test_chat_skill_selection_recovery.py": "7775b9c0c52b8e80f6b8d00b738c52887dc6ade7ca663d6e3faea60f27591ac5",
+    "scripts/acceptance/offline_manifest.json": "ae6916c54d4f56668b79df8ec410148fb61d65e3b8e754da3674a6c97361121e",
+    "tasks/platform-capability/chat-skill-selection-recovery.report.md": "1a0c26fbcdcca03b4cf8191fe715c511a6e5486c118a8960f2abd54c60f195f8"
+  },
+  "git_writes_performed": false
+}

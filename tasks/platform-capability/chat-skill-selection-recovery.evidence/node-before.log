@@ -1,0 +1,180 @@
+TAP version 13
+# Subtest: original skill-selection arguments reach the executor as objects
+not ok 1 - original skill-selection arguments reach the executor as objects
+  ---
+  duration_ms: 19.379166
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/agent-runtime/dist/test/tool-argument-recovery.test.js:31:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + []
+    - [
+    -   {
+    -     content_source: {
+    -       kind: 'request'
+    -     },
+    -     reason: 'ambiguous',
+    -     skill_ids: [
+    -       'skill-a',
+    -       'skill-b'
+    -     ]
+    -   }
+    - ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      reason: 'ambiguous'
+      skill_ids:
+        0: 'skill-a'
+        1: 'skill-b'
+      content_source:
+        kind: 'request'
+  actual:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/agent-runtime/dist/test/tool-argument-recovery.test.js:34:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: all tools restore nested JSON objects and arrays
+not ok 2 - all tools restore nested JSON objects and arrays
+  ---
+  duration_ms: 4.3785
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/agent-runtime/dist/test/tool-argument-recovery.test.js:38:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + []
+    - [
+    -   {
+    -     payload: {
+    -       rows: [
+    -         {
+    -           tags: [
+    -             'x',
+    -             'y'
+    -           ]
+    -         }
+    -       ]
+    -     }
+    -   }
+    - ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      payload:
+        rows:
+          0:
+            tags:
+              0: 'x'
+              1: 'y'
+  actual:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/agent-runtime/dist/test/tool-argument-recovery.test.js:41:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: invalid container stays rejected: invalid_json
+not ok 3 - invalid container stays rejected: invalid_json
+  ---
+  duration_ms: 3.037125
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/agent-runtime/dist/test/tool-argument-recovery.test.js:44:5'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /content_source.*(object.*string|对象.*字符串)/. Input:
+    
+    '[{"type":"text","text":"Validation failed for tool \\"reject_invalid_json\\":\\n  - content_source: must be object\\n  - content_source: must be object\\n  - content_source: must match exactly one schema in oneOf\\n\\nReceived arguments:\\n{\\n  \\"reason\\": \\"ambiguous\\",\\n  \\"skill_ids\\": [\\n    \\"a\\",\\n    \\"b\\"\\n  ],\\n  \\"content_source\\": \\"{kind: request}\\"\\n}"}]'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: '[{"type":"text","text":"Validation failed for tool \\"reject_invalid_json\\":\\n  - content_source: must be object\\n  - content_source: must be object\\n  - content_source: must match exactly one schema in oneOf\\n\\nReceived arguments:\\n{\\n  \\"reason\\": \\"ambiguous\\",\\n  \\"skill_ids\\": [\\n    \\"a\\",\\n    \\"b\\"\\n  ],\\n  \\"content_source\\": \\"{kind: request}\\"\\n}"}]'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/agent-runtime/dist/test/tool-argument-recovery.test.js:49:20)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: invalid container stays rejected: wrong_type
+not ok 4 - invalid container stays rejected: wrong_type
+  ---
+  duration_ms: 2.74675
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/agent-runtime/dist/test/tool-argument-recovery.test.js:44:5'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /content_source.*(object.*string|对象.*字符串)/. Input:
+    
+    '[{"type":"text","text":"Validation failed for tool \\"reject_wrong_type\\":\\n  - content_source: must be object\\n  - content_source: must be object\\n  - content_source: must match exactly one schema in oneOf\\n\\nReceived arguments:\\n{\\n  \\"reason\\": \\"ambiguous\\",\\n  \\"skill_ids\\": [\\n    \\"a\\",\\n    \\"b\\"\\n  ],\\n  \\"content_source\\": \\"[1,2]\\"\\n}"}]'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: '[{"type":"text","text":"Validation failed for tool \\"reject_wrong_type\\":\\n  - content_source: must be object\\n  - content_source: must be object\\n  - content_source: must match exactly one schema in oneOf\\n\\nReceived arguments:\\n{\\n  \\"reason\\": \\"ambiguous\\",\\n  \\"skill_ids\\": [\\n    \\"a\\",\\n    \\"b\\"\\n  ],\\n  \\"content_source\\": \\"[1,2]\\"\\n}"}]'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/agent-runtime/dist/test/tool-argument-recovery.test.js:49:20)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: invalid container stays rejected: invalid_schema
+ok 5 - invalid container stays rejected: invalid_schema
+  ---
+  duration_ms: 2.592375
+  type: 'test'
+  ...
+# Subtest: invalid container stays rejected: double_encoded
+not ok 6 - invalid container stays rejected: double_encoded
+  ---
+  duration_ms: 4.675417
+  type: 'test'
+  location: '/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/agent-runtime/dist/test/tool-argument-recovery.test.js:44:5'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /content_source.*(object.*string|对象.*字符串)/. Input:
+    
+    '[{"type":"text","text":"Validation failed for tool \\"reject_double_encoded\\":\\n  - content_source: must be object\\n  - content_source: must be object\\n  - content_source: must match exactly one schema in oneOf\\n\\nReceived arguments:\\n{\\n  \\"reason\\": \\"ambiguous\\",\\n  \\"skill_ids\\": [\\n    \\"a\\",\\n    \\"b\\"\\n  ],\\n  \\"content_source\\": \\"\\\\\\"{\\\\\\\\\\\\\\"kind\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"request\\\\\\\\\\\\\\"}\\\\\\"\\"\\n}"}]'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: '[{"type":"text","text":"Validation failed for tool \\"reject_double_encoded\\":\\n  - content_source: must be object\\n  - content_source: must be object\\n  - content_source: must match exactly one schema in oneOf\\n\\nReceived arguments:\\n{\\n  \\"reason\\": \\"ambiguous\\",\\n  \\"skill_ids\\": [\\n    \\"a\\",\\n    \\"b\\"\\n  ],\\n  \\"content_source\\": \\"\\\\\\"{\\\\\\\\\\\\\\"kind\\\\\\\\\\\\\\":\\\\\\\\\\\\\\"request\\\\\\\\\\\\\\"}\\\\\\"\\"\\n}"}]'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-skillselect/agent-runtime/dist/test/tool-argument-recovery.test.js:49:20)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: restoration cannot coerce a nested primitive or remove an extra property
+ok 7 - restoration cannot coerce a nested primitive or remove an extra property
+  ---
+  duration_ms: 2.930292
+  type: 'test'
+  ...
+# Subtest: a schema that permits strings preserves the original string
+ok 8 - a schema that permits strings preserves the original string
+  ---
+  duration_ms: 2.997459
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 3
+# fail 5
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 347.797459
