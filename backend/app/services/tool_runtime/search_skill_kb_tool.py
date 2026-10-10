@@ -428,6 +428,7 @@ def build_search_skill_kb_payload_executor(
     dual_layer_scope: dict[str, list[str]] | None = None,
     receipt_minter: Callable[[dict[str, Any]], str | None] | None = None,
     actor_user_id: str = "",
+    query_title_context: bool = False,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """Build the `search_skill_kb` payload executor.
 
@@ -593,6 +594,7 @@ def build_search_skill_kb_payload_executor(
                 # Medical graph entity scores can outrank rule rows with
                 # reference lists; global graph flags must not select this path.
                 allow_linearrag=False,
+                **({"query_title_context": True} if query_title_context else {}),
             )
             # Retrieval may use the caller's larger recall budget, but the
             # tool payload is model-facing and must stay within the frozen
@@ -601,6 +603,12 @@ def build_search_skill_kb_payload_executor(
             # never become model-visible evidence by a downstream side path.
             model_visible_limit = min(top_k, _MAX_MODEL_VISIBLE_EVIDENCE)
             hits = list(bundle.candidates)[:model_visible_limit]
+            if query_title_context:
+                from app.services.document_retrieval_gateway import named_topic_reserves
+                anchors = named_topic_reserves(list(bundle.candidates), limit=min(2, model_visible_limit))
+                anchor_ids = {h.get('chunk_id') or h.get('source_chunk_id') for h in anchors}
+                hits = [*anchors, *[h for h in bundle.candidates
+                    if (h.get('chunk_id') or h.get('source_chunk_id')) not in anchor_ids]][:model_visible_limit]
             retrieval_status = str(
                 bundle.receipt.get("retrieval_status") or "complete"
             )
@@ -626,6 +634,10 @@ def build_search_skill_kb_payload_executor(
                     "ref_id": hit.get("ref_id"),
                     "version_id": hit.get("version_id"),
                     "source_type": hit.get("source_type") or "paragraph",
+                    **({"named_document_topic_anchor": bool(hit.get('named_document_topic_anchor')),
+                        "document_id": hit.get('doc_id'),
+                        "section_path": hit.get('section_path') or hit.get('section_path_json') or []}
+                       if query_title_context else {}),
                     "retrieval_scores": {
                         "lexical": round(float(hit.get("_lexical_score", 0.0)), 6),
                         "semantic": round(float(hit.get("_semantic_score", 0.0)), 6),

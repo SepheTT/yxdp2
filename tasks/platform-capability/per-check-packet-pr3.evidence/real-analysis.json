@@ -1,0 +1,1100 @@
+{
+  "packet_metrics": [
+    {
+      "object_no": 1,
+      "check_id": "selection",
+      "status": "success",
+      "error_code": null,
+      "original_count": 3,
+      "object_chars": 0,
+      "reference_chars": 705,
+      "reference_count": 2,
+      "estimated_payload_tokens": 3755,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 705,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "53d0dd8f5c14820cb34d6834f4342af064fad2863e6bd504ba139930045651a1",
+        "unread": [
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 21,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 1.145
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 21,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "duration",
+      "status": "success",
+      "error_code": null,
+      "original_count": 4,
+      "object_chars": 0,
+      "reference_chars": 1090,
+      "reference_count": 3,
+      "estimated_payload_tokens": 4705,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 1090,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "fd3b8cf962f5f950fde89b9ab1777dba22450328cd9ccbd73c146c6bf09f2bca",
+        "unread": [
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 21,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 82,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 0.939
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 21,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 82,
+          "matches": {
+            "手术": 0,
+            "预防": 1,
+            "疗程": 1,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "first_dose_timing",
+      "status": "success",
+      "error_code": null,
+      "original_count": 4,
+      "object_chars": 0,
+      "reference_chars": 719,
+      "reference_count": 3,
+      "estimated_payload_tokens": 4353,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 719,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "b0b467b5ef47546cffd8e072b840011bcae2430c0668819e315006a60e58a675",
+        "unread": [
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 21,
+            "next_offset": 0
+          },
+          {
+            "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+            "next_page_no": 12,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 0.999
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 21,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 12,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 1,
+      "check_id": "pediatric_dose",
+      "status": "success",
+      "error_code": null,
+      "original_count": 3,
+      "object_chars": 0,
+      "reference_chars": 341,
+      "reference_count": 2,
+      "estimated_payload_tokens": 3400,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 341,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "67b33f9213821a57aed5bdd853f2c8fad09b07262d4df00424e5f0564add7dc6",
+        "unread": [
+          {
+            "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+            "next_page_no": 12,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          },
+          {
+            "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+            "next_page_no": 12,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 0.979
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 12,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "selection",
+      "status": "success",
+      "error_code": null,
+      "original_count": 3,
+      "object_chars": 0,
+      "reference_chars": 705,
+      "reference_count": 2,
+      "estimated_payload_tokens": 3764,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 705,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "53d0dd8f5c14820cb34d6834f4342af064fad2863e6bd504ba139930045651a1",
+        "unread": [
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 21,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 0.98
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 21,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "duration",
+      "status": "success",
+      "error_code": null,
+      "original_count": 4,
+      "object_chars": 0,
+      "reference_chars": 1090,
+      "reference_count": 3,
+      "estimated_payload_tokens": 4714,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 1090,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "fd3b8cf962f5f950fde89b9ab1777dba22450328cd9ccbd73c146c6bf09f2bca",
+        "unread": [
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 21,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 82,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 0.97
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 21,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 82,
+          "matches": {
+            "手术": 0,
+            "预防": 1,
+            "疗程": 1,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "first_dose_timing",
+      "status": "success",
+      "error_code": null,
+      "original_count": 4,
+      "object_chars": 0,
+      "reference_chars": 719,
+      "reference_count": 3,
+      "estimated_payload_tokens": 4361,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 719,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "b0b467b5ef47546cffd8e072b840011bcae2430c0668819e315006a60e58a675",
+        "unread": [
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 21,
+            "next_offset": 0
+          },
+          {
+            "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+            "next_page_no": 12,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 0.668
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 21,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 12,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 2,
+      "check_id": "pediatric_dose",
+      "status": "failed",
+      "error_code": "packet_submission_shape",
+      "original_count": 3,
+      "object_chars": 0,
+      "reference_chars": 341,
+      "reference_count": 2,
+      "estimated_payload_tokens": 3408,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 341,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "67b33f9213821a57aed5bdd853f2c8fad09b07262d4df00424e5f0564add7dc6",
+        "unread": [
+          {
+            "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+            "next_page_no": 12,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          },
+          {
+            "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+            "next_page_no": 12,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 1.575
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 12,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "selection",
+      "status": "success",
+      "error_code": null,
+      "original_count": 3,
+      "object_chars": 0,
+      "reference_chars": 705,
+      "reference_count": 2,
+      "estimated_payload_tokens": 3749,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 705,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "53d0dd8f5c14820cb34d6834f4342af064fad2863e6bd504ba139930045651a1",
+        "unread": [
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 21,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 1.169
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 21,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "duration",
+      "status": "success",
+      "error_code": null,
+      "original_count": 4,
+      "object_chars": 0,
+      "reference_chars": 1090,
+      "reference_count": 3,
+      "estimated_payload_tokens": 4699,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 1090,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "fd3b8cf962f5f950fde89b9ab1777dba22450328cd9ccbd73c146c6bf09f2bca",
+        "unread": [
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 21,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 82,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 0.948
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 21,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 82,
+          "matches": {
+            "手术": 0,
+            "预防": 1,
+            "疗程": 1,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "first_dose_timing",
+      "status": "success",
+      "error_code": null,
+      "original_count": 4,
+      "object_chars": 0,
+      "reference_chars": 719,
+      "reference_count": 3,
+      "estimated_payload_tokens": 4346,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 719,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "b0b467b5ef47546cffd8e072b840011bcae2430c0668819e315006a60e58a675",
+        "unread": [
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 21,
+            "next_offset": 0
+          },
+          {
+            "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+            "next_page_no": 12,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 1.006
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 21,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 12,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 6,
+      "check_id": "pediatric_dose",
+      "status": "success",
+      "error_code": null,
+      "original_count": 3,
+      "object_chars": 0,
+      "reference_chars": 341,
+      "reference_count": 2,
+      "estimated_payload_tokens": 3393,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 341,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "67b33f9213821a57aed5bdd853f2c8fad09b07262d4df00424e5f0564add7dc6",
+        "unread": [
+          {
+            "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+            "next_page_no": 12,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          },
+          {
+            "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+            "next_page_no": 12,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 1.031
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 12,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "status": "failed",
+      "error_code": "packet_submission_shape",
+      "original_count": 3,
+      "object_chars": 0,
+      "reference_chars": 705,
+      "reference_count": 2,
+      "estimated_payload_tokens": 3755,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 705,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "53d0dd8f5c14820cb34d6834f4342af064fad2863e6bd504ba139930045651a1",
+        "unread": [
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 21,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 3.024
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 21,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "duration",
+      "status": "success",
+      "error_code": null,
+      "original_count": 4,
+      "object_chars": 0,
+      "reference_chars": 1090,
+      "reference_count": 3,
+      "estimated_payload_tokens": 4705,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 1090,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "fd3b8cf962f5f950fde89b9ab1777dba22450328cd9ccbd73c146c6bf09f2bca",
+        "unread": [
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 21,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 82,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 1.959
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 21,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 82,
+          "matches": {
+            "手术": 0,
+            "预防": 1,
+            "疗程": 1,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "first_dose_timing",
+      "status": "success",
+      "error_code": null,
+      "original_count": 4,
+      "object_chars": 0,
+      "reference_chars": 719,
+      "reference_count": 3,
+      "estimated_payload_tokens": 4352,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 719,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "b0b467b5ef47546cffd8e072b840011bcae2430c0668819e315006a60e58a675",
+        "unread": [
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 21,
+            "next_offset": 0
+          },
+          {
+            "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+            "next_page_no": 12,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 0.684
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 21,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 12,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "pediatric_dose",
+      "status": "success",
+      "error_code": null,
+      "original_count": 3,
+      "object_chars": 0,
+      "reference_chars": 341,
+      "reference_count": 2,
+      "estimated_payload_tokens": 3399,
+      "preparation": {
+        "logical_preparations": 1,
+        "searches": 1,
+        "reads": 3,
+        "delivered_chars": 341,
+        "stop_reason": "read_limit",
+        "incomplete_section": true,
+        "query_hash": "67b33f9213821a57aed5bdd853f2c8fad09b07262d4df00424e5f0564add7dc6",
+        "unread": [
+          {
+            "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+            "next_page_no": 12,
+            "next_offset": 0
+          },
+          {
+            "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+            "next_page_no": 5,
+            "next_offset": 0
+          },
+          {
+            "document_id": "aca10e4e-a985-4f80-b899-b015fc591d19",
+            "next_page_no": 12,
+            "next_offset": 0
+          }
+        ],
+        "seconds": 0.832
+      },
+      "reference_topic_counts": [
+        {
+          "page_no": 12,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 0,
+            "肺炎": 0
+          }
+        },
+        {
+          "page_no": 5,
+          "matches": {
+            "手术": 0,
+            "预防": 0,
+            "疗程": 0,
+            "24小时": 0,
+            "结核": 2,
+            "肺炎": 0
+          }
+        }
+      ]
+    }
+  ],
+  "form_inputs_identical": true,
+  "form_input_hash": "b0db8265ee0b4166dcd4b0836ca95db6e45c48a4243874d01428c59044e8bdb3",
+  "baseline_form_input_hash": "b0db8265ee0b4166dcd4b0836ca95db6e45c48a4243874d01428c59044e8bdb3",
+  "model_names_match": true,
+  "encounter_binding_match": true,
+  "production_files_unchanged_since_run_started": true,
+  "production_hashes": {
+    "backend/app/services/per_check_packet_retrieval.py": "74f5e23fa0199f84da5a461ad9a977f641ddd79f41959a244928a36da71925a7",
+    "backend/app/services/per_check_packet_service.py": "3e02d357a6ccde862aff723d48ddc9ec4b37054e112dad424477232f58bb0372",
+    "backend/app/services/per_check_packet_input.py": "def4ac62644fa1ad1b8b09821ffd0ce6463c7eac3c75c475dfc392b85c41e915",
+    "backend/app/services/per_check_packet_contract.py": "f830965b2c7fa442b3b30a60b96be0100e3504d69031637e0016350e05dc2e68",
+    "backend/app/services/general_task_service.py": "75dca1026124d6b87c3ebba1deec4c4dfea6ce313d79990cce2f404a30b709f2",
+    "backend/app/services/skill_run_service.py": "449a85b7df8308341371d9ba29c7c5f087a960257e200c36456c1b19b6fac161",
+    "backend/app/services/tool_runtime/search_skill_kb_tool.py": "eb4813a0683c2281c5e65e88bc5da61cb1dd3beaa5eb42fcf5f2696269675603",
+    "backend/app/services/tool_runtime/read_skill_kb_section_tool.py": "03b113a36f5dc759cb6af780510fec2278ccf11404b52540667339f1e205b84b"
+  }
+}

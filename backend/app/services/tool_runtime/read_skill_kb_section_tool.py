@@ -56,7 +56,8 @@ def ordered_children(conn, exact):
         (exact.doc_id, exact.active_parse_run_id, exact.active_projection_id))
 
 
-def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None):
+def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None, bound_document_id=None,
+                                   max_units=8):
     cursors = {}
     supplemental_admitted = set()
     schema = deepcopy(SCHEMA)
@@ -151,6 +152,8 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 matches = []
                 for e in scope.canonical_scopes:
                     metadata = fetch_one(conn, 'SELECT doc_title FROM kb_documents WHERE doc_id=%s', (e.doc_id,))
+                    if bound_document_id and e.doc_id != bound_document_id:
+                        continue
                     if (anchor and e.doc_id == anchor['doc_id']) or (not anchor and metadata and
                             ((record_reader is not None and e.doc_id == args.get('document_id')) or metadata['doc_title'] == args.get('document_name'))):
                         matches.append(e)
@@ -173,13 +176,24 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 if anchor:
                     ref = anchor.get('source_ref_json') or {}
                     ref = json.loads(ref) if isinstance(ref, str) else ref
+                    unit_matches = []
                     for i, u in enumerate(units):
                         uref = json.loads(u['source_ref_json']) if isinstance(u['source_ref_json'], str) else u['source_ref_json']
                         if (u['kb_chunk_id'] == anchor['chunk_id'] or (anchor.get('source_unit_id') and anchor['source_unit_id'] == u['source_unit_id'])
                                 or any(ref.get(k) and ref[k] == uref.get(k) for k in ('block_id', 'table_id'))):
                             start = i
+                            unit_matches.append(i)
                             section = section or paths[i]
-                            break
+                            if max_units != 1 or args.get('section_path'):
+                                break
+                    if max_units == 1 and not args.get('section_path'):
+                        direct = next((i for i,u in enumerate(units) if u['kb_chunk_id'] == anchor['chunk_id']), None)
+                        if direct is not None:
+                            start = direct
+                        elif len(unit_matches) == 1:
+                            start = unit_matches[0]
+                        elif unit_matches:
+                            raise ValueError('section_anchor_ambiguous')
                     if start is None:
                         raise ValueError('section_anchor_stale')
                 else:
@@ -189,10 +203,17 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 if start is None:
                     raise ValueError('section_not_found')
                 anchor_unit=units[start] if anchor else None
+                # A packet host asks for this matched unit, not a chapter read.
+                # Do not spend its sole slot on an earlier heading. Explicit
+                # section requests and the ordinary reader keep the old scope.
+                if anchor and max_units == 1 and not args.get('section_path'):
+                    section = []
                 # A named section starts at its first unit, including content
                 # before the searched child. Page-only navigation reads onward.
                 if section:
-                    start = next(i for i,path in enumerate(paths) if path[:len(section)] == section)
+                    start = next((i for i,path in enumerate(paths) if path[:len(section)] == section), None)
+                    if start is None:
+                        raise ValueError('section_not_found')
                 selected = []
                 for i in range(start, len(units)):
                     if section and paths[i][:len(section)] != section:
@@ -253,7 +274,7 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 remaining = sum(p['end']-p['start'] for p in ranges)
             metadata = fetch_one(conn, 'SELECT doc_title FROM kb_documents WHERE doc_id=%s', (exact.doc_id,))
             results, pending_hits = [], []
-            while index < len(ids) and remaining > 0 and len(results) < (len(ids) if prefetch else 8):
+            while index < len(ids) and remaining > 0 and len(results) < (len(ids) if prefetch else max_units):
                 hits = open_canonical_children(conn, resolved_scope=scope, exact_scope=exact, chunk_ids=[ids[index]])
                 if len(hits) != 1:
                     raise ValueError('section_child_unavailable')

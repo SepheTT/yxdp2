@@ -1,0 +1,20 @@
+{
+  "task_paths": [
+    "backend/app/services/general_task_service.py",
+    "backend/app/services/per_check_packet_contract.py",
+    "backend/app/services/per_check_packet_input.py",
+    "backend/app/services/per_check_packet_service.py",
+    "backend/app/services/skill_run_service.py",
+    "backend/app/services/tool_runtime/read_skill_kb_section_tool.py",
+    "backend/app/services/tool_runtime/search_skill_kb_tool.py",
+    "backend/tests/unit/test_per_check_packet_input.py",
+    "scripts/acceptance/offline_manifest.json",
+    "backend/app/services/per_check_packet_retrieval.py",
+    "backend/tests/unit/test_per_check_packet_retrieval.py",
+    "tasks/platform-capability/per-check-packet-pr3.evidence/",
+    "tasks/platform-capability/per-check-packet-pr3.report.md"
+  ],
+  "unexpected_changed_path_count": 0,
+  "existing_codex_out_preserved": true,
+  "final_source_hashes_current": true
+}

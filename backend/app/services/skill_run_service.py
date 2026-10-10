@@ -752,7 +752,7 @@ async def stream_skill_run(
             workflow_inputs = coerce_workflow_v2_start_inputs(compiled_definition, workflow_inputs)
         options_payload["_workflow_inputs"] = workflow_inputs
     from app.services.general_task_service import freeze_packet_run_options
-    freeze_packet_run_options(version, run_id, options_payload)
+    freeze_packet_run_options(version, run_id, options_payload, conn=conn)
     if '_packet_execution' in options_payload:
         runtime_payload['_packet_execution'] = options_payload['_packet_execution']
     version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=options_payload.get('_packet_execution'))

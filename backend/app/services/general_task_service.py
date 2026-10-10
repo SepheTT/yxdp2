@@ -453,7 +453,7 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
     return {key: value for key, value in snapshot.items() if value is not None}
 
 
-def freeze_packet_run_options(version, run_id, options):
+def freeze_packet_run_options(version, run_id, options, *, conn=None):
     """Shared by both launch APIs; never refresh an existing run from a live draft."""
     from app.services.per_check_packet_contract import packet_enabled, freeze_packet_version, INTERNAL_KEY, object_value, validate_packet_declaration
     from app.services.per_check_packet_contract import freeze_object_scope, SCOPE_KEY
@@ -469,8 +469,9 @@ def freeze_packet_run_options(version, run_id, options):
     if contract['object_collection'] == 'medication_entries':
         from app.services.patient_record_medication_tool import ENTRY_FIELDS
         catalog.update(object=ENTRY_FIELDS, related_objects=ENTRY_FIELDS)
+    from app.services.per_check_packet_retrieval import freeze_references
     options[INTERNAL_KEY] = freeze_packet_version(version, run_id=run_id,
-        references=[{'doc_id': d} for d in (options.get('kb_scope') or {}).get('doc_ids', [])],
+        references=freeze_references(conn, (options.get('kb_scope') or {}).get('doc_ids', [])),
         field_catalog=catalog, content_hash=version_fingerprint(version))
 
 
@@ -1073,7 +1074,7 @@ def _create_general_task_internal(
         if _u:
             _dept_id = _u.get("department") or None
 
-    freeze_packet_run_options(version, run_id, task_options)
+    freeze_packet_run_options(version, run_id, task_options, conn=conn)
     version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=task_options.get('_packet_execution'))
     version_snapshot["_runtime_limits_enabled"] = True
     if not resource_workflow and runtime_mode in ("default", "deep_agent"):
@@ -1781,7 +1782,7 @@ def run_skill_sync(
             validate_packet_snapshot(saved_packet, run_id=run_id, version_id=version.get('skill_version_id'))
             options_override['_packet_execution'] = saved_packet
         elif not existing:
-            freeze_packet_run_options(version, run_id, options_override)
+            freeze_packet_run_options(version, run_id, options_override, conn=conn)
         options_json = dumps_json(options_override) if options_override else None
 
         version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=(options_override or {}).get('_packet_execution'))

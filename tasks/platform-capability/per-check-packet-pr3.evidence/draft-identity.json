@@ -1,0 +1,11 @@
+{
+  "base_version_id": "98ba2c3f-2f8b-4675-affc-cd0fd7359442",
+  "draft_version_id": "ce28bd00-d308-4a8b-aad4-0b8bc275a260",
+  "is_published": false,
+  "changed_checks": [
+    "selection",
+    "duration"
+  ],
+  "document_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+  "content_hash": "1f460bd60c843c59bde0bc5f1884f0bcc2f22fa3f44d97604ce084076e6da24c"
+}
