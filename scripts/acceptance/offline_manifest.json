@@ -460,5 +460,9 @@
   ],
   "聊天能力选用校验失败恢复与资料问答隔离": [
     "tests.unit.test_chat_skill_selection_recovery"
+  ],
+  "packet-record-context-originals": [
+    "tests.unit.test_per_check_packet_record_context",
+    "tests.unit.test_per_check_packet_record_context_pg"
   ]
 }

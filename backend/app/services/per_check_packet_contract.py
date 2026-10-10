@@ -34,9 +34,33 @@ class PacketExecution(ContentModel):
         return value
 
 
+class RecordSource(ContentModel):
+    document_types: list[str] = Field(min_length=1, max_length=12)
+    keywords: list[str] = Field(min_length=1, max_length=12)
+    association_document_types: list[str] | None = None
+    association_keywords: list[str] | None = None
+
+    @model_validator(mode='after')
+    def validate_terms(self):
+        for terms in (self.document_types, self.keywords, self.association_document_types, self.association_keywords):
+            if terms is not None and (not terms or len(terms) > 12 or len(set(terms)) != len(terms)
+                    or any(not t.strip() or len(t) > 100 for t in terms)):
+                raise ValueError('packet_record_source_invalid')
+        if self.association_keywords and not self.association_document_types:
+            raise ValueError('packet_record_association_source_required')
+        return self
+
+
 class FieldSelector(ContentModel):
     field_key: str = Field(min_length=1, max_length=100)
     scope: Literal['object', 'related_objects', 'context']
+    record_source: RecordSource | None = None
+
+    @model_validator(mode='after')
+    def context_source(self):
+        if self.record_source is not None and (not self.field_key.strip() or self.scope != 'context'):
+            raise ValueError('packet_record_context_selector_invalid')
+        return self
 
 
 class ReferenceSelector(ContentModel):
@@ -275,6 +299,10 @@ def validate_packet_declaration(version, *, field_catalog=None, authorized_doc_i
         # Pending policy/associations are content, never an evidence grant. PR1
         # freezes them; require_packet_executor prevents all consumption.
         selectors = (content.get('focus_fields') or []) + (content['input_scope'].get('fields') or [])
+        if any(s.get('record_source') for s in content.get('focus_fields') or []):
+            raise ValueError('packet_record_context_input_scope_required')
+        if any(s.get('record_source') for s in selectors) and contract['object_collection'] != 'medication_entries':
+            raise ValueError('packet_record_context_requires_record_adapter')
         if field_catalog is not None:
             for selector in selectors:
                 if selector['field_key'] not in field_catalog.get(selector['scope'], ()):

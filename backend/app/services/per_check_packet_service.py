@@ -42,6 +42,8 @@ def messages(resource, feedback=None):
     body = dict(object_id=resource['object']['object_id'],check=task,
         originals=resource['input']['originals'],
         fields=resource['input']['fields'],input_gaps=resource['input']['gaps'])
+    if resource['input'].get('record_context'):
+        body['record_context'] = deepcopy(resource['input']['record_context'])
     if resource['input'].get('reference_preparation'):
         body['reference_coverage']={k:deepcopy(resource['input']['reference_preparation'][k]) for k in
             ('incomplete_section','stop_reason','unread') if k in resource['input']['reference_preparation']}
@@ -434,6 +436,7 @@ def run(accumulator, version, *, budget, call_model, kwargs, original_input, tab
                         resource=packet_resource(frozen,snapshot,obj,c,data)
                         from app.services.per_check_packet_retrieval import prepare_references
                         resource=prepare_references(conn, host, frozen, resource, parent_budget, kwargs, check)
+                        resource=adapter.append_context(resource,parent_budget,kwargs,check)
                         resources.append(resource)
                 for index,resource in enumerate(resources):
                     store.insert_table(conn,run_id,index,resource,profile=PROFILE,iteration_node_id=NODE)
