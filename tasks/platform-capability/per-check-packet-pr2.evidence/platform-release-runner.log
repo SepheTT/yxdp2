@@ -1,0 +1,3 @@
+pg_connections=30
+result_exit=0
+test_database_deleted=true

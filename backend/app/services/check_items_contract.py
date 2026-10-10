@@ -631,7 +631,8 @@ def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_
         sources.append(dict(unit_id=ref,page_no=None,char_start=0,char_end=len(text),row_no=row['row']))
     delivery.expected={obj['item_key']:dict(name=obj.get('group_key') or obj['item_key'],source_role='table',sources=sources)}
     delivery.expected_complete=True
-    accumulator.item_input=SimpleNamespace(conn=conn,context=context,delivery=delivery,registry=registry,input_gaps=deepcopy(obj.get('gaps') or []))
+    accumulator.item_input=SimpleNamespace(conn=conn,context=context,delivery=delivery,registry=registry,input_gaps=deepcopy(obj.get('gaps') or []),
+        frozen_object=deepcopy(obj),table_binding=None)
     accumulator.registry=registry
     accumulator.item_snapshot=freeze(accumulator.item_contract,delivery.expected,complete=True,
         generation=dict(input_hash=digest(obj)),context=context,version_id=version_id)
@@ -653,3 +654,56 @@ def table_item_verdict(items):
     if not items or any(i['conclusion_code'] in ('manual_required','not_checked') for i in items):
         return '需人工'
     return '合理'
+
+
+def build_check_items_report(snapshot, qualified_items, qualified_findings, missing_reasons=None, completion_metadata=None):
+    """Pure matrix/report assembly; source qualification belongs to the executor."""
+    from app.services.evidence_floor_service import qualify_item
+    from app.services.check_items_contract import table_item_verdict
+    validate_snapshot(snapshot)
+    missing_reasons = missing_reasons or {}
+    metadata = completion_metadata or {}
+    reason = metadata.get("stop_reason")
+    items,findings,missing = [],[],[]
+    checks = {c['check_id']:c for c in snapshot['checks']}
+    objects = {o['object_id']:o for o in snapshot['objects']}
+    for o in snapshot['object_ids']:
+        for c in snapshot['check_ids']:
+            key = (o,c)
+            if key in qualified_items:
+                item,finding = deepcopy(qualified_items[key]),deepcopy(qualified_findings[key])
+            else:
+                missing.append(dict(object_id=o,check_id=c))
+                why = missing_reasons.get(key, 'result_not_submitted')
+                labels = dict(cancelled='用户取消前未提交该项', invalid_item_submission='该项提交格式不合格',
+                    budget_exhausted='预算停止前未提交该项', object_original_not_delivered='该对象原文未实际交付',
+                    result_not_submitted='模型未提交该项结果')
+                from app.services.runtime_limits import stop_label
+                if why == 'budget_exhausted':
+                    labels[why] = stop_label(reason) + '，停止前没有提交该项'
+                draft=dict(object_id=o,check_id=c,conclusion_code='not_checked',conclusion='未检查',
+                    reason='【未检查】本次未形成该项结果：'+labels.get(why,'该小包未形成可保存的结果，需人工核对'),recommendation='继续读取并检查该项')
+                item,finding=qualify_item(draft,checks[c],[],extra_gaps=[why])
+                item['origin']='host_missing'
+            item.update(object_name=objects[o].get('name') or o,object_source_role=objects[o].get('source_role'),check_label=checks[c]['label'])
+            item['completion_state'] = ('not_checked' if item['conclusion_code'] == 'not_checked' else
+                'manual_required' if item['conclusion_code'] == 'manual_required' or item['gap_reasons'] else 'done')
+            items.append(item); findings.append(finding)
+    resolved=sum(i['conclusion_code'] in ('issue','no_concern','not_applicable','out_of_scope') and not i['gap_reasons'] for i in items)
+    completion=dict(status='complete' if resolved==len(items) else 'partial' if resolved else 'not_completed',
+        expected_pairs=len(items),addressed_pairs=len(items),resolved_pairs=resolved,
+        model_submitted_pairs=sum(i.get('origin')=='model' for i in qualified_items.values()),host_missing_pairs=len(missing),missing_items=missing,
+        stop_reason=reason,rejected_rows=deepcopy(metadata.get("rejected_rows", [])),
+        correction_counts=deepcopy(metadata.get("correction_counts", {})),
+        counts={code:sum(i['conclusion_code']==code for i in items) for code in
+                ('issue','no_concern','manual_required','not_checked','not_applicable','out_of_scope')},
+        notice='无对象' if not items else '')
+    floor=dict(schema_version='evidence_floor/v1',findings=findings,needs_manual=any(i['gap_reasons'] for i in items))
+    table_domain = snapshot['object_collection'] == 'table_objects'
+    from app.services.check_items_contract import TABLE_MARKER, table_item_verdict
+    report=dict(schema_version=SCHEMA,
+        **(dict(table_review_contract=TABLE_MARKER,table_ref=deepcopy(snapshot['table_ref']),overall_verdict=table_item_verdict(items)) if table_domain else
+           dict(record_reading_contract=MARKER,encounter_ref=deepcopy(snapshot['encounter_ref']))),
+        coverage_snapshot=deepcopy(snapshot),
+        items=items,completion=completion,clinical_review_status='pending_pharmacist_review',evidence_floor=deepcopy(floor))
+    return report, floor

@@ -1,0 +1,48 @@
+test_capacity_keeps_original_deadline_and_input_output_caps (tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_capacity_keeps_original_deadline_and_input_output_caps) ... ok
+test_correction_does_not_carry_failed_answer_or_patient_values (tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_correction_does_not_carry_failed_answer_or_patient_values) ... ok
+test_payload_constant_when_unrelated_objects_and_checks_added (tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_payload_constant_when_unrelated_objects_and_checks_added) ... ok
+test_shape_rejects_multiple_rows_wrong_pair_and_extra_keys (tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_shape_rejects_multiple_rows_wrong_pair_and_extra_keys) ... ok
+test_two_logical_rounds_do_not_consume_final_reserve_or_disable_http_retry (tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_two_logical_rounds_do_not_consume_final_reserve_or_disable_http_retry) ... ok
+test_declared_table_field_values_only_and_missing_field_explicit (tests.unit.test_per_check_packet_input.PacketInputs.test_declared_table_field_values_only_and_missing_field_explicit) ... ok
+test_explicit_empty_reference_does_not_inherit_or_search (tests.unit.test_per_check_packet_input.PacketInputs.test_explicit_empty_reference_does_not_inherit_or_search) ... ok
+test_medication_related_fields_only_from_declared_group_sources (tests.unit.test_per_check_packet_input.PacketInputs.test_medication_related_fields_only_from_declared_group_sources) ... ok
+test_scope_sent_bytes_never_grant_a_new_packet (tests.unit.test_per_check_packet_input.PacketInputs.test_scope_sent_bytes_never_grant_a_new_packet) ... ok
+test_unknown_record_context_field_is_a_gap_without_synthetic_original (tests.unit.test_per_check_packet_input.PacketInputs.test_unknown_record_context_field_is_a_gap_without_synthetic_original) ... ok
+test_cancel_late_response_does_not_replace_cancelled_ledger (tests.unit.test_per_check_packet_pg.PacketPG.test_cancel_late_response_does_not_replace_cancelled_ledger) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+Exception ignored in: <function ConnectionPool.__del__ at 0x1097ac400>
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py", line 122, in __del__
+    gather(*workers, timeout=5.0, timeout_hint=hint)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/_acompat.py", line 152, in gather
+    t.join(timeout)
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/threading.py", line 1116, in join
+    raise RuntimeError("cannot join current thread")
+RuntimeError: cannot join current thread
+ok
+test_four_transport_slots_shared_by_scope_and_packets_across_connections (tests.unit.test_per_check_packet_pg.PacketPG.test_four_transport_slots_shared_by_scope_and_packets_across_connections) ... ok
+test_missing_reference_preserves_proposed_decision_and_manual (tests.unit.test_per_check_packet_pg.PacketPG.test_missing_reference_preserves_proposed_decision_and_manual) ... ok
+test_one_basis_correction_reuses_v1_qualification (tests.unit.test_per_check_packet_pg.PacketPG.test_one_basis_correction_reuses_v1_qualification) ... ok
+test_packet_attempt_status_and_profile_cas_across_connections (tests.unit.test_per_check_packet_pg.PacketPG.test_packet_attempt_status_and_profile_cas_across_connections) ... ok
+test_parent_cancel_latch_rejects_terminal_result_before_ledger_cascade (tests.unit.test_per_check_packet_pg.PacketPG.test_parent_cancel_latch_rejects_terminal_result_before_ledger_cascade) ... ok
+test_real_stream_saves_each_pair_artifact_and_common_seal (tests.unit.test_per_check_packet_pg.PacketPG.test_real_stream_saves_each_pair_artifact_and_common_seal) ... ok
+test_restore_successes_no_model_reissue (tests.unit.test_per_check_packet_pg.PacketPG.test_restore_successes_no_model_reissue) ... ok
+test_restore_unknown_call_closes_without_reissue (tests.unit.test_per_check_packet_pg.PacketPG.test_restore_unknown_call_closes_without_reissue) ... ok
+test_scope_all_excluded_no_packets_and_full_sealed_matrix (tests.unit.test_per_check_packet_pg.PacketPG.test_scope_all_excluded_no_packets_and_full_sealed_matrix) ... ok
+test_scope_cancel_still_seals_full_denominator_without_packets (tests.unit.test_per_check_packet_pg.PacketPG.test_scope_cancel_still_seals_full_denominator_without_packets) ... ok
+test_scope_exclusion_only_dispatches_uncertain (tests.unit.test_per_check_packet_pg.PacketPG.test_scope_exclusion_only_dispatches_uncertain) ... ok
+test_second_shape_failure_is_technical_incomplete (tests.unit.test_per_check_packet_pg.PacketPG.test_second_shape_failure_is_technical_incomplete) ... ok
+test_single_shape_correction_no_ack_or_history (tests.unit.test_per_check_packet_pg.PacketPG.test_single_shape_correction_no_ack_or_history) ... ok
+test_sync_and_worker_have_same_frozen_dispatch (tests.unit.test_per_check_packet_pg.PacketPG.test_sync_and_worker_have_same_frozen_dispatch) ... ok
+test_transport_failure_isolated_without_replay (tests.unit.test_per_check_packet_pg.PacketPG.test_transport_failure_isolated_without_replay) ... ok
+test_direct_table_uses_only_single_pair_and_seals_export (tests.unit.test_per_check_packet_table_pg.PacketTablePG.test_direct_table_uses_only_single_pair_and_seals_export) ... ok
+test_existing_grouped_table_adapter_dispatches_only_its_object (tests.unit.test_per_check_packet_table_pg.PacketTablePG.test_existing_grouped_table_adapter_dispatches_only_its_object) ... ok
+test_all_excluded_zero_children_real_matrix_export_and_seal (tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_all_excluded_zero_children_real_matrix_export_and_seal) ... ok
+test_one_format_repair_no_ack_and_resume_no_duplicate_scope_call (tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_one_format_repair_no_ack_and_resume_no_duplicate_scope_call) ... ok
+test_scope_trial_requires_matching_successful_parent_http_audit (tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_scope_trial_requires_matching_successful_parent_http_audit) ... ok
+test_uncertain_routes_to_real_child_only_and_full_denominator (tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG.test_uncertain_routes_to_real_child_only_and_full_denominator) ... ok
+
+----------------------------------------------------------------------
+Ran 32 tests in 22.088s
+
+OK

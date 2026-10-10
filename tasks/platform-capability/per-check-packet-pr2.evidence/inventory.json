@@ -1,0 +1,68 @@
+{
+  "products": {
+    "status": "available",
+    "count": null,
+    "counts": {
+      "items": 11
+    }
+  },
+  "methods": {
+    "status": "available",
+    "count": 13
+  },
+  "capabilities": {
+    "status": "available",
+    "count": 23
+  },
+  "skills": {
+    "status": "available",
+    "count": 3871
+  },
+  "packages": {
+    "status": "available",
+    "count": 81
+  },
+  "knowledge": {
+    "status": "available",
+    "count": 25
+  },
+  "rules": {
+    "status": "available",
+    "count": null,
+    "counts": {
+      "items": 7
+    }
+  },
+  "runtime": {
+    "status": "available",
+    "count": null,
+    "counts": {
+      "categories": 7,
+      "entries": 110,
+      "input_types": 7,
+      "tools": 8,
+      "material_blocks": 8,
+      "templates": 2,
+      "nodes": 17
+    }
+  },
+  "requested_draft": {
+    "version_id": "b4407a2e-1636-4a59-b1a9-a47032c681d7",
+    "is_published": false,
+    "packet_declared": false,
+    "scope_declared": true,
+    "checks": 4,
+    "missing_input_scope": [
+      "selection",
+      "duration",
+      "first_dose_timing",
+      "pediatric_dose"
+    ],
+    "missing_source_quote": [
+      "selection",
+      "duration",
+      "first_dose_timing",
+      "pediatric_dose"
+    ]
+  }
+}

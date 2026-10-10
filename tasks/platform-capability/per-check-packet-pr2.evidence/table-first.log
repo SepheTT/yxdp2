@@ -1,0 +1,54 @@
+test_direct_table_uses_only_single_pair_and_seals_export (tests.unit.test_per_check_packet_table_pg.PacketTablePG.test_direct_table_uses_only_single_pair_and_seals_export) ... ok
+test_existing_grouped_table_adapter_dispatches_only_its_object (tests.unit.test_per_check_packet_table_pg.PacketTablePG.test_existing_grouped_table_adapter_dispatches_only_its_object) ... ok
+test_batch_and_excel_project_items_without_any_text_matcher (tests.unit.test_table_check_items.TableItems.test_batch_and_excel_project_items_without_any_text_matcher) ... ok
+test_completed_table_checks_prompt_ack_without_resubmission (tests.unit.test_table_check_items.TableItems.test_completed_table_checks_prompt_ack_without_resubmission) ... ok
+test_direct_input_has_honest_text_coordinates (tests.unit.test_table_check_items.TableItems.test_direct_input_has_honest_text_coordinates) ... ok
+test_domain_and_marker_cannot_weaken_record_contract (tests.unit.test_table_check_items.TableItems.test_domain_and_marker_cannot_weaken_record_contract) ... ok
+test_enum_no_concern_and_scope_object_only_issue_needs_reference (tests.unit.test_table_check_items.TableItems.test_enum_no_concern_and_scope_object_only_issue_needs_reference) ... ok
+test_existing_authoring_tool_schema_transports_item_declaration (tests.unit.test_table_check_items.TableItems.test_existing_authoring_tool_schema_transports_item_declaration) ... ok
+test_fixed_table_checks_do_not_force_a_decision_after_two_reads (tests.unit.test_table_check_items.TableItems.test_fixed_table_checks_do_not_force_a_decision_after_two_reads) ... ok
+test_forged_quote_and_foreign_object_are_local (tests.unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local) ... ok
+test_frozen_identity_drift_is_fatal (tests.unit.test_table_check_items.TableItems.test_frozen_identity_drift_is_fatal) ... ok
+test_input_gap_degrades_items_before_any_consumer_projection (tests.unit.test_table_check_items.TableItems.test_input_gap_degrades_items_before_any_consumer_projection) ... ok
+test_keyword_independence_and_missing_pairs (tests.unit.test_table_check_items.TableItems.test_keyword_independence_and_missing_pairs) ... ok
+test_prepared_and_returned_are_not_actual_delivery (tests.unit.test_table_check_items.TableItems.test_prepared_and_returned_are_not_actual_delivery) ... ok
+test_reference_is_shared_registry_and_actual_transport (tests.unit.test_table_check_items.TableItems.test_reference_is_shared_registry_and_actual_transport) ... ok
+test_replay_conflict_and_budget_keep_sealed_denominator (tests.unit.test_table_check_items.TableItems.test_replay_conflict_and_budget_keep_sealed_denominator) ... ok
+test_schema_and_saved_configuration_accept_checks (tests.unit.test_table_check_items.TableItems.test_schema_and_saved_configuration_accept_checks) ... ok
+test_strict_no_concern_passes_with_actually_delivered_reference (tests.unit.test_table_check_items.TableItems.test_strict_no_concern_passes_with_actually_delivered_reference) ... ok
+test_table_snapshot_and_overall_cannot_be_tampered (tests.unit.test_table_check_items.TableItems.test_table_snapshot_and_overall_cannot_be_tampered) ... ok
+test_creation_invented_requirement_quote_is_rejected_before_card_write (tests.unit.test_table_check_items.TableItemsAuthoringPG.test_creation_invented_requirement_quote_is_rejected_before_card_write) ... ok
+test_one_line_two_semantic_checks_review_edit_confirm_and_save (tests.unit.test_table_check_items.TableItemsAuthoringPG.test_one_line_two_semantic_checks_review_edit_confirm_and_save) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_table_projection_checklist_edit_and_record_regression_dom (tests.unit.test_table_check_items.TableItemsFrontend.test_table_projection_checklist_edit_and_record_regression_dom) ... ok
+test_basis_correction_passes_in_budget_closing (tests.unit.test_table_check_items.TableItemsRuntimePG.test_basis_correction_passes_in_budget_closing) ... ok
+test_basis_correction_reuses_submission_only_closing (tests.unit.test_table_check_items.TableItemsRuntimePG.test_basis_correction_reuses_submission_only_closing) ... ok
+test_batch_frozen_objects_actual_tool_loop_capture_and_projection (tests.unit.test_table_check_items.TableItemsRuntimePG.test_batch_frozen_objects_actual_tool_loop_capture_and_projection) ... ok
+test_reason_correction_passes_in_budget_closing (tests.unit.test_table_check_items.TableItemsRuntimePG.test_reason_correction_passes_in_budget_closing) ... ok
+test_reason_correction_reuses_submission_only_closing (tests.unit.test_table_check_items.TableItemsRuntimePG.test_reason_correction_reuses_submission_only_closing) ... ok
+test_reason_missing_and_mismatch_seal_manual (tests.unit.test_table_check_items.TableItemsRuntimePG.test_reason_missing_and_mismatch_seal_manual) ... ok
+test_single_omitted_check_is_host_missing (tests.unit.test_table_check_items.TableItemsRuntimePG.test_single_omitted_check_is_host_missing) ... ok
+test_single_real_tool_loop_seals_without_judgement_words (tests.unit.test_table_check_items.TableItemsRuntimePG.test_single_real_tool_loop_seals_without_judgement_words) ... ok
+test_single_seals_persisted_inputs_before_outer_submission (tests.unit.test_table_check_items.TableItemsRuntimePG.test_single_seals_persisted_inputs_before_outer_submission) ... ok
+test_strict_no_concern_without_reference_seals_manual (tests.unit.test_table_check_items.TableItemsRuntimePG.test_strict_no_concern_without_reference_seals_manual) ... ok
+test_submit_only_item_history_keeps_valid_rows (tests.unit.test_table_check_items.TableItemsRuntimePG.test_submit_only_item_history_keeps_valid_rows) ... ok
+test_successful_item_submission_history_keeps_valid_rows (tests.unit.test_table_check_items.TableItemsRuntimePG.test_successful_item_submission_history_keeps_valid_rows) ... ok
+test_cancel_late_response_does_not_replace_cancelled_ledger (tests.unit.test_per_check_packet_pg.PacketPG.test_cancel_late_response_does_not_replace_cancelled_ledger) ... ok
+test_four_transport_slots_shared_by_scope_and_packets_across_connections (tests.unit.test_per_check_packet_pg.PacketPG.test_four_transport_slots_shared_by_scope_and_packets_across_connections) ... ok
+test_missing_reference_preserves_proposed_decision_and_manual (tests.unit.test_per_check_packet_pg.PacketPG.test_missing_reference_preserves_proposed_decision_and_manual) ... ok
+test_one_basis_correction_reuses_v1_qualification (tests.unit.test_per_check_packet_pg.PacketPG.test_one_basis_correction_reuses_v1_qualification) ... ok
+test_packet_attempt_status_and_profile_cas_across_connections (tests.unit.test_per_check_packet_pg.PacketPG.test_packet_attempt_status_and_profile_cas_across_connections) ... ok
+test_real_stream_saves_each_pair_artifact_and_common_seal (tests.unit.test_per_check_packet_pg.PacketPG.test_real_stream_saves_each_pair_artifact_and_common_seal) ... ok
+test_restore_successes_no_model_reissue (tests.unit.test_per_check_packet_pg.PacketPG.test_restore_successes_no_model_reissue) ... ok
+test_restore_unknown_call_closes_without_reissue (tests.unit.test_per_check_packet_pg.PacketPG.test_restore_unknown_call_closes_without_reissue) ... ok
+test_scope_exclusion_only_dispatches_uncertain (tests.unit.test_per_check_packet_pg.PacketPG.test_scope_exclusion_only_dispatches_uncertain) ... ok
+test_second_shape_failure_is_technical_incomplete (tests.unit.test_per_check_packet_pg.PacketPG.test_second_shape_failure_is_technical_incomplete) ... ok
+test_single_shape_correction_no_ack_or_history (tests.unit.test_per_check_packet_pg.PacketPG.test_single_shape_correction_no_ack_or_history) ... ok
+test_sync_and_worker_have_same_frozen_dispatch (tests.unit.test_per_check_packet_pg.PacketPG.test_sync_and_worker_have_same_frozen_dispatch) ... ok
+test_transport_failure_isolated_without_replay (tests.unit.test_per_check_packet_pg.PacketPG.test_transport_failure_isolated_without_replay) ... ok
+
+----------------------------------------------------------------------
+Ran 47 tests in 21.929s
+
+OK

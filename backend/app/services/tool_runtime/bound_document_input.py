@@ -22,7 +22,8 @@ class BoundDocumentInput(RecordSkillInput):
         self.version, self.tool_set, self.loop_budget = version, tool_set, loop_budget
         self.cancelled, self.steps = cancelled, []
         from app.services.record_per_object_fanout import enabled, child_scope
-        self.per_object = enabled(version)
+        self.packet = version.get("_packet_snapshot") is not None
+        self.per_object = enabled(version) or self.packet
         self.object_scope = child_scope(conn, run_id) if self.per_object else None
         self.registry = registry or HostReceiptRegistry(request_id=run_id, scope=SCOPE_SKILL_KB, run_id=run_id)
         self.registry.windowed_delivery = True
@@ -103,7 +104,7 @@ class BoundDocumentInput(RecordSkillInput):
             with material_connection_scope(conn, cancelled, budget=loop_budget):
                 freeze(conn,run_id,context['user_id'],list(self.delivery.expected.values()))
         # The ordinary directory endpoint is also the default prefetch source.
-        for level in (() if self.object_scope is not None or (self.per_object and config(version).get('object_scope')) else ('documents','sections')):
+        for level in (() if self.packet or self.object_scope is not None or (self.per_object and config(version).get('object_scope')) else ('documents','sections')):
             cursor = 0
             while True:
                 args = dict(source_kind='record',operation='directory',level=level,cursor=cursor,page_size=50)

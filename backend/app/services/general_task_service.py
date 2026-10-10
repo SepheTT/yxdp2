@@ -490,7 +490,7 @@ def build_inputs_snapshot(
     snapshot: dict[str, Any] = {
         "input_text": input_text or "",
         "input_files": list(input_files) if isinstance(input_files, (list, tuple)) else [],
-        "options": {k: v for k, v in options.items() if k not in ('_packet_execution', '_object_scope')} if isinstance(options, dict) else {},
+        "options": {k: v for k, v in options.items() if k not in ('_packet_execution', '_object_scope', '_packet_parent_started_at', '_packet_run_input_hash')} if isinstance(options, dict) else {},
     }
     if extras:
         snapshot.update(extras)
@@ -2472,6 +2472,10 @@ def run_skill_sync(
 
     finally:
         heartbeat.__exit__(None, None, None)
+        from app.services.per_check_packet_service import finish_terminal_run as finish_packet_run
+        from app.services.per_check_packet_contract import packet_enabled
+        if packet_enabled(version):
+            finish_packet_run(conn, run_id)
         from app.services.record_per_object_fanout import enabled, finish_terminal_run
         if enabled(version):
             finish_terminal_run(conn, run_id)
@@ -5461,6 +5465,7 @@ def _execute_deep_agent(
             ),
         )
         return run_tool_runtime_agent(
+            packet_snapshot=(runtime_options or {}).get('_packet_execution'),
             run_id=run_id,
             system_prompt=system_prompt,
             user_input=input_text,
@@ -5963,6 +5968,11 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
         except Exception:
             logger.exception("Failed to mark general task %s as failed in DB", run_id)
     finally:
+        from app.services.per_check_packet_service import finish_terminal_run as finish_packet_run
+        from app.services.per_check_packet_contract import packet_enabled
+        if packet_enabled(version):
+            with get_conn() as packet_cleanup_conn:
+                finish_packet_run(packet_cleanup_conn, run_id)
         from app.services.record_per_object_fanout import enabled, finish_terminal_run
         if enabled(version):
             with get_conn() as cleanup_conn:

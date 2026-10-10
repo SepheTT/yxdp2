@@ -157,7 +157,7 @@ class PacketContracts(unittest.TestCase):
         s = self.freeze()
         public = build_skill_version_snapshot(version(), packet_snapshot=s)['packet_execution']
         self.assertEqual(public['checks'], [dict(check_id='one', label='检查一个字段')])
-        self.assertFalse(public['execution_available'])
+        self.assertTrue(public['execution_available'])
         self.assertNotIn('只按用户明写要求核对', json.dumps(public, ensure_ascii=False))
         inputs = build_inputs_snapshot(options={packet.INTERNAL_KEY: s, 'old': 'kept'})
         self.assertEqual(inputs['options'], {'old': 'kept'})
@@ -220,7 +220,7 @@ class PacketContracts(unittest.TestCase):
         frozen = self.freeze(v)
         self.assertEqual(frozen['checks'][0]['basis_policy'], policy)
         self.assertEqual(frozen['checks'][0]['assessed_basis_roles'], ['object_original', 'reference_original'])
-        with self.assertRaisesRegex(ValueError, 'executor_not_available'):
+        with self.assertRaisesRegex(ValueError, 'pr4_policy_not_available'):
             packet.require_packet_executor({packet.INTERNAL_KEY: frozen})
         c['assessed_basis_roles'] = ['object_original', 'local_rule_original']
         with self.assertRaises(ValueError): CheckDeclaration.model_validate(c)
@@ -239,21 +239,22 @@ class PacketContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'original_invalid'): normalize_material_config(v['skill_config'], v['input_schema'])
 
     def test_runtime_disabled_and_old_run_does_not_adopt_live_packet(self):
-        with self.assertRaisesRegex(ValueError, 'executor_not_available'):
-            packet.require_packet_executor({packet.INTERNAL_KEY: self.freeze()})
-        packet.require_packet_executor({})
-        with patch('app.services.deep_agent_tool_runtime_service.run_tool_runtime_agent') as model:
-            from app.services.general_task_service import _execute_deep_agent
+        with patch.object(packet,"packet_executor_available",return_value=False):
             with self.assertRaisesRegex(ValueError, 'executor_not_available'):
-                _execute_deep_agent('r1', version(), '', None, runtime_options={packet.INTERNAL_KEY: self.freeze()})
-            model.assert_not_called()
+                packet.require_packet_executor({packet.INTERNAL_KEY: self.freeze()})
+            packet.require_packet_executor({})
+            with patch('app.services.deep_agent_tool_runtime_service.run_tool_runtime_agent') as model:
+                from app.services.general_task_service import _execute_deep_agent
+                with self.assertRaisesRegex(ValueError, 'executor_not_available'):
+                    _execute_deep_agent('r1', version(), '', None, runtime_options={packet.INTERNAL_KEY: self.freeze()})
+                model.assert_not_called()
 
     def test_preview_explicitly_reports_unprepared_originals(self):
         v = version(); before = deepcopy(v)
         p = packet.preview_packet_declaration(v)
         self.assertEqual(p['checks'], v['output_schema']['result_contract']['checks'])
         self.assertEqual(p['input_delivery'], 'not_prepared')
-        self.assertFalse(p['execution_available'])
+        self.assertTrue(p['execution_available'])
         self.assertEqual(v, before)
 
 
@@ -273,6 +274,7 @@ class PacketLaunchPG(unittest.TestCase):
 
     def setUp(self):
         launch_fixture.CheckItemsEntriesPG.setUp(self)
+        self.enterContext(patch.object(packet,"packet_executor_available",return_value=False))
         self.content['skill_config'].update(packet_execution=dict(mode=packet.MODE, packet_spec_version=1),
             shared_instructions='合成共用口径')
         for c in self.content['output_schema']['result_contract']['checks']:

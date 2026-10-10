@@ -651,7 +651,8 @@ class TableRowAccumulator:
                 else:
                     try:
                         kwargs=dict(registry=self.registry, run_id=self.run_id,
-                            context=self.item_input.context,conn=self.item_input.conn,delivery=self.item_input.delivery)
+                            context=self.item_input.context,conn=self.item_input.conn,delivery=self.item_input.delivery,
+                            source_ranges=getattr(self.item_input,"source_ranges",None))
                         basis, bad = resolve_item_basis(row['basis'], **kwargs)
                         if self.item_contract['object_collection'] != 'table_objects' and not any(b['role'] == 'object_original' for b in basis):
                             inferred = reason_object_claims(row['cells'],self.item_snapshot,self.registry)
@@ -664,6 +665,8 @@ class TableRowAccumulator:
                     table_domain = self.item_contract['object_collection'] == 'table_objects'
                     gaps = [] if table_domain else literal_gaps(row['cells'],basis)
                     scope_gaps = []
+                    if getattr(self.item_input,"packet_scope",False) and self.item_input.input_gaps:
+                        scope_gaps.append("input_gap")
                     if table_domain:
                         if self.item_input.input_gaps:
                             scope_gaps.append('input_gap')
@@ -719,16 +722,13 @@ class TableRowAccumulator:
                 ack = None
             if ack != {'complete':True}:
                 reason = 'invalid_final_ack'
-        items,findings,missing = [],[],[]
-        checks = {c['check_id']:c for c in self.item_snapshot['checks']}
+        from app.services.check_items_contract import build_check_items_report
         objects = {o['object_id']:o for o in self.item_snapshot['objects']}
+        missing_reasons = {}
         for o in self.item_snapshot['object_ids']:
             for c in self.item_snapshot['check_ids']:
                 key = (o,c)
-                if key in self.item_rows:
-                    item,finding = deepcopy(self.item_rows[key]),deepcopy(self.item_findings[key])
-                else:
-                    missing.append(dict(object_id=o,check_id=c))
+                if key not in self.item_rows:
                     why = ('cancelled' if reason == 'cancelled' else
                            'invalid_item_submission' if any(r.get('object_id') == o and r.get('check_id') == c for r in self.item_rejections) else
                            'budget_exhausted' if reason in ('input_cap','total_input_cap','cumulative_input_cap','max_steps','max_rounds','time_cap','attempt_cap') else
@@ -736,37 +736,9 @@ class TableRowAccumulator:
                                any(s.get('unit_id') == w['source'].get('unit_id') and s.get('page_no') == w['source'].get('page_no')
                                    for s in objects[o].get('sources') or []) for w in self.registry.delivery_windows.values()) else
                            'result_not_submitted')
-                    labels = dict(cancelled='用户取消前未提交该项', invalid_item_submission='该项提交格式不合格',
-                        budget_exhausted='预算停止前未提交该项', object_original_not_delivered='该对象原文未实际交付',
-                        result_not_submitted='模型未提交该项结果')
-                    from app.services.runtime_limits import stop_label
-                    if why == 'budget_exhausted':
-                        labels[why] = stop_label(reason) + '，停止前没有提交该项'
-                    draft=dict(object_id=o,check_id=c,conclusion_code='not_checked',conclusion='未检查',
-                        reason='【未检查】本次未形成该项结果：'+labels[why],recommendation='继续读取并检查该项')
-                    item,finding=qualify_item(draft,checks[c],[],extra_gaps=[why])
-                    item['origin']='host_missing'
-                item.update(object_name=objects[o].get('name') or o,object_source_role=objects[o].get('source_role'),check_label=checks[c]['label'])
-                item['completion_state'] = ('not_checked' if item['conclusion_code'] == 'not_checked' else
-                    'manual_required' if item['conclusion_code'] == 'manual_required' or item['gap_reasons'] else 'done')
-                items.append(item); findings.append(finding)
-        resolved=sum(i['conclusion_code'] in ('issue','no_concern','not_applicable','out_of_scope') and not i['gap_reasons'] for i in items)
-        completion=dict(status='complete' if resolved==len(items) else 'partial' if resolved else 'not_completed',
-            expected_pairs=len(items),addressed_pairs=len(items),resolved_pairs=resolved,
-            model_submitted_pairs=len(self.item_rows),host_missing_pairs=len(missing),missing_items=missing,
-            stop_reason=reason,rejected_rows=deepcopy(self.item_rejections),
-            correction_counts=deepcopy(self.item_correction_counts),
-            counts={code:sum(i['conclusion_code']==code for i in items) for code in
-                    ('issue','no_concern','manual_required','not_checked','not_applicable','out_of_scope')},
-            notice='无对象' if not items else '')
-        floor=dict(schema_version='evidence_floor/v1',findings=findings,needs_manual=any(i['gap_reasons'] for i in items))
-        table_domain = self.item_contract['object_collection'] == 'table_objects'
-        from app.services.check_items_contract import TABLE_MARKER, table_item_verdict
-        report=dict(schema_version=SCHEMA,
-            **(dict(table_review_contract=TABLE_MARKER,table_ref=deepcopy(self.item_snapshot['table_ref']),overall_verdict=table_item_verdict(items)) if table_domain else
-               dict(record_reading_contract=MARKER,encounter_ref=deepcopy(self.item_snapshot['encounter_ref']))),
-            coverage_snapshot=deepcopy(self.item_snapshot),
-            items=items,completion=completion,clinical_review_status='pending_pharmacist_review',evidence_floor=deepcopy(floor))
+                    missing_reasons[key] = why
+        report, floor = build_check_items_report(self.item_snapshot,self.item_rows,self.item_findings,
+            missing_reasons,dict(stop_reason=reason,rejected_rows=self.item_rejections,correction_counts=self.item_correction_counts))
         if getattr(self.item_input, 'object_scope', None) is not None:
             report['execution_mode'] = 'record_per_object/v1'
         return report,floor

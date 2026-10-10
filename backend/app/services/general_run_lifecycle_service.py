@@ -342,6 +342,8 @@ def request_cancel_cascade(
     from app.services.record_per_object_fanout import cancel_items
     for rid in run_ids:
         cancel_items(conn, rid, reason=reason)
+        from app.services.per_check_packet_service import finish_cancel
+        finish_cancel(conn, rid, reason=reason)
 
     docker_results = force_close_labeled_sandboxes(run_ids, reason=reason) if force_close else []
     append_sandbox_force_close_events(conn, docker_results, reason=reason)
@@ -459,14 +461,14 @@ def with_general_run_heartbeat(fn):
                 result = fn(*args, **kwargs)
                 # A cancelled item executor has already sealed its partial denominator.
                 # Keep that host result rather than discarding it at the heartbeat boundary.
-                if result.get('status') == 'cancelled' and isinstance(result.get('output_object'), dict) and result['output_object'].get('execution_mode') == 'record_per_object/v1':
+                if result.get('status') == 'cancelled' and isinstance(result.get('output_object'), dict) and result['output_object'].get('execution_mode') in ('record_per_object/v1','per_check_packet/v1'):
                     from app.services.common_result_exit_service import verify_submission
                     if verify_submission(result, run_id=run_id):
                         return result
                 check_general_run_control(run_id)
                 return result
         except GeneralRunCancelled:
-            if 'result' in locals() and isinstance(result.get('output_object'), dict) and result['output_object'].get('execution_mode') == 'record_per_object/v1':
+            if 'result' in locals() and isinstance(result.get('output_object'), dict) and result['output_object'].get('execution_mode') in ('record_per_object/v1','per_check_packet/v1'):
                 from app.services.common_result_exit_service import verify_submission
                 if verify_submission(result, run_id=run_id):
                     result['status'] = 'cancelled'

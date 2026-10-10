@@ -1,0 +1,29 @@
+{
+  "base_sha": "0d9d57ed791bfeade219bd307b7e718ac2056d4f",
+  "manifest_existing_groups_unchanged": true,
+  "index_empty": true,
+  "files": {
+    "backend/app/api/v1/skill_runs.py": "96df9b15728c59b38891f56015001c17c54ceeca4e67efe881154670f5fbd509",
+    "backend/app/core/database_pg.py": "9037c0f4bf811ee0b624208bf46405e62f2046832e08ccc0e9f38d997e3919cc",
+    "backend/app/services/check_items_contract.py": "6195f121f21b1bc4f0347c1abf5637bc077bac1f71ed7df2d618b11cbdfcdde1",
+    "backend/app/services/deep_agent_tool_runtime_service.py": "edadf92431ccfbb326653f5ef93699ebf1742f7d40bc9694219d96472d28109b",
+    "backend/app/services/general_run_lifecycle_service.py": "b29f086c68a20051c3e873ff9f8981836778da40cef2d0521e3d8d77a69d916a",
+    "backend/app/services/general_task_service.py": "94727cbee0ae2fc8b0e7e18a7a7cf095f91c9c572800cba6b0a5ea58b4589efc",
+    "backend/app/services/patient_record_publish_service.py": "aa4a32cc17deff309c4db12870c67b4fa3e7650cbe4a8fd4d56cda42be5e1082",
+    "backend/app/services/per_check_packet_contract.py": "46dab29cc602d38a4b62dec4f8c373b2795054e1cab4b9658d0ce67332ea0f12",
+    "backend/app/services/per_object_scope_service.py": "1673f4fdeea0f906765686eb173e8bd20bf5c50bb20ff31781f91d3ac9f52a83",
+    "backend/app/services/structured_table_result_service.py": "616e9bc20e40a5138ba63da8d66dbf62cd4775c171c992be6c5f1bbce365f2ea",
+    "backend/app/services/tool_runtime/bound_document_input.py": "cb88266f6b1c5d280716eaf8cab6168f2f948113fc0eceae6228515d5382193e",
+    "backend/app/services/workflow_v2_iteration_store.py": "f64e467d3984accea8c1343cca9e3f137004aebe9e9eb5ea5029d619f2b1507a",
+    "backend/tests/unit/test_per_check_packet_contract.py": "e9a2f203bce59de8fe38bbf86f86e483f56a6a0a9e0a12f65733cf2b56c17ec7",
+    "backend/tests/unit/test_per_object_scope_fanout_pg.py": "d4f5110f066a135c86a7dcaca3ca34705df8b1b6da11cb88812d050b9749ef07",
+    "scripts/acceptance/offline_manifest.json": "076ce3547517cc8186a3e16b1148fe4adb76363ec3421a1c4bb19cac66987edc",
+    "backend/app/services/packet_capacity.py": "9652baa2ca7b9c4db6422b80e845dbb8d8d8fb86caa72f272e6f368dd37f38b9",
+    "backend/app/services/per_check_packet_input.py": "86f3b2ee15e747bc06fa656de713b42565516c16cee9a1064a2eccbb605938e2",
+    "backend/app/services/per_check_packet_service.py": "fe0169abf243f8606a8fa6c8a524880286793d666ae8dc7d5b094f10cf0f6320",
+    "backend/tests/unit/test_per_check_packet_executor.py": "bdcacf8dc7085fee4ae56754105cea3145a991110429db40f7cfa049d40666c0",
+    "backend/tests/unit/test_per_check_packet_input.py": "350de689aec1bee3e990de89a8670acbfc8d4701d00e689546baa8ada070f576",
+    "backend/tests/unit/test_per_check_packet_pg.py": "fbed26130f85550e52a4a603bd0f6de86c34c61a4eb39948981fc1317b42950c",
+    "backend/tests/unit/test_per_check_packet_table_pg.py": "5960d61bf1e8938b98e6ef3c3fc37d06e899c205f1cbc4a80d64c893bd923c1e"
+  }
+}

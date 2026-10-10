@@ -1,0 +1,1 @@
+{"reference": "HEAD source; no baseline checkout edited", "tests_run": 2, "failures": ["tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests.test_general_tasks_api_is_indirect_view_consumer", "tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests.test_production_skill_runs_view_consumer_roster_matches_diagnostic"], "errors": []}

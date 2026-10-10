@@ -50,6 +50,9 @@ def executor_lock(conn, run_id):
         yield acquired
     finally:
         if acquired:
+            from psycopg.pq import TransactionStatus
+            if getattr(getattr(conn,'info',None),'transaction_status',None)==TransactionStatus.INERROR:
+                conn.rollback()
             fetch_one(conn, 'SELECT pg_advisory_unlock(%s)', (key,))
 
 
@@ -213,3 +216,88 @@ def table_cost_total(row):
         values = [c.get(key) for c in costs]
         result[key] = sum(values) if all(isinstance(v, (int, float)) for v in values) else None
     return result
+
+# PACK-PR2 uses the same durable rows, with a narrow profile and attempt CAS.
+PACKET_PROFILE = 'per_check_packet/v1'
+PACKET_NODE = 'check_packets'
+
+
+def packet_items(conn, run_id):
+    return profile_items(conn, run_id, profile=PACKET_PROFILE, node=PACKET_NODE)
+
+
+def packet_row(conn, item, *, lock=False):
+    row = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s AND profile=%s'''
+        + (' FOR UPDATE' if lock else ''),
+        (item['parent_run_id'], PACKET_NODE, item['item_index'], PACKET_PROFILE))
+    if not row or row['attempt'] != item['attempt'] or row['status'] != item['status']:
+        raise RuntimeError('packet_attempt_conflict')
+    return row
+
+
+def claim_packet(conn, item):
+    if item['profile'] != PACKET_PROFILE or item['iteration_node_id'] != PACKET_NODE or item['status'] != 'pending':
+        raise RuntimeError('packet_not_pending')
+    packet_row(conn, item, lock=True)
+    return update_table(conn, item, status='running', retry=True)
+
+
+def begin_packet_call(conn, item):
+    """Persist before transport. Unknown outcomes are never replayed on recovery."""
+    live = packet_row(conn, item, lock=True)
+    history = loads_json(live['attempts_json'], [])
+    round_index = history[-1].get('logical_calls', 0)
+    if round_index >= 2:
+        raise RuntimeError('packet_correction_exhausted')
+    history[-1]['logical_calls'] = round_index + 1
+    execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s
+        AND profile=%s AND attempt=%s AND status='running' ''',
+        (dumps_json(history), item['parent_run_id'], PACKET_NODE, item['item_index'], PACKET_PROFILE, item['attempt']))
+    conn.commit()
+    return round_index
+
+
+def save_packet_attempt(conn, item, response, *, round_index):
+    live = packet_row(conn, item, lock=True)
+    history = loads_json(live['attempts_json'], [])
+    if history[-1].get('logical_calls') != round_index + 1:
+        raise RuntimeError('packet_attempt_conflict')
+    history[-1].setdefault('packet_responses', []).append(dict(round=round_index, response=deepcopy(response)))
+    execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s
+        AND profile=%s AND attempt=%s AND status='running' ''',
+        (dumps_json(history), item['parent_run_id'], PACKET_NODE, item['item_index'], PACKET_PROFILE, item['attempt']))
+    conn.commit()
+
+
+def finish_packet(conn, item, *, result, error_code=None):
+    lock_parent_for_submission(conn,item["parent_run_id"])
+    packet_row(conn, item, lock=True)
+    return update_table(conn, item, status='success' if result['execution_state'] in
+        ('technical_complete', 'manual_required') else 'failed', result=result, error_code=error_code)
+
+
+def cancel_packets(conn, run_id, *, reason='cancelled'):
+    rows = fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND profile=%s AND iteration_node_id=%s
+        AND status IN ('pending','running') FOR UPDATE''', (run_id, PACKET_PROFILE, PACKET_NODE))
+    for row in rows:
+        update_table(conn, row, status='failed', error_code=reason,
+                     result=dict(execution_state='cancelled'), commit=False)
+    # Scope shares the parent lifetime; its late response CAS must fail too.
+    rows = fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND profile='object_scope/v1' AND iteration_node_id='classify_object_scope'
+        AND status IN ('pending','running') FOR UPDATE''', (run_id,))
+    for row in rows:
+        update_table(conn, row, status='failed', error_code=reason, commit=False)
+
+
+def lock_parent_for_submission(conn, run_id):
+    """Serialize terminal packet/scope writes with the parent's cancellation latch."""
+    row=fetch_one(conn,'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s FOR SHARE',(run_id,))
+    if not row or row['cancel_requested_at'] or row['status']=='cancelled':
+        raise InterruptedError('cancelled')
+    if row['status'] not in ('running','queued'):
+        raise RuntimeError('packet_parent_terminal')
