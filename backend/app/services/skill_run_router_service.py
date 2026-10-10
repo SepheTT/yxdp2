@@ -1004,6 +1004,7 @@ def list_skill_runs(
     general_vis_params.extend([user_id, role])
 
     where_clauses = [
+        "(srv.run_purpose = 'production_review' OR (srv.runner_scope = 'general' AND srv.run_purpose = 'pinned_skill_chat' AND gr.runtime_origin = 'internal'))",
         f"((srv.runner_scope = 'case' AND {case_vis_sql}) OR (srv.runner_scope = 'general' AND {general_vis_sql}))",
         "(srv.runner_scope <> 'general' OR gr.parent_run_id IS NULL)",
         "COALESCE(rr.external_run_id, gr.external_run_id) IS NULL",
@@ -1056,7 +1057,7 @@ def list_skill_runs(
 
     where_sql = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     base_sql = """
-        FROM production_skill_runs_view srv
+        FROM skill_runs_view srv
         LEFT JOIN review_runs rr ON rr.run_id = srv.run_id
         LEFT JOIN review_cases rc ON rc.case_id = rr.case_id
         LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
@@ -1823,6 +1824,20 @@ def _batch_trial_base(conn, run_id):
     return None
 
 
+def _pinned_chat_read_base(conn: Any, run_id: str) -> dict[str, Any] | None:
+    """The fixed-capability chat entry is a formal run; keep external runs separate.
+
+    This only selects a read target. Each caller still applies the existing
+    object ACL (and events additionally require technical access).
+    """
+    return fetch_one(conn, """
+        SELECT run_id, 'general' AS runner_scope, skill_id, status, run_purpose
+        FROM general_runs
+        WHERE run_id = %s AND run_purpose = 'pinned_skill_chat'
+          AND runtime_origin = 'internal' AND external_run_id IS NULL
+    """, (run_id,))
+
+
 def get_skill_run_detail(
     conn: Any,
     run_id: str,
@@ -1841,6 +1856,8 @@ def get_skill_run_detail(
         """,
         (run_id,),
     )
+    if not base_row:
+        base_row = _pinned_chat_read_base(conn, run_id)
     if not base_row:
         base_row = _batch_trial_base(conn, run_id)
     if not base_row:
@@ -1863,7 +1880,9 @@ def get_skill_run_detail(
             raise SkillRunRouteError(403, acl_error if str(acl_error).startswith("SUPPLEMENT_") else "access denied")
 
         detail = ({**base_row, 'inputs': loads_json(base_row['inputs_json'], {})}
-                  if base_row.get('inputs_json') else get_general_task(conn, run_id))
+                  if base_row.get('inputs_json') else
+                  get_general_task(conn, run_id, include_pinned_chat=True)
+                  if base_row.get('run_purpose') == 'pinned_skill_chat' else get_general_task(conn, run_id))
         if not detail:
             raise SkillRunRouteError(404, "skill run not found")
         skill_meta = _load_skill_route_meta(conn, str(detail.get("skill_id") or ""))
@@ -1958,6 +1977,8 @@ def get_skill_run_events(
         """,
         (run_id,),
     )
+    if not base_row:
+        base_row = _pinned_chat_read_base(conn, run_id)
     if not base_row:
         raise SkillRunRouteError(404, "skill run not found")
 
@@ -2246,6 +2267,8 @@ def get_skill_run_progress(
         """,
         (run_id,),
     )
+    if not base_row:
+        base_row = _pinned_chat_read_base(conn, run_id)
     if not base_row:
         base_row = _batch_trial_base(conn, run_id)
     if not base_row:

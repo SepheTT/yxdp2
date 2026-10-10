@@ -69,7 +69,8 @@ export function SkillDetailPage() {
   const [diff, setDiff] = useState<SnapshotDiff | null>(null);
   const epoch = useRef(0);
   const version = versions.find(item => item.skill_version_id === versionId);
-  const isWorkflow = skill?.skill_category === 'workflow';
+  const isWorkflow = skill?.skill_kind === 'workflow' || skill?.skill_category === 'workflow'
+    || version?.runtime_mode === 'workflow' || version?.compiled_dsl?.format === 'general_workflow_v2';
   const versionOptionLabel = (item: SkillVersion) => {
     const label = versionLabel(item);
     return versions.some(other => other.skill_version_id !== item.skill_version_id && versionLabel(other) === label)
@@ -100,10 +101,10 @@ export function SkillDetailPage() {
     let active = true;
     epoch.current += 1;
     setResources(null); setResourceError(null); setPreview(null); setDiff(null); setActionError(null);
-    if (versionId) void getSkillResources(skillId, versionId).then(value => { if (active) setResources(value); })
+    if (versionId && !isWorkflow) void getSkillResources(skillId, versionId).then(value => { if (active) setResources(value); })
       .catch(err => { if (active) setResourceError(message(err)); });
     return () => { active = false; };
-  }, [skillId, versionId, retry]);
+  }, [skillId, versionId, retry, isWorkflow]);
 
   useEffect(() => {
     let active = true;
@@ -118,7 +119,7 @@ export function SkillDetailPage() {
     setTrial(null); setTrialError(null);
     setWorkflowTrials([]); setTrialLoading(false);
     if (isWorkflow) {
-      if (canAuthor && tab === 'runs') {
+      if (versionId && canAuthor && tab === 'runs') {
         setTrialLoading(true);
         void listWorkflowV2TestRuns(skillId, versionId).then(value => {
           if (active && value.skill_id === skillId && value.version_id === versionId) setWorkflowTrials(value.items);
@@ -180,7 +181,7 @@ export function SkillDetailPage() {
       {error ? <Card role="alert" className="p-5"><p>{error}</p><Button variant="outline" onClick={() => setRetry(value => value + 1)}>重新加载</Button></Card>
         : !skill ? <Card className="p-6" role="status">正在加载能力…</Card> : <>
         <section className="flex min-w-0 flex-col gap-4 sm:flex-row sm:justify-between">
-          <div className="min-w-0"><h1 className="break-words text-page-title">{skill.skill_name}</h1><p className="mt-2 text-sm text-muted-foreground">查看能力文件、版本与运行记录。</p></div>
+          <div className="min-w-0"><h1 className="break-words text-page-title">{skill.skill_name}</h1><p className="mt-2 text-sm text-muted-foreground">{isWorkflow ? '查看流程步骤、固定版本与运行记录。' : '查看能力文件、版本与运行记录。'}</p></div>
           <div className="flex flex-wrap items-start gap-2">
             {(isWorkflow ? version?.is_published : versions.some(item => item.is_published)) && <Button asChild><Link href={isWorkflow ? `/skills/${encodeURIComponent(skillId)}/run?skill_version_id=${encodeURIComponent(versionId)}` : getSkillPrimaryRunHref(skillId, skill.preferred_entry_shell, skill.launch_contract)}>运行已发布能力</Link></Button>}
             {canEdit && versionId && <Button asChild variant="outline"><Link href={withStudioReturnTo(`/skills/${encodeURIComponent(skillId)}/edit?version_id=${encodeURIComponent(versionId)}`, selfHref)}>专业编辑</Link></Button>}
@@ -191,14 +192,13 @@ export function SkillDetailPage() {
           <select id="ability-version" aria-label="当前版本" className="h-9 max-w-full min-w-0 rounded-md border bg-surface px-3 text-sm" value={versionId} onChange={event => selectVersion(event.target.value)}>
             {versions.map(item => <option key={item.skill_version_id} value={item.skill_version_id}>{versionOptionLabel(item)}</option>)}
           </select>
-          {canExport && versionId && skill.execution_profile === "general_flexible" && skill.skill_category !== "workflow" && <Button variant="outline" disabled={downloading || !version?.snapshot_digest} title={!version?.snapshot_digest ? "发布并保存目录后可下载" : undefined} onClick={() => void download()}>{downloading ? "正在下载…" : "下载目录包"}</Button>}
+          {canExport && versionId && skill.execution_profile === "general_flexible" && !isWorkflow && <Button variant="outline" disabled={downloading || !version?.snapshot_digest} title={!version?.snapshot_digest ? "发布并保存目录后可下载" : undefined} onClick={() => void download()}>{downloading ? "正在下载…" : "下载目录包"}</Button>}
         </div>
         {actionError && <p role="alert" className="break-words text-sm text-danger-fg">{actionError}</p>}
-        {isWorkflow && version && <WorkflowCardDetail snapshot={version.workflow_cards_display_snapshot} definition={canAuthor ? version.compiled_dsl : undefined} />}
         {!versionId ? <EmptyState title="还没有保存的版本" description="保存版本后可查看能力文件与运行记录。" /> : <Tabs value={tab} onValueChange={setTab}>
-          <TabsList className="w-full sm:w-fit"><TabsTrigger className="flex-1" value="files">能力文件</TabsTrigger><TabsTrigger className="flex-1" value="versions">版本</TabsTrigger><TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger></TabsList>
+          <TabsList className="w-full sm:w-fit"><TabsTrigger className="flex-1" value="files">{isWorkflow ? '流程步骤' : '能力文件'}</TabsTrigger><TabsTrigger className="flex-1" value="versions">版本</TabsTrigger><TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger></TabsList>
           <TabsContent value="files"><Card className="min-w-0 gap-3 p-4">
-            {resourceError ? <p role="alert">{resourceError}</p> : !resources ? <p role="status">正在加载文件…</p> : <Tabs defaultValue="directory">
+            {isWorkflow ? <><p className="mb-3 text-sm text-muted-foreground">流程按已保存的步骤调用固定版本能力，不使用能力目录包。</p><WorkflowCardDetail snapshot={version?.workflow_cards_display_snapshot} definition={canAuthor ? version?.compiled_dsl : undefined} /></> : resourceError ? <p role="alert">{resourceError}</p> : !resources ? <p role="status">正在加载文件…</p> : <Tabs defaultValue="directory">
               <TabsList className="max-w-full"><TabsTrigger value="directory">目录文件</TabsTrigger><TabsTrigger value="references">随附资料</TabsTrigger></TabsList>
               <TabsContent value="directory">
                 {files?.message && <p className="mb-3 text-sm text-muted-foreground">{files.message}</p>}
@@ -214,7 +214,7 @@ export function SkillDetailPage() {
           </Card></TabsContent>
           <TabsContent value="versions"><Card className="min-w-0 p-4">
             <div className="mb-4 flex flex-wrap gap-2"><select aria-label="对比版本" className="max-w-full rounded-md border bg-surface px-3 text-sm" value={compareId} onChange={event => setCompareId(event.target.value)}><option value="">选择已发布版本</option>{versions.filter(item => item.snapshot_digest && item.skill_version_id !== versionId).map(item => <option key={item.skill_version_id} value={item.skill_version_id}>{versionOptionLabel(item)}</option>)}</select><Button variant="outline" disabled={!compareId || !version?.snapshot_digest || compareId === versionId || user?.role === "viewer" || !canRead} onClick={() => void compare()}>对比当前版本</Button></div>
-            <Table className="table-fixed"><TableHeader><TableRow><TableHead>版本</TableHead><TableHead className="w-28 text-right">操作</TableHead></TableRow></TableHeader><TableBody>{versions.map(item => <TableRow key={item.skill_version_id}><TableCell className="min-w-0"><p className="break-words text-sm font-medium">{item.version_label}</p><Badge variant={item.is_published ? "success" : "secondary"}>{versionState(item)}</Badge><p className="mt-1 break-words text-xs text-muted-foreground">{versionDate(item.created_at)}{item.release_note ? ` · ${item.release_note}` : ""}</p></TableCell><TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => { selectVersion(item.skill_version_id); setTab("files"); }}>查看文件</Button></TableCell></TableRow>)}</TableBody></Table>
+            <Table className="table-fixed"><TableHeader><TableRow><TableHead>版本</TableHead><TableHead className="w-28 text-right">操作</TableHead></TableRow></TableHeader><TableBody>{versions.map(item => <TableRow key={item.skill_version_id}><TableCell className="min-w-0"><p className="break-words text-sm font-medium">{item.version_label}</p><Badge variant={item.is_published ? "success" : "secondary"}>{versionState(item)}</Badge><p className="mt-1 break-words text-xs text-muted-foreground">{versionDate(item.created_at)}{item.release_note ? ` · ${item.release_note}` : ""}</p></TableCell><TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => { selectVersion(item.skill_version_id); setTab("files"); }}>{isWorkflow ? '查看步骤' : '查看文件'}</Button></TableCell></TableRow>)}</TableBody></Table>
           </Card></TabsContent>
           <TabsContent value="runs"><Tabs defaultValue="production">
             <TabsList className="max-w-full"><TabsTrigger value="production">正式运行</TabsTrigger><TabsTrigger value="trial">发布前试跑</TabsTrigger></TabsList>
@@ -222,12 +222,13 @@ export function SkillDetailPage() {
               {runError ? <p role="alert">{runError}</p> : !runs ? <p role="status">正在加载运行记录…</p> : !runs.items.length ? <EmptyState title="暂无可查看的运行记录" description="这里只显示当前版本且你有权访问的正式运行。" /> : <><Table className="table-fixed"><TableHeader><TableRow><TableHead>运行记录</TableHead><TableHead className="w-28 text-right">操作</TableHead></TableRow></TableHeader><TableBody>{runs.items.map(run => <TableRow key={run.run_id}><TableCell className="min-w-0"><p className="break-words text-sm">{run.display_title || run.case_name}</p><p className="text-xs text-muted-foreground">{date(run.created_at)} · {statusLabels[run.status] || "状态未知"}</p></TableCell><TableCell className="text-right"><Button asChild size="sm" variant="ghost"><Link href={withStudioReturnTo(`/skill-runs/${encodeURIComponent(run.run_id)}`, selfHref)}>查看结果</Link></Button></TableCell></TableRow>)}</TableBody></Table><div className="mt-4 flex items-center justify-between gap-2"><Button variant="outline" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>上一页</Button><span className="text-xs">第 {page} 页 · {runs.total} 条</span><Button variant="outline" disabled={page * 10 >= runs.total} onClick={() => setPage(value => value + 1)}>下一页</Button></div></>}
             </Card></TabsContent>
             <TabsContent value="trial"><Card className="min-w-0 space-y-3 p-4">
+              {isWorkflow && <p className="text-sm text-muted-foreground">这里只显示当前精确版本且你有权查看的持久试跑记录。</p>}
               {isWorkflow && canAuthor && workflowTrials.map(item => <div key={item.run_id} className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
-                <p>发布前试跑 · {statusLabels[item.status] || '状态未知'} · {item.test_scope === 'full_workflow' ? '完整试跑' : item.test_scope === 'selected_step' ? '分步试跑' : item.test_scope === 'resume_from' ? '继续试跑' : '范围未记录'} · {item.started_at || '时间未记录'}</p>
+                <p>发布前试跑 · {statusLabels[item.status] || '状态未知'} · {item.test_scope === 'full_workflow' ? '完整试跑' : item.test_scope === 'selected_step' ? '分步试跑' : item.test_scope === 'resume_from' ? '继续试跑' : '范围未记录'} · {item.started_at ? date(item.started_at) : '时间未记录'} · {item.run_id.slice(0, 8)}</p>
                 <Button variant="outline" size="sm" disabled={trialLoading} onClick={() => void openWorkflowTrial(item.run_id)}>查看这次试跑</Button>
               </div>)}
               {trialLoading && <p role="status">正在读取试跑记录…</p>}
-              {trialError ? <p role="alert">{trialError}</p> : trial ? <><p className="mb-3 text-sm">发布前试跑 · {statusLabels[trial.status] || "状态未知"}</p><RunResultRenderer runPurpose="studio_eval" detail={{ run_id: trial.run_id, runner_scope: "general", status: trial.status, events: [], skill_version_snapshot: trial.skill_version_snapshot, workflow_trace: trial.workflow_trace, error: trial.error_text ? savedVersionPreviewErrorMessage(trial.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null, warnings: trial.warnings, knowledge_grounding: trial.knowledge_grounding, analysis_result: { output: trial.output, output_object: trial.output_object, artifacts: trial.artifacts } }} sourceOwner={generalRunKnowledgeSourceOwner(trial.run_id)} /></> : <EmptyState title="暂无可查看的发布前试跑" description={isWorkflow ? "这里只显示当前精确版本且你有权查看的持久试跑记录。" : "只显示本人表单关联且与当前版本一致的试跑。"} />}</Card></TabsContent>
+              {trialError ? <p role="alert">{trialError}</p> : trial ? <><p className="mb-3 text-sm">发布前试跑 · {statusLabels[trial.status] || "状态未知"}</p><RunResultRenderer runPurpose="studio_eval" detail={{ run_id: trial.run_id, runner_scope: "general", status: trial.status, events: [], skill_version_snapshot: trial.skill_version_snapshot, workflow_trace: trial.workflow_trace, error: trial.error_text ? savedVersionPreviewErrorMessage(trial.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null, warnings: trial.warnings, knowledge_grounding: trial.knowledge_grounding, analysis_result: { output: trial.output, output_object: trial.output_object, artifacts: trial.artifacts } }} sourceOwner={generalRunKnowledgeSourceOwner(trial.run_id)} /></> : trialLoading || (isWorkflow && workflowTrials.length > 0) ? null : <EmptyState title="暂无可查看的发布前试跑" description={isWorkflow ? "这里只显示当前精确版本且你有权查看的持久试跑记录。" : "只显示本人表单关联且与当前版本一致的试跑。"} />}</Card></TabsContent>
           </Tabs></TabsContent>
         </Tabs>}
       </>}

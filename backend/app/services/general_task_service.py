@@ -2486,7 +2486,7 @@ def _sanitize_artifacts(artifacts: list[dict]) -> list[dict]:
     ]
 
 
-def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
+def get_general_task(conn: Any, run_id: str, *, include_pinned_chat: bool = False) -> Optional[dict]:
     """Retrieve a general task run by run_id."""
     row = fetch_one(
         conn,
@@ -2510,12 +2510,15 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
                gr.output_file_storage_key,
                gr.output_file_content_type,
                gr.output_file_storage_backend
-        FROM production_skill_runs_view srv
+        FROM skill_runs_view srv
         LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
         WHERE srv.run_id = %s
           AND srv.runner_scope = 'general'
+          AND (srv.run_purpose = 'production_review' OR
+               (%s AND srv.run_purpose = 'pinned_skill_chat'
+                AND gr.runtime_origin = 'internal' AND gr.external_run_id IS NULL))
         """,
-        (run_id,),
+        (run_id, include_pinned_chat),
     )
     if not row:
         return None

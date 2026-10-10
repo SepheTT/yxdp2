@@ -107,6 +107,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import { ChatWelcome } from "./ChatWelcome";
 import {
   buildDefaultAgentRichPanelData,
   buildRunSkillPanelData,
@@ -2364,31 +2365,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               session.runtime_kind === "pi_v1" ? "max-w-[80rem]" : "max-w-3xl",
             )}>
               {messages.length === 0 ? (
-                <div className="rounded-md border border-dashed border-border bg-surface px-6 py-12 text-center shadow-sm">
-                  <div className="mx-auto flex size-14 items-center justify-center rounded-sm border border-faint bg-surface-subtle text-primary">
-                    <MessageSquare className="size-7" />
-                  </div>
-                  <div className="mt-5 space-y-2">
-                    <div className="text-lg font-semibold text-foreground">开始一段新对话</div>
-                    <p className="mx-auto max-w-[44ch] text-sm leading-7 text-muted-foreground">
-                      直接说你想完成的事。AI 助手可以规划任务、读取你上传的文件，并在需要时调用合适的能力。
-                    </p>
-                  </div>
-                  <div className="mx-auto mt-5 grid max-w-[560px] gap-2 text-left sm:grid-cols-3">
-                    {[
-                      "帮我整理这份病例的用药风险",
-                      "调研某个药物领域的最新资料",
-                      "生成一份报告并保存为文件",
-                    ].map((example) => (
-                      <div
-                        key={example}
-                        className="rounded-sm border border-faint bg-surface-raised px-3 py-2 text-xs leading-5 text-muted-foreground"
-                      >
-                        {example}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <ChatWelcome session={session} />
               ) : (
                 <div className="space-y-6">
                   {messages.map((message, idx) => {
