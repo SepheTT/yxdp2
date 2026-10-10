@@ -73,7 +73,7 @@ class PacketInput:
                          for s in target.get('field_sources',{}).get(selector['field_key'],[])]
             if not check['input_scope']['complete_object']:
                 selected['sources'] = requested
-            primary = dict(self.snapshot,objects=[dict(obj,sources=deepcopy(selected['sources']))])
+            primary = dict(self.snapshot,object_ids=[obj['object_id']],objects=[dict(obj,sources=deepcopy(selected['sources']))])
             rows, failures = (original_rows(self.host, primary, authority) if selected['sources']
                               else ([],{obj['object_id']:'packet_field_original_unavailable'}))
             if failures:
@@ -91,7 +91,7 @@ class PacketInput:
                     if not sources:
                         continue
                     field_obj = dict(object_id=entry['entry_id'],sources=deepcopy(sources))
-                    read_snapshot = dict(self.snapshot,objects=[field_obj])
+                    read_snapshot = dict(self.snapshot,object_ids=[entry['entry_id']],objects=[field_obj])
                     part, missing = original_rows(self.host, read_snapshot, authority)
                     if missing:
                         continue

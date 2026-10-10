@@ -1,0 +1,9 @@
+{
+  "backend/app/services/per_check_packet_service.py": "545c119b734858e2f05a9901b020041d617d12723b1acc61a9525309993bdbd5",
+  "backend/app/services/per_check_packet_input.py": "6c218348056460061e2c3c7f49986aab8e2d88f548d50ed138313acb59472319",
+  "backend/app/services/per_object_scope_service.py": "288dc23379b21ce2986b2b52a58f656585548ae0c68df38f3ffd7330a4f0edc5",
+  "backend/tests/unit/test_per_check_packet_shape_object_basis.py": "1acd5139d7ef602ab58dd8ed614d258c43f1b1fe3bf87c3d58a849644cd9a6fa",
+  "backend/tests/unit/test_per_check_packet_input.py": "2c41c37aaeb328082576fa169616b748d4a89a620ae27e208a58bf7cbd864dce",
+  "backend/tests/unit/test_per_check_packet_pg.py": "69a9d1b999d5e62462f46bfcd30ad5b14ed3742ebfc7ac0cb2e9ad7a0d19ff9c",
+  "scripts/acceptance/offline_manifest.json": "c1e7a2ab30e48004a978233d679f2d24fcb1bc58bbee7c6ec718229ffd06ea8a"
+}

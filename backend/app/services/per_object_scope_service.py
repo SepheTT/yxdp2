@@ -206,7 +206,10 @@ def original_rows(record_input, snapshot, check):
         for oid in snapshot['object_ids']:
             check()
             obj=record_input.delivery.expected[oid]
-            sources=obj.get('sources') or []
+            # Packet snapshots may select only declared field sources. The host's
+            # immutable selection, not the full expected entry, owns this read.
+            selected_obj=next((o for o in snapshot.get('objects',[]) if o['object_id']==oid),obj)
+            sources=selected_obj.get('sources') or []
             selected=[];bad=not sources
             for s in sources:
                 loc=(s.get('page_no'),s.get('unit_id'))

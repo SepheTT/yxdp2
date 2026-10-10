@@ -1,0 +1,13 @@
+{
+  "branch": "fix/packet-shape-and-object-basis",
+  "head": "54b23386e82a8441558750c8fae0d936dcced248",
+  "staged_files_count": 0,
+  "source_hashes_match": true,
+  "focused_and_platform_hashes_equal": true,
+  "manifest_prefix_unchanged": true,
+  "manifest_added_groups": 1,
+  "private_directory_exists": false,
+  "isolated_8017_listening": false,
+  "temporary_dependency_links_removed": true,
+  "test_database_exists": false
+}
