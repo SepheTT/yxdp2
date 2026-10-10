@@ -1,0 +1,9 @@
+{
+  "draft_unpublished": true,
+  "runtime_schema_count": 0,
+  "test_database_count": 0,
+  "isolated_port_closed": true,
+  "private_capture_exists": false,
+  "source_drift_count": 0,
+  "remaining_redis_keys": 0
+}

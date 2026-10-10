@@ -1,0 +1,420 @@
+{
+  "metrics": [
+    {
+      "run_id": "4de5b178-263a-4f8d-9beb-a7181208b330",
+      "status": "success",
+      "seconds": 76.873,
+      "http_calls": 28,
+      "logical_calls": 28,
+      "input_tokens": 30097,
+      "unknown_input_usage": 0,
+      "cached_prompt_tokens": 0,
+      "cached_usage_unknown": 0,
+      "format_failures": 2,
+      "citation_rejected_items": 7,
+      "source_page_mismatch_count": 7,
+      "rejection_codes": {
+        "source_page_mismatch": 7
+      },
+      "conclusion_codes": {
+        "manual_required": 14,
+        "not_checked": 2,
+        "out_of_scope": 16
+      },
+      "per_object_codes": [
+        {
+          "object_no": 1,
+          "codes": {
+            "manual_required": 2,
+            "not_checked": 2
+          }
+        },
+        {
+          "object_no": 2,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 3,
+          "codes": {
+            "out_of_scope": 4
+          }
+        },
+        {
+          "object_no": 4,
+          "codes": {
+            "out_of_scope": 4
+          }
+        },
+        {
+          "object_no": 5,
+          "codes": {
+            "out_of_scope": 4
+          }
+        },
+        {
+          "object_no": 6,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 7,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 8,
+          "codes": {
+            "out_of_scope": 4
+          }
+        }
+      ],
+      "forbidden_model_used": false,
+      "stages": {
+        "object_scope": {
+          "calls": 1,
+          "input_tokens": 1781,
+          "cached_prompt_tokens": 0,
+          "unknown_cached_usage": 0
+        },
+        "check_packet": {
+          "calls": 27,
+          "input_tokens": 28316,
+          "cached_prompt_tokens": 0,
+          "unknown_cached_usage": 0
+        }
+      },
+      "packet_cache_rounds": {
+        "first_packet_request": {
+          "calls": 16,
+          "cached_prompt_tokens": 0,
+          "positive_cache_calls": 0
+        },
+        "correction_or_retry": {
+          "calls": 11,
+          "cached_prompt_tokens": 0,
+          "positive_cache_calls": 0
+        }
+      }
+    },
+    {
+      "run_id": "509b0de7-8b1c-4927-ab16-60e39a6e367f",
+      "status": "success",
+      "seconds": 88.068,
+      "http_calls": 31,
+      "logical_calls": 31,
+      "input_tokens": 33239,
+      "unknown_input_usage": 0,
+      "cached_prompt_tokens": 0,
+      "cached_usage_unknown": 0,
+      "format_failures": 0,
+      "citation_rejected_items": 9,
+      "source_page_mismatch_count": 9,
+      "rejection_codes": {
+        "source_page_mismatch": 9
+      },
+      "conclusion_codes": {
+        "manual_required": 16,
+        "out_of_scope": 16
+      },
+      "per_object_codes": [
+        {
+          "object_no": 1,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 2,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 3,
+          "codes": {
+            "out_of_scope": 4
+          }
+        },
+        {
+          "object_no": 4,
+          "codes": {
+            "out_of_scope": 4
+          }
+        },
+        {
+          "object_no": 5,
+          "codes": {
+            "out_of_scope": 4
+          }
+        },
+        {
+          "object_no": 6,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 7,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 8,
+          "codes": {
+            "out_of_scope": 4
+          }
+        }
+      ],
+      "forbidden_model_used": false,
+      "stages": {
+        "object_scope": {
+          "calls": 1,
+          "input_tokens": 1765,
+          "cached_prompt_tokens": 0,
+          "unknown_cached_usage": 0
+        },
+        "check_packet": {
+          "calls": 30,
+          "input_tokens": 31474,
+          "cached_prompt_tokens": 0,
+          "unknown_cached_usage": 0
+        }
+      },
+      "packet_cache_rounds": {
+        "first_packet_request": {
+          "calls": 16,
+          "cached_prompt_tokens": 0,
+          "positive_cache_calls": 0
+        },
+        "correction_or_retry": {
+          "calls": 14,
+          "cached_prompt_tokens": 0,
+          "positive_cache_calls": 0
+        }
+      }
+    },
+    {
+      "run_id": "c599c20e-ffb4-422d-9e4c-38bd9b53558b",
+      "status": "success",
+      "seconds": 102.041,
+      "http_calls": 24,
+      "logical_calls": 24,
+      "input_tokens": 75421,
+      "unknown_input_usage": 0,
+      "cached_prompt_tokens": 12416,
+      "cached_usage_unknown": 0,
+      "format_failures": 2,
+      "citation_rejected_items": 1,
+      "source_page_mismatch_count": 1,
+      "rejection_codes": {
+        "source_page_mismatch": 1
+      },
+      "conclusion_codes": {
+        "manual_required": 14,
+        "not_checked": 2,
+        "out_of_scope": 16
+      },
+      "per_object_codes": [
+        {
+          "object_no": 1,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 2,
+          "codes": {
+            "manual_required": 3,
+            "not_checked": 1
+          }
+        },
+        {
+          "object_no": 3,
+          "codes": {
+            "out_of_scope": 4
+          }
+        },
+        {
+          "object_no": 4,
+          "codes": {
+            "out_of_scope": 4
+          }
+        },
+        {
+          "object_no": 5,
+          "codes": {
+            "out_of_scope": 4
+          }
+        },
+        {
+          "object_no": 6,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 7,
+          "codes": {
+            "not_checked": 1,
+            "manual_required": 3
+          }
+        },
+        {
+          "object_no": 8,
+          "codes": {
+            "out_of_scope": 4
+          }
+        }
+      ],
+      "forbidden_model_used": false,
+      "stages": {
+        "object_scope": {
+          "calls": 1,
+          "input_tokens": 1750,
+          "cached_prompt_tokens": 0,
+          "unknown_cached_usage": 0
+        },
+        "check_packet": {
+          "calls": 23,
+          "input_tokens": 73671,
+          "cached_prompt_tokens": 12416,
+          "unknown_cached_usage": 0
+        }
+      },
+      "packet_cache_rounds": {
+        "first_packet_request": {
+          "calls": 16,
+          "cached_prompt_tokens": 0,
+          "positive_cache_calls": 0
+        },
+        "correction_or_retry": {
+          "calls": 7,
+          "cached_prompt_tokens": 12416,
+          "positive_cache_calls": 7
+        }
+      }
+    },
+    {
+      "run_id": "dfa7174b-d264-49ca-b880-cf3e3141abd2",
+      "status": "success",
+      "seconds": 151.357,
+      "http_calls": 35,
+      "logical_calls": 35,
+      "input_tokens": 129150,
+      "unknown_input_usage": 0,
+      "cached_prompt_tokens": 19456,
+      "cached_usage_unknown": 0,
+      "format_failures": 0,
+      "citation_rejected_items": 0,
+      "source_page_mismatch_count": 0,
+      "rejection_codes": {},
+      "conclusion_codes": {
+        "manual_required": 24,
+        "out_of_scope": 8
+      },
+      "per_object_codes": [
+        {
+          "object_no": 1,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 2,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 3,
+          "codes": {
+            "out_of_scope": 4
+          }
+        },
+        {
+          "object_no": 4,
+          "codes": {
+            "out_of_scope": 4
+          }
+        },
+        {
+          "object_no": 5,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 6,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 7,
+          "codes": {
+            "manual_required": 4
+          }
+        },
+        {
+          "object_no": 8,
+          "codes": {
+            "manual_required": 4
+          }
+        }
+      ],
+      "forbidden_model_used": false,
+      "stages": {
+        "object_scope": {
+          "calls": 1,
+          "input_tokens": 1775,
+          "cached_prompt_tokens": 0,
+          "unknown_cached_usage": 0
+        },
+        "check_packet": {
+          "calls": 34,
+          "input_tokens": 127375,
+          "cached_prompt_tokens": 19456,
+          "unknown_cached_usage": 0
+        }
+      },
+      "packet_cache_rounds": {
+        "first_packet_request": {
+          "calls": 24,
+          "cached_prompt_tokens": 0,
+          "positive_cache_calls": 0
+        },
+        "correction_or_retry": {
+          "calls": 10,
+          "cached_prompt_tokens": 19456,
+          "positive_cache_calls": 8
+        }
+      },
+      "persisted_submission_parse_codes": {
+        "accepted": 34
+      }
+    }
+  ],
+  "form_inputs_identical": true,
+  "form_input_hashes": [
+    "b0db8265ee0b4166dcd4b0836ca95db6e45c48a4243874d01428c59044e8bdb3",
+    "b0db8265ee0b4166dcd4b0836ca95db6e45c48a4243874d01428c59044e8bdb3",
+    "b0db8265ee0b4166dcd4b0836ca95db6e45c48a4243874d01428c59044e8bdb3",
+    "b0db8265ee0b4166dcd4b0836ca95db6e45c48a4243874d01428c59044e8bdb3"
+  ],
+  "models_identical": true,
+  "prefix": {
+    "packet_count": 24,
+    "tools_equal": true,
+    "system_equal": true,
+    "common_system_utf8_bytes": 963,
+    "common_tool_and_system_utf8_bytes": 2269,
+    "all_common_parts_identical": true,
+    "common_serialized_prefix_bytes": 2316,
+    "common_prefix_hash": "99526637508419a02d4c3d70b25bad4595dd394b07fb5752e038928bb1198800"
+  }
+}

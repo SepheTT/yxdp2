@@ -451,5 +451,8 @@
   ],
   "逐项小包宿主资料检索与实际交付": [
     "tests.unit.test_per_check_packet_retrieval"
+  ],
+  "packet-pr3b-query-cite-prefix": [
+    "tests.unit.test_per_check_packet_pr3b"
   ]
 }

@@ -1,0 +1,519 @@
+{
+  "draft_exists": true,
+  "draft_unpublished": true,
+  "binding_count": 3,
+  "guide_bound": true,
+  "failed_count": 2,
+  "failures": [
+    {
+      "object_no": 2,
+      "check_id": "pediatric_dose",
+      "rounds": [
+        {
+          "finish_reason": "tool_calls",
+          "call_count": 1,
+          "arguments": {
+            "type": "dict",
+            "known_fields": {
+              "columns": {
+                "type": "list",
+                "count": 6,
+                "elements": [
+                  {
+                    "type": "str",
+                    "chars": 9,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 8,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 15,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 10,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 6,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 14,
+                    "json_valid": false
+                  }
+                ]
+              },
+              "start_row": {
+                "type": "int"
+              },
+              "rows": {
+                "type": "list",
+                "count": 2,
+                "elements": [
+                  {
+                    "type": "dict",
+                    "known_fields": {
+                      "cells": {
+                        "type": "dict",
+                        "known_fields": {},
+                        "other_key_count": 6
+                      }
+                    },
+                    "other_key_count": 0
+                  },
+                  {
+                    "type": "dict",
+                    "known_fields": {
+                      "basis": {
+                        "type": "list",
+                        "count": 3,
+                        "elements": [
+                          {
+                            "type": "dict",
+                            "known_fields": {
+                              "source_ref": {
+                                "type": "str",
+                                "chars": 36
+                              },
+                              "quote": {
+                                "type": "str",
+                                "chars": 68
+                              }
+                            },
+                            "other_key_count": 0
+                          },
+                          {
+                            "type": "dict",
+                            "known_fields": {
+                              "source_ref": {
+                                "type": "str",
+                                "chars": 17
+                              },
+                              "quote": {
+                                "type": "str",
+                                "chars": 14
+                              }
+                            },
+                            "other_key_count": 0
+                          },
+                          {
+                            "type": "dict",
+                            "known_fields": {
+                              "source_ref": {
+                                "type": "str",
+                                "chars": 17
+                              },
+                              "quote": {
+                                "type": "str",
+                                "chars": 18
+                              }
+                            },
+                            "other_key_count": 0
+                          }
+                        ]
+                      }
+                    },
+                    "other_key_count": 0
+                  }
+                ]
+              }
+            },
+            "other_key_count": 0
+          },
+          "parse_feedback": {
+            "code": "packet_submission_shape",
+            "issues": [
+              {
+                "field": "rows",
+                "expected": "array_of_one_row",
+                "actual": "invalid_count_or_type"
+              }
+            ]
+          }
+        },
+        {
+          "finish_reason": "tool_calls",
+          "call_count": 1,
+          "arguments": {
+            "type": "dict",
+            "known_fields": {
+              "columns": {
+                "type": "list",
+                "count": 6,
+                "elements": [
+                  {
+                    "type": "str",
+                    "chars": 9,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 8,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 15,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 10,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 6,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 14,
+                    "json_valid": false
+                  }
+                ]
+              },
+              "start_row": {
+                "type": "int"
+              },
+              "rows": {
+                "type": "list",
+                "count": 2,
+                "elements": [
+                  {
+                    "type": "dict",
+                    "known_fields": {
+                      "cells": {
+                        "type": "dict",
+                        "known_fields": {},
+                        "other_key_count": 6
+                      }
+                    },
+                    "other_key_count": 0
+                  },
+                  {
+                    "type": "dict",
+                    "known_fields": {
+                      "basis": {
+                        "type": "list",
+                        "count": 3,
+                        "elements": [
+                          {
+                            "type": "dict",
+                            "known_fields": {
+                              "source_ref": {
+                                "type": "str",
+                                "chars": 36
+                              },
+                              "quote": {
+                                "type": "str",
+                                "chars": 70
+                              }
+                            },
+                            "other_key_count": 0
+                          },
+                          {
+                            "type": "dict",
+                            "known_fields": {
+                              "source_ref": {
+                                "type": "str",
+                                "chars": 17
+                              },
+                              "quote": {
+                                "type": "str",
+                                "chars": 14
+                              }
+                            },
+                            "other_key_count": 0
+                          },
+                          {
+                            "type": "dict",
+                            "known_fields": {
+                              "source_ref": {
+                                "type": "str",
+                                "chars": 17
+                              },
+                              "quote": {
+                                "type": "str",
+                                "chars": 74
+                              }
+                            },
+                            "other_key_count": 0
+                          }
+                        ]
+                      }
+                    },
+                    "other_key_count": 0
+                  }
+                ]
+              }
+            },
+            "other_key_count": 0
+          },
+          "parse_feedback": {
+            "code": "packet_submission_shape",
+            "issues": [
+              {
+                "field": "rows",
+                "expected": "array_of_one_row",
+                "actual": "invalid_count_or_type"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "object_no": 7,
+      "check_id": "selection",
+      "rounds": [
+        {
+          "finish_reason": "tool_calls",
+          "call_count": 1,
+          "arguments": {
+            "type": "dict",
+            "known_fields": {
+              "columns": {
+                "type": "list",
+                "count": 6,
+                "elements": [
+                  {
+                    "type": "str",
+                    "chars": 9,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 8,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 15,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 10,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 6,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 14,
+                    "json_valid": false
+                  }
+                ]
+              },
+              "start_row": {
+                "type": "int"
+              },
+              "rows": {
+                "type": "list",
+                "count": 2,
+                "elements": [
+                  {
+                    "type": "dict",
+                    "known_fields": {
+                      "cells": {
+                        "type": "dict",
+                        "known_fields": {},
+                        "other_key_count": 6
+                      }
+                    },
+                    "other_key_count": 0
+                  },
+                  {
+                    "type": "dict",
+                    "known_fields": {
+                      "basis": {
+                        "type": "list",
+                        "count": 2,
+                        "elements": [
+                          {
+                            "type": "dict",
+                            "known_fields": {
+                              "source_ref": {
+                                "type": "str",
+                                "chars": 36
+                              },
+                              "quote": {
+                                "type": "str",
+                                "chars": 55
+                              }
+                            },
+                            "other_key_count": 0
+                          },
+                          {
+                            "type": "dict",
+                            "known_fields": {
+                              "source_ref": {
+                                "type": "str",
+                                "chars": 17
+                              },
+                              "quote": {
+                                "type": "str",
+                                "chars": 47
+                              },
+                              "page_no": {
+                                "type": "int"
+                              }
+                            },
+                            "other_key_count": 0
+                          }
+                        ]
+                      }
+                    },
+                    "other_key_count": 0
+                  }
+                ]
+              }
+            },
+            "other_key_count": 0
+          },
+          "parse_feedback": {
+            "code": "packet_submission_shape",
+            "issues": [
+              {
+                "field": "rows",
+                "expected": "array_of_one_row",
+                "actual": "invalid_count_or_type"
+              }
+            ]
+          }
+        },
+        {
+          "finish_reason": "tool_calls",
+          "call_count": 1,
+          "arguments": {
+            "type": "dict",
+            "known_fields": {
+              "columns": {
+                "type": "list",
+                "count": 6,
+                "elements": [
+                  {
+                    "type": "str",
+                    "chars": 9,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 8,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 15,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 10,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 6,
+                    "json_valid": false
+                  },
+                  {
+                    "type": "str",
+                    "chars": 14,
+                    "json_valid": false
+                  }
+                ]
+              },
+              "start_row": {
+                "type": "int"
+              },
+              "rows": {
+                "type": "list",
+                "count": 2,
+                "elements": [
+                  {
+                    "type": "dict",
+                    "known_fields": {
+                      "cells": {
+                        "type": "dict",
+                        "known_fields": {},
+                        "other_key_count": 6
+                      }
+                    },
+                    "other_key_count": 0
+                  },
+                  {
+                    "type": "dict",
+                    "known_fields": {
+                      "basis": {
+                        "type": "list",
+                        "count": 2,
+                        "elements": [
+                          {
+                            "type": "dict",
+                            "known_fields": {
+                              "source_ref": {
+                                "type": "str",
+                                "chars": 36
+                              },
+                              "quote": {
+                                "type": "str",
+                                "chars": 55
+                              }
+                            },
+                            "other_key_count": 0
+                          },
+                          {
+                            "type": "dict",
+                            "known_fields": {
+                              "source_ref": {
+                                "type": "str",
+                                "chars": 17
+                              },
+                              "quote": {
+                                "type": "str",
+                                "chars": 47
+                              },
+                              "page_no": {
+                                "type": "int"
+                              }
+                            },
+                            "other_key_count": 0
+                          }
+                        ]
+                      }
+                    },
+                    "other_key_count": 0
+                  }
+                ]
+              }
+            },
+            "other_key_count": 0
+          },
+          "parse_feedback": {
+            "code": "packet_submission_shape",
+            "issues": [
+              {
+                "field": "rows",
+                "expected": "array_of_one_row",
+                "actual": "invalid_count_or_type"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
