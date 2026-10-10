@@ -1,0 +1,9 @@
+{
+  "executed_tests": 7,
+  "failures": 1,
+  "errors": 0,
+  "skips": 0,
+  "failed_test": "test_shared_table_adjacent_numeric_rows_and_duplicate_originals",
+  "gap": "scope_object_basis_invalid",
+  "note": "首次实际在未改生产代码时运行；最终测试另保留剥离行窗口接线后的回退复现。"
+}

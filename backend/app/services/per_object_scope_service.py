@@ -101,8 +101,16 @@ def validate_decisions(raw, group, scope, record_input, snapshot):
                     or not isinstance(b.get('quote'),str) or not b['quote'].strip()
                     or not any(r['source']['source_ref']==b.get('source_ref') and b['quote'] in r['text'] for r in originals) for b in d['basis'])):
             decisions[oid]=uncertain(oid,'scope_basis_invalid');continue
+        # Original rows are frozen host input, not model-provided offsets. Keep
+        # their boundaries even when the registry merges adjacent sent ranges
+        # under one physical-table ref. Duplicate text resolves in this object.
+        source_ranges={}
+        for r in originals:
+            source=r['source']
+            source_ranges.setdefault(source['source_ref'],[]).append((source['start'],source['end']))
         basis,bad=resolve_item_basis(d['basis'],registry=record_input.registry,run_id=record_input.run_id,
-            context=record_input.context,conn=record_input.conn,delivery=record_input.delivery)
+            context=record_input.context,conn=record_input.conn,delivery=record_input.delivery,
+            source_ranges=source_ranges)
         if bad or not object_basis_present(snapshot,oid,basis,record_input.registry):
             decisions[oid]=uncertain(oid,'scope_object_basis_invalid');continue
         if d['decision']=='in_scope':
