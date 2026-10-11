@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import logging
 from pathlib import Path
 from typing import Any
@@ -137,7 +138,21 @@ def _exact_file_group(conn: Any, skill_id: str, version: dict[str, Any], *,
             return _group("package_file", state="blocked", items=[], actions={},
                           reason_code="package_not_visible", message="你没有查看该版本文件的权限。")
         root = str(version.get("bundle_root_path") or (package or {}).get("bundle_root_path") or "")
-        entries, _ = _bundle_file_items_from_root(root, resource_prefix="version")
+        entries, _ = _bundle_file_items_from_root(root, resource_prefix="version", include_hash=True)
+    asset_meta = (loads_json(version.get('authoring_meta_json'), {}) or {}).get('bundle_assets')
+    origins = {}
+    if asset_meta is not None:
+        from app.services.authoring_bundle_asset_service import verify_result_bundle
+        from app.services.skill_snapshot_service import verify_bundle_assets_snapshot
+        try:
+            if manifest:
+                verify_bundle_assets_snapshot(skill_id, version['skill_version_id'], manifest, asset_meta)
+            else:
+                verify_result_bundle(resolve_legacy_stored_path(root).resolve(), asset_meta)
+            origins = {f['path']: f for f in asset_meta['result_files']}
+        except (ValueError, OSError, KeyError, TypeError):
+            return _group('package_file', state='blocked', items=[], actions={},
+                          reason_code='bundle_integrity_mismatch', message='该版本文件与保存清单不一致。')
     items = []
     resolved = resolve_legacy_stored_path(root).resolve() if root else None
     text_extensions = {".md", ".txt", ".json", ".yaml", ".yml", ".csv", ".tsv", ".py", ".js", ".ts", ".html", ".css", ".sh", ".sql"}
@@ -155,9 +170,13 @@ def _exact_file_group(conn: Any, skill_id: str, version: dict[str, Any], *,
                     content = None
             except (OSError, UnicodeError):
                 pass  # Binary/unknown files remain manifest-only.
+        origin = origins.get(rel, {})
         items.append({"resource_id": f"{version['skill_version_id']}:{rel}", "path": rel,
                       "filename": Path(rel).name, "size_bytes": entry.get("size_bytes", entry.get("size", 0)),
                       "sha256": entry.get("sha256"), "content": content,
+                      "source": "snapshot_bundle" if manifest else "version_bundle",
+                      "source_kind": origin.get("source_kind"),
+                      **({"source_file_id": origin['source_file_id']} if can_read_content and origin.get('source_file_id') else {}),
                       "actions": {"preview": _action("ready" if content is not None else "disabled")}})
     return _group("package_file", state="ready" if items else "empty", items=items, actions={},
                   message=None if can_read_content else "仅创建者和管理员可查看文件正文。")
@@ -166,6 +185,7 @@ def _bundle_file_items_from_root(
     bundle_root_path: str,
     *,
     resource_prefix: str,
+    include_hash: bool = False,
 ) -> tuple[list[dict[str, Any]], str | None]:
     raw_root = str(bundle_root_path or "").strip()
     if not raw_root:
@@ -190,6 +210,7 @@ def _bundle_file_items_from_root(
                 "filename": path.name,
                 "directory": "root" if parent == "." else parent,
                 "size_bytes": path.stat().st_size,
+                **({"sha256": hashlib.sha256(path.read_bytes()).hexdigest()} if include_hash else {}),
                 "extension": path.suffix.lstrip(".").lower(),
                 "source": "bundle",
                 "actions": {

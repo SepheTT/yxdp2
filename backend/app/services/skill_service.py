@@ -3672,6 +3672,12 @@ def publish_version(
     ):
         raise ValueError("publish_restricted_requires_approval_token")
 
+    bundle_assets_meta = loads_json(version.get("authoring_meta_json"), {}) or {}
+    if "bundle_assets" in bundle_assets_meta:
+        from app.services.authoring_bundle_asset_service import verify_result_bundle
+        verify_result_bundle(resolve_legacy_stored_path(_resolve_version_bundle_root(conn, version)).resolve(),
+                             bundle_assets_meta["bundle_assets"])
+
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     refreshed_launch_contract = _refresh_launch_contract_for_publish(skill_row or {}, version)
     execute(
@@ -3710,7 +3716,7 @@ def publish_version(
             version = {**version, "bundle_root_path": snapshot_bundle_root, "bundle_status": "ready"}
     except Exception as exc:
         logger.warning("Snapshot creation failed for %s/%s: %s", skill_id[:8], version_id[:8], exc)
-        if _referenced_skill_scripts(version.get("logic_notes")):
+        if "bundle_assets" in bundle_assets_meta or _referenced_skill_scripts(version.get("logic_notes")):
             raise ValueError(f"cannot publish: bundle snapshot failed: {exc}") from exc
 
     # Deep agent preflight: run on publish for deep_agent versions

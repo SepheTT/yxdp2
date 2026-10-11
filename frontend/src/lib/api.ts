@@ -1947,6 +1947,10 @@ export type SkillResourceAction = {
 
 export type SkillResourceItem = {
   resource_id?: string | null;
+  sha256?: string | null;
+  source?: string | null;
+  source_kind?: string | null;
+  source_file_id?: string | null;
   actions?: Record<string, SkillResourceAction>;
   [key: string]: unknown;
 };

@@ -40,6 +40,12 @@ const versionDate = (value: string) => new Date(value).toLocaleString("zh-CN", {
 });
 const versionLabel = (version: SkillVersion) => `${version.version_label} · ${versionDate(version.created_at)} · ${versionState(version)}`;
 
+const FILE_SOURCE_LABELS: Record<string, string> = {
+  exact_snapshot: "继承自原版本快照", exact_version_bundle: "继承自原版本目录",
+  library_file: "已从上传资料复制到能力目录", candidate_text: "本次文字修订",
+  host_generated: "平台生成", content_release_bundle: "从内容发布包导入",
+};
+
 export function SkillDetailPage() {
   const { skillId } = useParams<{ skillId: string }>();
   const query = useSearchParams();
@@ -204,7 +210,10 @@ export function SkillDetailPage() {
                 {files?.message && <p className="mb-3 text-sm text-muted-foreground">{files.message}</p>}
                 {!files?.items.length ? <EmptyState title="暂时没有可查看的文件" description="该版本未保存目录，或当前账号无法读取。可由创建者进入专业编辑查看配置。" /> : <div className="divide-y rounded-md border">
                   {files.items.map(item => <div key={String(item.resource_id)} className="flex min-w-0 items-center gap-3 p-3">
-                    <div className="min-w-0 flex-1"><p className="break-all text-sm">{String(item.path)}</p><p className="text-xs text-muted-foreground">{Number(item.size_bytes || 0).toLocaleString()} 字节</p></div>
+                    <div className="min-w-0 flex-1"><p className="break-all text-sm">{String(item.path)}</p><p className="text-xs text-muted-foreground">{Number(item.size_bytes || 0).toLocaleString()} 字节</p>
+                      {item.source_kind && FILE_SOURCE_LABELS[item.source_kind] && <p className="text-xs text-muted-foreground">{FILE_SOURCE_LABELS[item.source_kind]}</p>}
+                      {item.sha256 && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">文件校验信息</summary><p className="break-all font-mono">SHA-256: {item.sha256}</p></details>}
+                    </div>
                     {typeof item.content === "string" ? <Button size="sm" variant="ghost" onClick={() => void openFile(item)}>查看</Button> : <span className="text-xs text-muted-foreground">仅文件信息</span>}
                   </div>)}
                 </div>}

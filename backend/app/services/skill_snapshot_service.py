@@ -100,7 +100,66 @@ def _ensure_db_columns(conn: Any, version_id: str, digest: str, path: str) -> No
 # Create snapshot
 # ---------------------------------------------------------------------------
 
+def verify_bundle_assets_snapshot(skill_id: str, version_id: str, manifest: dict, metadata: dict) -> None:
+    from app.services.authoring_bundle_asset_service import result_file_facts, verify_result_bundle
+    root = _version_snapshot_dir(skill_id, version_id)
+    if any(p.is_symlink() for p in (root, root.parent, root.parent.parent, root / 'manifest.json')):
+        raise ValueError('asset_snapshot_path_unsafe')
+    if manifest.get('skill_id') != skill_id or manifest.get('version_id') != version_id:
+        raise ValueError('asset_snapshot_identity_mismatch')
+    declared = sorted([dict(path=f['path'], size_bytes=f['size'], sha256=f['sha256'])
+                       for f in manifest['bundle_files']], key=lambda f: f['path'])
+    if declared != result_file_facts(metadata) or manifest.get('bundle_root_path') != str(root / 'bundle'):
+        raise ValueError('asset_snapshot_manifest_mismatch')
+    verify_result_bundle(root / 'bundle', metadata)
+    hashes = [f['sha256'] for f in declared]
+    for group, folder in (('source_files', 'source'), ('compiled_files', 'compiled')):
+        entries = manifest[group]
+        names = [f['name'] for f in entries]
+        if (len(names) != len(set(names)) or any(Path(n).name != n for n in names)
+                or {p.relative_to(root / folder).as_posix() for p in (root / folder).rglob('*') if p.is_file()} != set(names)):
+            raise ValueError('asset_snapshot_manifest_mismatch')
+        for entry in entries:
+            path = root / folder / entry['name']
+            if path.is_symlink() or (root / folder).is_symlink():
+                raise ValueError('asset_snapshot_path_unsafe')
+            data = path.read_bytes()
+            if len(data) != entry['size'] or _file_sha256(data) != entry['sha256']:
+                raise ValueError('asset_snapshot_hash_mismatch')
+            hashes.append(entry['sha256'])
+    if manifest['content_digest'] != 'sha256:' + _file_sha256('|'.join(sorted(hashes)).encode()):
+        raise ValueError('asset_snapshot_digest_mismatch')
+
+
 def create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id = %s AND skill_id = %s',
+                        (version_id, skill_id))
+    meta = loads_json((version or {}).get('authoring_meta_json'), {}) or {}
+    if 'bundle_assets' not in meta:
+        return _create_version_snapshot(conn, skill_id, version_id)
+    from app.services.authoring_bundle_asset_service import verify_result_bundle
+    verify_result_bundle(resolve_legacy_stored_path(str(version.get('bundle_root_path') or '')).resolve(), meta['bundle_assets'])
+    root = _version_snapshot_dir(skill_id, version_id)
+    existed = root.exists()
+    if any(p.is_symlink() for p in (root, root.parent, root.parent.parent, root / 'manifest.json')):
+        raise ValueError('asset_snapshot_path_unsafe')
+    if existed:
+        # Existing damaged artifacts are immutable: never delete/rebuild them.
+        manifest = get_version_snapshot(skill_id, version_id)
+        if not manifest:
+            raise ValueError('asset_snapshot_incomplete')
+        verify_bundle_assets_snapshot(skill_id, version_id, manifest, meta['bundle_assets'])
+    try:
+        manifest = _create_version_snapshot(conn, skill_id, version_id)
+        verify_bundle_assets_snapshot(skill_id, version_id, manifest, meta['bundle_assets'])
+        return manifest
+    except Exception:
+        if not existed and root.exists():
+            shutil.rmtree(root)
+        raise
+
+
+def _create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
     """Export skill version content as immutable snapshot files.
 
     Returns manifest dict. Writes files to storage/skill-snapshots/{skill_id}/{version_id}/.
