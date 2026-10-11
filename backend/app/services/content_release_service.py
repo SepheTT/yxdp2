@@ -614,6 +614,12 @@ def _general_configuration(skill: Mapping[str, Any], version: Mapping[str, Any])
             result[key] = value
         return result
     s, v = decoded(skill), decoded(version)
+    if v.get('output_object_types') is None:
+        v['output_object_types'] = []  # Markdown importer stores no declared output types as NULL.
+    # create_skill_from_markdown writes this exact no-rule host marker for general
+    # imports. It is not an executable clinical DSL; all other DSLs stay rejected.
+    if s.get('execution_profile') == 'general_flexible' and v.get('compiled_dsl') == {"rules": [], "compile_meta": {"general_skill": True}}:
+        v.pop('compiled_dsl')
     tools = v.get("tool_runtime_tools")
     if tools is None:
         v["tool_runtime_tools"] = []  # Official version owner stores empty tools as NULL.
@@ -706,6 +712,8 @@ def _portable_general_skill(conn: Any, selection: Mapping[str, Any], *, knowledg
     skill, version = _general_rows(conn, selection)
     s, v = _general_configuration(skill, version)
     snapshot, bundle, snapshot_content = _read_general_snapshot(skill, version)
+    if snapshot_content.get('compiled_dsl') == {"rules": [], "compile_meta": {"general_skill": True}}:
+        snapshot_content.pop('compiled_dsl')
     if judge_only:
         for key in ("table_batch_intent", "table_batch_entry"):
             v.get("authoring_meta", {}).pop(key, None)

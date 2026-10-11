@@ -48,12 +48,12 @@ _VERSION_HOST = frozenset("""
 """.split())
 _META_CONTENT = frozenset("""
     schema_version brief coverage environment_requirements evidence_required
-    table_review_contract
+    table_review_contract form_source
 """.split())
 _META_HOST = frozenset("""
     general_authoring_draft_id general_authoring_session_id request_id confirmation_id
     model_id model_alias provider_id config_version prompt_hash created_at generated_at
-    content_release
+    content_release bundle_assets
 """.split())
 _SKILL_META_CONTENT = frozenset({"declared_patterns"})
 _SKILL_META_HOST = frozenset({"detected_patterns", "pattern_source", "detected_at"})
@@ -157,8 +157,54 @@ def _reference(refs: dict, kind: str, identity: Any) -> dict:
     return deepcopy(refs[kind, identity])
 
 
+def _bundle_asset_facts(raw: Any) -> list[dict]:
+    """Narrow provenance inventory; bytes facts enter content via bundle_files."""
+    value = _object(raw, 'bundle_assets')
+    _inventory(value, frozenset(), frozenset({'schema_version', 'asset_revision', 'baseline',
+        'operations', 'prepared_asset_digest', 'result_files', 'result_digest'}), 'bundle_assets')
+    if value.get('schema_version') != 'authoring_bundle_assets/v1':
+        _fail('bundle_assets_invalid')
+    _inventory(_object(value.get('baseline'), 'bundle_assets.baseline'), frozenset(),
+               frozenset({'skill_id', 'version_id', 'source_kind', 'manifest_digest'}), 'bundle_assets.baseline')
+    if not isinstance(value.get('operations'), list) or not isinstance(value.get('result_files'), list):
+        _fail('bundle_assets_invalid')
+    for op in value['operations']:
+        _inventory(_object(op, 'bundle_assets.operation'), frozenset(), frozenset({
+            'operation_id', 'action', 'target_ref', 'path', 'file_id', 'role', 'before_sha256',
+            'after_sha256', 'actor', 'revision'}), 'bundle_assets.operation')
+    facts = []
+    for entry in value['result_files']:
+        _inventory(_object(entry, 'bundle_assets.file'), frozenset(), frozenset({
+            'asset_ref', 'path', 'size_bytes', 'sha256', 'editable', 'source_kind', 'source_file_id'}), 'bundle_assets.file')
+        path = _path(entry.get('path'))
+        digest = entry.get('sha256')
+        if not isinstance(digest, str) or len(digest) != 64:
+            _fail('bundle_assets_invalid')
+        _hash('sha256:' + digest)
+        if type(entry.get('size_bytes')) is not int or entry['size_bytes'] < 0 or type(entry.get('editable')) is not bool:
+            _fail('bundle_assets_invalid')
+        facts.append(dict(path=path, size_bytes=entry['size_bytes'], sha256=digest))
+    facts.sort(key=lambda f: f['path'])
+    if (len({f['path'] for f in facts}) != len(facts)
+            or sha256_uri(canonical_json_bytes(facts))[7:] != value.get('result_digest')):
+        _fail('bundle_assets_invalid')
+    return facts
+
+
+def project_form_source(raw: Any) -> dict:
+    # Form text/choices/checks are content; source confirmation and IDs are audit.
+    return _inventory(_object(raw, 'form_source'), frozenset({
+        'assembler_version', 'processing', 'choices', 'source_text', 'table_checks'}), frozenset({
+        'form_draft_id', 'source_revision', 'source_hash', 'candidate_hash', 'checks_source',
+        'checks_review_hash', 'external_assets', 'route', 'prepared_asset_digest', 'confirmed'}), 'form_source')
+
+
 def _project_meta(meta: dict, refs: dict) -> dict:
+    if 'bundle_assets' in meta:
+        _bundle_asset_facts(meta['bundle_assets'])
     result = _inventory(meta, _META_CONTENT, _META_HOST | {"table_batch_intent", "table_batch_entry"}, "authoring_meta")
+    if 'form_source' in meta:
+        result['form_source'] = project_form_source(meta['form_source'])
     if "table_batch_intent" in meta:
         intent = _object(meta["table_batch_intent"], "table_batch_intent")
         if set(intent) != {"draft_id"} or not isinstance(intent["draft_id"], str) or not intent["draft_id"]:
@@ -286,6 +332,14 @@ def project_general_skill_content(payload: Mapping[str, Any]) -> dict[str, Any]:
         projected_bindings.append({**binding, "asset_key": key})
     if binding_keys != dependency_keys:
         _fail("dependency_bindings_incomplete")
+    nested = version_raw.get('authoring_bundle')
+    for meta in (version_raw['authoring_meta'], nested.get('authoring_meta', {}) if isinstance(nested, dict) else {}):
+        if not isinstance(meta, dict):
+            continue
+        if 'bundle_assets' in meta:
+            expected = [dict(f, sha256='sha256:' + f['sha256']) for f in _bundle_asset_facts(meta['bundle_assets'])]
+            if expected != sorted(files, key=lambda f: f['path']):
+                _fail('bundle_assets_mismatch')
     return {"projection_version": GENERAL_SKILL_PROJECTION_VERSION, "skill": skill, "version": version,
         "bundle_files": sorted(files, key=lambda item: item["path"]), "dependencies": dependencies,
         "bindings": sorted(projected_bindings, key=lambda item: item["asset_key"])}
@@ -392,6 +446,11 @@ def validate_general_skill_payload(payload: Mapping[str, Any], *, asset: Mapping
             try:
                 text = data.decode("utf-8")
             except UnicodeDecodeError:
+                # Frozen non-editable assets are raw bytes even with a text suffix.
+                assets = payload['version']['authoring_meta'].get('bundle_assets', {})
+                readonly = {f['path'] for f in assets.get('result_files', []) if f.get('editable') is False}
+                if item['path'] in readonly and item['path'] not in {'SKILL.md', 'skill.pkg.json', 'checksums.json'}:
+                    continue
                 _fail("bundle_text_invalid", item["path"])
             _check_declarations(text, item["path"])
             if item["path"].endswith(".json"):
