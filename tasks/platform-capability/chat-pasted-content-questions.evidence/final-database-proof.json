@@ -1,0 +1,6 @@
+{
+  "exact_recorded_test_database_count": 8,
+  "remaining_recorded_test_databases": 0,
+  "all_recorded_test_databases_absent": true,
+  "method": "Read-only exact names from this task summaries; no prefix scan or deletion."
+}

@@ -1,0 +1,14 @@
+{
+  "summary_lines": [
+    "FAIL: test_details_and_entry_dom (tests.unit.test_ability_details.AbilityDetailsFrontendTests.test_details_and_entry_dom)",
+    "Ran 2679 tests in 716.616s",
+    "FAILED (failures=1)",
+    "平台离线验收：失败；执行 2679，失败 1，错误 0，跳过 0"
+  ],
+  "run_seconds": 721.28,
+  "database_deleted": true,
+  "executed": 2679,
+  "failures": 1,
+  "errors": 0,
+  "skips": 0
+}

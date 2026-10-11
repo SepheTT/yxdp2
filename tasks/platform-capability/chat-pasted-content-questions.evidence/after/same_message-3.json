@@ -1,0 +1,121 @@
+{
+  "case": "same_message-3",
+  "question": "入院诊断是什么？",
+  "session_id": "a1ae0749-e623-4cdc-b5b3-86f563955376",
+  "turns": [
+    {
+      "turn_id": "chat_turn_90b800417f3be7e34e91a5d9f650d348fa480fde6627ff9f",
+      "state": "terminal",
+      "runtime_run_id": "agent_run_90b800417f3be7e34e91a5d9f650d348fa480fde6627ff9f",
+      "error_code": null,
+      "answer_mode": "enhanced"
+    }
+  ],
+  "tool_sequence": [
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "completion_token": "v2.EWGG9V34VT14xEQ-JFpz6TDjdnQKe-0bv1MmL2-dEzs",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required"
+      }
+    }
+  ],
+  "local_errors": [],
+  "domain_tools": [
+    {
+      "run_id": "agent_run_90b800417f3be7e34e91a5d9f650d348fa480fde6627ff9f",
+      "tool_name": "document_source_quote",
+      "args_json": {
+        "action": "completion_review",
+        "completion_token": "v2.EWGG9V34VT14xEQ-JFpz6TDjdnQKe-0bv1MmL2-dEzs",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required",
+        "_host_terminal_input_budget": {
+          "context_hash": "2e76d9d744e2efc4f96cf9dffd8097a0c58b09f8873c5d5b28c3a27fc403fa18",
+          "schema_version": "agent-terminal-input-budget/v1",
+          "current_model_input_bytes": 51015,
+          "current_model_payload_hash": "2ff3c3913ffb1ce8b12798266892b3ffe566613e48611412e2bf75ced1f1e526",
+          "terminal_request_prefix_bytes": 49326,
+          "terminal_request_suffix_bytes": 2196,
+          "isolated_context_request_prefix_bytes": 184,
+          "isolated_context_request_suffix_bytes": 365
+        }
+      },
+      "status": "succeeded",
+      "result_json": {
+        "ok": true,
+        "phase": "completion_review",
+        "output": "入院诊断在病历中**未明确记录**。\n\n入院记录仅描述\"因上腹不适、进食减少入院\"，并明确说明\"未作出任何诊断性结论\"；后续各日病程也反复强调未作诊断性结论。因此无法从现有文本中提取具体入院诊断名称。\n\n如需确认，建议补充查看入院记录中的\"入院诊断\"字段或首程病程记录原文。",
+        "status": "ordinary_candidate_approved",
+        "control": "terminate",
+        "terminal": true,
+        "_host_state": {
+          "phase": "completion_review",
+          "schema_version": "default-agent-composable-completion-preflight/v4",
+          "delivery_coverage": "complete",
+          "publications_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "candidate_text_hash": "84a826c88f4452c95be283c83ef95e33482c498504d60791ed3520d3bc53e5df",
+          "evidence_requirement": "not_required",
+          "reported_evidence_requirement": "not_required"
+        },
+        "_host_execution": {
+          "queue_wait_ms": 269,
+          "deadline_overrun_ms": 0,
+          "dispatch_elapsed_ms": 56
+        },
+        "terminal_reason": "default_agent_composable_completion_preflight_v1",
+        "_host_state_hash": "df7c6e63f113f2c69eb8191124014d29b16f78fe0d1b55727c45f57658759768",
+        "contract_version": "default-agent-controlled-excerpt-tool/v24",
+        "completion_preflight": {
+          "schema_version": "default-agent-composable-completion-preflight/v4",
+          "delivery_coverage": "complete",
+          "publications_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "candidate_text_hash": "84a826c88f4452c95be283c83ef95e33482c498504d60791ed3520d3bc53e5df",
+          "evidence_requirement": "not_required"
+        }
+      }
+    }
+  ],
+  "answer": "## 其他任务结果\n\n入院诊断在病历中**未明确记录**。\n\n入院记录仅描述\"因上腹不适、进食减少入院\"，并明确说明\"未作出任何诊断性结论\"；后续各日病程也反复强调未作诊断性结论。因此无法从现有文本中提取具体入院诊断名称。\n\n如需确认，建议补充查看入院记录中的\"入院诊断\"字段或首程病程记录原文。",
+  "model_calls": 2,
+  "model_audits": [
+    {
+      "run_id": "agent_run_90b800417f3be7e34e91a5d9f650d348fa480fde6627ff9f",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 3095
+    },
+    {
+      "run_id": "agent_run_90b800417f3be7e34e91a5d9f650d348fa480fde6627ff9f",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 4251
+    }
+  ],
+  "additional_model_calls": 0,
+  "seconds": 9.298,
+  "turn_client_seconds": [
+    9.232
+  ],
+  "hosts": [
+    {
+      "runtime_run_id": "agent_run_90b800417f3be7e34e91a5d9f650d348fa480fde6627ff9f",
+      "runtime_session_id": "agent_chat_4862cc9880485a57bc095a9cc6697671",
+      "created_at": "2026-10-11 15:41:40.955924+08:00",
+      "terminal_at": "2026-10-11 15:41:49.684080+08:00"
+    }
+  ],
+  "completion_receipts": [
+    {
+      "run_id": "agent_run_90b800417f3be7e34e91a5d9f650d348fa480fde6627ff9f",
+      "qualified": true,
+      "failure_codes": []
+    }
+  ]
+}

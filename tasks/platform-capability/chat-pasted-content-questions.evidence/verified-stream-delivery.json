@@ -1,0 +1,50 @@
+[
+  {
+    "case": "next_message-1",
+    "data_stream_frames": 30,
+    "text_frames": 1,
+    "assembled_text_equals_persisted_answer": true,
+    "assembled_text_chars": 183,
+    "protocol": "Vercel AI Data Stream"
+  },
+  {
+    "case": "next_message-2",
+    "data_stream_frames": 31,
+    "text_frames": 1,
+    "assembled_text_equals_persisted_answer": true,
+    "assembled_text_chars": 349,
+    "protocol": "Vercel AI Data Stream"
+  },
+  {
+    "case": "next_message-3",
+    "data_stream_frames": 25,
+    "text_frames": 1,
+    "assembled_text_equals_persisted_answer": true,
+    "assembled_text_chars": 107,
+    "protocol": "Vercel AI Data Stream"
+  },
+  {
+    "case": "same_message-1",
+    "data_stream_frames": 45,
+    "text_frames": 1,
+    "assembled_text_equals_persisted_answer": true,
+    "assembled_text_chars": 326,
+    "protocol": "Vercel AI Data Stream"
+  },
+  {
+    "case": "same_message-2",
+    "data_stream_frames": 38,
+    "text_frames": 1,
+    "assembled_text_equals_persisted_answer": true,
+    "assembled_text_chars": 340,
+    "protocol": "Vercel AI Data Stream"
+  },
+  {
+    "case": "same_message-3",
+    "data_stream_frames": 36,
+    "text_frames": 1,
+    "assembled_text_equals_persisted_answer": true,
+    "assembled_text_chars": 183,
+    "protocol": "Vercel AI Data Stream"
+  }
+]

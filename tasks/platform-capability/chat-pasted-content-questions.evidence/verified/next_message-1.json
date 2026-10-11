@@ -1,0 +1,169 @@
+{
+  "case": "next_message-1",
+  "question": "这位患者出院带药有哪些？",
+  "session_id": "17f2d929-6641-4645-917d-181d792ccc6b",
+  "turns": [
+    {
+      "turn_id": "chat_turn_0acc1374df5ecd8abf9afc8536caf6eaa06af8e5dd24d5e0",
+      "state": "terminal",
+      "runtime_run_id": "agent_run_0acc1374df5ecd8abf9afc8536caf6eaa06af8e5dd24d5e0",
+      "error_code": null,
+      "answer_mode": "enhanced"
+    }
+  ],
+  "tool_sequence": [
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "evidence_requirement": "not_required",
+        "delivery_coverage": "complete"
+      }
+    }
+  ],
+  "local_errors": [],
+  "domain_tools": [
+    {
+      "run_id": "agent_run_0acc1374df5ecd8abf9afc8536caf6eaa06af8e5dd24d5e0",
+      "tool_name": "document_source_quote",
+      "args_json": {
+        "action": "completion_review",
+        "completion_token": "v2.0LnYp5HqhUSPO0O5iZGWzWn1jV797ngbeztOSn8d4D4",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required",
+        "_host_terminal_input_budget": {
+          "context_hash": "6863189bd973b6de06152bdba947e04c338fa17ab3fa20f4dbd59a259c27b087",
+          "schema_version": "agent-terminal-input-budget/v1",
+          "current_model_input_bytes": 28701,
+          "current_model_payload_hash": "34410de9d76ca4a87099f682251e94601610d1c4791133ad93f67331230d0608",
+          "terminal_request_prefix_bytes": 26814,
+          "terminal_request_suffix_bytes": 2394,
+          "isolated_context_request_prefix_bytes": 184,
+          "isolated_context_request_suffix_bytes": 365
+        }
+      },
+      "status": "succeeded",
+      "result_json": {
+        "ok": true,
+        "phase": "completion_review",
+        "output": "根据您提供的出院小结原文：\n\n> \"出院带药为合成示例，需评估是否仍需抑酸治疗与复诊安排。\"\n\n**出院小结中并未列出具体的出院带药名称、剂量或用法。** 仅说明出院带药是\"合成示例\"，并提示需要评估是否仍需继续抑酸治疗及复诊安排。\n\n因此，从现有文本无法提取具体的出院带药清单。如需明确出院带药内容，建议补充完整的出院医嘱或出院带药明细记录。",
+        "status": "ordinary_candidate_approved",
+        "control": "terminate",
+        "terminal": true,
+        "_host_state": {
+          "phase": "completion_review",
+          "schema_version": "default-agent-composable-completion-preflight/v4",
+          "delivery_coverage": "complete",
+          "publications_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "candidate_text_hash": "c9d2e168d929f4bf90b37a983ab33cd2a02732ff12819d0dcae70ea5690390e7",
+          "evidence_requirement": "not_required",
+          "reported_evidence_requirement": "not_required"
+        },
+        "_host_execution": {
+          "queue_wait_ms": 447,
+          "deadline_overrun_ms": 0,
+          "dispatch_elapsed_ms": 20
+        },
+        "terminal_reason": "default_agent_composable_completion_preflight_v1",
+        "_host_state_hash": "6e03e2a9dc1ba44529340da45789785aac1609574716d0beedd1dd70d8036172",
+        "contract_version": "default-agent-controlled-excerpt-tool/v24",
+        "completion_preflight": {
+          "schema_version": "default-agent-composable-completion-preflight/v4",
+          "delivery_coverage": "complete",
+          "publications_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "candidate_text_hash": "c9d2e168d929f4bf90b37a983ab33cd2a02732ff12819d0dcae70ea5690390e7",
+          "evidence_requirement": "not_required"
+        }
+      }
+    }
+  ],
+  "answer": "## 其他任务结果\n\n根据您提供的出院小结原文：\n\n> \"出院带药为合成示例，需评估是否仍需抑酸治疗与复诊安排。\"\n\n**出院小结中并未列出具体的出院带药名称、剂量或用法。** 仅说明出院带药是\"合成示例\"，并提示需要评估是否仍需继续抑酸治疗及复诊安排。\n\n因此，从现有文本无法提取具体的出院带药清单。如需明确出院带药内容，建议补充完整的出院医嘱或出院带药明细记录。",
+  "model_calls": 2,
+  "model_audits": [
+    {
+      "run_id": "agent_run_0acc1374df5ecd8abf9afc8536caf6eaa06af8e5dd24d5e0",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 3376
+    },
+    {
+      "run_id": "agent_run_0acc1374df5ecd8abf9afc8536caf6eaa06af8e5dd24d5e0",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 3056
+    }
+  ],
+  "additional_model_calls": 0,
+  "seconds": 8.947,
+  "turn_client_seconds": [
+    8.883
+  ],
+  "hosts": [
+    {
+      "runtime_run_id": "agent_run_0acc1374df5ecd8abf9afc8536caf6eaa06af8e5dd24d5e0",
+      "runtime_session_id": "agent_chat_ba18f96c26645a4881b95de956d7b7dd",
+      "created_at": "2026-10-11 16:56:55.393222+08:00",
+      "terminal_at": "2026-10-11 16:57:03.463618+08:00"
+    }
+  ],
+  "completion_receipts": [
+    {
+      "run_id": "agent_run_0acc1374df5ecd8abf9afc8536caf6eaa06af8e5dd24d5e0",
+      "qualified": true,
+      "failure_codes": []
+    }
+  ],
+  "historical_tool_sequence": [
+    {
+      "name": "list_skills",
+      "arguments": {
+        "keyword": "药学点评 住院病历 医嘱审核"
+      }
+    },
+    {
+      "name": "list_skills",
+      "arguments": {
+        "keyword": "抑酸 PPI 医嘱点评"
+      }
+    },
+    {
+      "name": "request_skill_selection",
+      "arguments": {
+        "reason": "ambiguous",
+        "skill_ids": [
+          "3bf06e57-fdab-41a1-9e67-190650b90d08",
+          "29a6f62e-29fe-4e18-9c0d-1a2665e07807",
+          "4be7ad24-5c2d-4a0e-9f08-f0e838a866cf",
+          "d753a84d-ae86-446d-a4e4-fc970bc99119",
+          "692e994d-6b27-4b77-804c-8bf8edc9a3b0",
+          "41414915-9d39-438e-b642-63487f983994",
+          "15a7c79a-31ae-470b-b104-13457c23c210"
+        ],
+        "content_source": "{\"kind\": \"request\"}"
+      }
+    },
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "completion_token": "v2.ltcMyScW7wnE3YhekIBlMBmELTxWFYb9cg4aUeJz8VM",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required"
+      }
+    },
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "completion_token": "v2.0LnYp5HqhUSPO0O5iZGWzWn1jV797ngbeztOSn8d4D4",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required"
+      }
+    }
+  ],
+  "tool_sequence_method": "Current-run completed model tool calls from captures; earlier durable session entries retained separately."
+}

@@ -1,0 +1,5 @@
+create_database pg_stat_activity 29
+acceptance pg_stat_activity 29
+START acceptance
+DONE {'suite': 'acceptance', 'exit_code': 1, 'seconds': 695.617}
+database_deleted True

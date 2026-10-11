@@ -1,0 +1,141 @@
+{
+  "case": "same_message-1",
+  "question": "这位患者出院带药有哪些？",
+  "session_id": "e2229ee3-f798-43ec-ad85-4a42d1196661",
+  "turns": [
+    {
+      "turn_id": "chat_turn_e03a35f53e7efa0adf96d4f15c3c7b7b119827520de33726",
+      "state": "terminal",
+      "runtime_run_id": "agent_run_e03a35f53e7efa0adf96d4f15c3c7b7b119827520de33726",
+      "error_code": null,
+      "answer_mode": "enhanced"
+    }
+  ],
+  "tool_sequence": [
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "evidence_requirement": "not_required",
+        "delivery_coverage": "partial"
+      }
+    }
+  ],
+  "local_errors": [],
+  "domain_tools": [
+    {
+      "run_id": "agent_run_e03a35f53e7efa0adf96d4f15c3c7b7b119827520de33726",
+      "tool_name": "document_source_quote",
+      "args_json": {
+        "action": "completion_review",
+        "completion_token": "v2._DndIQZplT4hCgjOVj5n7aXGZSLhwm9w9GkZNOa6Pdo",
+        "delivery_coverage": "partial",
+        "evidence_requirement": "not_required",
+        "_host_terminal_input_budget": {
+          "context_hash": "97adfa6f479ab6baff1a3b5a47a5da850994a7d1e1ea1a1d01700b9ae0a1cfbe",
+          "schema_version": "agent-terminal-input-budget/v1",
+          "current_model_input_bytes": 74462,
+          "current_model_payload_hash": "dccccd10ff04809b0561661db2a9f8c1c5a4cc6533ffabbd9370fa29fc6252f2",
+          "terminal_request_prefix_bytes": 72574,
+          "terminal_request_suffix_bytes": 2394,
+          "isolated_context_request_prefix_bytes": 184,
+          "isolated_context_request_suffix_bytes": 365
+        }
+      },
+      "status": "succeeded",
+      "result_json": {
+        "ok": true,
+        "phase": "completion_review",
+        "output": "根据用户消息原文（对话内容），出院小结中仅写道：\"出院带药为合成示例，需评估是否仍需抑酸治疗与复诊安排。\"\n\n也就是说，**病历并未列出具体的出院带药名称、剂量或用法**。\n\n补充说明：\n- 住院期间的医嘱表只记录了院内用药（奥美拉唑注射剂第1–4日、泮托拉唑注射剂第3日起新增、埃索美拉唑肠溶片20mg口服第5–8日），这些是住院医嘱，不等于出院带药清单。\n- 出院小结明确标注出院带药为\"合成示例\"，且未给出具体药品条目，因此无法从现有文本中提取出确切的出院带药列表。\n\n如需完整药学点评（含重复用药、静脉转口服时机、停药评价等），可基于上述全部记录进一步展开；但就\"出院带药有哪些\"这一问题，原文信息不足，不能推断具体药品。",
+        "status": "ordinary_candidate_approved",
+        "control": "terminate",
+        "terminal": true,
+        "_host_state": {
+          "phase": "completion_review",
+          "schema_version": "default-agent-composable-completion-preflight/v4",
+          "delivery_coverage": "partial",
+          "publications_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "candidate_text_hash": "a95a58652079db41305bda3f63d18d6685c4dbe9361b36621c92966c63914d5c",
+          "evidence_requirement": "not_required",
+          "reported_evidence_requirement": "not_required"
+        },
+        "_host_execution": {
+          "queue_wait_ms": 209,
+          "deadline_overrun_ms": 0,
+          "dispatch_elapsed_ms": 517
+        },
+        "terminal_reason": "default_agent_composable_completion_preflight_v1",
+        "_host_state_hash": "5a253d3afc034decc7cbeb48b162298904fa71e03c74fe78107b236d7dc65a86",
+        "contract_version": "default-agent-controlled-excerpt-tool/v24",
+        "completion_preflight": {
+          "schema_version": "default-agent-composable-completion-preflight/v4",
+          "delivery_coverage": "partial",
+          "publications_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "candidate_text_hash": "a95a58652079db41305bda3f63d18d6685c4dbe9361b36621c92966c63914d5c",
+          "evidence_requirement": "not_required"
+        }
+      }
+    }
+  ],
+  "answer": "## 其他任务结果\n\n根据用户消息原文（对话内容），出院小结中仅写道：\"出院带药为合成示例，需评估是否仍需抑酸治疗与复诊安排。\"\n\n也就是说，**病历并未列出具体的出院带药名称、剂量或用法**。\n\n补充说明：\n- 住院期间的医嘱表只记录了院内用药（奥美拉唑注射剂第1–4日、泮托拉唑注射剂第3日起新增、埃索美拉唑肠溶片20mg口服第5–8日），这些是住院医嘱，不等于出院带药清单。\n- 出院小结明确标注出院带药为\"合成示例\"，且未给出具体药品条目，因此无法从现有文本中提取出确切的出院带药列表。\n\n如需完整药学点评（含重复用药、静脉转口服时机、停药评价等），可基于上述全部记录进一步展开；但就\"出院带药有哪些\"这一问题，原文信息不足，不能推断具体药品。",
+  "model_calls": 2,
+  "model_audits": [
+    {
+      "run_id": "agent_run_e03a35f53e7efa0adf96d4f15c3c7b7b119827520de33726",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 8672
+    },
+    {
+      "run_id": "agent_run_e03a35f53e7efa0adf96d4f15c3c7b7b119827520de33726",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 5602
+    }
+  ],
+  "additional_model_calls": 0,
+  "seconds": 17.348,
+  "turn_client_seconds": [
+    17.29
+  ],
+  "hosts": [
+    {
+      "runtime_run_id": "agent_run_e03a35f53e7efa0adf96d4f15c3c7b7b119827520de33726",
+      "runtime_session_id": "agent_chat_1e22eef887075a4c9b814ce06ac0ac8c",
+      "created_at": "2026-10-11 16:56:11.978634+08:00",
+      "terminal_at": "2026-10-11 16:56:28.318831+08:00"
+    }
+  ],
+  "completion_receipts": [
+    {
+      "run_id": "agent_run_e03a35f53e7efa0adf96d4f15c3c7b7b119827520de33726",
+      "qualified": true,
+      "failure_codes": []
+    }
+  ],
+  "historical_tool_sequence": [
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "completion_token": "v2.ZAM9lvbz5-cGPUJJdmqOqzu3ZmEXHR3vJYIJU-hSjnk",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required"
+      }
+    },
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "completion_token": "v2._DndIQZplT4hCgjOVj5n7aXGZSLhwm9w9GkZNOa6Pdo",
+        "delivery_coverage": "partial",
+        "evidence_requirement": "not_required"
+      }
+    }
+  ],
+  "tool_sequence_method": "Current-run completed model tool calls from captures; earlier durable session entries retained separately."
+}

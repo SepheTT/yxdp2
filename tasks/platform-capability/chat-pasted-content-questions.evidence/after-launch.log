@@ -1,0 +1,8 @@
+live pg_stat_activity 28
+isolated Node config preflight passed
+{"case": "same_message-1", "model_calls": 2, "seconds": 10.405, "tools": ["list_skills", "list_skills"], "states": ["terminal"]}
+{"case": "same_message-2", "model_calls": 2, "seconds": 10.873, "tools": ["list_skills", "request_skill_selection"], "states": ["terminal"]}
+{"case": "same_message-3", "model_calls": 2, "seconds": 9.298, "tools": ["document_source_quote"], "states": ["terminal"]}
+{"case": "next_message-1", "model_calls": 4, "seconds": 18.15, "tools": ["list_skills", "request_skill_selection", "document_source_quote"], "states": ["terminal", "terminal"]}
+{"case": "next_message-2", "model_calls": 4, "seconds": 24.357, "tools": ["list_skills", "request_skill_selection", "document_source_quote"], "states": ["terminal", "terminal"]}
+{"case": "next_message-3", "model_calls": 4, "seconds": 17.059, "tools": ["list_skills", "request_skill_selection", "document_source_quote"], "states": ["terminal", "terminal"]}

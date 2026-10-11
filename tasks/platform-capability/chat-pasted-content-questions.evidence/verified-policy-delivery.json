@@ -1,0 +1,98 @@
+[
+  {
+    "case": "next_message-1",
+    "capture": "c40a935e-f822-4000-81a1-e08ccd3472e8.json",
+    "task": "default_agent_turn_v1",
+    "ordinary_rule_delivered": true,
+    "review_rule_delivered": false,
+    "closing_rule_delivered": false
+  },
+  {
+    "case": "next_message-1",
+    "capture": "ef11b8f5-f976-4788-a3c7-09268508b4ce.json",
+    "task": "default_agent_turn_v1",
+    "ordinary_rule_delivered": false,
+    "review_rule_delivered": true,
+    "closing_rule_delivered": false
+  },
+  {
+    "case": "next_message-2",
+    "capture": "bd6f5142-8a3f-4e23-a0fb-9f802cd08720.json",
+    "task": "default_agent_turn_v1",
+    "ordinary_rule_delivered": false,
+    "review_rule_delivered": true,
+    "closing_rule_delivered": false
+  },
+  {
+    "case": "next_message-2",
+    "capture": "c2802eaf-fca7-44c3-9916-ac24f1b21133.json",
+    "task": "default_agent_turn_v1",
+    "ordinary_rule_delivered": true,
+    "review_rule_delivered": false,
+    "closing_rule_delivered": false
+  },
+  {
+    "case": "next_message-3",
+    "capture": "8b753e2d-1a54-4d32-bb4d-2a5ae28d909f.json",
+    "task": "default_agent_turn_v1",
+    "ordinary_rule_delivered": true,
+    "review_rule_delivered": false,
+    "closing_rule_delivered": false
+  },
+  {
+    "case": "next_message-3",
+    "capture": "d1a58ebc-9c0e-4e1d-ada8-a0af132074ef.json",
+    "task": "default_agent_turn_v1",
+    "ordinary_rule_delivered": false,
+    "review_rule_delivered": true,
+    "closing_rule_delivered": false
+  },
+  {
+    "case": "same_message-1",
+    "capture": "bb28ac4b-f516-4911-bac3-df68e0aec93e.json",
+    "task": "default_agent_turn_v1",
+    "ordinary_rule_delivered": true,
+    "review_rule_delivered": false,
+    "closing_rule_delivered": true
+  },
+  {
+    "case": "same_message-1",
+    "capture": "c7d63e86-98d8-439d-8677-1c2800fe0c02.json",
+    "task": "default_agent_turn_v1",
+    "ordinary_rule_delivered": false,
+    "review_rule_delivered": true,
+    "closing_rule_delivered": false
+  },
+  {
+    "case": "same_message-2",
+    "capture": "b7e200c2-9673-478c-a7cc-8eaee29fa348.json",
+    "task": "default_agent_turn_v1",
+    "ordinary_rule_delivered": true,
+    "review_rule_delivered": false,
+    "closing_rule_delivered": true
+  },
+  {
+    "case": "same_message-2",
+    "capture": "8595d0ab-104e-4f35-acd0-bc95e2b7e85d.json",
+    "task": "default_agent_turn_v1",
+    "ordinary_rule_delivered": false,
+    "review_rule_delivered": true,
+    "closing_rule_delivered": false
+  },
+  {
+    "case": "same_message-3",
+    "capture": "7c446211-f95a-485f-8df9-4e0bba2705e2.json",
+    "task": "default_agent_turn_v1",
+    "ordinary_rule_delivered": false,
+    "review_rule_delivered": true,
+    "closing_rule_delivered": false
+  },
+  {
+    "case": "same_message-3",
+    "capture": "90021e25-6601-4f5b-8295-02623b326d0c.json",
+    "task": "default_agent_turn_v1",
+    "ordinary_rule_delivered": true,
+    "review_rule_delivered": false,
+    "closing_rule_delivered": true
+  }
+]

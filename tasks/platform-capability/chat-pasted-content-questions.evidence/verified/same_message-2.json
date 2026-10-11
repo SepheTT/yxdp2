@@ -1,0 +1,141 @@
+{
+  "case": "same_message-2",
+  "question": "住院期间用过哪些PPI，各用了几天？",
+  "session_id": "3a962b92-3cc2-416d-ac97-3efe86fed801",
+  "turns": [
+    {
+      "turn_id": "chat_turn_e9e7978d3868c584a51d0e342a519448dc84eccd6907f626",
+      "state": "terminal",
+      "runtime_run_id": "agent_run_e9e7978d3868c584a51d0e342a519448dc84eccd6907f626",
+      "error_code": null,
+      "answer_mode": "enhanced"
+    }
+  ],
+  "tool_sequence": [
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "evidence_requirement": "not_required",
+        "delivery_coverage": "complete"
+      }
+    }
+  ],
+  "local_errors": [],
+  "domain_tools": [
+    {
+      "run_id": "agent_run_e9e7978d3868c584a51d0e342a519448dc84eccd6907f626",
+      "tool_name": "document_source_quote",
+      "args_json": {
+        "action": "completion_review",
+        "completion_token": "v2.ExcOv8mYmUKEUOECphE7rmRkJ1aWwdQnaUgwlaProXw",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required",
+        "_host_terminal_input_budget": {
+          "context_hash": "6b65ed04701e33546b1d2c3627b710add8dc5cc8bfbbb304a2236c38ee72a24e",
+          "schema_version": "agent-terminal-input-budget/v1",
+          "current_model_input_bytes": 74392,
+          "current_model_payload_hash": "ec9588c7dcfaa9059db8f45a841a2a6440eae15a7040c377e1615b86ea2af710",
+          "terminal_request_prefix_bytes": 72505,
+          "terminal_request_suffix_bytes": 2394,
+          "isolated_context_request_prefix_bytes": 184,
+          "isolated_context_request_suffix_bytes": 365
+        }
+      },
+      "status": "succeeded",
+      "result_json": {
+        "ok": true,
+        "phase": "completion_review",
+        "output": "根据用户消息原文（对话内容）中的医嘱表，住院期间用过以下 PPI：\n\n- **奥美拉唑注射剂** 40mg 静脉滴注 qd：第1至第4日，共 **4天**\n- **泮托拉唑注射剂** 40mg 静脉滴注 qd：第3日新增，停药时点待核对；按现有记录至少覆盖第3日，若与奥美拉唑同用至第4日则为 **2天**（第3–4日），具体需以实际停嘱时间为准\n- **埃索美拉唑肠溶片** 20mg 口服 qd：第5至第8日，共 **4天**\n\n补充说明：\n- 第3–4日存在两种静脉PPI（奥美拉唑+泮托拉唑）重叠使用，属于重复用药，需核对是否有意序贯或为录入/开嘱问题。\n- 泮托拉唑的准确疗程因\"停药时点待核对\"而无法从现有文本确定，不能推断其仅用1天或确用2天。",
+        "status": "ordinary_candidate_approved",
+        "control": "terminate",
+        "terminal": true,
+        "_host_state": {
+          "phase": "completion_review",
+          "schema_version": "default-agent-composable-completion-preflight/v4",
+          "delivery_coverage": "complete",
+          "publications_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "candidate_text_hash": "e49d9a4efce2a2ab28d49e184c20c99b9afd21f9593af723787d71537bcb4d6c",
+          "evidence_requirement": "not_required",
+          "reported_evidence_requirement": "not_required"
+        },
+        "_host_execution": {
+          "queue_wait_ms": 444,
+          "deadline_overrun_ms": 0,
+          "dispatch_elapsed_ms": 19
+        },
+        "terminal_reason": "default_agent_composable_completion_preflight_v1",
+        "_host_state_hash": "d6158d3aa10fe5ba13854407d15a25531bef8b4d3bb1e9a28bb8e76166a21a9c",
+        "contract_version": "default-agent-controlled-excerpt-tool/v24",
+        "completion_preflight": {
+          "schema_version": "default-agent-composable-completion-preflight/v4",
+          "delivery_coverage": "complete",
+          "publications_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "candidate_text_hash": "e49d9a4efce2a2ab28d49e184c20c99b9afd21f9593af723787d71537bcb4d6c",
+          "evidence_requirement": "not_required"
+        }
+      }
+    }
+  ],
+  "answer": "## 其他任务结果\n\n根据用户消息原文（对话内容）中的医嘱表，住院期间用过以下 PPI：\n\n- **奥美拉唑注射剂** 40mg 静脉滴注 qd：第1至第4日，共 **4天**\n- **泮托拉唑注射剂** 40mg 静脉滴注 qd：第3日新增，停药时点待核对；按现有记录至少覆盖第3日，若与奥美拉唑同用至第4日则为 **2天**（第3–4日），具体需以实际停嘱时间为准\n- **埃索美拉唑肠溶片** 20mg 口服 qd：第5至第8日，共 **4天**\n\n补充说明：\n- 第3–4日存在两种静脉PPI（奥美拉唑+泮托拉唑）重叠使用，属于重复用药，需核对是否有意序贯或为录入/开嘱问题。\n- 泮托拉唑的准确疗程因\"停药时点待核对\"而无法从现有文本确定，不能推断其仅用1天或确用2天。",
+  "model_calls": 2,
+  "model_audits": [
+    {
+      "run_id": "agent_run_e9e7978d3868c584a51d0e342a519448dc84eccd6907f626",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 6518
+    },
+    {
+      "run_id": "agent_run_e9e7978d3868c584a51d0e342a519448dc84eccd6907f626",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 5435
+    }
+  ],
+  "additional_model_calls": 0,
+  "seconds": 14.078,
+  "turn_client_seconds": [
+    14.014
+  ],
+  "hosts": [
+    {
+      "runtime_run_id": "agent_run_e9e7978d3868c584a51d0e342a519448dc84eccd6907f626",
+      "runtime_session_id": "agent_chat_f1af5dab1060552393d7c09babacfbe0",
+      "created_at": "2026-10-11 16:56:28.831281+08:00",
+      "terminal_at": "2026-10-11 16:56:42.367990+08:00"
+    }
+  ],
+  "completion_receipts": [
+    {
+      "run_id": "agent_run_e9e7978d3868c584a51d0e342a519448dc84eccd6907f626",
+      "qualified": true,
+      "failure_codes": []
+    }
+  ],
+  "historical_tool_sequence": [
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "completion_token": "v2.ne4VxY2nUwn6xFY45D3P9JBiY8Y1YHygSxhD7wGRGj0",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required"
+      }
+    },
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "completion_token": "v2.ExcOv8mYmUKEUOECphE7rmRkJ1aWwdQnaUgwlaProXw",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required"
+      }
+    }
+  ],
+  "tool_sequence_method": "Current-run completed model tool calls from captures; earlier durable session entries retained separately."
+}

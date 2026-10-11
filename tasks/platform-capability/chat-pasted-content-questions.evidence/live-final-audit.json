@@ -1,0 +1,20 @@
+{
+  "private_ports": [
+    {
+      "port": 8020,
+      "closed": true
+    },
+    {
+      "port": 8120,
+      "closed": true
+    },
+    {
+      "port": 6420,
+      "closed": true
+    }
+  ],
+  "primary_listener_pids_unchanged": true,
+  "synthetic_source_chars": 7820,
+  "synthetic_source_sha256": "7e94dd11f8348ca6384c3a1151e80434f81fd3c3f32f0b5b9bc35f38a0d47a4b",
+  "head_unchanged": true
+}

@@ -1,0 +1,9 @@
+{
+  "head": "95f2d7afc671d0d46c354fdf772fbf33e1754e53",
+  "files": {
+    "backend/app/contracts/agent-runtime/v1/default-agent-assets/system-prompt.md": "e5fa137f97abdadb5916b3915be011a074d3dd09b962401467f89e2a9299235b",
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": "5a721d32197e13b8c6670fbbe9d9ac81bb92e9bffeac89483bcc5e71239f82e0",
+    "backend/app/api/internal/agent_runtime.py": "32576ca16ad4f22cf198cfd2dbb00536eb16f80dc82cd1d5059eb95ba24e46ac",
+    "agent-runtime/src/runtime/isolated-review-context.ts": "a2991590d629a6eb358d733ac4bc5e0ccc9dac3bc8a0327e1a386e20f1202ba2"
+  }
+}

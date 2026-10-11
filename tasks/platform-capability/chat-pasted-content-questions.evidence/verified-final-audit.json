@@ -1,0 +1,25 @@
+{
+  "head_unchanged": true,
+  "primary_listener_pids_unchanged": true,
+  "private_ports": [
+    {
+      "port": 8020,
+      "closed": true
+    },
+    {
+      "port": 8120,
+      "closed": true
+    },
+    {
+      "port": 6420,
+      "closed": true
+    }
+  ],
+  "synthetic_source_chars": 7820,
+  "synthetic_source_sha256": "7e94dd11f8348ca6384c3a1151e80434f81fd3c3f32f0b5b9bc35f38a0d47a4b",
+  "git_diff_check_exit_code": 0,
+  "manifest_old_groups_identical": true,
+  "manifest_added_groups": [
+    "聊天贴入内容直接问答"
+  ]
+}

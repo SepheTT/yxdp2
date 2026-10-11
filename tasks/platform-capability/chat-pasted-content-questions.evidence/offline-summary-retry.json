@@ -1,0 +1,23 @@
+{
+  "database": "pasteqa_13726_test",
+  "database_deleted": true,
+  "idle_checks": [
+    {
+      "suite": "create_database",
+      "at": 1791709148.276978,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "acceptance",
+      "at": 1791709148.393701,
+      "pg_stat_activity": 23
+    }
+  ],
+  "results": [
+    {
+      "suite": "acceptance",
+      "exit_code": 1,
+      "seconds": 721.28
+    }
+  ]
+}

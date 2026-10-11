@@ -1,0 +1,169 @@
+{
+  "case": "next_message-2",
+  "question": "住院期间用过哪些PPI，各用了几天？",
+  "session_id": "5008fcdd-9b94-4d62-b8e3-563c9bc3aa2c",
+  "turns": [
+    {
+      "turn_id": "chat_turn_d2ff63b6b16d884757b5eb3dbf14a040f71991dc4adcd95d",
+      "state": "terminal",
+      "runtime_run_id": "agent_run_d2ff63b6b16d884757b5eb3dbf14a040f71991dc4adcd95d",
+      "error_code": null,
+      "answer_mode": "enhanced"
+    }
+  ],
+  "tool_sequence": [
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "evidence_requirement": "not_required",
+        "delivery_coverage": "complete"
+      }
+    }
+  ],
+  "local_errors": [],
+  "domain_tools": [
+    {
+      "run_id": "agent_run_d2ff63b6b16d884757b5eb3dbf14a040f71991dc4adcd95d",
+      "tool_name": "document_source_quote",
+      "args_json": {
+        "action": "completion_review",
+        "completion_token": "v2.9L-rl30DmYsdJsn8xZU4FpCka4qkhwm_xzswhAX4LBI",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required",
+        "_host_terminal_input_budget": {
+          "context_hash": "e6c31166a28aedae2019d00bfb765cb3b7dabab07ddf39465be4fd5533ce946c",
+          "schema_version": "agent-terminal-input-budget/v1",
+          "current_model_input_bytes": 29035,
+          "current_model_payload_hash": "95f4ee5835e444c38c178c787fad8f85d605cb266577b441585c3974ecb3a751",
+          "terminal_request_prefix_bytes": 27148,
+          "terminal_request_suffix_bytes": 2394,
+          "isolated_context_request_prefix_bytes": 184,
+          "isolated_context_request_suffix_bytes": 365
+        }
+      },
+      "status": "succeeded",
+      "result_json": {
+        "ok": true,
+        "phase": "completion_review",
+        "output": "根据您提供的医嘱表（用户消息原文），住院期间使用的 PPI 如下：\n\n1. **奥美拉唑注射剂** 40mg 静脉滴注 qd：第 1–4 日，共 **4 天**。\n2. **泮托拉唑注射剂** 40mg 静脉滴注 qd：第 3 日新增，停药时点病历未明确记录，**具体天数无法确定**（至少覆盖第 3 日起，需核对停药医嘱）。\n3. **埃索美拉唑肠溶片** 20mg 口服 qd：第 5–8 日，共 **4 天**。\n\n需要注意：\n- 第 3–4 日存在**两种静脉 PPI 重叠使用**（奥美拉唑 + 泮托拉唑），属于同类药物重复用药，建议核对是否为误开或有意序贯。\n- 泮托拉唑的停药日期在现有文本中缺失，不能据此推断其实际使用天数；如需精确点评，请补充该药的停嘱记录。",
+        "status": "ordinary_candidate_approved",
+        "control": "terminate",
+        "terminal": true,
+        "_host_state": {
+          "phase": "completion_review",
+          "schema_version": "default-agent-composable-completion-preflight/v4",
+          "delivery_coverage": "complete",
+          "publications_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "candidate_text_hash": "665ed44506068c93f941a28c1f050ba0b2af5939b1904e68556911c9e4d7ba24",
+          "evidence_requirement": "not_required",
+          "reported_evidence_requirement": "not_required"
+        },
+        "_host_execution": {
+          "queue_wait_ms": 508,
+          "deadline_overrun_ms": 0,
+          "dispatch_elapsed_ms": 20
+        },
+        "terminal_reason": "default_agent_composable_completion_preflight_v1",
+        "_host_state_hash": "a4915c458ac60e14ada2bd234793eea1157a23e558bb2d11b8c0aa8861a1cd59",
+        "contract_version": "default-agent-controlled-excerpt-tool/v24",
+        "completion_preflight": {
+          "schema_version": "default-agent-composable-completion-preflight/v4",
+          "delivery_coverage": "complete",
+          "publications_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "candidate_text_hash": "665ed44506068c93f941a28c1f050ba0b2af5939b1904e68556911c9e4d7ba24",
+          "evidence_requirement": "not_required"
+        }
+      }
+    }
+  ],
+  "answer": "## 其他任务结果\n\n根据您提供的医嘱表（用户消息原文），住院期间使用的 PPI 如下：\n\n1. **奥美拉唑注射剂** 40mg 静脉滴注 qd：第 1–4 日，共 **4 天**。\n2. **泮托拉唑注射剂** 40mg 静脉滴注 qd：第 3 日新增，停药时点病历未明确记录，**具体天数无法确定**（至少覆盖第 3 日起，需核对停药医嘱）。\n3. **埃索美拉唑肠溶片** 20mg 口服 qd：第 5–8 日，共 **4 天**。\n\n需要注意：\n- 第 3–4 日存在**两种静脉 PPI 重叠使用**（奥美拉唑 + 泮托拉唑），属于同类药物重复用药，建议核对是否为误开或有意序贯。\n- 泮托拉唑的停药日期在现有文本中缺失，不能据此推断其实际使用天数；如需精确点评，请补充该药的停嘱记录。",
+  "model_calls": 2,
+  "model_audits": [
+    {
+      "run_id": "agent_run_d2ff63b6b16d884757b5eb3dbf14a040f71991dc4adcd95d",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 3848
+    },
+    {
+      "run_id": "agent_run_d2ff63b6b16d884757b5eb3dbf14a040f71991dc4adcd95d",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 3191
+    }
+  ],
+  "additional_model_calls": 0,
+  "seconds": 9.543,
+  "turn_client_seconds": [
+    9.442
+  ],
+  "hosts": [
+    {
+      "runtime_run_id": "agent_run_d2ff63b6b16d884757b5eb3dbf14a040f71991dc4adcd95d",
+      "runtime_session_id": "agent_chat_243d7f0488485317800ec38bb29e7fe4",
+      "created_at": "2026-10-11 16:57:04.327801+08:00",
+      "terminal_at": "2026-10-11 16:57:12.952915+08:00"
+    }
+  ],
+  "completion_receipts": [
+    {
+      "run_id": "agent_run_d2ff63b6b16d884757b5eb3dbf14a040f71991dc4adcd95d",
+      "qualified": true,
+      "failure_codes": []
+    }
+  ],
+  "historical_tool_sequence": [
+    {
+      "name": "list_skills",
+      "arguments": {
+        "keyword": "药学点评 住院病历 医嘱审核"
+      }
+    },
+    {
+      "name": "list_skills",
+      "arguments": {
+        "keyword": "抑酸 PPI 医嘱点评"
+      }
+    },
+    {
+      "name": "request_skill_selection",
+      "arguments": {
+        "reason": "ambiguous",
+        "skill_ids": [
+          "3bf06e57-fdab-41a1-9e67-190650b90d08",
+          "29a6f62e-29fe-4e18-9c0d-1a2665e07807",
+          "4be7ad24-5c2d-4a0e-9f08-f0e838a866cf",
+          "d753a84d-ae86-446d-a4e4-fc970bc99119",
+          "692e994d-6b27-4b77-804c-8bf8edc9a3b0",
+          "41414915-9d39-438e-b642-63487f983994",
+          "15a7c79a-31ae-470b-b104-13457c23c210"
+        ],
+        "content_source": "{\"kind\": \"request\"}"
+      }
+    },
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "completion_token": "v2.FGWR-cJ0mLOmhG4UczlyaO7DhsH0optUEKLh2ojNmt4",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required"
+      }
+    },
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "completion_token": "v2.9L-rl30DmYsdJsn8xZU4FpCka4qkhwm_xzswhAX4LBI",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required"
+      }
+    }
+  ],
+  "tool_sequence_method": "Current-run completed model tool calls from captures; earlier durable session entries retained separately."
+}

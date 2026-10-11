@@ -1,0 +1,149 @@
+[
+  {
+    "phase": "before",
+    "case": "next_message-3",
+    "capture": "619b01e7-674e-4d95-a37e-adda2929359f.json",
+    "source_messages": 0,
+    "complete_pasted_body_delivered": false,
+    "source_lengths": [],
+    "candidate_chars": 105,
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "question_request_chars": 8
+  },
+  {
+    "phase": "after",
+    "case": "next_message-1",
+    "capture": "cdff764a-3c6e-44a8-abf9-4ea18218b546.json",
+    "source_messages": 2,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7813,
+      12
+    ],
+    "candidate_chars": 172,
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "question_request_chars": 12
+  },
+  {
+    "phase": "after",
+    "case": "next_message-2",
+    "capture": "36bc0da8-3b9c-4889-8e49-69fd0dc70413.json",
+    "source_messages": 2,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7813,
+      18
+    ],
+    "candidate_chars": 320,
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "question_request_chars": 18
+  },
+  {
+    "phase": "after",
+    "case": "next_message-3",
+    "capture": "e8d42cb2-e183-497a-936c-d5031355d7c6.json",
+    "source_messages": 2,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7813,
+      8
+    ],
+    "candidate_chars": 151,
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "question_request_chars": 8
+  },
+  {
+    "phase": "after",
+    "case": "same_message-3",
+    "capture": "e5f26600-81cd-4586-8441-32e694b78b0b.json",
+    "source_messages": 1,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7822
+    ],
+    "candidate_chars": 137,
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "question_request_chars": 7822
+  },
+  {
+    "phase": "final",
+    "case": "next_message-3",
+    "capture": "76cdd099-a690-4841-8be3-426b26035f48.json",
+    "source_messages": 2,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7813,
+      8
+    ],
+    "candidate_chars": 88,
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "question_request_chars": 8
+  },
+  {
+    "phase": "final",
+    "case": "next_message-2",
+    "capture": "14ad9caa-b12b-41c2-8d3f-4be8ad90e1ea.json",
+    "source_messages": 2,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7813,
+      18
+    ],
+    "candidate_chars": 338,
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "question_request_chars": 18
+  },
+  {
+    "phase": "final",
+    "case": "same_message-1",
+    "capture": "ca7e2aed-b785-42ff-be72-6395ef68eae1.json",
+    "source_messages": 1,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7826
+    ],
+    "candidate_chars": 315,
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "question_request_chars": 7826
+  },
+  {
+    "phase": "final",
+    "case": "same_message-2",
+    "capture": "15f4b4ad-26f4-482b-8228-6c0b2bdd1f2c.json",
+    "source_messages": 1,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7832
+    ],
+    "candidate_chars": 326,
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "question_request_chars": 7832
+  },
+  {
+    "phase": "final",
+    "case": "same_message-3",
+    "capture": "54480a3d-2b8b-400c-ae41-566bf09bcdeb.json",
+    "source_messages": 1,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7822
+    ],
+    "candidate_chars": 223,
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "question_request_chars": 7822
+  },
+  {
+    "phase": "final",
+    "case": "next_message-1",
+    "capture": "168f1ce6-7d3f-4ee5-bea6-13fbeab497cb.json",
+    "source_messages": 2,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7813,
+      12
+    ],
+    "candidate_chars": 172,
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "question_request_chars": 12
+  }
+]
