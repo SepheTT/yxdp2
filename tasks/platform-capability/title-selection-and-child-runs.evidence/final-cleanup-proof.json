@@ -1,0 +1,44 @@
+{
+  "owned_test_databases": [
+    "titlefix_15619_test",
+    "titlefix_32420_test",
+    "titlefix_34122_test",
+    "titlefix_41750_test",
+    "titlefix_69440_test"
+  ],
+  "owned_test_database_count": 5,
+  "remaining_owned_test_databases": 0,
+  "main_listeners_before": {
+    "8000": [
+      "23604",
+      "23611"
+    ],
+    "3000": [
+      "23914"
+    ]
+  },
+  "main_listeners_after": {
+    "8000": [
+      "23604",
+      "23611"
+    ],
+    "3000": [
+      "23914"
+    ]
+  },
+  "main_listener_pids_unchanged": true,
+  "isolated_ports_closed": {
+    "8036": true,
+    "8136": true,
+    "6436": true
+  },
+  "live_processes_exited": true,
+  "runtime_schema_retained": "agent_runtime_titlefix_once",
+  "runtime_schema_table_count": 9,
+  "created_dependency_links_removed": [
+    "backend/.venv",
+    "frontend/node_modules",
+    "agent-runtime/node_modules"
+  ],
+  "frozen_source_hashes_unchanged": true
+}

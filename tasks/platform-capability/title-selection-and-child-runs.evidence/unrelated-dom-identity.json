@@ -1,0 +1,20 @@
+[
+  {
+    "file": "frontend/src/components/skills/SkillDetailPage.dom.test.tsx",
+    "same_as_head": true,
+    "same_as_teststab": false,
+    "sha256": "1e6aa86602982180e0d99c271d60d3364be2fde9d08a2892ac60bd13ed2208f0"
+  },
+  {
+    "file": "frontend/src/components/skills/SkillDetailPage.tsx",
+    "same_as_head": true,
+    "same_as_teststab": true,
+    "sha256": "76c90cb8d2740e297d77c03f778a6927ec635cad8be07ddbbca4c88fb6aa06be"
+  },
+  {
+    "file": "backend/tests/unit/test_ability_details.py",
+    "same_as_head": true,
+    "same_as_teststab": false,
+    "sha256": "265f5594cc81324bb12155f8452fdd2e7b165adb859e9e03718d713ed3b6d45a"
+  }
+]

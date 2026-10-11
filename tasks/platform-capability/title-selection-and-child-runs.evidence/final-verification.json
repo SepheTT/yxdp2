@@ -1,0 +1,78 @@
+{
+  "status": "PARTIAL",
+  "base_head": "87248500b",
+  "original_27_closed_focused_and_test_all": true,
+  "focused": {
+    "tests": 311,
+    "failures": 2,
+    "errors": 0,
+    "skips": 0
+  },
+  "platform": {
+    "tests": 2769,
+    "failures": 3,
+    "errors": 0,
+    "skips": 0
+  },
+  "test_all": {
+    "tests": 14896,
+    "failures": 5,
+    "errors": 0,
+    "skips": 114,
+    "invocations": 1,
+    "proxy_section_executed": false
+  },
+  "live": {
+    "cases": 1,
+    "parent_and_chat_model_audit_rows": 4,
+    "all_external_http_sends": 6,
+    "limit": 10,
+    "unique_title_binding": true,
+    "actual_quote_delivery_and_answer_verified": true,
+    "seconds": 34.018
+  },
+  "cleanup": {
+    "owned_test_databases": [
+      "titlefix_15619_test",
+      "titlefix_32420_test",
+      "titlefix_34122_test",
+      "titlefix_41750_test",
+      "titlefix_69440_test"
+    ],
+    "owned_test_database_count": 5,
+    "remaining_owned_test_databases": 0,
+    "main_listeners_before": {
+      "8000": [
+        "23604",
+        "23611"
+      ],
+      "3000": [
+        "23914"
+      ]
+    },
+    "main_listeners_after": {
+      "8000": [
+        "23604",
+        "23611"
+      ],
+      "3000": [
+        "23914"
+      ]
+    },
+    "main_listener_pids_unchanged": true,
+    "isolated_ports_closed": {
+      "8036": true,
+      "8136": true,
+      "6436": true
+    },
+    "live_processes_exited": true,
+    "runtime_schema_retained": "agent_runtime_titlefix_once",
+    "runtime_schema_table_count": 9,
+    "created_dependency_links_removed": [
+      "backend/.venv",
+      "frontend/node_modules",
+      "agent-runtime/node_modules"
+    ],
+    "frozen_source_hashes_unchanged": true
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "backend/app/services/agent_composable_delivery_service.py": "e9fb0c4f98016fff4459170a63934176b136262e955138bfd915f08df4fb3705",
+  "backend/tests/unit/test_agent_runtime_contract_inventory.py": "4ec4e955f13b0958b15a4447a46fc6b614d84e215962a522cbd35506097865b0",
+  "backend/tests/unit/test_deep_agent_runtime.py": "a5ab0c201f7b253206c273ef9f4bfc7781c1745aa4cb481a23353c4926ab131a",
+  "scripts/acceptance/offline_manifest.json": "0ff15469e18fbb4657ab07ed89eb7b0497a4c02ccd1f3d893b2c1a2a978ca0c8",
+  "backend/tests/unit/test_title_selection_and_child_runs.py": "8630d2e3981c57506556cc66e6da3046b2fb8a7bafe6726c53e8b0621f14d346"
+}

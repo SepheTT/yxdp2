@@ -1,0 +1,27 @@
+{
+  "f87e80609": {
+    "full_sha": "f87e80609cec8b94e65d9c8ae01d920388d70bb0",
+    "files": [
+      "backend/app/services/chat_content_work_context_service.py",
+      "backend/app/services/tool_runtime/orchestration_tools.py"
+    ]
+  },
+  "82d14e3a4": {
+    "full_sha": "82d14e3a4cc7569ae8c322968bb44ada755e2f1d",
+    "files": [
+      "backend/app/services/agent_composable_delivery_service.py"
+    ]
+  },
+  "802b8bf4c": {
+    "full_sha": "802b8bf4c3e39e61a10f781e655752ec19a00251",
+    "files": [
+      "backend/app/contracts/agent-runtime/v1/default-agent-assets/system-prompt.md"
+    ]
+  },
+  "9dbf55bf7": {
+    "full_sha": "9dbf55bf71f5bfe88c2254174761ea30b3d5e6cf",
+    "files": [
+      "backend/app/contracts/agent-runtime/v1/default-agent-assets/system-prompt.md"
+    ]
+  }
+}

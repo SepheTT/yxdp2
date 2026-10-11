@@ -1,0 +1,6 @@
+{
+  "child_test_assertions_unchanged": true,
+  "test_selected_copy_title.py": true,
+  "test_composable_review_fix_scope.py": true,
+  "test_chat_pasted_content_followups.py": true
+}

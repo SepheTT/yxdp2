@@ -1,0 +1,28 @@
+{
+  "database": "titlefix_41750_test",
+  "database_deleted": true,
+  "idle_checks": [
+    {
+      "suite": "create_database",
+      "at": 1791738802.313786,
+      "pg_stat_activity": 51
+    },
+    {
+      "suite": "create_database",
+      "at": 1791738862.331413,
+      "pg_stat_activity": 31
+    },
+    {
+      "suite": "acceptance",
+      "at": 1791738862.434607,
+      "pg_stat_activity": 31
+    }
+  ],
+  "results": [
+    {
+      "suite": "acceptance",
+      "exit_code": 1,
+      "seconds": 694.874
+    }
+  ]
+}
