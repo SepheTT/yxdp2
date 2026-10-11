@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Type } from "typebox";
 import { canonicalDomainHash, canonicalSha256, validateContract } from "../contracts.js";
-import { dispatchedRevisionCandidateHash, projectReviewReturnBudgetTemplate } from "../runtime/isolated-review-context.js";
+import { completionPreflightNoToolCandidate, dispatchedRevisionCandidateHash, projectReviewReturnBudgetTemplate } from "../runtime/isolated-review-context.js";
 import { jsonReviewSource } from "../runtime/json-review.js";
 export const TOOL_RECEIPT_FACT_PREFIX = "yxdp.tool-receipt/";
 export const COMPLETION_RECEIPT_FACT_PREFIX = "yxdp.completion/";
@@ -471,6 +471,21 @@ export class YxdpPythonToolGateway {
     }
     async defaultAgentNoToolRecoveryPrompt(identity, candidateText = "") {
         this.requireDefaultAgentProfile();
+        let reviewerRetry = false;
+        const factValue = await this.options.session.getCustomFact(`${MODEL_INPUT_BUDGET_FACT_PREFIX}${identity.run_id}`);
+        if (factValue !== undefined && factValue !== null) {
+            const fact = record(factValue, "agent_host_model_payload_invalid");
+            if (fact.run_id !== identity.run_id || fact.attempt_id !== identity.attempt_id) {
+                throw new Error("agent_host_model_payload_identity_mismatch");
+            }
+            const originalCandidate = completionPreflightNoToolCandidate(fact.payload);
+            // Reviewer prose cannot become a fresh ordinary candidate or overwrite
+            // the Host-frozen candidate. Reuse the existing durable recovery lane.
+            if (originalCandidate !== undefined) {
+                candidateText = originalCandidate;
+                reviewerRetry = true;
+            }
+        }
         const completionResponse = await fetch(`${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}` +
             "/composable-completion-preflight", {
             method: "POST",
@@ -483,8 +498,17 @@ export class YxdpPythonToolGateway {
         });
         if (completionResponse.ok) {
             const completion = parseComposableCompletionPreflight(await responseJson(completionResponse));
-            if (completion?.recovery_permitted === true)
-                return completion.recovery_prompt;
+            if (completion?.recovery_permitted === true) {
+                if (!reviewerRetry)
+                    return completion.recovery_prompt;
+                const prefix = "[HOST_COMPLETION_PREFLIGHT_V1]\n";
+                if (!completion.recovery_prompt.startsWith(prefix))
+                    throw new Error("agent_composable_completion_preflight_invalid");
+                const renewed = record(JSON.parse(completion.recovery_prompt.slice(prefix.length)), "agent_composable_completion_preflight_invalid");
+                // Reissue through Python: v4 verdict bindings belong to the preceding
+                // Host round. Copying the old binding into a later retry is invalid.
+                return prefix + JSON.stringify({ ...renewed, review_output_error: "reviewer_returned_text_without_verdict_tool" });
+            }
         }
         else if (completionResponse.status !== 404) {
             await responseJson(completionResponse);

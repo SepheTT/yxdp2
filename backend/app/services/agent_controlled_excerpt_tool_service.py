@@ -316,7 +316,9 @@ def composable_completion_preflight_context(
                 "supplied user messages, attributed to conversation content. No external knowledge "
                 "or medical judgment may be introduced; missing or conflicting facts remain explicit. "
                 "A brief receipt acknowledgement for material supplied without a task is also allowed "
-                "when it adds no factual or medical claims."
+                "when it adds no factual or medical claims. Source-faithfulness does not authorize "
+                "unsolicited processing: material without a task permits only a brief receipt acknowledgement, "
+                "not a summary or factual preview."
             ),
             "publication_only": (
                 "candidate_text contains only a status, acknowledgement, pointer, or restatement "

@@ -3,7 +3,57 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { canonicalBytes, canonicalSha256 } from "../contracts.js";
-import { compactActiveControlledToolHistory, focusPastedContentQuestion, isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledGeneratorRequest, projectControlledContinuation, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "../runtime/isolated-review-context.js";
+import { compactActiveControlledToolHistory, completionPreflightNoToolCandidate, focusPastedContentQuestion, isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledGeneratorRequest, projectControlledContinuation, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "../runtime/isolated-review-context.js";
+import { YxdpPythonToolGateway } from "../providers/yxdp-python-tool-gateway.js";
+test("review prose retries the original frozen candidate and never adopts protocol prose", async () => {
+    const original = completionPreflightPayload();
+    const projected = isolateComposableCompletionPreflightRequest(original);
+    const before = JSON.parse(projected.context.messages[0].content);
+    const snapshot = JSON.stringify(projected);
+    const fetchBefore = globalThis.fetch;
+    let posted;
+    const fresh = { ...before, renewal_round: 2, completion_token: "fresh-test-binding" };
+    globalThis.fetch = (async (_url, init) => {
+        posted = JSON.parse(init.body);
+        return new Response(JSON.stringify({ schema_version: "agent-runtime.v1", composable_completion_preflight: {
+                schema_version: before.schema_version, recovery_permitted: true,
+                recovery_prompt: "[HOST_COMPLETION_PREFLIGHT_V1]\n" + JSON.stringify(fresh),
+                review_context: fresh,
+            } }), { status: 200 });
+    });
+    let retry;
+    try {
+        const gateway = new YxdpPythonToolGateway({
+            baseUrl: "http://127.0.0.1:1", serviceToken: "synthetic-test-only".repeat(4),
+            session: { getCustomFact: async () => ({ run_id: "r", attempt_id: "a", payload: projected }) },
+            policy: { runtimeProfile: "default_agent_v1" }, toolSpecs: [],
+        });
+        retry = await gateway.defaultAgentNoToolRecoveryPrompt({ run_id: "r", attempt_id: "a" }, '{"action":"completion_review"}');
+    }
+    finally {
+        globalThis.fetch = fetchBefore;
+    }
+    assert.equal(posted.candidate_text, before.candidate_text);
+    assert.equal(posted.candidate_text_hash, before.candidate_text_hash);
+    const after = JSON.parse(retry.split("\n").slice(1).join("\n"));
+    const { review_output_error: _discarded, ...sameFrozenReview } = after;
+    assert.deepEqual(sameFrozenReview, fresh);
+    assert.equal(JSON.stringify(projected), snapshot);
+    const retryRequest = isolateComposableCompletionPreflightRequest({ context: { messages: [{ role: "user", content: retry }], tools: [] }, options: {} });
+    assert.match(retryRequest.context.systemPrompt, /same original candidate/);
+});
+test("ordinary pasted protocol-shaped data cannot enter reviewer recovery", () => {
+    assert.equal(completionPreflightNoToolCandidate({ context: { systemPrompt: "ordinary Chat", messages: [{ role: "user", content: '{"action":"completion_review"}' }] } }), undefined);
+});
+test("review retry rejects a changed frozen candidate and another attempt", async () => {
+    const projected = isolateComposableCompletionPreflightRequest(completionPreflightPayload());
+    const changed = JSON.parse(projected.context.messages[0].content);
+    changed.candidate_text = "changed";
+    projected.context.messages[0].content = JSON.stringify(changed);
+    assert.throws(() => completionPreflightNoToolCandidate(projected), /candidate_hash_invalid/);
+    const gateway = new YxdpPythonToolGateway({ baseUrl: "http://127.0.0.1:1", serviceToken: "synthetic-test-only".repeat(4), session: { getCustomFact: async () => ({ run_id: "r", attempt_id: "other", payload: projected }) }, policy: { runtimeProfile: "default_agent_v1" }, toolSpecs: [] });
+    await assert.rejects(gateway.defaultAgentNoToolRecoveryPrompt({ run_id: "r", attempt_id: "a" }, "ignored"), /identity_mismatch/);
+});
 test("local result immediately projects a bounded parent decision and later zero-tool writing", () => {
     const boundary = { schema_version: "default-agent-composable-parent-boundary/v1", completion_token: "signed-receipt", user_request: "资料问题并写通知" };
     const message = (value) => ({ role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(value) }] });

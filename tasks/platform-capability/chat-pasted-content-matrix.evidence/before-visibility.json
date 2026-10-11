@@ -1,0 +1,312 @@
+[
+  {
+    "case": "01-case",
+    "answer_sha256": "d68a106c80c11f6cb9c9929a16182eb1fc445ea31590b6ee6242ccf62343ed32",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "01-logs",
+    "answer_sha256": "2fa869a0d4d76c2419ca168d4887a053ba4cb52254b647ce688f367a7a26254a",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "01-meeting",
+    "answer_sha256": "3aa5c8e4c1fc8d201533a8c21d707a1ba6d212a82b94a7c3762cdadd10c45b59",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "02-english",
+    "answer_sha256": "20d92e1ffd35de1580b6d9d246aaab70d24ca275e8fc25d3718502cd536e7018",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "02-meeting",
+    "answer_sha256": "73f2ed1b80a1b73fe656f133626d655ddb860c99e107ef0cf8a179bd9f20408d",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "03-csv",
+    "answer_sha256": "68a4a4de0abf2241c7377de07af3b09cce63d41f67def27203950078571757a1",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "03-policy",
+    "answer_sha256": "ee38f7c7a0fcda3bd2bebfda8fc074b654eaf0430de56abf8c97fd65f960e184",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "04-contract",
+    "answer_sha256": "95c53f7f42f105e0ef1bf803ebfaf3c4ed967a4d39c5d5e288987208e05e015c",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "04-english",
+    "answer_sha256": "e25a56d38323d3984441ac6b46c463a81f1583aaf012a13803368217b2d12aa5",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "05-meeting",
+    "answer_sha256": "b36830231ca0aedb4959fb59d4bb46072f65a99d6f3e52270639f895ca994783",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true,
+      true
+    ],
+    "review_full_body_visible": [],
+    "turns": 1
+  },
+  {
+    "case": "05-policy",
+    "answer_sha256": "b36830231ca0aedb4959fb59d4bb46072f65a99d6f3e52270639f895ca994783",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true,
+      true
+    ],
+    "review_full_body_visible": [],
+    "turns": 1
+  },
+  {
+    "case": "06-case",
+    "answer_sha256": "02c1383a9d3dd2cd6763faf2048c2332c8fecab71687b2198ac4f91b74f1aad6",
+    "audited_calls": 21,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true,
+      true
+    ],
+    "review_full_body_visible": [],
+    "turns": 1
+  },
+  {
+    "case": "06-csv",
+    "answer_sha256": "6c6429473b64dd30c3d970635c33fb58781eca2fc363b304216b6a1d97f64e95",
+    "audited_calls": 28,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true,
+      true
+    ],
+    "review_full_body_visible": [],
+    "turns": 1
+  },
+  {
+    "case": "07-contract",
+    "answer_sha256": "0a592954e1dd7e460f15ff21e69536eeb90798f57a70f012002cd007f1931e22",
+    "audited_calls": 8,
+    "capture_calls": 8,
+    "generator_full_body_visible": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "review_full_body_visible": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "turns": 4
+  },
+  {
+    "case": "07-logs",
+    "answer_sha256": "5559c859881ef98e40e584934038b7344ffb5932c8e8bee0dc2045c122b33e07",
+    "audited_calls": 8,
+    "capture_calls": 8,
+    "generator_full_body_visible": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "review_full_body_visible": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "turns": 4
+  },
+  {
+    "case": "08-case",
+    "answer_sha256": "ed4039f756cb7db3aeb6fcda2e9e59ea9c20eb797d5da9a8b199bd28b397fa8d",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "08-policy",
+    "answer_sha256": "4f199eba1869d9c9b4b8d2185865ec2eebbe79640f811cbcfc7777ee78cf0925",
+    "audited_calls": 4,
+    "capture_calls": 4,
+    "generator_full_body_visible": [
+      true,
+      true,
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "09-contract",
+    "answer_sha256": "50eecf5314fed6b22c3d690578490a07e7d921c98c23f190a03a8479b24f9fd9",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "09-meeting",
+    "answer_sha256": "2f2b80993b59bd35ec85b5f29b6a9746918e0fabe6078560de8518461dc5dceb",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "10-logs",
+    "answer_sha256": "3cc3b60b0756b631e462377da8f25e590e257edc01757118b7516045a20f4be6",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "10-meeting",
+    "answer_sha256": "20cc97bd9a5b28cea9b542ca6f80bf9ab9963011efe5fd262b957026f9f0cc76",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "11-logs",
+    "answer_sha256": "4120aa41ca4ee8734916a493fe89fd258717f707855eedb57bbfe3d706a50ea1",
+    "audited_calls": 3,
+    "capture_calls": 3,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true,
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "11-meeting",
+    "answer_sha256": "63d96335899f5a2775f12d16cf5f3f6bfff43b280471ba5c88daa0e5f839baaa",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  }
+]

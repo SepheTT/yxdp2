@@ -1,0 +1,93 @@
+[
+  {
+    "case": "05-meeting",
+    "answer_sha256": "452811235326263ca5b3a4107e9c3ff612b385b6e8628f0f73e805b8a3c9a328",
+    "audited_calls": 4,
+    "capture_calls": 4,
+    "generator_full_body_visible": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "review_full_body_visible": [],
+    "turns": 1
+  },
+  {
+    "case": "05-policy",
+    "answer_sha256": "e51392228b41974617df969b928108663dd97e4d74f4746f61e503c3fbd98ce7",
+    "audited_calls": 4,
+    "capture_calls": 4,
+    "generator_full_body_visible": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "review_full_body_visible": [],
+    "turns": 1
+  },
+  {
+    "case": "06-case",
+    "answer_sha256": "999094d73c174b5ff85dbc4de997e8441fe00f4a3ceb7af39cf87873d38e95f2",
+    "audited_calls": 28,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true,
+      true
+    ],
+    "review_full_body_visible": [],
+    "turns": 1
+  },
+  {
+    "case": "06-csv",
+    "answer_sha256": "83374064e176a441c94626b3d10381d6570ad521596d737fec6fb00ecd72f0bc",
+    "audited_calls": 26,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true,
+      true
+    ],
+    "review_full_body_visible": [],
+    "turns": 1
+  },
+  {
+    "case": "08-case",
+    "answer_sha256": "1d6ecc0017f56ea8522667555028dcfde74488c20a3e2fa66e5a13ee35a254a6",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "08-policy",
+    "answer_sha256": "e19ec534897403369c08506fde12269bc69dbdcbd4bc3f1698b72bc2cc902fc4",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  },
+  {
+    "case": "11-logs",
+    "answer_sha256": "250511408450f419c8391e3fb8c96ac7fe0486fe9b123fe4023182772cbbd580",
+    "audited_calls": 2,
+    "capture_calls": 2,
+    "generator_full_body_visible": [
+      true
+    ],
+    "review_full_body_visible": [
+      true
+    ],
+    "turns": 1
+  }
+]

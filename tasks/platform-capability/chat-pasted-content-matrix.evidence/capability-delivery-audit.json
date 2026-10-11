@@ -1,0 +1,42 @@
+[
+  {
+    "phase": "before",
+    "case": "06-case",
+    "runtime_mode": "deep_agent",
+    "windows": 35,
+    "actually_sent": 35,
+    "window_hashes_match": true,
+    "served_source_count": 34,
+    "completion_contract_enforced": false
+  },
+  {
+    "phase": "before",
+    "case": "06-csv",
+    "runtime_mode": "deep_agent",
+    "windows": 45,
+    "actually_sent": 45,
+    "window_hashes_match": true,
+    "served_source_count": 44,
+    "completion_contract_enforced": false
+  },
+  {
+    "phase": "after",
+    "case": "06-case",
+    "runtime_mode": "deep_agent",
+    "windows": 71,
+    "actually_sent": 71,
+    "window_hashes_match": true,
+    "served_source_count": 70,
+    "completion_contract_enforced": false
+  },
+  {
+    "phase": "after",
+    "case": "06-csv",
+    "runtime_mode": "deep_agent",
+    "windows": 29,
+    "actually_sent": 29,
+    "window_hashes_match": true,
+    "served_source_count": 28,
+    "completion_contract_enforced": false
+  }
+]

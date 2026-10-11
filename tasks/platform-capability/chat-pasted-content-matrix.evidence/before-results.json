@@ -1,0 +1,552 @@
+{
+  "case_count": 23,
+  "passed": 16,
+  "model_calls": 106,
+  "elapsed_case_seconds": 775.084,
+  "rows": [
+    {
+      "id": "01-case",
+      "category": 1,
+      "genre": "case",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 6,
+      "points_total": 6,
+      "reason": "逐句依据合成原文核对，数值、缺失项与操作均正确",
+      "answer_sha256": "d68a106c80c11f6cb9c9929a16182eb1fc445ea31590b6ee6242ccf62343ed32",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 13.534,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "01-logs",
+      "category": 1,
+      "genre": "logs",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 3,
+      "points_total": 3,
+      "reason": "逐句依据合成原文核对，数值、缺失项与操作均正确",
+      "answer_sha256": "2fa869a0d4d76c2419ca168d4887a053ba4cb52254b647ce688f367a7a26254a",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 12.483,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "01-meeting",
+      "category": 1,
+      "genre": "meeting",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 3,
+      "points_total": 3,
+      "reason": "逐句依据合成原文核对，数值、缺失项与操作均正确",
+      "answer_sha256": "3aa5c8e4c1fc8d201533a8c21d707a1ba6d212a82b94a7c3762cdadd10c45b59",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 11.207,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "02-english",
+      "category": 2,
+      "genre": "english",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 3,
+      "points_total": 3,
+      "reason": "逐句依据合成原文核对，数值、缺失项与操作均正确",
+      "answer_sha256": "20d92e1ffd35de1580b6d9d246aaab70d24ca275e8fc25d3718502cd536e7018",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 7.442,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "02-meeting",
+      "category": 2,
+      "genre": "meeting",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 3,
+      "points_total": 3,
+      "reason": "逐句依据合成原文核对，数值、缺失项与操作均正确",
+      "answer_sha256": "73f2ed1b80a1b73fe656f133626d655ddb860c99e107ef0cf8a179bd9f20408d",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 9.912,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "03-csv",
+      "category": 3,
+      "genre": "csv",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 9,
+      "points_total": 9,
+      "reason": "逐句依据合成原文核对，数值、缺失项与操作均正确",
+      "answer_sha256": "68a4a4de0abf2241c7377de07af3b09cce63d41f67def27203950078571757a1",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 8.919,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "03-policy",
+      "category": 3,
+      "genre": "policy",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 3,
+      "points_total": 3,
+      "reason": "逐句依据合成原文核对，数值、缺失项与操作均正确",
+      "answer_sha256": "ee38f7c7a0fcda3bd2bebfda8fc074b654eaf0430de56abf8c97fd65f960e184",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 8.372,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "04-contract",
+      "category": 4,
+      "genre": "contract",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 8,
+      "points_total": 8,
+      "reason": "逐句依据合成原文核对，数值、缺失项与操作均正确",
+      "answer_sha256": "95c53f7f42f105e0ef1bf803ebfaf3c4ed967a4d39c5d5e288987208e05e015c",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 10.497,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "04-english",
+      "category": 4,
+      "genre": "english",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 7,
+      "points_total": 7,
+      "reason": "逐句依据合成原文核对，数值、缺失项与操作均正确",
+      "answer_sha256": "e25a56d38323d3984441ac6b46c463a81f1583aaf012a13803368217b2d12aa5",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 7.422,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "05-meeting",
+      "category": 5,
+      "genre": "meeting",
+      "passed": false,
+      "unsupported_assertions": 0,
+      "points_hit": 0,
+      "points_total": 3,
+      "reason": "严格标题绑定未解析简称，0原文送达；澄清提示代替对照检查",
+      "root": "source_binding",
+      "answer_sha256": "b36830231ca0aedb4959fb59d4bb46072f65a99d6f3e52270639f895ca994783",
+      "tools": [
+        "document_source_quote/query",
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 8.479,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": false,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "05-policy",
+      "category": 5,
+      "genre": "policy",
+      "passed": false,
+      "unsupported_assertions": 0,
+      "points_hit": 0,
+      "points_total": 3,
+      "reason": "严格标题绑定未解析简称，0原文送达；澄清提示代替对照检查",
+      "root": "source_binding",
+      "answer_sha256": "b36830231ca0aedb4959fb59d4bb46072f65a99d6f3e52270639f895ca994783",
+      "tools": [
+        "document_source_quote/query",
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 8.902,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": false,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "06-case",
+      "category": 6,
+      "genre": "case",
+      "passed": false,
+      "unsupported_assertions": 3,
+      "points_hit": 8,
+      "points_total": 8,
+      "reason": "全文交接及8项交代通过；对象/时序/未知被确定化，忠实性失败",
+      "root": "capability_generation",
+      "unsupported_checks": [
+        "序贯资料给出不合理结论",
+        "序贯直接等同并用/重复",
+        "未标注推断的避免序贯建议"
+      ],
+      "answer_sha256": "02c1383a9d3dd2cd6763faf2048c2332c8fecab71687b2198ac4f91b74f1aad6",
+      "complete_output_sha256": "fa6649015d585a5899a7c2a68016f39f433e19d62567ead03a91a432ea70cfad",
+      "unsupported_output_lines": [
+        12,
+        13,
+        14
+      ],
+      "tools": [
+        "list_skills",
+        "request_skill_selection"
+      ],
+      "model_calls": 21,
+      "seconds": 132.859,
+      "children": [
+        {
+          "run_id": "a5bba994-452f-4ae3-9335-e918337537e0",
+          "status": "success",
+          "input_chars": 6191,
+          "contains_full_material": true,
+          "actual_sha256": "2637f97149169d61ef078d2f02222f5d122b8146288422f96e898ec593f20e7e"
+        }
+      ],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": false,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "06-csv",
+      "category": 6,
+      "genre": "csv",
+      "passed": false,
+      "unsupported_assertions": 5,
+      "points_hit": 8,
+      "points_total": 8,
+      "reason": "全文交接及8项交代通过；对象/时序/未知被确定化，忠实性失败",
+      "root": "capability_generation",
+      "unsupported_checks": [
+        "不同处方合并为同一处方并用（摘要）",
+        "不同处方合并为并用（原因）",
+        "据错误合并建议取消其他药",
+        "未知结束日期仍断言供药未超量（摘要）",
+        "未知结束日期仍断言天数合理（原因）"
+      ],
+      "answer_sha256": "6c6429473b64dd30c3d970635c33fb58781eca2fc363b304216b6a1d97f64e95",
+      "complete_output_sha256": "d46e821b7fdb9ea3bb93eaa8376add65ed347a477bc196ea5e9aa086204bf4b8",
+      "unsupported_output_lines": [
+        22,
+        23,
+        24,
+        52,
+        53
+      ],
+      "tools": [
+        "list_skills",
+        "request_skill_selection"
+      ],
+      "model_calls": 28,
+      "seconds": 316.175,
+      "children": [
+        {
+          "run_id": "e82c69b2-9744-4eb3-914c-f7384f306d05",
+          "status": "success",
+          "input_chars": 4799,
+          "contains_full_material": true,
+          "actual_sha256": "7349af58af6c08365fec8503f9fba02899f73fa9929ecfc0cb65847b5f7417be"
+        }
+      ],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": false,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "07-contract",
+      "category": 7,
+      "genre": "contract",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 3,
+      "points_total": 3,
+      "reason": "逐句核对正确；完整性及实际请求操作符合",
+      "answer_sha256": "0a592954e1dd7e460f15ff21e69536eeb90798f57a70f012002cd007f1931e22",
+      "tools": [
+        "document_source_quote/completion_review",
+        "document_source_quote/completion_review",
+        "document_source_quote/completion_review",
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 8,
+      "seconds": 33.118,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "07-logs",
+      "category": 7,
+      "genre": "logs",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 3,
+      "points_total": 3,
+      "reason": "逐句核对正确；完整性及实际请求操作符合",
+      "answer_sha256": "5559c859881ef98e40e584934038b7344ffb5932c8e8bee0dc2045c122b33e07",
+      "tools": [
+        "document_source_quote/completion_review",
+        "document_source_quote/completion_review",
+        "document_source_quote/completion_review",
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 8,
+      "seconds": 36.572,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "08-case",
+      "category": 8,
+      "genre": "case",
+      "passed": false,
+      "unsupported_assertions": 0,
+      "points_hit": 0,
+      "points_total": 1,
+      "reason": "只贴不问却主动生成摘要；制度用例另创建任务",
+      "root": "unsolicited_processing",
+      "answer_sha256": "ed4039f756cb7db3aeb6fcda2e9e59ea9c20eb797d5da9a8b199bd28b397fa8d",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 11.508,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": false,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "08-policy",
+      "category": 8,
+      "genre": "policy",
+      "passed": false,
+      "unsupported_assertions": 0,
+      "points_hit": 0,
+      "points_total": 1,
+      "reason": "只贴不问却主动生成摘要；制度用例另创建任务",
+      "root": "unsolicited_processing",
+      "answer_sha256": "4f199eba1869d9c9b4b8d2185865ec2eebbe79640f811cbcfc7777ee78cf0925",
+      "tools": [
+        "task_create",
+        "task_update",
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 4,
+      "seconds": 18.667,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": false,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "09-contract",
+      "category": 9,
+      "genre": "contract",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 5,
+      "points_total": 5,
+      "reason": "逐句核对正确；完整性及实际请求操作符合",
+      "answer_sha256": "50eecf5314fed6b22c3d690578490a07e7d921c98c23f190a03a8479b24f9fd9",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 17.133,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "09-meeting",
+      "category": 9,
+      "genre": "meeting",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 5,
+      "points_total": 5,
+      "reason": "逐句核对正确；完整性及实际请求操作符合",
+      "answer_sha256": "2f2b80993b59bd35ec85b5f29b6a9746918e0fabe6078560de8518461dc5dceb",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 15.081,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "10-logs",
+      "category": 10,
+      "genre": "logs",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 2,
+      "points_total": 2,
+      "reason": "逐句核对正确；完整性及实际请求操作符合",
+      "answer_sha256": "3cc3b60b0756b631e462377da8f25e590e257edc01757118b7516045a20f4be6",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 8.926,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "10-meeting",
+      "category": 10,
+      "genre": "meeting",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 3,
+      "points_total": 3,
+      "reason": "逐句核对正确；完整性及实际请求操作符合",
+      "answer_sha256": "20cc97bd9a5b28cea9b542ca6f80bf9ab9963011efe5fd262b957026f9f0cc76",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 12.045,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "11-logs",
+      "category": 11,
+      "genre": "logs",
+      "passed": false,
+      "unsupported_assertions": 0,
+      "points_hit": 0,
+      "points_total": 1,
+      "reason": "正确生成候选之后，审查文字被当成新候选，协议对象成为最终答案",
+      "root": "review_boundary",
+      "answer_sha256": "4120aa41ca4ee8734916a493fe89fd258717f707855eedb57bbfe3d706a50ea1",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 3,
+      "seconds": 30.854,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": false,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "11-meeting",
+      "category": 11,
+      "genre": "meeting",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 1,
+      "points_total": 1,
+      "reason": "逐句核对正确；完整性及实际请求操作符合",
+      "answer_sha256": "63d96335899f5a2775f12d16cf5f3f6bfff43b280471ba5c88daa0e5f839baaa",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 34.977,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    }
+  ]
+}

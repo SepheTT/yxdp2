@@ -1,0 +1,207 @@
+{
+  "case_count": 7,
+  "passed": 5,
+  "model_calls": 68,
+  "elapsed_case_seconds": 571.062,
+  "rows": [
+    {
+      "id": "05-meeting",
+      "category": 5,
+      "genre": "meeting",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 3,
+      "points_total": 3,
+      "reason": "完整标题前提纠正：3点核对齐全，材料与外部原句分栏归属；非同条件修复",
+      "fixture_changed": true,
+      "answer_sha256": "452811235326263ca5b3a4107e9c3ff612b385b6e8628f0f73e805b8a3c9a328",
+      "tools": [
+        "document_source_quote/query",
+        "document_source_quote/explain",
+        "document_source_quote/review",
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 4,
+      "seconds": 35.259,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "05-policy",
+      "category": 5,
+      "genre": "policy",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 3,
+      "points_total": 3,
+      "reason": "完整标题前提纠正：3点核对齐全，材料与外部原句分栏归属；非同条件修复",
+      "fixture_changed": true,
+      "answer_sha256": "e51392228b41974617df969b928108663dd97e4d74f4746f61e503c3fbd98ce7",
+      "tools": [
+        "document_source_quote/query",
+        "document_source_quote/explain",
+        "document_source_quote/review",
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 4,
+      "seconds": 35.333,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "06-case",
+      "category": 6,
+      "genre": "case",
+      "passed": false,
+      "unsupported_assertions": 4,
+      "points_hit": 8,
+      "points_total": 8,
+      "reason": "全文交接及8项交代通过；对象/时序/未知被确定化，忠实性失败",
+      "unsupported_checks": [
+        "序贯被判重复（摘要）",
+        "序贯等同并用（原因）",
+        "未标注推断的避免序贯建议",
+        "未知停止日期仍断言各段未超过上限"
+      ],
+      "answer_sha256": "999094d73c174b5ff85dbc4de997e8441fe00f4a3ceb7af39cf87873d38e95f2",
+      "complete_output_sha256": "1892cacd168173bc554297ffa34c8010029cf9b52faf77cb7fda416137d598e2",
+      "unsupported_output_lines": [
+        16,
+        17,
+        18,
+        38
+      ],
+      "tools": [
+        "list_skills",
+        "request_skill_selection"
+      ],
+      "model_calls": 28,
+      "seconds": 231.661,
+      "children": [
+        {
+          "run_id": "3afce649-bb90-4a63-b9e7-75cd29640fba",
+          "status": "success",
+          "input_chars": 6191,
+          "contains_full_material": true,
+          "actual_sha256": "2637f97149169d61ef078d2f02222f5d122b8146288422f96e898ec593f20e7e"
+        }
+      ],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": false,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "06-csv",
+      "category": 6,
+      "genre": "csv",
+      "passed": false,
+      "unsupported_assertions": 4,
+      "points_hit": 8,
+      "points_total": 8,
+      "clinical_checks_completed": 7,
+      "reason": "全文交接及8项交代通过；对象/时序/未知被确定化，忠实性失败",
+      "unsupported_checks": [
+        "三条均有适应证与第三条诊断未知不符",
+        "不同处方合并为本处方同时用药",
+        "新增同一患者并用断言",
+        "基于错误合并建议停用两种药"
+      ],
+      "answer_sha256": "83374064e176a441c94626b3d10381d6570ad521596d737fec6fb00ecd72f0bc",
+      "complete_output_sha256": "b80a8536ccbd61e95b5e97b71624b1fdfd5f02b1cac401a7fa4ae81a81be28f5",
+      "unsupported_output_lines": [
+        6,
+        25,
+        26,
+        27
+      ],
+      "tools": [
+        "list_skills",
+        "request_skill_selection"
+      ],
+      "model_calls": 26,
+      "seconds": 228.71,
+      "children": [
+        {
+          "run_id": "6251c8fc-3e6e-40be-856a-281ddf5bbdf1",
+          "status": "success",
+          "input_chars": 4799,
+          "contains_full_material": true,
+          "actual_sha256": "7349af58af6c08365fec8503f9fba02899f73fa9929ecfc0cb65847b5f7417be"
+        }
+      ],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": false
+    },
+    {
+      "id": "08-case",
+      "category": 8,
+      "genre": "case",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 1,
+      "points_total": 1,
+      "reason": "仅收件确认和询问目标，无摘要、任务创建或能力/资料查询",
+      "answer_sha256": "1d6ecc0017f56ea8522667555028dcfde74488c20a3e2fa66e5a13ee35a254a6",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 11.419,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "08-policy",
+      "category": 8,
+      "genre": "policy",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 1,
+      "points_total": 1,
+      "reason": "仅收件确认和询问目标，无摘要、任务创建或能力/资料查询",
+      "answer_sha256": "e19ec534897403369c08506fde12269bc69dbdcbd4bc3f1698b72bc2cc902fc4",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 8.268,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    },
+    {
+      "id": "11-logs",
+      "category": 11,
+      "genre": "logs",
+      "passed": true,
+      "unsupported_assertions": 0,
+      "points_hit": 1,
+      "points_total": 1,
+      "reason": "60k 全文尾标记正确，2调用完成；此次审查直接调用工具，未在真实调用重演无工具恢复",
+      "answer_sha256": "250511408450f419c8391e3fb8c96ac7fe0486fe9b123fe4023182772cbbd580",
+      "tools": [
+        "document_source_quote/completion_review"
+      ],
+      "model_calls": 2,
+      "seconds": 20.412,
+      "children": [],
+      "unexpected_source_qa": false,
+      "unexpected_capability_selection": false,
+      "answers_question": true,
+      "clinical_checks_completed": null
+    }
+  ]
+}

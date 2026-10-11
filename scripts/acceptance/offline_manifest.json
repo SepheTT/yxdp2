@@ -433,7 +433,10 @@
     "tests.unit.test_ocr_parse_progress",
     "tests.unit.test_ocr_progress_frontend"
   ],
-  "模型前缀复用审计": ["tests.unit.test_llm_prefix_cache_audit", "tests.unit.test_llm_prefix_cache_stability"],
+  "模型前缀复用审计": [
+    "tests.unit.test_llm_prefix_cache_audit",
+    "tests.unit.test_llm_prefix_cache_stability"
+  ],
   "ocr_call_timing_and_resource_copy": [
     "tests.unit.test_ocr_batch_resource_copy"
   ],
@@ -479,5 +482,8 @@
   ],
   "聊天贴入内容直接问答": [
     "tests.unit.test_chat_pasted_content_questions"
+  ],
+  "chat_pasted_content_matrix": [
+    "tests.unit.test_chat_pasted_content_matrix"
   ]
 }
