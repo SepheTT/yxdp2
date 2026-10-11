@@ -1,0 +1,13 @@
+{
+  "label": "backend-targeted",
+  "exit": 0,
+  "seconds": 72.05,
+  "tap": [],
+  "log": "/tmp/contentrel-checks/backend-targeted.log",
+  "python_runs": [
+    [
+      "473",
+      "69.432"
+    ]
+  ]
+}

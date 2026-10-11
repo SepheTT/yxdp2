@@ -1,0 +1,82 @@
+[
+  {
+    "database": "contentrel_backend_1791715987_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_backend_1791716184_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_backend_1791717346_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_new_1791715853_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_new_1791715912_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_new_1791715949_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_new_1791716088_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_new_1791716116_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_new_1791717152_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_new_1791717268_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_platform_1791716394_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_platform_1791717435_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_ppi_1791716299_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_ppi_1791716339_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_ppi_1791716376_test",
+    "active_connections": 0,
+    "remaining": false
+  },
+  {
+    "database": "contentrel_ppi_1791717319_test",
+    "active_connections": 0,
+    "remaining": false
+  }
+]

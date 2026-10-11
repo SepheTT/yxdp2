@@ -1,0 +1,14 @@
+{
+  "label": "platform",
+  "exit": 0,
+  "seconds": 715.96,
+  "tap": [],
+  "log": "/tmp/contentrel-checks/platform.log",
+  "python_runs": [
+    [
+      "2708",
+      "711.426"
+    ]
+  ],
+  "platform": "平台离线验收：通过；执行 2708，失败 0，错误 0，跳过 0"
+}

@@ -1,0 +1,8 @@
+{
+  "head": "31b9e953cacf96ec1def48d710d98d4fb4e9199f",
+  "origin_main": "201919ff34baef986c1108da9770b2b6a533a178",
+  "changed_files": 81,
+  "overlap_with_task": [
+    "scripts/acceptance/offline_manifest.json"
+  ]
+}
