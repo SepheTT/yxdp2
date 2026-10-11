@@ -28,6 +28,7 @@ let runDelay: ((query: any) => Promise<any>) | null = null;
 let noFiles = false;
 let fileMetadata = false;
 let trialFailure = false;
+let previewDelay: (() => Promise<any>) | null = null;
 let trialVersion = "v1";
 let failure: Error | null = null;
 let redirects: string[] = [];
@@ -54,7 +55,7 @@ mock("@/lib/api", { ...original,
   downloadSkillVersionBundle: async (...args: any[]) => { calls.push(["download", ...args]); },
   chartStudioDiffSnapshots: async (...args: any[]) => { calls.push(["compare", ...args]); return { added_files: ["README.md"], removed_files: [], changed_files: [] }; },
   getAuthoringForm: async () => ({ generation: { apply_result: { skill_id: "s", version_id: trialVersion }, preview_run_id: "preview" } }),
-  getSavedVersionPreview: async (id: string) => { calls.push(["preview", id]); if (trialFailure) throw new Error("403"); return { run_id: "preview", skill_id: "s", skill_version_id: trialVersion, status: "failed", error_text: "缺少输入", run_purpose: "studio_eval", output: "试跑原结果", artifacts: [], warnings: [] }; },
+  getSavedVersionPreview: async (id: string) => { calls.push(["preview", id]); if (previewDelay) return previewDelay(); if (trialFailure) throw new Error("403"); return { run_id: "preview", skill_id: "s", skill_version_id: trialVersion, status: "failed", error_text: "缺少输入", run_purpose: "studio_eval", output: "试跑原结果", artifacts: [], warnings: [] }; },
   listCapabilityLibrary: async () => ({ items: [] }),
 });
 const { render, screen, fireEvent, cleanup, waitFor, act } = require("@testing-library/react");
@@ -62,13 +63,18 @@ const { SkillDetailPage } = require("./SkillDetailPage");
 const EditEntry = require("@/app/skills/[skillId]/edit/page").default;
 const Studio = require("@/app/(admin)/skill-studio/page").default;
 function reset() {
-  params = new URLSearchParams(); role = "admin"; enabled = true; calls = []; redirects = []; resourceDelay = null; runDelay = null; noFiles = false; fileMetadata = false; trialFailure = false; trialVersion = "v1"; failure = null;
+  params = new URLSearchParams(); role = "admin"; enabled = true; calls = []; redirects = []; resourceDelay = null; runDelay = null; noFiles = false; fileMetadata = false; trialFailure = false; previewDelay = null; trialVersion = "v1"; failure = null;
   detail = { skill_id: "s", skill_name: "能力名称", skill_category: "prompt", owner_user_id: "owner", domain_engine: "general", execution_profile: "general_flexible", runnable_version_id: "v1" };
   versions = ["v1", "v2"].map(id => ({ skill_version_id: id, skill_id: "s", version_label: id, is_published: id === "v1", snapshot_digest: id, created_at: "2026-10-09", authoring_meta: { form_source: { form_draft_id: "draft" } } }));
   window.history.replaceState({}, "", "/skills/s");
 }
-afterEach(() => cleanup());
-async function mount() { render(<SkillDetailPage />); await waitFor(() => assert.ok(screen.queryByLabelText("当前版本"))); await act(async () => {}); }
+afterEach(async () => { await act(async () => cleanup()); });
+async function mount() {
+  // Flush the mocked loading promises before assertions. Polling for a node
+  // before act completes couples startup to the runner's wall-clock load.
+  await act(async () => { render(<SkillDetailPage />); });
+  assert.ok(screen.getByLabelText("当前版本"));
+}
 async function tab(label: string) { fireEvent.mouseDown(screen.getByRole("tab", { name: label }), { button: 0, ctrlKey: false }); await act(async () => {}); }
 function select(id: string) { fireEvent.change(screen.getByLabelText("当前版本"), { target: { value: id } }); }
 
@@ -181,8 +187,24 @@ test("trial is separate, exact, owner-bound and renders the persisted failure", 
   select("v2"); await waitFor(() => assert.ok(screen.queryByText("暂无可查看的发布前试跑"))); assert.equal(screen.queryByText("试跑原结果"), null);
 });
 test("trial permission failure and missing files are explicit empty states", async () => {
-  reset(); noFiles = true; trialFailure = true; render(<SkillDetailPage />); await waitFor(() => assert.ok(screen.queryByText("暂时没有可查看的文件")));
-  await tab("运行记录"); await tab("发布前试跑"); await waitFor(() => assert.match(screen.getByRole("alert").textContent, /没有访问权限/));
+  reset(); noFiles = true;
+  let resolveFiles!: (value: any) => void;
+  const filesReady = new Promise(resolve => { resolveFiles = resolve; });
+  resourceDelay = () => filesReady;
+  let rejectPreview!: (error: Error) => void;
+  const previewReady = new Promise((_resolve, reject) => { rejectPreview = reject; });
+  previewDelay = () => previewReady;
+  await mount();
+  assert.equal(screen.getByRole("status").textContent, "正在加载文件…");
+  assert.equal(screen.queryByText("暂时没有可查看的文件"), null);
+  assert.deepEqual(calls.find(call => call[0] === "resources"), ["resources", "v1"]);
+  await act(async () => resolveFiles(resource("v1")));
+  assert.ok(screen.getByText("暂时没有可查看的文件"));
+  await tab("运行记录"); await tab("发布前试跑");
+  assert.deepEqual(calls.find(call => call[0] === "preview"), ["preview", "preview"]);
+  await act(async () => rejectPreview(new Error("403")));
+  assert.match(screen.getByRole("alert").textContent || "", /没有访问权限/);
+  assert.equal(screen.queryByText("试跑原结果"), null);
 });
 test("invalid version and detail load failure never substitute a different version", async () => {
   reset(); params.set("version_id", "foreign"); render(<SkillDetailPage />); await waitFor(() => assert.match(screen.getByRole("alert").textContent, /找不到所选版本/)); assert.equal(calls.length, 0);

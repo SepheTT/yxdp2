@@ -495,5 +495,10 @@
   ],
   "内容发布表单配置默认值与真实目标安装": [
     "tests.unit.test_content_release_form_defaults"
+  ],
+  "测试稳定性与样板管理员归档保持": [
+    "tests.unit.test_sample_skill_bootstrap",
+    "tests.unit.test_skillmd_roundtrip",
+    "tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests"
   ]
 }
