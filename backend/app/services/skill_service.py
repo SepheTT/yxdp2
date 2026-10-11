@@ -2057,7 +2057,7 @@ def create_skill_version(
                 skill_config[key] = previous_config[key]
         # A packet declaration and its existing v1 marker are one contract.
         # Keep legacy non-packet re-save defaults unchanged.
-        if "packet_execution" in previous_config or "object_scope" in previous_config:
+        if "packet_execution" in previous_config or "object_scope" in previous_config or previous_config.get("local_rules"):
             for key in ("table_review_contract", "record_reading_contract"):
                 if key in previous_config:
                     skill_config[key] = previous_config[key]

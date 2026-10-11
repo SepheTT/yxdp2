@@ -1,0 +1,42 @@
+{
+  "version_id": "78a858fa-ed22-4aa4-8325-d36edc492b8f",
+  "base_version_id": "0d2b9708-8c18-43ce-8f5f-899786cefbff",
+  "published": false,
+  "label": "PPI 本院规则 测试资料 Claude 代确认（现行长循环）",
+  "rules": [
+    {
+      "rule_id": "LR_TEST_QD",
+      "label": "每日一次口径（仅测试）",
+      "text": "本院规定（仅测试用，非正式临床规范）：本测试的门诊口服PPI处方给药频次以每日一次（qd）为准；每日两次（bid）判问题提示。",
+      "check_ids": [
+        "check_3"
+      ],
+      "source_locator": {
+        "path": "logic_notes",
+        "start": 6739,
+        "end": 6802,
+        "text_hash": "56761891411014beb8a863c77b85845e704c47209732e2b4fb8c79acc0aa0ac5"
+      }
+    },
+    {
+      "rule_id": "LR_TEST_ORAL",
+      "label": "口服途径口径（仅测试）",
+      "text": "本院规定（仅测试用，非正式临床规范）：本测试的PPI给药途径以口服（po）为准；肠溶片或肠溶胶囊按口服给药判本检查项未见可疑；非口服或途径未记录须人工核查。",
+      "check_ids": [
+        "check_5"
+      ],
+      "source_locator": {
+        "path": "logic_notes",
+        "start": 6803,
+        "end": 6881,
+        "text_hash": "f79d34537d05e01e863209a9098cc1445ed4ee0b2602293cb25dd4f592ecccc9"
+      }
+    }
+  ],
+  "no_concern_allows_local_rule_checks": [
+    "check_3",
+    "check_5"
+  ],
+  "test_checks_require_normative_original": true,
+  "payload_sha256": "c41e753b8bd79c951fd88919ee85f5047cd981bfa2ca44116f908caab871b48f"
+}

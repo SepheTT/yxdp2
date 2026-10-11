@@ -48,6 +48,12 @@ def builder(item_contract=None, *, section=False):
             properties['rows']['items']['properties']['basis']['description'] = (
                 '每项附本项对象原文的source_ref+quote，原样复制实际交付编号与逐字原文；'
                 '不适用/范围外只需对象原文，有问题还须规范原文；未见可疑按该项no_concern_basis_roles要求，含reference_original时还必须引用资料原文。reason中的引用、导航或页码不能替代basis。')
+    if item_contract is not None and item_contract.get('local_rules'):
+        properties['rows']['items']['properties']['basis']['description'] = (
+            '每项必需本项对象原文source_ref+quote；issue的判断依据须指南·说明书原文或本项关联本院规则原文至少一类。'
+            'no_concern按原角色要求，只有该项no_concern_allows_local_rule=true才可用本院规则替代规范。'
+            '规则编号复制首轮local_rule_originals的source_ref，quote逐字复制实际交付原文；规则不传page_no，不能证明患者事实。'
+            '不适用/范围外按原scope_basis_roles。reason中的引用不能替代basis。')
     def build(run_ctx, dispatch_ctx):
         def execute(args):
             accumulator = dispatch_ctx.table_row_accumulator

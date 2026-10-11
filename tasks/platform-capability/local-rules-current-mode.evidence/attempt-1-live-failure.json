@@ -1,0 +1,16 @@
+{
+  "error_type": "KeyError",
+  "error_hash": "51e22bff301a4b986b213b662ac43e365715a0aa9d7564c6b4ef716ee3b19c99",
+  "frames": [
+    {
+      "file": "run_live.py",
+      "line": 248,
+      "function": "<module>"
+    },
+    {
+      "file": "run_live.py",
+      "line": 199,
+      "function": "main"
+    }
+  ]
+}
