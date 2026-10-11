@@ -601,6 +601,46 @@ def _general_rows(conn: Any, selection: Mapping[str, Any]) -> tuple[dict, dict]:
     return skill, version
 
 
+def _normalize_general_version_defaults(skill: Mapping[str, Any], version: dict) -> None:
+    """Transport the effective configuration of the existing version owner.
+
+    Markdown/form creation can omit these generated defaults. Explicit content
+    is retained; the projection and target drift gate still compare every field.
+    """
+    from app.services.skill_service import _normalize_output_object_types
+    from app.skills_runtime.skillmd_parser import normalize_skill_meta
+
+    if version.get("output_object_types") in (None, []):
+        version["output_object_types"] = _normalize_output_object_types(
+            version.get("output_object_types"),
+            execution_profile=skill.get("execution_profile") or "",
+            runtime_mode=version.get("runtime_mode") or "default",
+        )
+    if version.get("authoring_bundle") is None:
+        version["authoring_bundle"] = {
+            key: copy.deepcopy(version.get(key))
+            for key in ("section_schema", "facts_contract", "report_template", "authoring_meta", "reasoning_schema")
+        }
+    # The publish hook writes the generated entry only to primary metadata.
+    # Complete its creation-time mirror only when the intent is exactly the
+    # same declaration. Explicit/mismatched references remain untouched.
+    nested = version.get("authoring_bundle")
+    mirror = nested.get("authoring_meta") if isinstance(nested, dict) else None
+    primary = version.get("authoring_meta")
+    if (isinstance(mirror, dict) and isinstance(primary, dict)
+            and mirror.get("table_batch_intent")
+            and mirror["table_batch_intent"] == primary.get("table_batch_intent")
+            and "table_batch_entry" not in mirror and isinstance(primary.get("table_batch_entry"), dict)):
+        mirror["table_batch_entry"] = copy.deepcopy(primary["table_batch_entry"])
+    output = version.get("output_schema")
+    if isinstance(output, dict) and "skill_meta" not in output:
+        output["skill_meta"] = normalize_skill_meta(
+            declared_raw=None, frontmatter={}, body=version.get("logic_notes") or "", source_type="api",
+        )
+        # This is a deterministic export, not a new authoring event.
+        output["skill_meta"].pop("detected_at", None)
+
+
 def _general_configuration(skill: Mapping[str, Any], version: Mapping[str, Any]) -> tuple[dict, dict]:
     def decoded(row: Mapping[str, Any]) -> dict:
         result = {}
@@ -611,11 +651,10 @@ def _general_configuration(skill: Mapping[str, Any], version: Mapping[str, Any])
                 except ValueError as exc:
                     raise ContentReleaseError("general_skill_configuration_json_invalid", detail=key) from exc
                 key = key.removesuffix("_json")
-            result[key] = value
+            result[key] = copy.deepcopy(value)
         return result
     s, v = decoded(skill), decoded(version)
-    if v.get('output_object_types') is None:
-        v['output_object_types'] = []  # Markdown importer stores no declared output types as NULL.
+    _normalize_general_version_defaults(s, v)
     # create_skill_from_markdown writes this exact no-rule host marker for general
     # imports. It is not an executable clinical DSL; all other DSLs stay rejected.
     if s.get('execution_profile') == 'general_flexible' and v.get('compiled_dsl') == {"rules": [], "compile_meta": {"general_skill": True}}:
@@ -715,9 +754,13 @@ def _portable_general_skill(conn: Any, selection: Mapping[str, Any], *, knowledg
     if snapshot_content.get('compiled_dsl') == {"rules": [], "compile_meta": {"general_skill": True}}:
         snapshot_content.pop('compiled_dsl')
     if judge_only:
-        for key in ("table_batch_intent", "table_batch_entry"):
-            v.get("authoring_meta", {}).pop(key, None)
-            snapshot_content.get("authoring_meta", {}).pop(key, None)
+        for container in (v, snapshot_content):
+            nested = container.get("authoring_bundle")
+            for meta in (container.get("authoring_meta"),
+                         nested.get("authoring_meta") if isinstance(nested, dict) else None):
+                if isinstance(meta, dict):
+                    for key in ("table_batch_intent", "table_batch_entry"):
+                        meta.pop(key, None)
     dependencies = [{"asset_key": item.manifest["asset_key"], "family": item.manifest["family"],
                      "content_hash": item.manifest["content_hash"],
                      "source_refs": {"doc_id": item.manifest["source_identity"]["doc_id"]}}
@@ -743,6 +786,7 @@ def _portable_general_skill(conn: Any, selection: Mapping[str, Any], *, knowledg
     for key in ("table_batch_intent", "table_batch_entry"):
         if key in v.get("authoring_meta", {}):
             old["version"].setdefault("authoring_meta", {})[key] = v["authoring_meta"][key]
+    _normalize_general_version_defaults(s, old["version"])
     if general_codec.project_general_skill_content(old) != current:
         raise ContentReleaseError("general_skill_snapshot_configuration_drift")
     payload["content_hash"] = general_codec.general_skill_content_hash(payload)
@@ -980,7 +1024,7 @@ def _portable_uploaded_knowledge(conn: Any, selection: Mapping[str, Any]) -> Con
     if not (
         bool(row.get("is_searchable"))
         and str(row.get("index_status") or "") == "success"
-        and str(row.get("availability_state") or "") == "ready"
+        and str(row.get("availability_state") or "") in {"ready", "ready_with_warnings"}
     ):
         raise ContentReleaseError("uploaded_knowledge_not_ready")
     try:

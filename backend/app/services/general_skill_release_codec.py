@@ -357,8 +357,12 @@ def general_skill_judge_content_hash(payload: Mapping[str, Any]) -> str:
     """
     value = deepcopy(dict(payload))
     value["dependencies"] = [dep for dep in value["dependencies"] if dep["family"] != "general_workflow_v2"]
-    for key in ("table_batch_intent", "table_batch_entry"):
-        value["version"]["authoring_meta"].pop(key, None)
+    nested = value["version"].get("authoring_bundle")
+    for meta in (value["version"]["authoring_meta"],
+                 nested.get("authoring_meta") if isinstance(nested, dict) else None):
+        if isinstance(meta, dict):
+            for key in ("table_batch_intent", "table_batch_entry"):
+                meta.pop(key, None)
     return general_skill_content_hash(value)
 
 
