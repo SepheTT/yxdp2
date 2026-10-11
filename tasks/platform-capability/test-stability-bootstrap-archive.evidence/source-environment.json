@@ -1,0 +1,45 @@
+{
+  "head": "87248500b763178d9f808795e702827281d7859d",
+  "branch": "fix/test-stability-bootstrap-archive",
+  "source_sha256": {
+    "backend/app/services/bootstrap.py": "41b9fc1725756348a0e32f752e19a363131b71fe26c0baee6dc257b123e36dbe",
+    "backend/tests/unit/test_ability_details.py": "8fabde5dcd877dc4f702a2445fedfb01e7a2027bf0612ad7cf465b081d7c4451",
+    "backend/tests/unit/test_sample_skill_bootstrap.py": "6c48a4d6dbcf5f0a338f1051cc6ebbacfa7f087f89308cdb637a2bc3ad3c0a51",
+    "backend/tests/unit/test_skill_runs_routing_diagnostic.py": "74786788edad62db8bb9e7b583020bad9f5b5c57c2abb9a54518c93af45477d7",
+    "backend/tests/unit/test_skillmd_roundtrip.py": "efc17e25b7f12d9b97c1419e07cd035377aeee040e135acc1d6cf23c1daef10d",
+    "backend/tests/unit/test_user_table_call_skill.py": "ca725a10f69e9b04b7f94ece3903de7a0006c3ca434bcaa65dfe3f9af7f804d7",
+    "frontend/src/components/skills/SkillDetailPage.dom.test.tsx": "1e454e6851153d6bc3c962651a3421fdb2fe93fe604110ee3f81e4a04e3e81d9",
+    "scripts/acceptance/offline_manifest.json": "cd416ff22d0bb13df4161a42f92cfe3874b7f2125481021a9cfb27bfb154f71b"
+  },
+  "dependency_versions": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "jsdom": "26.1.0",
+    "tsx": "4.21.0",
+    "@testing-library/react": "16.3.2",
+    "@testing-library/dom": "10.4.1"
+  },
+  "deps_realpath": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules",
+  "ci_node_versions": [
+    {
+      "file": ".github/workflows/ui-phase0-capability-registry.yml",
+      "line": "node-version: 20"
+    },
+    {
+      "file": ".github/workflows/case-platform-v15-regression.yml",
+      "line": "node-version: \"20\""
+    },
+    {
+      "file": ".github/workflows/ui-phase2-agent-catalog.yml",
+      "line": "node-version: 20"
+    }
+  ],
+  "lock_versions": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "jsdom": "26.1.0",
+    "tsx": "4.21.0",
+    "@testing-library/react": "16.3.2",
+    "@testing-library/dom": "10.4.1"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "system_temp_references": [
+    "backend/tests/unit/test_test_env_bootstrap.py",
+    "backend/tests/unit/test_ocr_table_repair_concurrency.py"
+  ],
+  "fixed_storage_root_references": [
+    "backend/tests/unit/test_general_engine.py"
+  ],
+  "redis_set_operations": [
+    "backend/tests/integration/test_document_distillation_runtime_queue_e2e.py"
+  ],
+  "schema_ddl_files": [
+    "backend/tests/unit/test_heartbeat_skip_locked.py",
+    "backend/tests/unit/test_patient_record_audit.py",
+    "backend/tests/unit/test_startup_ddl_lock_pileup.py",
+    "backend/tests/unit/test_patient_record_api.py",
+    "backend/tests/unit/test_ocr_parse_progress.py",
+    "backend/tests/unit/test_patient_record_document_ownership.py",
+    "backend/tests/unit/test_authoring_form_pg.py",
+    "backend/tests/unit/test_kb_document_list_contract.py",
+    "backend/tests/unit/test_record_skill_kb_delivery.py",
+    "backend/tests/unit/test_platform_acceptance.py",
+    "backend/tests/unit/test_run_side_connection_locks_pg.py",
+    "backend/tests/unit/test_knowledge_asset_v3a0_ddi_projection.py",
+    "backend/tests/unit/test_skill_regression_suite_schema_migration.py",
+    "backend/tests/integration/test_agent_runtime_phase4_pg.py",
+    "backend/tests/integration/test_agent_runtime_phase6_migration.py",
+    "backend/tests/integration/test_label_catalog_pg.py",
+    "backend/tests/integration/test_agent_runtime_phase6_pg.py",
+    "backend/tests/integration/test_agent_runtime_phase5_pg.py",
+    "backend/tests/integration/test_document_identity_pg.py",
+    "backend/tests/integration/test_skill_asset_import_service.py",
+    "backend/tests/integration/test_kb_repair_candidates_pg.py",
+    "backend/tests/integration/test_agent_runtime_phase3_pg.py",
+    "backend/tests/integration/test_llm_model_switch_registry_pg.py",
+    "backend/tests/integration/test_kb_fast_answer_persistence_pg.py",
+    "backend/tests/integration/test_startup_ddl_lock.py",
+    "backend/tests/integration/test_agent_runtime_phase5_migration.py",
+    "backend/tests/integration/test_agent_runtime_phase3_migration.py",
+    "backend/tests/integration/test_agent_runtime_phase4_migration.py",
+    "backend/tests/support/pg_temp_schema.py"
+  ],
+  "port_dependencies": [
+    "backend/tests/unit/test_worker_kb_drain.py",
+    "backend/tests/unit/test_document_distillation_worker.py",
+    "backend/tests/unit/test_provider_quota.py",
+    "backend/tests/support/isolated_redis.py"
+  ]
+}

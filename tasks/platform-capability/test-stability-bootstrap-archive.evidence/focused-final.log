@@ -1,0 +1,63 @@
+test_seed_chart_qc_sample_skill_passes_medical_strict_validation (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapDslTests.test_seed_chart_qc_sample_skill_passes_medical_strict_validation) ... ok
+test_administrator_archive_survives_repeated_seed (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_administrator_archive_survives_repeated_seed) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+Admin user 'admin' created with generated password: [redacted]  — set INITIAL_ADMIN_PASSWORD to control this.
+ok
+test_new_sample_is_created_published (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_new_sample_is_created_published) ... ok
+test_ppi_rule_bootstrap_preserves_manual_rule_sources (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_ppi_rule_bootstrap_preserves_manual_rule_sources) ... ok
+test_ppi_single_json_demo_exposes_inline_json_contract_and_reference_kb (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_ppi_single_json_demo_exposes_inline_json_contract_and_reference_kb) ... ok
+test_ppi_single_package_overlay_does_not_mark_other_demo_skills (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_ppi_single_package_overlay_does_not_mark_other_demo_skills) ... ok
+test_ppi_table_batch_demo_has_rule_sources_and_reference_kb (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_ppi_table_batch_demo_has_rule_sources_and_reference_kb) ... ok
+test_published_sample_metadata_is_updated (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_published_sample_metadata_is_updated) ... ok
+test_seed_case_resources_auto_resolve_for_sample_skills (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_seed_case_resources_auto_resolve_for_sample_skills) ... ok
+test_seed_case_sample_skills_keep_actionable_rules (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_seed_case_sample_skills_keep_actionable_rules) ... ok
+test_seed_default_case_skills_backfill_runner_truth_source_fields (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_seed_default_case_skills_backfill_runner_truth_source_fields) ... ok
+test_seed_directory_sample_data_table_is_queryable (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_seed_directory_sample_data_table_is_queryable) ... ok
+test_seed_sample_skills_expose_expected_run_config (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_seed_sample_skills_expose_expected_run_config) ... ok
+test_seed_sample_skills_expose_preferred_entry_shells (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_seed_sample_skills_expose_preferred_entry_shells) ... ok
+test_seed_sample_skills_route_through_new_skill_runs_entry (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_seed_sample_skills_route_through_new_skill_runs_entry) ... ok
+test_system_archive_keeps_existing_republish_behavior (tests.unit.test_sample_skill_bootstrap.SampleSkillBootstrapTests.test_system_archive_keeps_existing_republish_behavior) ... ok
+test_bootstrap_repromotes_seed_after_custom_publish (tests.unit.test_sample_skill_bootstrap.SeedSelectionAfterCustomPublishTests.test_bootstrap_repromotes_seed_after_custom_publish)
+Simulate the dirty-dev-DB scenario: someone publishes a custom ... Admin user 'admin' created with generated password: [redacted]  — set INITIAL_ADMIN_PASSWORD to control this.
+ok
+test_export_fallback_reconstructs_md (tests.unit.test_skillmd_roundtrip.TestExportSkillAsMd.test_export_fallback_reconstructs_md)
+When skill_md_path missing, reconstruct from DB metadata. ... ok
+test_export_not_found_raises (tests.unit.test_skillmd_roundtrip.TestExportSkillAsMd.test_export_not_found_raises)
+Export raises ValueError when skill not found. ... ok
+test_export_prefers_skill_md_file_id (tests.unit.test_skillmd_roundtrip.TestExportSkillAsMd.test_export_prefers_skill_md_file_id)
+Export should prefer storage-backed file_id over legacy skill_md_path. ... ok
+test_export_reads_skill_md_path (tests.unit.test_skillmd_roundtrip.TestExportSkillAsMd.test_export_reads_skill_md_path)
+Export reads original from skill_md_path for bit-for-bit round-trip. ... ok
+test_general_import_publishes_skill_status (tests.unit.test_skillmd_roundtrip.TestGeneralSkillAutoPublish.test_general_import_publishes_skill_status)
+_create_general_skill must UPDATE skills.status='published' in same transaction. ... ok
+test_body_excludes_frontmatter (tests.unit.test_skillmd_roundtrip.TestImportExportRoundTrip.test_body_excludes_frontmatter)
+Body does not contain frontmatter lines. ... ok
+test_full_content_not_truncated (tests.unit.test_skillmd_roundtrip.TestImportExportRoundTrip.test_full_content_not_truncated)
+Full content is preserved without truncation (no 12000 char limit). ... ok
+test_general_skill_import_creates_correct_fields (tests.unit.test_skillmd_roundtrip.TestImportExportRoundTrip.test_general_skill_import_creates_correct_fields)
+Standard SKILL.md imported as general_flexible with correct pack_format. ... ok
+test_pharma_skill_body_clean (tests.unit.test_skillmd_roundtrip.TestImportExportRoundTrip.test_pharma_skill_body_clean)
+Pharma skill body should not contain frontmatter. ... ok
+test_general_tasks_api_is_indirect_view_consumer (tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests.test_general_tasks_api_is_indirect_view_consumer) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/_connection_base.py:153: ResourceWarning: <psycopg.Connection object at 0x10b383cd0> was deleted while still open. Please use 'with' or '.close()' to close the connection properly
+  __warn(
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/_connection_base.py:153: ResourceWarning: <psycopg.Connection object at 0x11ad56390> was deleted while still open. Please use 'with' or '.close()' to close the connection properly
+  __warn(
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/_connection_base.py:153: ResourceWarning: <psycopg.Connection object at 0x11af2cad0> was deleted while still open. Please use 'with' or '.close()' to close the connection properly
+  __warn(
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/_connection_base.py:153: ResourceWarning: <psycopg.Connection object at 0x11b02e210> was deleted while still open. Please use 'with' or '.close()' to close the connection properly
+  __warn(
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/_connection_base.py:153: ResourceWarning: <psycopg.Connection object at 0x11b2c2150> was deleted while still open. Please use 'with' or '.close()' to close the connection properly
+  __warn(
+ok
+test_production_skill_runs_view_consumer_roster_matches_diagnostic (tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests.test_production_skill_runs_view_consumer_roster_matches_diagnostic) ... ok
+test_run_router_mounts_remain_distinct (tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests.test_run_router_mounts_remain_distinct) ... ok
+test_skill_run_artifacts_source_boundary_is_explicit (tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests.test_skill_run_artifacts_source_boundary_is_explicit) ... ok
+test_unified_skill_runs_endpoint_roster_matches_diagnostic (tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests.test_unified_skill_runs_endpoint_roster_matches_diagnostic) ... ok
+test_child_timeout_isolated_and_other_object_trace_survives (tests.unit.test_user_table_call_skill.CallSkillPG.test_child_timeout_isolated_and_other_object_trace_survives) ... table object 0 failed: 该步骤超过了允许的执行时间
+ok
+test_details_and_entry_dom (tests.unit.test_ability_details.AbilityDetailsFrontendTests.test_details_and_entry_dom) ... ok
+
+----------------------------------------------------------------------
+Ran 33 tests in 7.820s
+
+OK

@@ -1,0 +1,7 @@
+{
+  "label": "existing-failures",
+  "exit_code": 1,
+  "seconds": 2.817,
+  "database": "teststab_a330292268c0_test",
+  "database_deleted": true
+}

@@ -1,0 +1,11 @@
+{
+  "test_expected": "e5fa137f97abdadb5916b3915be011a074d3dd09b962401467f89e2a9299235b",
+  "actual_prompt_sha256": "baaa4eddb9ea6d81afb537b3ea4cdd6f139cf874c59fb9b91abc18ce7c3b0aa5",
+  "runtime_constant_sha256": "baaa4eddb9ea6d81afb537b3ea4cdd6f139cf874c59fb9b91abc18ce7c3b0aa5",
+  "files_unchanged_from_head": {
+    "backend/tests/unit/test_agent_runtime_contract_inventory.py": true,
+    "backend/app/contracts/agent-runtime/v1/default-agent-assets/system-prompt.md": true,
+    "backend/app/contracts/agent-runtime/v1/runtime-constants.json": true,
+    "backend/app/services/agent_runtime_contracts.py": true
+  }
+}
