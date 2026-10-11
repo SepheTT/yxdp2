@@ -3249,7 +3249,10 @@ class TestToolRuntimeRunner(unittest.TestCase):
                         run_id="run-default-agent-child-failure",
                         user_id="member-1",
                         role="member",
-                        audit_source_context={"structured_skill_target": requested_target},
+                        audit_source_context={
+                            "execution_request": "create a presentation",
+                            "structured_skill_target": requested_target,
+                        },
                     ),
                     host_conn=_NoCancelHostConn(),
                     progress_callback=events.append,
@@ -3383,6 +3386,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                         user_id="member-1",
                         role="member",
                         audit_source_context={
+                            "execution_request": "create a presentation",
                             "structured_skill_target": requested_target,
                             "chat_session_id": "session-cancelled",
                         },
@@ -3575,6 +3579,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                         user_id="member-1",
                         role="member",
                         audit_source_context={
+                            "execution_request": "create a presentation",
                             "structured_skill_target": requested_target,
                             "chat_session_id": "session-success",
                         },

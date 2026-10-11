@@ -1,0 +1,33 @@
+{
+  "database": "titlefix_34122_test",
+  "database_deleted": true,
+  "idle_checks": [
+    {
+      "suite": "create_database",
+      "at": 1791738590.512161,
+      "pg_stat_activity": 48
+    },
+    {
+      "suite": "create_database",
+      "at": 1791738650.532307,
+      "pg_stat_activity": 46
+    },
+    {
+      "suite": "create_database",
+      "at": 1791738710.555776,
+      "pg_stat_activity": 40
+    },
+    {
+      "suite": "focused",
+      "at": 1791738710.69942,
+      "pg_stat_activity": 40
+    }
+  ],
+  "results": [
+    {
+      "suite": "focused",
+      "exit_code": 1,
+      "seconds": 4.891
+    }
+  ]
+}

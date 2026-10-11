@@ -1,0 +1,77 @@
+test_default_agent_child_cancelled_terminates_parent_without_continuation (tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_cancelled_terminates_parent_without_continuation)
+Cancellation is the user stopping the turn, never an observation. ... Tool runtime execution failed for run run-default-agent-child-cancelled
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/app/services/deep_agent_tool_runtime_service.py", line 4700, in run_tool_runtime_agent
+    response = _call_llm_with_tools(
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+AssertionError: a cancelled child must not start a parent round
+ERROR
+test_default_agent_child_failure_is_observed_and_locks_native_side_effects (tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_failure_is_observed_and_locks_native_side_effects) ... FAIL
+test_default_agent_child_success_is_observed_and_parent_continues (tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_success_is_observed_and_parent_continues) ... FAIL
+
+======================================================================
+ERROR: test_default_agent_child_cancelled_terminates_parent_without_continuation (tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_cancelled_terminates_parent_without_continuation)
+Cancellation is the user stopping the turn, never an observation.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/app/services/deep_agent_tool_runtime_service.py", line 4700, in run_tool_runtime_agent
+    response = _call_llm_with_tools(
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+AssertionError: a cancelled child must not start a parent round
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1378, in patched
+    return func(*newargs, **newkeywargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_deep_agent_runtime.py", line 3369, in test_default_agent_child_cancelled_terminates_parent_without_continuation
+    result = run_tool_runtime_agent(
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/app/services/deep_agent_tool_runtime_service.py", line 6342, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: a cancelled child must not start a parent round
+
+======================================================================
+FAIL: test_default_agent_child_failure_is_observed_and_locks_native_side_effects (tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_failure_is_observed_and_locks_native_side_effects)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1378, in patched
+    return func(*newargs, **newkeywargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_deep_agent_runtime.py", line 3260, in test_default_agent_child_failure_is_observed_and_locks_native_side_effects
+    self.assertEqual(mock_call_llm.call_count, 4)
+AssertionError: 1 != 4
+
+======================================================================
+FAIL: test_default_agent_child_success_is_observed_and_parent_continues (tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_success_is_observed_and_parent_continues)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1378, in patched
+    return func(*newargs, **newkeywargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_deep_agent_runtime.py", line 3586, in test_default_agent_child_success_is_observed_and_parent_continues
+    self.assertEqual(mock_call_llm.call_count, 4)
+AssertionError: 1 != 4
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.212s
+
+FAILED (failures=2, errors=1)
+{"ref": "f87e80609", "tests": 3, "failures": 2, "errors": 1, "skips": 0}

@@ -1,0 +1,14 @@
+{
+  "all_5_units_expected_document_id_and_title": true,
+  "all_5_units_model_visible": true,
+  "source_types": [
+    "paragraph"
+  ],
+  "article19_page8_body_matches_prior_witness": true,
+  "final_answer_contains_actual_article19_quote": true,
+  "answer_sha256": "722e16b04cbe2b71c3242304d89ef0d1b1aae9430a94c563b41eb77fca088486",
+  "external_http_sends": {
+    "attempts": 6,
+    "blocked": 0
+  }
+}

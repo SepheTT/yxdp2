@@ -22,12 +22,14 @@ class PastedContentFollowupTests(unittest.TestCase):
         self.assertEqual([],result['target_document_ids'])
         self.assertEqual(['a','b'],[d['document_id'] for d in result['title_candidates']])
 
-    def test_bare_exact_title_competes_with_prefixed_short_title_candidates(self):
+    def test_bare_exact_title_wins_over_prefixed_short_title(self):
+        # An exactly named document is the user's choice; category-prefix
+        # matching is only a fallback when no exact title exists.
         docs=[self.doc('a','处方管理办法.pdf'),self.doc('b','部门-处方管理办法.pdf')]
         result=freeze_delivery_requirement('依据《处方管理办法》回答',docs)
-        self.assertTrue(result['needs_clarification'])
-        self.assertEqual([],result['target_document_ids'])
-        self.assertEqual(2,len(result['title_candidates']))
+        self.assertFalse(result['needs_clarification'])
+        self.assertEqual(['a'],result['target_document_ids'])
+        self.assertFalse(result.get('title_candidates'))
 
     def test_zero_match_preserves_clarification(self):
         result=freeze_delivery_requirement('依据《不存在的办法》回答',[self.doc('a','甲.pdf')])
