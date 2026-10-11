@@ -17,7 +17,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.api.v1.skill_platform import SkillPlatformCreateDraftRequest, create_skill_platform_draft
 from app.core.config import get_settings
 from app.core.database import (
-    close_pool,
     dumps_json,
     execute,
     fetch_one,
@@ -34,8 +33,10 @@ from app.core.storage import (
 )
 from app.graph.profile_router import run_engine_workflow
 from app.schemas.auth import CurrentUser
+from app.services.ppi_rule_asset_bootstrap import bootstrap_ppi_rule_assets
 from app.services.report_export_service import render_table_batch_report_markdown
 from app.services.review_service import _build_workflow_state, _resolve_selected_skill_snapshots
+from tests.support.pg_temp_schema import clear_runtime_caches, set_up_temp_pg_schema, tear_down_temp_pg_schema
 
 
 _PPI_PRODUCT_ID = "clinical_table_batch_review"
@@ -47,18 +48,29 @@ class SkillPlatformTableBatchRunSmokeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._orig_llm_mock_mode = os.environ.get("LLM_MOCK_MODE")
+        cls._orig_pg_schema = os.environ.get("PG_SCHEMA")
+        cls.addClassCleanup(cls._restore_runtime_env)
         os.environ["LLM_MOCK_MODE"] = "true"
-        get_settings.cache_clear()
+        # The workflow requires published DB rule cards as well as package files.
+        # A private schema prevents other suites' seeds from masking missing fixtures.
+        cls.addClassCleanup(tear_down_temp_pg_schema, cls)
+        set_up_temp_pg_schema(cls, prefix="ppi_table_smoke")
+        os.environ["PG_SCHEMA"] = cls.schema
+        clear_runtime_caches()
+        # Retrieval tables follow PG_SCHEMA; create them inside the private schema too.
         init_db()
 
     @classmethod
-    def tearDownClass(cls) -> None:
+    def _restore_runtime_env(cls) -> None:
         if cls._orig_llm_mock_mode is None:
             os.environ.pop("LLM_MOCK_MODE", None)
         else:
             os.environ["LLM_MOCK_MODE"] = cls._orig_llm_mock_mode
-        get_settings.cache_clear()
-        close_pool()
+        if cls._orig_pg_schema is None:
+            os.environ.pop("PG_SCHEMA", None)
+        else:
+            os.environ["PG_SCHEMA"] = cls._orig_pg_schema
+        clear_runtime_caches()
 
     @contextmanager
     def _default_runtime_env(self):
@@ -320,6 +332,9 @@ class SkillPlatformTableBatchRunSmokeTests(unittest.TestCase):
         storage_key = ""
         with self._default_runtime_env(), get_conn() as conn:
             try:
+                # No reference chunks are seeded: this smoke still expects
+                # needs_evidence, while exercising the real rule-asset gate.
+                bootstrap_ppi_rule_assets(conn, owner_user_id=user.user_id)
                 self._reset_local_canonical_package_status(conn)
                 skill_id, version_id = self._create_package_backed_draft(conn, user)
                 reference_doc_id = self._insert_reference_kb_binding(conn, skill_id=skill_id, user_id=user.user_id)
