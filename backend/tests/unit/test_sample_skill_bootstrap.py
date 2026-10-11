@@ -10,6 +10,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from tests.support.pg_temp_schema import clear_runtime_caches, set_up_temp_pg_schema, tear_down_temp_pg_schema
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.config import get_settings
@@ -22,6 +24,7 @@ from app.services.bootstrap import (
     SEED_PPI_REFERENCE_DOC_ID,
     SEED_PHARMA_EDUCATION_REVIEW_TYPE,
     SAMPLE_SKILLS,
+    _ensure_sample_skill,
     ensure_seed_data,
 )
 from app.services.case_runner_resource_service import resolve_case_skill_resources
@@ -46,6 +49,21 @@ def _restore_env(saved: dict[str, str | None]) -> None:
 
 class SampleSkillBootstrapTests(unittest.TestCase):
     _ENV_KEYS = ("LLM_MOCK_MODE", "STORAGE_ROOT")
+
+    @classmethod
+    def setUpClass(cls):
+        cls._schema_env = _save_env('PG_SCHEMA')
+        set_up_temp_pg_schema(cls, prefix='sample_bootstrap')
+        os.environ['PG_SCHEMA'] = cls.schema
+        clear_runtime_caches()
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            tear_down_temp_pg_schema(cls)
+        finally:
+            _restore_env(cls._schema_env)
+            clear_runtime_caches()
 
     def setUp(self) -> None:
         self.tmp_dir = tempfile.TemporaryDirectory()
@@ -72,6 +90,54 @@ class SampleSkillBootstrapTests(unittest.TestCase):
             row = fetch_one(conn, "SELECT * FROM skills WHERE skill_code = %s", (skill_code,))
         self.assertIsNotNone(row)
         return row or {}
+
+    def _seed_sample(self, conn, code):
+        sample = dict(SAMPLE_SKILLS[0], skill_code=code)
+        return _ensure_sample_skill(conn, now=utc_now_iso(), **sample)
+
+    def test_new_sample_is_created_published(self):
+        with get_conn() as conn:
+            code = 'new-sample-' + uuid.uuid4().hex
+            skill_id = self._seed_sample(conn, code)
+            row = fetch_one(conn, 'SELECT * FROM skills WHERE skill_id=%s', (skill_id,))
+            self.assertEqual(row['status'], 'published')
+            self.assertEqual(row['updated_by'], 'system')
+            self.assertEqual(fetch_one(conn, 'SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s AND is_published=1', (skill_id,))['n'], 1)
+            conn.rollback()
+
+    def test_published_sample_metadata_is_updated(self):
+        with get_conn() as conn:
+            code = 'published-sample-' + uuid.uuid4().hex
+            skill_id = self._seed_sample(conn, code)
+            execute(conn, "UPDATE skills SET skill_name='old metadata' WHERE skill_id=%s", (skill_id,))
+            self.assertEqual(self._seed_sample(conn, code), skill_id)
+            row = fetch_one(conn, 'SELECT * FROM skills WHERE skill_id=%s', (skill_id,))
+            self.assertEqual(row['status'], 'published')
+            self.assertEqual(row['skill_name'], SAMPLE_SKILLS[0]['skill_name'])
+            conn.rollback()
+
+    def test_administrator_archive_survives_repeated_seed(self):
+        with get_conn() as conn:
+            for actor in ('admin-fixture', None):
+                code = 'archived-sample-' + uuid.uuid4().hex
+                skill_id = self._seed_sample(conn, code)
+                execute(conn, "UPDATE skills SET status='archived', archived_by=%s, archived_at=%s, archived_reason='admin choice', updated_by='admin-fixture' WHERE skill_id=%s", (actor, utc_now_iso(), skill_id))
+                before = fetch_one(conn, 'SELECT * FROM skills WHERE skill_id=%s', (skill_id,))
+                versions = fetch_all(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s ORDER BY skill_version_id', (skill_id,))
+                for _ in range(2):
+                    self.assertEqual(self._seed_sample(conn, code), skill_id)
+                    self.assertEqual(fetch_one(conn, 'SELECT * FROM skills WHERE skill_id=%s', (skill_id,)), before)
+                    self.assertEqual(fetch_all(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s ORDER BY skill_version_id', (skill_id,)), versions)
+            conn.rollback()
+
+    def test_system_archive_keeps_existing_republish_behavior(self):
+        with get_conn() as conn:
+            code = 'system-archived-sample-' + uuid.uuid4().hex
+            skill_id = self._seed_sample(conn, code)
+            execute(conn, "UPDATE skills SET status='archived', archived_by='system' WHERE skill_id=%s", (skill_id,))
+            self._seed_sample(conn, code)
+            self.assertEqual(fetch_one(conn, 'SELECT status FROM skills WHERE skill_id=%s', (skill_id,))['status'], 'published')
+            conn.rollback()
 
     def _get_published_version(self, skill_id: str) -> dict:
         with get_conn() as conn:
@@ -501,6 +567,21 @@ class SeedSelectionAfterCustomPublishTests(unittest.TestCase):
     """
 
     _ENV_KEYS = ("LLM_MOCK_MODE", "STORAGE_ROOT")
+
+    @classmethod
+    def setUpClass(cls):
+        cls._schema_env = _save_env('PG_SCHEMA')
+        set_up_temp_pg_schema(cls, prefix='seed_selection')
+        os.environ['PG_SCHEMA'] = cls.schema
+        clear_runtime_caches()
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            tear_down_temp_pg_schema(cls)
+        finally:
+            _restore_env(cls._schema_env)
+            clear_runtime_caches()
 
     def setUp(self) -> None:
         self.tmp_dir = tempfile.TemporaryDirectory()

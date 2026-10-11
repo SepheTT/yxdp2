@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from app.skills_runtime.skillmd_parser import parse_skill_md
@@ -24,13 +26,16 @@ analyze the files and suggest a reorganization plan.
 class TestImportExportRoundTrip(unittest.TestCase):
     """Verify that import → export → re-import produces consistent results."""
 
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
     @patch("app.services.skill_service.get_storage")
     @patch("app.services.skill_service.get_settings")
     def test_general_skill_import_creates_correct_fields(self, mock_settings, mock_storage):
         """Standard SKILL.md imported as general_flexible with correct pack_format."""
         from pathlib import Path
-        mock_settings.return_value.uploads_dir = Path("/tmp/test_uploads")
-        mock_settings.return_value.storage_root = Path("/tmp")
+        mock_settings.return_value.uploads_dir = self.root / 'uploads'
+        mock_settings.return_value.storage_root = self.root
         mock_storage.return_value.save = MagicMock()
 
         # Parse phase
@@ -76,6 +81,9 @@ pharma-review-type: stroke_medication_review
 class TestGeneralSkillAutoPublish(unittest.TestCase):
     """Verify general skill import sets both skill.status and version.is_published."""
 
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
     @patch("app.services.skill_service.get_storage")
     @patch("app.services.skill_service.get_settings")
     @patch("app.services.skill_service.execute")
@@ -86,8 +94,8 @@ class TestGeneralSkillAutoPublish(unittest.TestCase):
     ):
         """_create_general_skill must UPDATE skills.status='published' in same transaction."""
         from pathlib import Path
-        mock_settings.return_value.uploads_dir = Path("/tmp/test_uploads")
-        mock_settings.return_value.storage_root = Path("/tmp")
+        mock_settings.return_value.uploads_dir = self.root / 'uploads'
+        mock_settings.return_value.storage_root = self.root
         mock_storage.return_value.save = MagicMock()
 
         from app.services.skill_service import _create_general_skill
