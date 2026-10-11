@@ -1,0 +1,229 @@
+{
+  "lost_agreement_prescription_nos": [
+    7,
+    18,
+    55
+  ],
+  "gained_agreement_prescription_nos": [
+    5,
+    42
+  ],
+  "baseline_false_positive": 0,
+  "after_false_positive": 1,
+  "label_to_code_before": {
+    "no_concern->no_concern": 7,
+    "issue->issue": 4,
+    "issue->manual_required": 4,
+    "manual_required->manual_required": 2,
+    "manual_required->issue": 1,
+    "issue->no_concern": 1,
+    "no_concern->manual_required": 1
+  },
+  "label_to_code_after": {
+    "no_concern->no_concern": 5,
+    "issue->issue": 6,
+    "no_concern->manual_required": 2,
+    "manual_required->manual_required": 1,
+    "issue->no_concern": 1,
+    "manual_required->issue": 2,
+    "issue->manual_required": 2,
+    "no_concern->issue": 1
+  },
+  "cases": [
+    {
+      "prescription_no": 1,
+      "expected_code": "no_concern",
+      "baseline_code": "no_concern",
+      "after_code": "no_concern",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": []
+    },
+    {
+      "prescription_no": 3,
+      "expected_code": "issue",
+      "baseline_code": "issue",
+      "after_code": "issue",
+      "issue_check_ids_before": [
+        "check_1"
+      ],
+      "issue_check_ids_after": [
+        "check_1"
+      ]
+    },
+    {
+      "prescription_no": 5,
+      "expected_code": "issue",
+      "baseline_code": "manual_required",
+      "after_code": "issue",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": [
+        "check_1"
+      ]
+    },
+    {
+      "prescription_no": 6,
+      "expected_code": "no_concern",
+      "baseline_code": "no_concern",
+      "after_code": "no_concern",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": []
+    },
+    {
+      "prescription_no": 7,
+      "expected_code": "no_concern",
+      "baseline_code": "no_concern",
+      "after_code": "manual_required",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": []
+    },
+    {
+      "prescription_no": 15,
+      "expected_code": "manual_required",
+      "baseline_code": "manual_required",
+      "after_code": "manual_required",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": []
+    },
+    {
+      "prescription_no": 17,
+      "expected_code": "issue",
+      "baseline_code": "manual_required",
+      "after_code": "no_concern",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": []
+    },
+    {
+      "prescription_no": 18,
+      "expected_code": "manual_required",
+      "baseline_code": "manual_required",
+      "after_code": "issue",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": [
+        "check_1"
+      ]
+    },
+    {
+      "prescription_no": 19,
+      "expected_code": "manual_required",
+      "baseline_code": "issue",
+      "after_code": "issue",
+      "issue_check_ids_before": [
+        "check_1"
+      ],
+      "issue_check_ids_after": [
+        "check_1"
+      ]
+    },
+    {
+      "prescription_no": 22,
+      "expected_code": "issue",
+      "baseline_code": "manual_required",
+      "after_code": "manual_required",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": []
+    },
+    {
+      "prescription_no": 27,
+      "expected_code": "issue",
+      "baseline_code": "manual_required",
+      "after_code": "manual_required",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": []
+    },
+    {
+      "prescription_no": 29,
+      "expected_code": "issue",
+      "baseline_code": "issue",
+      "after_code": "issue",
+      "issue_check_ids_before": [
+        "check_1"
+      ],
+      "issue_check_ids_after": [
+        "check_1",
+        "check_3"
+      ]
+    },
+    {
+      "prescription_no": 32,
+      "expected_code": "issue",
+      "baseline_code": "issue",
+      "after_code": "issue",
+      "issue_check_ids_before": [
+        "check_1"
+      ],
+      "issue_check_ids_after": [
+        "check_1"
+      ]
+    },
+    {
+      "prescription_no": 35,
+      "expected_code": "no_concern",
+      "baseline_code": "no_concern",
+      "after_code": "no_concern",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": []
+    },
+    {
+      "prescription_no": 42,
+      "expected_code": "issue",
+      "baseline_code": "no_concern",
+      "after_code": "issue",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": [
+        "check_3"
+      ]
+    },
+    {
+      "prescription_no": 48,
+      "expected_code": "no_concern",
+      "baseline_code": "no_concern",
+      "after_code": "no_concern",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": []
+    },
+    {
+      "prescription_no": 50,
+      "expected_code": "no_concern",
+      "baseline_code": "no_concern",
+      "after_code": "no_concern",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": []
+    },
+    {
+      "prescription_no": 55,
+      "expected_code": "no_concern",
+      "baseline_code": "no_concern",
+      "after_code": "issue",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": [
+        "check_3"
+      ]
+    },
+    {
+      "prescription_no": 58,
+      "expected_code": "issue",
+      "baseline_code": "issue",
+      "after_code": "issue",
+      "issue_check_ids_before": [
+        "check_1"
+      ],
+      "issue_check_ids_after": [
+        "check_1"
+      ]
+    },
+    {
+      "prescription_no": 59,
+      "expected_code": "no_concern",
+      "baseline_code": "manual_required",
+      "after_code": "manual_required",
+      "issue_check_ids_before": [],
+      "issue_check_ids_after": []
+    }
+  ],
+  "baseline_missed_as_no_concern": [
+    42
+  ],
+  "after_missed_as_no_concern": [
+    17
+  ]
+}

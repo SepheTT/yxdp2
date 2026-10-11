@@ -1,0 +1,1256 @@
+[
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 1,
+    "expected_code": "no_concern",
+    "baseline_code": "no_concern",
+    "conclusion_code": "no_concern",
+    "matched": true,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 11,
+    "seconds": 103.65733650000766,
+    "input_tokens": 221024,
+    "output_tokens": 4922,
+    "cached_tokens": 160256,
+    "http_ms": 95620,
+    "run_hash": "1b9c9dbbda895b92d42367e131bf31249e84a3d4f2f8279538fc62279415f1a2",
+    "input_hash": "ac10bfc1b2a6cf5ad70a98509b3a7d78935e2b91430c908f006a9b5348a60b48",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 3,
+    "expected_code": "issue",
+    "baseline_code": "issue",
+    "conclusion_code": "issue",
+    "matched": true,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 11,
+    "seconds": 126.04450558288954,
+    "input_tokens": 202786,
+    "output_tokens": 6161,
+    "cached_tokens": 158720,
+    "http_ms": 118115,
+    "run_hash": "6ec9b0622d47183a2bd75525ca855bc4e956a828a86735d588bcefe171e350ad",
+    "input_hash": "7817348c9aecca5a89b3aebef46ed5b9f51c3dda0e43e2ebf25baab5015e2983",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "issue",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 5,
+    "expected_code": "issue",
+    "baseline_code": "manual_required",
+    "conclusion_code": "issue",
+    "matched": true,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 8,
+    "seconds": 115.41141170798801,
+    "input_tokens": 149352,
+    "output_tokens": 5947,
+    "cached_tokens": 110336,
+    "http_ms": 107589,
+    "run_hash": "c4aaa738e969ee37600e8e0ad7163b61ccefc25c828b4c79e2f653450c59e00e",
+    "input_hash": "d97b7c1e695b63b1d9e7fcd40bff830b22fab69a38dab0edc5977e5471675779",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "issue",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 6,
+    "expected_code": "no_concern",
+    "baseline_code": "no_concern",
+    "conclusion_code": "no_concern",
+    "matched": true,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 11,
+    "seconds": 99.83978187502362,
+    "input_tokens": 225403,
+    "output_tokens": 4441,
+    "cached_tokens": 165248,
+    "http_ms": 93482,
+    "run_hash": "0224d8e92f97e01c9eaa1bf06e072e6e86cf363b540eb113d317c62c525ce554",
+    "input_hash": "15de3986c735b9914fe95e9de52795029a8734fa4ee8cb7cdd819dd2ea64c1b0",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 7,
+    "expected_code": "no_concern",
+    "baseline_code": "no_concern",
+    "conclusion_code": "manual_required",
+    "matched": false,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 9,
+    "seconds": 94.68438445893116,
+    "input_tokens": 192216,
+    "output_tokens": 4623,
+    "cached_tokens": 153600,
+    "http_ms": 87941,
+    "run_hash": "342654b3ae8007d6cdd9ff7f3d4aadc0ea064993c6fafd49f92028220bf5c20d",
+    "input_hash": "907689a376b86c6b36be5bfc59a3af1c56224129d858c0aa6e915e35522044ac",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "manual_required",
+        "gap_codes": [
+          "manual_required"
+        ]
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 15,
+    "expected_code": "manual_required",
+    "baseline_code": "manual_required",
+    "conclusion_code": "manual_required",
+    "matched": true,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 13,
+    "seconds": 118.93985204212368,
+    "input_tokens": 292957,
+    "output_tokens": 5977,
+    "cached_tokens": 213248,
+    "http_ms": 112527,
+    "run_hash": "3838152a70a6bb087a160df2eb1b8e10c1649cde892aed0e8679f85e5256e011",
+    "input_hash": "942392f7fcaf175074eb55213dc6bd127d96af584a71c710d233445a480e1aa6",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "manual_required",
+        "gap_codes": [
+          "manual_required"
+        ]
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "manual_required",
+        "gap_codes": [
+          "manual_required"
+        ]
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 17,
+    "expected_code": "issue",
+    "baseline_code": "manual_required",
+    "conclusion_code": "no_concern",
+    "matched": false,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 9,
+    "seconds": 94.91520008305088,
+    "input_tokens": 163808,
+    "output_tokens": 4464,
+    "cached_tokens": 127744,
+    "http_ms": 89576,
+    "run_hash": "8e1163a12561690a99c268a4e22656b172057467c1619bd9994644c6cd7dceda",
+    "input_hash": "5350985662959bd69c8eb98d12c5cf1c8415d527695859ca6e8487b309ec497d",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 18,
+    "expected_code": "manual_required",
+    "baseline_code": "manual_required",
+    "conclusion_code": "issue",
+    "matched": false,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 10,
+    "seconds": 89.94245950016193,
+    "input_tokens": 178520,
+    "output_tokens": 4433,
+    "cached_tokens": 138496,
+    "http_ms": 84008,
+    "run_hash": "183e47b02cfbf9b74b223636d14918ae708bcb5598ac92140a7b4ddb8bbd4203",
+    "input_hash": "e3536add658e178eb0e24dd6f4db2c2c099411aaa35d6f8cb6b10ba18bdea908",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "issue",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 19,
+    "expected_code": "manual_required",
+    "baseline_code": "issue",
+    "conclusion_code": "issue",
+    "matched": false,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 8,
+    "seconds": 91.98823450016789,
+    "input_tokens": 128208,
+    "output_tokens": 4270,
+    "cached_tokens": 80384,
+    "http_ms": 86964,
+    "run_hash": "888ebc1a80e323c7cb9233db83e279fdcd79ca9ffb38f0bc9bb162554c181d8d",
+    "input_hash": "f95687720d02b930cb56fd2d17eaf49f7af6441dd8107dae8518400c2a5ef5d1",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "issue",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 22,
+    "expected_code": "issue",
+    "baseline_code": "manual_required",
+    "conclusion_code": "manual_required",
+    "matched": false,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 12,
+    "seconds": 110.58438287512399,
+    "input_tokens": 240284,
+    "output_tokens": 5152,
+    "cached_tokens": 169216,
+    "http_ms": 103140,
+    "run_hash": "ce8d9ec3052276459c166efe9b1ce2f9f94c01fcd041ebc3d8d4c525ebc30d76",
+    "input_hash": "aefe503e8c02239642b7be4aad922e19b23b0e84449203ff07fbc16fee9f298e",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "manual_required",
+        "gap_codes": [
+          "manual_required"
+        ]
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 27,
+    "expected_code": "issue",
+    "baseline_code": "manual_required",
+    "conclusion_code": "manual_required",
+    "matched": false,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 11,
+    "seconds": 110.13186275004409,
+    "input_tokens": 206530,
+    "output_tokens": 5486,
+    "cached_tokens": 145152,
+    "http_ms": 102791,
+    "run_hash": "3ba1a320403ae55e170e366c4292a5747dc71778286631a76b4d375c68d883b1",
+    "input_hash": "02f1acb3288ffc122e53719ec9e62a5ca1b707f8a49e8b92b594a94880c7db2d",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "manual_required",
+        "gap_codes": [
+          "manual_required"
+        ]
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "manual_required",
+        "gap_codes": [
+          "manual_required"
+        ]
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 29,
+    "expected_code": "issue",
+    "baseline_code": "issue",
+    "conclusion_code": "issue",
+    "matched": true,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 11,
+    "seconds": 91.68865562486462,
+    "input_tokens": 245746,
+    "output_tokens": 4622,
+    "cached_tokens": 205824,
+    "http_ms": 85460,
+    "run_hash": "09dda03dc624d391cd975b530ae4f8b9123774701a4c9886ee2e8ea24ed43e5c",
+    "input_hash": "571119018907841f63d4a5f74daa31314b2201cfb13295b51927fa7459db3d1f",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "issue",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "issue",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 32,
+    "expected_code": "issue",
+    "baseline_code": "issue",
+    "conclusion_code": "issue",
+    "matched": true,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 12,
+    "seconds": 116.73126349993981,
+    "input_tokens": 285164,
+    "output_tokens": 5721,
+    "cached_tokens": 213504,
+    "http_ms": 108249,
+    "run_hash": "9f38e537f9d0adb63c662a647fbacde793c96a255b4a7967b133ba19c9cd44a6",
+    "input_hash": "88a3600a5cbddcdb6854434467d2b485c6cf06dfda88ea034b9e11b976a02baf",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "issue",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 35,
+    "expected_code": "no_concern",
+    "baseline_code": "no_concern",
+    "conclusion_code": "no_concern",
+    "matched": true,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 8,
+    "seconds": 103.76107287500054,
+    "input_tokens": 159713,
+    "output_tokens": 5174,
+    "cached_tokens": 126208,
+    "http_ms": 97269,
+    "run_hash": "b8768ff4c9d8b5d4ca0ed20e9e05831e2a7133b3d9527b41694a1f90a0320afb",
+    "input_hash": "8fb1a88f95e2359137c4fc457adb5abf9f18908853e76154c5b7813f1aba7bf1",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 42,
+    "expected_code": "issue",
+    "baseline_code": "no_concern",
+    "conclusion_code": "issue",
+    "matched": true,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 9,
+    "seconds": 88.46308516687714,
+    "input_tokens": 165847,
+    "output_tokens": 4479,
+    "cached_tokens": 126080,
+    "http_ms": 82501,
+    "run_hash": "1898a2271d8ffaadde10930a2778a7c1f509d22ba590818c44c7ef7226ef3a71",
+    "input_hash": "a28111ca012bc1a804300e7fcb9d88bf4f7657e2ea715cd4a68986fcc9dc23ac",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "issue",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 48,
+    "expected_code": "no_concern",
+    "baseline_code": "no_concern",
+    "conclusion_code": "no_concern",
+    "matched": true,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 10,
+    "seconds": 124.15156875015236,
+    "input_tokens": 196264,
+    "output_tokens": 6023,
+    "cached_tokens": 144256,
+    "http_ms": 117836,
+    "run_hash": "529938b28d6935d3c0facc666dcbde3464b34e991a4a67b219b1c901ba0ad183",
+    "input_hash": "1bd3fcc7e9752b64121770902a535cb22da22b7ed3a8a9c3bb095e52dd227d73",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 50,
+    "expected_code": "no_concern",
+    "baseline_code": "no_concern",
+    "conclusion_code": "no_concern",
+    "matched": true,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 14,
+    "seconds": 100.20732770883478,
+    "input_tokens": 325582,
+    "output_tokens": 4792,
+    "cached_tokens": 225152,
+    "http_ms": 90938,
+    "run_hash": "3d9132e3753b4b4b87a75e822103592700122a579de3a95b862fc6178fce62e8",
+    "input_hash": "3b9c4327c74f8f4547c9550a53b7821d33b168c39bdf32588230a3e2f5e3cd2e",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 55,
+    "expected_code": "no_concern",
+    "baseline_code": "no_concern",
+    "conclusion_code": "issue",
+    "matched": false,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 12,
+    "seconds": 109.73124916688539,
+    "input_tokens": 269019,
+    "output_tokens": 4696,
+    "cached_tokens": 190080,
+    "http_ms": 103522,
+    "run_hash": "887e627713e40d6c96ff468c88dd5bd655f81dc457428d715864ea69e3086f68",
+    "input_hash": "2e74ebb84361add26f0f273bc91fe86c7113541c9c670ccaf9be3222ed59fb03",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "issue",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 58,
+    "expected_code": "issue",
+    "baseline_code": "issue",
+    "conclusion_code": "issue",
+    "matched": true,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 8,
+    "seconds": 108.4744519169908,
+    "input_tokens": 140438,
+    "output_tokens": 5701,
+    "cached_tokens": 95488,
+    "http_ms": 103671,
+    "run_hash": "6b132ac37843f9d8e3ec2f2636cb27ca21381bf3b7c69b40ee25241b7d399116",
+    "input_hash": "fbe14497fe0411d3c0d3d07da9e0b047a2fea663c216348a49f42817b5422f18",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "issue",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  },
+  {
+    "object_delivery_identical": true,
+    "prescription_no": 59,
+    "expected_code": "no_concern",
+    "baseline_code": "manual_required",
+    "conclusion_code": "manual_required",
+    "matched": false,
+    "saved_verified": true,
+    "seal_verified": true,
+    "technical_failure": false,
+    "calls": 11,
+    "seconds": 104.31665091589093,
+    "input_tokens": 197114,
+    "output_tokens": 4945,
+    "cached_tokens": 144512,
+    "http_ms": 98089,
+    "run_hash": "5cad8889193972f21e9da22d39e52679a4525010a0b3549396e4eeb5b7d9c9e7",
+    "input_hash": "c178d33614fcfe81a2487af1582861c0db8112cac671bfb12b37ecda514e6208",
+    "host_finish_count": 1,
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "manual_required",
+        "gap_codes": [
+          "manual_required"
+        ]
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "gap_codes": []
+      }
+    ]
+  }
+]

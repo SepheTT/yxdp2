@@ -1,0 +1,41 @@
+{
+  "completed": 20,
+  "calls": 208,
+  "average_seconds": 105.18323687504744,
+  "categories": {
+    "submit": {
+      "calls": 99,
+      "input_tokens": 1986772,
+      "output_tokens": 91072,
+      "cached_known_sum": 1422720,
+      "cached_unknown": 0,
+      "http_ms": 1572139
+    },
+    "search": {
+      "calls": 90,
+      "input_tokens": 1738994,
+      "output_tokens": 9244,
+      "cached_known_sum": 1273728,
+      "cached_unknown": 0,
+      "http_ms": 339435
+    },
+    "read": {
+      "calls": 19,
+      "input_tokens": 460209,
+      "output_tokens": 1713,
+      "cached_known_sum": 397056,
+      "cached_unknown": 0,
+      "http_ms": 57714
+    }
+  },
+  "matched": 12,
+  "issue_detected": 6,
+  "issue_missed_as_no_concern": 1,
+  "issue_to_manual": 2,
+  "manual": 5,
+  "technical_failures": 0,
+  "host_finish_count": 20,
+  "cached_audit_provider_matches": 208,
+  "captured_usage_unknown": 0,
+  "all_objects_identical": true
+}

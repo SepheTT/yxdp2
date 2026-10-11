@@ -1,0 +1,12 @@
+{
+  "app_schema_hash": "e3ab7504de0761229783fbab3f45eda256665274bd577b7bb63569cab7d76e69",
+  "runtime_schema_hash": "3580ddb9f522437f7ab9ed5ecd9e0103761702f0cd8b74c2922ebedf9423cacb",
+  "redis_initial_keys": 0,
+  "redis_db": 1,
+  "private_storage": true,
+  "public_write_guard": true,
+  "model_route_matches": true,
+  "budget_snapshot_preserved": true,
+  "concurrency": 3,
+  "http_cap": 350
+}

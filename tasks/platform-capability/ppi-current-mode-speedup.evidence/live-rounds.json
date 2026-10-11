@@ -1,0 +1,4896 @@
+[
+  {
+    "prescription_no": 1,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11281,
+    "output_tokens": 955,
+    "cached_tokens": 0,
+    "http_ms": 17657,
+    "request_hash": "d4db173d3860ffcf195350be1fcc04e8b051dfa7d0a776fb4b8d1368160b559e",
+    "response_hash": "29500db2ed7793cbe4bb29600ec6eb0460d5fa56c9818136488e0a339e1bb326",
+    "call_hash": "5869f48e80d297357752b5bf94fb732e4aeb08ae166346259b3d45f7e761844a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 1,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 12622,
+    "output_tokens": 995,
+    "cached_tokens": 9984,
+    "http_ms": 16786,
+    "request_hash": "0aa9b9179b029316fb5fe05503a6299b57c2336fb7b8c9ce67881a8a18c777ec",
+    "response_hash": "1b79fa40ee5326baceeeac92614a1e7b8668c448d34c675b42d52db667be5d15",
+    "call_hash": "dc20f4c4a50dec5f023c0e8cbf74c7c7c8e02fe2251060daf9beed7c3841bbb4",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 1,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 14003,
+    "output_tokens": 58,
+    "cached_tokens": 7424,
+    "http_ms": 2922,
+    "request_hash": "9646505a2464b634d861e73cb8ebbd970a0f6741c1b2a328b47b9a7aa63774a0",
+    "response_hash": "fdde02e19374bbe4fb10906f8bcdecf0bfce703f8fc1203f9f10ecec7be3fe1e",
+    "call_hash": "2278e0278cbcdc9a75a0bb2861623326e52e31829fd9c975baeb6eea284f8aeb",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 1,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 16021,
+    "output_tokens": 54,
+    "cached_tokens": 11648,
+    "http_ms": 2484,
+    "request_hash": "936b86301e74b01d15a4c41c387fffc854041923e9ab5f0b5907c5f515dc68ad",
+    "response_hash": "894807401c4d72cb1ed3bf1a524dfa143b0dd9a773bda9c579c81d98699269b9",
+    "call_hash": "1bc6991837c7c28e63ca2faf5c84090fb26b23bd9522a778d24b7854546472a8",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 1,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 18097,
+    "output_tokens": 53,
+    "cached_tokens": 14976,
+    "http_ms": 2153,
+    "request_hash": "3c35bf816434e3fa6bcc53d1fbc36a7ef3ac755fe512e04049644a56d8ff370e",
+    "response_hash": "1d8f9032dc03139c790a5d13a611d797938ddc7c8c1102cf20f87acb35b7052f",
+    "call_hash": "421c2f77837730bcfd665c9c4ba79ba8a590c3210b6fb42f37a2943c789963b2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 1,
+    "round": 6,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 20132,
+    "output_tokens": 80,
+    "cached_tokens": 16640,
+    "http_ms": 4142,
+    "request_hash": "09c7cad9be50dbd18b0a80a20898b922045a5b92e96d46c8f49ee7f4ea847a93",
+    "response_hash": "dd62da452e06bb477b6dde048ed9f7d84e48b23510c8a94095af9a2a91f5cef3",
+    "call_hash": "363215ddc83869f1e7cfe6243f313917cc32a83b25b3346aab4298221248c80e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 1,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 22020,
+    "output_tokens": 57,
+    "cached_tokens": 19072,
+    "http_ms": 2191,
+    "request_hash": "ce7d6dad905630bdba6c75a684e1e1a3229ea5041c11794ec14162df71f74911",
+    "response_hash": "ac033d8974750c8fd819e67a0085a85df17f834bc890c2a73247b47601828e25",
+    "call_hash": "a9902039dd73cbf6f9d59bdee54bd0a9966935ae8a145e4ff4cee98a588c1d08",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 1,
+    "round": 8,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 24057,
+    "output_tokens": 85,
+    "cached_tokens": 20736,
+    "http_ms": 2982,
+    "request_hash": "6461b0c02d31f9702349633a6b9a5352e5f7a30eca502d741cca5fde74ba3e51",
+    "response_hash": "6b6f5b613541dee15b6078b0f3f2cdf6db8e4d03015a273fdd4b47cb7f59699a",
+    "call_hash": "afded270235711ec2b745471001303fd3420910277cb7bb8c9dec8f098d4ea5c",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 1,
+    "round": 9,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 25947,
+    "output_tokens": 57,
+    "cached_tokens": 22400,
+    "http_ms": 2379,
+    "request_hash": "b79dbeaeb3f0d5853f72c5c0d5141cbfe125bf423a25ff63f9bc81b6e999bb2a",
+    "response_hash": "2d6fa25842dcaaf515a8629dfb7719043bab1cca75467644e6cf32d0a1a03bf4",
+    "call_hash": "d90260cd630abcf7b805536f803da3ea0daf70ad4222b5422456f4f81e977b9a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 1,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 27890,
+    "output_tokens": 981,
+    "cached_tokens": 24960,
+    "http_ms": 15641,
+    "request_hash": "06f8e282262af2623877030aa63e16f3985d698425005415db7afa50b73a85f8",
+    "response_hash": "96cab1a52e416d9d8403447c213ee7240016d1f507befd7f344d29e3d5091687",
+    "call_hash": "9e916ba967fa3853387548fc65d9e9dd13d957381231113a7f8315867be6dc40",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 1,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4",
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 28954,
+    "output_tokens": 1547,
+    "cached_tokens": 12416,
+    "http_ms": 26283,
+    "request_hash": "bc6895d48a9ec94d06484502ab1cd96f37b9ad462e30d66cbd21ef5269c9fb96",
+    "response_hash": "4f4e8c6062a02da1e85bd3d2ec21f5b43959f8b6d0f7a5e4290798760a8b6806",
+    "call_hash": "a5719fca14b5e6efb9ff660caebb93c2536c3e788d1c2a9e66e048da50f6f53e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11175,
+    "output_tokens": 800,
+    "cached_tokens": 7424,
+    "http_ms": 13817,
+    "request_hash": "57304052a95f3688ce799451dbc99914aa580a4957c309db43b34202e90505a5",
+    "response_hash": "4c49ab82d2f050cc52b71087550097c70704ccc71865b75dc99dca153f2fffd9",
+    "call_hash": "d1bc7c5c9678fe1d1d40f4ac42eec4903f95fa5d30d8da014bdbaeb9117d76d2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 12359,
+    "output_tokens": 812,
+    "cached_tokens": 9984,
+    "http_ms": 14109,
+    "request_hash": "0f15d03342a4352711d3158a47b4a096124129c5fbb42a7bb06136f1850cb293",
+    "response_hash": "e1926113ef362c9373fe5f5ea7fe0f4ff6dedd7005744595c517e01d9f52fefe",
+    "call_hash": "292601430fb4437c8df8a74dc56d8fe019e45e2b882a12b473b5105a75067b69",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 13555,
+    "output_tokens": 346,
+    "cached_tokens": 7424,
+    "http_ms": 8410,
+    "request_hash": "4557749c50a5db6719237ba81443b4932d00c9ed7de9c5e5678826412b3264f5",
+    "response_hash": "009641e4c5c209ed7340666264e75aa3a37b7c4b2e60454d41817213477fb583",
+    "call_hash": "e4ab9ecbcbfe35730d0c8965073c60713856d9575f485b239931e2c5830ce9f0",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 16197,
+    "output_tokens": 86,
+    "cached_tokens": 10752,
+    "http_ms": 3196,
+    "request_hash": "b86e6ce1f7cfef41a4a7b0f34a1bac54d967f3eea50b5e87bd5f614f60983051",
+    "response_hash": "faf406088094c44fa5f4b08fa84305c9a0987c4daa8da3ffea7fcc6a9d4dc8b8",
+    "call_hash": "14ba5eed54e7203b796a93a28a866d56054861998cf4fca37ca41495f851a9af",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 5,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 18287,
+    "output_tokens": 141,
+    "cached_tokens": 12416,
+    "http_ms": 4058,
+    "request_hash": "4297977b3b4e85097b5b78fb8261b3bb3cc7f28b9d761aa410412ad79ff7616c",
+    "response_hash": "b6b42d28d4d4aca0d1b529b12b0792e35667de29d1c622fcac35f2051efc6f59",
+    "call_hash": "f9efb9ec38605894a50269c5a986bd224ad073e172a270f0df1491f38a146579",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 20236,
+    "output_tokens": 88,
+    "cached_tokens": 16640,
+    "http_ms": 2957,
+    "request_hash": "c61534411ce928ac05cd69d2d8fed35e5cc1905b35f867b3015868c3ae2aed20",
+    "response_hash": "8fb446c671538207156114c08e5acdd11acda2260fbc06fdd13d0ce087369e42",
+    "call_hash": "cdc64dadda224105b78635e97a43c93bfdfde70d965189007d49bcd55834dd7f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 22676,
+    "output_tokens": 145,
+    "cached_tokens": 19072,
+    "http_ms": 7320,
+    "request_hash": "7b7bbcff5b530e41bf3945507f094d3ba6c8523b1c1425ddebbbff129bf7952c",
+    "response_hash": "89304640094e456098b7aad20dfdcc971134d56c73350e37fc8240056cbc5f99",
+    "call_hash": "8b56f94f467259f9fc71fd4e289cd4c5a5fe0684c6c4186b123b7f4cde88345e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 8,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 25111,
+    "output_tokens": 123,
+    "cached_tokens": 21632,
+    "http_ms": 3451,
+    "request_hash": "0258b6cacc324101ef9bc02e83de833cf589f381a78ba2b8e33bc757f6015393",
+    "response_hash": "83e29e59322c2ac1cc60f1c524e2acd5e5e1f20e2028543d52b6ebd1c8970959",
+    "call_hash": "d5ecaf2ff36210c0349b1143f8adccd8da1c055a37e8427b56f72211d90c3779",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 9,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 27039,
+    "output_tokens": 95,
+    "cached_tokens": 24064,
+    "http_ms": 2939,
+    "request_hash": "889b3585c34140cf08a51c20c2dcfd56b0c855a3b81c21b2cb815071933b0b94",
+    "response_hash": "3c3d89ba65ed3196a6efcc702c956e7e838621248ad73891294546e97fb17148",
+    "call_hash": "1811400408234a66f04c0d9426e54b151178ef350fa7b28e0276ad26889548f3",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 10,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 28607,
+    "output_tokens": 108,
+    "cached_tokens": 25728,
+    "http_ms": 3218,
+    "request_hash": "317f455ff7997befdaeb3e77bacc4ab74983ce4563cda04f5fce165c84ffd90a",
+    "response_hash": "7b478fb3acf8e139a68c62f8197a13061f9a35e9520f6673120fbabd31d28772",
+    "call_hash": "da81278df5786a6c5fe46e628143df1cee1d218ad4a5e5c8f00d7e9725c6316e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 11,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 30470,
+    "output_tokens": 96,
+    "cached_tokens": 27392,
+    "http_ms": 3310,
+    "request_hash": "40f0c908575026f4021192bd4191a239b456f43f2926328020310de96c328b03",
+    "response_hash": "602c79b916593c24094f4f29be332736b11f0a29b6e0039fa3163dbcf793c447",
+    "call_hash": "51483c8882d2b316fe682407516e51721238e7d56540360a32f823929a54998c",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 12,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "manual_required",
+      "manual_required"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 32438,
+    "output_tokens": 1985,
+    "cached_tokens": 0,
+    "http_ms": 32468,
+    "request_hash": "e423d6c7d2f9648dc5616b9bf0f444e2ff2e4e8f2936cc95a981ca79922b5ed7",
+    "response_hash": "4e6f54410b8b5903cb79a53ef3ce72f99699c79ce5186307acdc5deb9be3982d",
+    "call_hash": "fa5193265f18d97d458c472b7ab64c1b8f99a164903060d5bb23c3e545da6702",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 15,
+    "round": 13,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4",
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 34807,
+    "output_tokens": 1152,
+    "cached_tokens": 30720,
+    "http_ms": 13274,
+    "request_hash": "1a4be46197ac3817294693543fe19a7635f980b940591b85a0b3df243598074e",
+    "response_hash": "5aec0c43c14f2997f9203d30548652b761df23ef7c089ce0a504405960a2701c",
+    "call_hash": "1c4afafdfca86e852f70b6b7dd6a354be8c5b74c8ad7cc3e5688af60ef156bfe",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 17,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11174,
+    "output_tokens": 885,
+    "cached_tokens": 7424,
+    "http_ms": 14123,
+    "request_hash": "b18808440b75cc424b78b0bd5f0bdfe3b3ef50c153aa9c9e0a9df80aafd21cae",
+    "response_hash": "e6df7f7167cda4ccfa2d94117058059c91790f93c3bfba86280d46dfe22eb604",
+    "call_hash": "ebeac7a61825e65b4d34ef74cc2581e54fa1dcff621059d901278aed5c003967",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 17,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 12433,
+    "output_tokens": 831,
+    "cached_tokens": 9984,
+    "http_ms": 13578,
+    "request_hash": "e274a844211d38e484f160b0d0c9c4501dfba6453bcd14454a9750d4fa05b7f2",
+    "response_hash": "a7d0c5b9097ddbd5c866fe6b526356fd5f17a83f45d1afb37a6cdc6064d6beed",
+    "call_hash": "2aada2b4fe8305501611543ea4cc566b301452a99b9bd6d99f93dc614c3c9a6f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 17,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 13638,
+    "output_tokens": 59,
+    "cached_tokens": 10752,
+    "http_ms": 3563,
+    "request_hash": "640dccf987e89d59073edf1291d22c54445402ec64fb9173d5521083a59fd102",
+    "response_hash": "3254fdaccf7efe61802dc718da9b9afbf5b881cdd315f649e5fce1c966826dd9",
+    "call_hash": "a83eac22f608142dffd534ef9615e93888559841c014d8690baadf4254b5909b",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 17,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 15756,
+    "output_tokens": 59,
+    "cached_tokens": 12416,
+    "http_ms": 3078,
+    "request_hash": "fdd8e4ae9655614f2cccb1adf4d9f200dc16d6c31a835985fe53c47b4a4ea60f",
+    "response_hash": "31a4d3ca7d70dc95da943b0ea185e7c340d3eb15be3d3d47927952060ade3e08",
+    "call_hash": "eecda1795edfbe74cf5d2b804919a59b8884491185a0a621c52140a50e994b59",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 17,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 17838,
+    "output_tokens": 59,
+    "cached_tokens": 14080,
+    "http_ms": 2836,
+    "request_hash": "86eab19fdff78e689d56e90b0d09072773b555e01629d608b90c63dd520d8362",
+    "response_hash": "b052b1b0248e088089deccf4000d1fa434eadb6eeca8eebbaa04cdb2582a58c9",
+    "call_hash": "e0017fe56cbd9c8e2fd9110a61a11ef7980f5b9f555d2ecc310737f89ab158b2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 17,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 20347,
+    "output_tokens": 56,
+    "cached_tokens": 16640,
+    "http_ms": 3868,
+    "request_hash": "72fa19a01ec95ed48577a79a6a30967db4e7426ac217c616ba40022e5e65bed1",
+    "response_hash": "6533ed511c7a26e7d49b15a78f8f6ce163f7b6eac43e536dd9b7141c16b96160",
+    "call_hash": "5b7326b4da3c281e576d25656e51f1e1ed02eed6377af92a307dbaf6ad888891",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 17,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 22279,
+    "output_tokens": 55,
+    "cached_tokens": 19072,
+    "http_ms": 2900,
+    "request_hash": "fbb76c85ce6df9f3fede99c5c095b58647912f72c5296ccb2ed94d7a7fcf14a6",
+    "response_hash": "a1042249a5c42a3dc4ad74eda8d118ddecc960bb1e8e46a85d5fd4c8289024d5",
+    "call_hash": "1c9bb3b35ddd3dea4b01713d29823e6391898e275d5b80f643fe609a2b7ca6ec",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 17,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 24394,
+    "output_tokens": 1216,
+    "cached_tokens": 20736,
+    "http_ms": 21689,
+    "request_hash": "5468041731b3130e04f6f245eff95ba7ebb7d143ca7f4d68e4b135777f9e1e62",
+    "response_hash": "6017d8740421ad02d4ad1c0fd6f0206437fa2aaf16fe2ae7ec78ab7e09a59166",
+    "call_hash": "72365d3b6eece09bc8b6670102be923a9ee3bf2ec8e2168b296d22082bbf38c9",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 17,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4",
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 25949,
+    "output_tokens": 1244,
+    "cached_tokens": 16640,
+    "http_ms": 23941,
+    "request_hash": "86ef45d3fbbacf6f9405fe73addf050f55fd458c59d140cf62acc2363c3bd9a2",
+    "response_hash": "28b76af49128ee4fd6d18f6f5276523db70bd3706baedb39f1e122bdf358d612",
+    "call_hash": "83ba906769d56d1ef1c24252bb08bfac97fac3a5775b8b429e611e270a1f1362",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 18,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 11161,
+    "output_tokens": 508,
+    "cached_tokens": 7424,
+    "http_ms": 8397,
+    "request_hash": "c06f893efd6c2198a5eb5b474164703248846b9661ab32f3446593e57155e533",
+    "response_hash": "80498a09e853e603ffc94d69f3a40afc4ec89a6dc2be7148caca7ed216efa670",
+    "call_hash": "4bb0c1e96fe4fa36e445371697718d3a201ec8bc9236e20141cc1dc7d77ff2fa",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 18,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11981,
+    "output_tokens": 807,
+    "cached_tokens": 7424,
+    "http_ms": 12498,
+    "request_hash": "71f03f4ea7e341944b384aea367089f8477346abddf197cc22bf9becf360e993",
+    "response_hash": "fa469b00adfc71be96e9b2c2e251ad0cfe7559d8e4bc97964102926fc99dee77",
+    "call_hash": "2a494c3b5d60480930a4d02e3347d4826d933f6a4b41f232dfe3bbc5a2696cff",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 18,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 13170,
+    "output_tokens": 435,
+    "cached_tokens": 9984,
+    "http_ms": 7263,
+    "request_hash": "dfb02fe952ca3f5ddd355562c670c17cfd2f8b9ce938b6c688a4344dfafecc4b",
+    "response_hash": "ba5190bb94b25c6eb6fbbd4aa09e449544de0f5cd0761bc568a4f2b92c65808d",
+    "call_hash": "18eecfd8ef5c4711668cc430725d39ff0a620912048c8cc8c8d19fa22dd4b953",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 18,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 13917,
+    "output_tokens": 54,
+    "cached_tokens": 10752,
+    "http_ms": 2987,
+    "request_hash": "fb8a9d0310b6ecd3942951e4a19cae79dc2d850963bf97b74097d989919220c6",
+    "response_hash": "85ea2e0e05e2f0a3cd42288f68d3a5aa353944b00a394ffededaa7aa4d5ac323",
+    "call_hash": "7af51dedeffe48487e569a5e3cf14bdd634b087bcacf0f7e29643a164c3ce00a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 18,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 15943,
+    "output_tokens": 57,
+    "cached_tokens": 12416,
+    "http_ms": 4041,
+    "request_hash": "dc1f6dbc42cbbb5c461caf72e2f119e744bfa7b40394f3c2a862f835dbf00222",
+    "response_hash": "b187e7e6892039859be0b0371c48270526608a5b6ecec2c8d75efd5e16504715",
+    "call_hash": "ab3681e7a1c770268dcc2523cc506f3eb23064ff554107137bbaa859d04c9b14",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 18,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 18455,
+    "output_tokens": 57,
+    "cached_tokens": 14976,
+    "http_ms": 3123,
+    "request_hash": "5431ac3cb86690cc71bfff19662ed92bed429a21beb082d62120e19606247f50",
+    "response_hash": "556ee502b69c56b687d65df05f3602a90036fc71b59e2a68497be1e7895d260b",
+    "call_hash": "bc25e29b2e9826ebdd91586b1103d1c077a8dcc00363a230a6db60325e1b0305",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 18,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 20526,
+    "output_tokens": 53,
+    "cached_tokens": 17408,
+    "http_ms": 2850,
+    "request_hash": "4bf31c96a0d0dfb48b2a364c4b1784ffcb9c04df45a30493f0c3b567defdc046",
+    "response_hash": "aeb56a7fe72ccf62be320ad7d1944c0874021977046422b3e5d1f1b459d0b4d0",
+    "call_hash": "c3199d3141f19008de3a9a42a30468b5ec33485935ba43dc70e7893b3fed3b9e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 18,
+    "round": 8,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 22540,
+    "output_tokens": 55,
+    "cached_tokens": 19072,
+    "http_ms": 2256,
+    "request_hash": "4ecca68e4844ccc236c31202af780d780b2600c3e8b5e80189daad149da298da",
+    "response_hash": "cfa4223ad21a46d6483e8293ef4f7efc38f8608eb46caea7ecc68d42f14ef52e",
+    "call_hash": "a6da75d9bf41954a0bed7def26efb025b95466790874d546490e7a1c88940eef",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 18,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "issue",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 24581,
+    "output_tokens": 1381,
+    "cached_tokens": 21632,
+    "http_ms": 22991,
+    "request_hash": "d75f15c7e48e450be6e2fde6f984eeafae731e23c7ad17cd5a7d1adaa2e1f3fb",
+    "response_hash": "ae48b9d81a4001d9567afa848352fab3a58f97940b462e17713d6b52916ae555",
+    "call_hash": "5c2ce70d96e20c193da54eba3bb3a79137870f32b048bf17e8ec1a46853541b2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 18,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4",
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 26246,
+    "output_tokens": 1026,
+    "cached_tokens": 17408,
+    "http_ms": 17602,
+    "request_hash": "e0fff1121a1923972fb3652f72618ad4eba520775eecaa806293a005ad831b89",
+    "response_hash": "5f5bb5b212dd068f286811935fba10834b9031daa85e988de22d8a07d522d17c",
+    "call_hash": "eca08d69f3ec15c05fec603979571b897b843facafeda0778f5bff7d54bf8318",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 19,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11243,
+    "output_tokens": 846,
+    "cached_tokens": 7424,
+    "http_ms": 18289,
+    "request_hash": "7dc67fe96e667d18730828ec5007a0a3bb749769358792c201ee96e15d6b00dc",
+    "response_hash": "4dae96832ab4e81346b29210faa80b16d32d14ea140c9c034174f1620960542c",
+    "call_hash": "487e963f765503c7934eb6e69fefa18d39eaa2490255996ec6481ff432705a55",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 19,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 12479,
+    "output_tokens": 447,
+    "cached_tokens": 7424,
+    "http_ms": 8234,
+    "request_hash": "60e26654ec3841f9d2fc9b9d689bd200327f2359f97a7cf9b58979bcec67d004",
+    "response_hash": "d19498e61158e12c5dcc8e74967d5e0303d38c263b4f95b40a6de83ec14a9d44",
+    "call_hash": "53e11b51a342a0adad33f768f7cf3a93389b162d8c94037e690d820da6409b3e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 19,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 13242,
+    "output_tokens": 454,
+    "cached_tokens": 10752,
+    "http_ms": 8182,
+    "request_hash": "217d2b02c0cb9ac5521ca4c9fd0f4eb75b48fdb445b0544eb19cf22121170ddb",
+    "response_hash": "17e255620e021e7d1bd9eeefa31b68f0d06ca44b5c51ca92b8888291bdb97d97",
+    "call_hash": "4510870a30e8a0f58a585ece19215e1e11f1391d6e86c94182faaca8ebd1681b",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 19,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 14012,
+    "output_tokens": 113,
+    "cached_tokens": 0,
+    "http_ms": 5626,
+    "request_hash": "a1ae1875eaf7853ff4926006a3e643f21bcd07b25684b891ae20b668855ca822",
+    "response_hash": "293ab1975aa46548ce4c9773dd8fafa5c54be7bdcffe9e83203956898ff9a9a1",
+    "call_hash": "d6fe3163701744fa5dc8b7683ecbcaa0f274256068ea75102a555c202801844b",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 19,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 16419,
+    "output_tokens": 141,
+    "cached_tokens": 12416,
+    "http_ms": 4538,
+    "request_hash": "7a4c1c0b70e5c589d732d480856f3945a9568518695e8f2ea9be0411d3da5d4c",
+    "response_hash": "c8f5d203c2c11404d26310db4113894650a5e1972aa632383d54b00bcf62511d",
+    "call_hash": "790a0e86a68bfbf9a71b6449e366c22c22cde4b668b0fa429ccb9394cb31f31a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 19,
+    "round": 6,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "issue",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 18578,
+    "output_tokens": 1198,
+    "cached_tokens": 14976,
+    "http_ms": 19529,
+    "request_hash": "d8f02ad664f4526604b4f80b25ec6ec9ca99f1cec9f937d948da9a7a8567164a",
+    "response_hash": "00415dd0d0a84ebc1efdbfc2e70342055533b07d0049893211073282cef25210",
+    "call_hash": "20d2d23bc2aa1b260e6ed1ae74c0ff5cfa8a7b1a6d4bc87ab56079278f591c2a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 19,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 20166,
+    "output_tokens": 135,
+    "cached_tokens": 17408,
+    "http_ms": 5154,
+    "request_hash": "622483be98e0e1987871ced8c8b91ac67e4c4b7d4547c1c2eb6e91f247ddb792",
+    "response_hash": "41ad4243b45a0a3589053c35003e8bb9e04741723874d3b0212394de51e02136",
+    "call_hash": "e7dc7ccb66b112a47c062caccc8e4a1de418fd49ff8b7283f05754b12b33805f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 19,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4",
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 22069,
+    "output_tokens": 936,
+    "cached_tokens": 9984,
+    "http_ms": 17412,
+    "request_hash": "41074989f76cccc0833a78363547ef7b3c7d1d85c9e4b37e740174e31fdcfdf4",
+    "response_hash": "6970ef7db6e4322c1813b1d2815a38f737079a300db105ed654d9d6163e8015d",
+    "call_hash": "544af48869a832e32db8e0aac5e1f040a7a200037e80c4b45c4d3521b41962f6",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 22,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 11210,
+    "output_tokens": 524,
+    "cached_tokens": 7424,
+    "http_ms": 8408,
+    "request_hash": "0c71bbf6af026cb0b32ad563bea1296b4b38cdfa171dab38cbd942d0e6983fad",
+    "response_hash": "7fbe6b85d38772822de0c62a4e58a4285a76cd783f3de0938625e75d541b75f9",
+    "call_hash": "f3a9e8a2176bafd9225451e9ab198625e6369e7b6bba548ef480eee460529f4e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 22,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 12047,
+    "output_tokens": 837,
+    "cached_tokens": 7424,
+    "http_ms": 13089,
+    "request_hash": "80ba3284547b1826b30d5ca97ffb6cba5bb0fccdd6d32f186dacb57255535506",
+    "response_hash": "00ca7f0c833b7c9adbd1583b12a0ee247ada1d82f1c88667bd4d3f453830e7e6",
+    "call_hash": "b0615e7ac21e7ceaef80baa6b682f71395b03644f30b7e7d21c5598649444ae9",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 22,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 13268,
+    "output_tokens": 469,
+    "cached_tokens": 9984,
+    "http_ms": 8268,
+    "request_hash": "3c2c3e829d1b3c69255c40e868bf483c78e52d6101e1eb6bb415698865f79ec4",
+    "response_hash": "02f6b9e908552791b8efea83080a8009c3bc78e8ca8f3b50d1befaa0375ad860",
+    "call_hash": "dd07df046f67b9f497f265376cdf888f7614982f703182f9740d8a7b47b8f3ba",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 22,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 14050,
+    "output_tokens": 57,
+    "cached_tokens": 7424,
+    "http_ms": 2974,
+    "request_hash": "812bb700e52500a1137667764ab7e471b21fc54757ef67528d88d55145c563a3",
+    "response_hash": "41bdd08178775be8d570c46f9ef3a98eea0331954fa2be82698d68d2829ebcd3",
+    "call_hash": "626f3232b49ddc4c7fae2fc6b115b62087baf63fb2fc9bba62e53c9094554a8a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 22,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 16399,
+    "output_tokens": 55,
+    "cached_tokens": 12416,
+    "http_ms": 2366,
+    "request_hash": "d43d1e92a37bd80770e6bac1180cf6630104ee30d261bf97ad9a597ce8d1bab7",
+    "response_hash": "3e0ee3557735c566ff40a06ee7ddd024a276226457c3b303b08504ce3dfa1362",
+    "call_hash": "18c5dd54b72fa2ac10c2dad98280b21a7a3fe3808dfbefdb0508217ea40ea7af",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 22,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 18754,
+    "output_tokens": 66,
+    "cached_tokens": 14976,
+    "http_ms": 2561,
+    "request_hash": "d17b91c6a9334282d0356c1523546153c3b8aad096b77e1e77f23d581fa7eb94",
+    "response_hash": "d527280f8d10be3cd4bfdaf8b5bfa82cd157501f90604a817ef25c58d97b99ec",
+    "call_hash": "c745d4e6c1d0409683ea01f3e21eff3204ca961f754836e955277a2cef5b5b0a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 22,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 20934,
+    "output_tokens": 65,
+    "cached_tokens": 17408,
+    "http_ms": 2361,
+    "request_hash": "5ccce320b269d9b70c8c84406d4fa57783f5a903a23757f733e80f1350caf5ea",
+    "response_hash": "91df110c94aaf24cc5ead53ceba19abd71151e8775fda6c0304b46edd9038105",
+    "call_hash": "57b1dc04b9c82ca19ac94068c12e61001ce5df27ffe3bd20d50c7987997fe03c",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 22,
+    "round": 8,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 23016,
+    "output_tokens": 62,
+    "cached_tokens": 19968,
+    "http_ms": 2385,
+    "request_hash": "400d5889deb3fe6201c8e666effb042c3776dde53785b059af4fee78267f4a65",
+    "response_hash": "d00fca4a60f8bf04cd759fc7b1f49d09f4db95fa5577c2bb43135f53f71d2fa7",
+    "call_hash": "b6b6c0d9634a4fcda9ef8ffa1d9ee2140238c6a42cd6364164775e78eeec2c36",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 22,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [
+      "manual_required"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 25517,
+    "output_tokens": 797,
+    "cached_tokens": 10752,
+    "http_ms": 17133,
+    "request_hash": "3f2eb2985c039a2d598cde65a3ee851322c33de987faa6c2f3b6ea05cc737e53",
+    "response_hash": "ab33f9075be2ec75d276acc02357acff3b7d60fd1de5409f61ab412d8ae1690d",
+    "call_hash": "09baa19392553fd6cf8e7c453be68a91d7cc42f596c93968dd2cdf17206218b2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 22,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3",
+      "check_4"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 26627,
+    "output_tokens": 1438,
+    "cached_tokens": 24064,
+    "http_ms": 23679,
+    "request_hash": "fa8215d4dfd3483d40be9961c05282fabcc9045619f97e13b29007bc6f6443cd",
+    "response_hash": "b52983f90a28e7d9f421181a6358696e0c821485b042e6cafdc88de4cd633424",
+    "call_hash": "84e94db7a99b059a09878517cb87469fb01a7864cf77df4dc2bdefea00ff955f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 22,
+    "round": 11,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 28246,
+    "output_tokens": 56,
+    "cached_tokens": 10752,
+    "http_ms": 5905,
+    "request_hash": "b9d77d2705f988da968067d4cf69f186619bf89c357681ac40970e1ab60bd3db",
+    "response_hash": "142c9223f17c5f3bd545b2383121765d0238e24e9112317083dcaa6882e15e7f",
+    "call_hash": "3976cf10b001a98fa7c8aaf2e47dfdefbf4f1a8554b2b3af0cd316950a7a2e4d",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 22,
+    "round": 12,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 30216,
+    "output_tokens": 726,
+    "cached_tokens": 26624,
+    "http_ms": 14011,
+    "request_hash": "69c070beea923c8da7d37176c0be26c1d84022850527fe3e8ae26acd277bf48d",
+    "response_hash": "0a63da7934dcf20012da562f9c320c33cf3eea146cf6b0a769bb81089f748fc7",
+    "call_hash": "a0346cff726cba0896c14a6eaa8755916e12dacb09c22f5fb0a19a69578a9bf8",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 27,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 11174,
+    "output_tokens": 510,
+    "cached_tokens": 7424,
+    "http_ms": 8418,
+    "request_hash": "589e93f5e9e9ab6f1dbd50373ed992eb6f291c075b5cb2ee45d128150d1c56ec",
+    "response_hash": "23e46d650d7c32fba95ea7ea37e34447f4666e80bee7f35e0c0e286cc32fffce",
+    "call_hash": "dc3bb34e339f95a4b2b81da9b0854f393ed2d1c8adaea8da4ce3d1467e08e8d4",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 27,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11994,
+    "output_tokens": 804,
+    "cached_tokens": 7424,
+    "http_ms": 15894,
+    "request_hash": "fe05e8373e04f1bca8acde4c575943568b4b943bda5d35c2408c4552d90cccc0",
+    "response_hash": "ee72cd3f042fef30167bd100cf6b08a005b11a7e1ccff07eeee84166bfdb4dca",
+    "call_hash": "34e26cfe3ac4470709ebc930472fb5114f48f500b5b7c60bcdfe100cf2d0bd28",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 27,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 13176,
+    "output_tokens": 53,
+    "cached_tokens": 7424,
+    "http_ms": 2632,
+    "request_hash": "c6b364e9df32d9fe32955d2e7026919021f95219f16af0a1b087c344df840103",
+    "response_hash": "702c5ac84a99b78ffa2c97e6cb962340d2133e6ebed3d98b86cfbe5980675f2f",
+    "call_hash": "8ce23b016e5a1aac521a1f20a0b5320ac021abf88589ae12c11c3cc4aa2481a4",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 27,
+    "round": 4,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "manual_required"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 15073,
+    "output_tokens": 833,
+    "cached_tokens": 11648,
+    "http_ms": 13462,
+    "request_hash": "67a041f6324cb9c84b4fcec802d3828e97666c6fff25dd88dfa1250f76ab17ca",
+    "response_hash": "a64e81394983bf11626d6a0c6512b5593d13353346f8539eb2cfcf86c4cbd7c4",
+    "call_hash": "2381b1cbf2e6762df339f1e58e7200c576f5d54cb19369ab0c6023ed999d383e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 27,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 16216,
+    "output_tokens": 57,
+    "cached_tokens": 14080,
+    "http_ms": 2038,
+    "request_hash": "085239770ecca68068a67775e46e7761055e14a1ac87181da7078fd0760acbc5",
+    "response_hash": "cd17d1a10d38b448652f11306ad55025fad2e0a055a4087f691e54ad7526953d",
+    "call_hash": "f204775550b6dbbffb859000bbf8af2b566280d1847e9e6308dace88d652fc1c",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 27,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 18369,
+    "output_tokens": 59,
+    "cached_tokens": 9984,
+    "http_ms": 3589,
+    "request_hash": "bb210dcfa8224b46e6448e1ca15afadfd3d07a2afc223f1167847c139d85fc26",
+    "response_hash": "b1dc573f1e3b2f832c1ecdb1156a7adbf49046d2e5a430647155ba57d55137c8",
+    "call_hash": "4dfc695a416abb234a2e222c9b18fb317fd865078a4cbdad3d5b008c13e2d690",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 27,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [
+      "manual_required"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 20888,
+    "output_tokens": 875,
+    "cached_tokens": 17408,
+    "http_ms": 14848,
+    "request_hash": "53009fc145321950680fe5ce597e3e2ddd82af41caff7a37c82b4923a0507cfa",
+    "response_hash": "07edddda80443f808a7f5d2ba1ab93c4d0fb6ea24053ab548c9dae92aa4fc60c",
+    "call_hash": "629ad3433fa6a51c00e70f1449a1366bb876b365140fd8adb2a48a1c9beb2516",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 27,
+    "round": 8,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 22073,
+    "output_tokens": 61,
+    "cached_tokens": 19968,
+    "http_ms": 2031,
+    "request_hash": "9c0ce872b12655b5f72b69cef40817f7ac26a223735ebd6c8302eb4bb3aa07a8",
+    "response_hash": "de0a08a86cb78e5b3346ad1d1e4409769fef5ef524f2868ca67b748cd61f9044",
+    "call_hash": "1e792e44a1ea3c13ec1810ca1ff0046c244e3d2ca795ffab22ea7c49283e682c",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 27,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3",
+      "check_4"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 24117,
+    "output_tokens": 1351,
+    "cached_tokens": 17408,
+    "http_ms": 21033,
+    "request_hash": "3dce9ad93d0522e92d34a1b58df0cecce01eea5e5ea44328cc575ac52c1c02a3",
+    "response_hash": "1c0ad76d02a0ce927c11aedf3ee9a88cc7df375c95864be0fd4b0fd727d7ed36",
+    "call_hash": "b5f96825279d6226b1fdcfbc36493131763c6e1c06a3b0d8365040036d15ce7a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 27,
+    "round": 10,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 25846,
+    "output_tokens": 56,
+    "cached_tokens": 22400,
+    "http_ms": 2357,
+    "request_hash": "4c63c7c5aba44c41068f6db967501850e4e1f63a605b483e6c794ea42230ab94",
+    "response_hash": "bbb6b229e76dc7e0bcab90150e41422c063e4d9a697d3e7798b84e380961b767",
+    "call_hash": "a7d4483ec5627e5be6a208f08a71e14c24fd6d8cb54ef2a7d482c26ef717ec5f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 27,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 27604,
+    "output_tokens": 827,
+    "cached_tokens": 9984,
+    "http_ms": 16489,
+    "request_hash": "3826d369a00b91e0d943aee2e28097540a3887ae1d21fe31b2be738b72a8b186",
+    "response_hash": "d7f14dce20876d12e46730fb9cadddb210c38fe706daf830a44c53b088752da9",
+    "call_hash": "56a82fcdea70eee6c57b027b7fc8b9f005281188e5bd02c6cf8869868befb464",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 29,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11458,
+    "output_tokens": 915,
+    "cached_tokens": 7424,
+    "http_ms": 14041,
+    "request_hash": "a5205ee6d027cb078d63b46013e3e63d96f66aa8366d243464cff8c5ca343854",
+    "response_hash": "d6e019ea16775b83da17cf7778aa2fafcd8b960cbc4d4d5f66ec739e41698efd",
+    "call_hash": "3277255cc831e1f98ed8eef492f579babe1be1b58658a1abf30acf0125a78b2f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 29,
+    "round": 2,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb",
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 12761,
+    "output_tokens": 139,
+    "cached_tokens": 7424,
+    "http_ms": 4007,
+    "request_hash": "68040717a753f441bed830f805b809b3d4d9c457aea6d79c8b7d55dd13535c51",
+    "response_hash": "24d7a8ebc75b10b08e877403c6f0b8d342741ec7e791231e59f2dff6ced04133",
+    "call_hash": "ba4a8a8381d088bdc4d5172b1b4b15e3d092ee4f277d1232eaad999b5418cf2f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 29,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 17205,
+    "output_tokens": 80,
+    "cached_tokens": 9984,
+    "http_ms": 3632,
+    "request_hash": "95c7449a6823472b309a2ec469d9d4e36ab5195389f0db11b9cc5a89b859dcd2",
+    "response_hash": "77380d2096c0004aff53f37e066fdd45999ee4fa2e185cb85f5b18ce1cf1c47b",
+    "call_hash": "1c64f3877f10342e48d91d32c000f5a33cf5c096b14bb61571db6dadc283ecb4",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 29,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 19350,
+    "output_tokens": 82,
+    "cached_tokens": 15744,
+    "http_ms": 3085,
+    "request_hash": "9d83022ec3a1c34b584601438ae1248612269172e911c2ba37b4545148101425",
+    "response_hash": "2f1f21db40044db705306a2f2b90e380a3251bf7fbd8b3bc3869a6a35386d712",
+    "call_hash": "d319c29aa833dbbf3d9df98fbc8d5520a0eea3b6f09806fbd6f1de0ee75fc8a8",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 29,
+    "round": 5,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 21736,
+    "output_tokens": 88,
+    "cached_tokens": 18304,
+    "http_ms": 2799,
+    "request_hash": "b2d43e35548f602ae4d6870ea56a799dd99df619638ce3518ccb8e5509dfd79f",
+    "response_hash": "e1acef5fd39ff2a272a1fb0a7808ba72267232bc3ac5211a16bcea87135e412a",
+    "call_hash": "9fae30028a60651d3d33237e0abeaf6ea47bc9da1aa91caef1d07b733d206bde",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 29,
+    "round": 6,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 23297,
+    "output_tokens": 96,
+    "cached_tokens": 20736,
+    "http_ms": 2516,
+    "request_hash": "d6565e60ab5553d48f14c1040969bbc1a27dbefe09f91d61d41452bc838698f5",
+    "response_hash": "9baa5901055393d7381c7c524461e2c2ace873b9862f1d7c660e48eec378e57b",
+    "call_hash": "7e14335c69680f6f72f65f048f4eded9f5ce664e0088264d26a9e3c28f8c7c8c",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 29,
+    "round": 7,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 25154,
+    "output_tokens": 89,
+    "cached_tokens": 22400,
+    "http_ms": 2663,
+    "request_hash": "597b9da5b80d2227993415193b778dcd1c04b7e66742aef9c112f173435b32db",
+    "response_hash": "f4cc5d584941a0420637ccb4b5f67da0ec91b7b07fa6e7631a7abf3ee1d90999",
+    "call_hash": "5260c0d5bdeb9f3ca1e012b8333134ab4dee4b092ef08a6ae9fd911b169f2aff",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 29,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [
+      "issue"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 27115,
+    "output_tokens": 607,
+    "cached_tokens": 24064,
+    "http_ms": 11190,
+    "request_hash": "587d0b424b9e58ea2efffa6c0e5551e5a2011db0289bdeeb3bb11c946c15d191",
+    "response_hash": "66ff790ea220d6f2839c6d8e917dd982523963160d35e9189c02a02fe212a819",
+    "call_hash": "8242351eeabe9fd7f72ddd220b0fe6a704b774f862e188a41bd8d0f037a6e6bb",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 29,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 28037,
+    "output_tokens": 672,
+    "cached_tokens": 25728,
+    "http_ms": 10732,
+    "request_hash": "458d16a47210815c826c1797bbf70f755d4f144f87f514d9016a09c70b578132",
+    "response_hash": "ea40f12c645ad782765e748cdcc70f8386478256c32bf354658d6703d2b75dd9",
+    "call_hash": "db987a66a44d1c119af161359af5b11484f9776b285a54f947c1435e4a4522f0",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 29,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3",
+      "check_4"
+    ],
+    "conclusion_codes": [
+      "issue",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 29097,
+    "output_tokens": 1051,
+    "cached_tokens": 26624,
+    "http_ms": 18010,
+    "request_hash": "c24cd463c5b0b31ce73936952601e31ffb01a7e13d6cfd0c3fd6b03491e209f8",
+    "response_hash": "3b7ff2391b71402e1d374ab2180874817509b6f8046ef1355996c4a84b6b2cc1",
+    "call_hash": "1a6bd15f4a50fd389e778ca8a025fb17f6fc0697c5f3df453a63bcb14f9074bb",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 29,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 30536,
+    "output_tokens": 803,
+    "cached_tokens": 27392,
+    "http_ms": 12785,
+    "request_hash": "0045e89258d1b3cf7fd3a29115f8de4a7aee84d0eefcbd9685a20632020e06f2",
+    "response_hash": "b73ac381c5c0c18a9725ba8c07a42d18d05ba2205ca916b3b05a150049e2263b",
+    "call_hash": "e3e9aaa7f4cb267cb93eeb61c98c171d4c87069535217a1bc95c92e16627838f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 3,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 11239,
+    "output_tokens": 611,
+    "cached_tokens": 0,
+    "http_ms": 12561,
+    "request_hash": "36bd9af65846c8a9477afc65518efef61ac3b6debe93840ecac0244f88758b24",
+    "response_hash": "6053ba4948b111dba4a0e4e6a605c7fbf7f48863e704248f57ebe9d0e925841f",
+    "call_hash": "c444ee452b3da084e1a8113585b64f95512b5aa2ac8620ab3ab31a85d2186504",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 3,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 12164,
+    "output_tokens": 905,
+    "cached_tokens": 7424,
+    "http_ms": 17268,
+    "request_hash": "cf332b2dbdaeaf7f394543c682a9ff9c81de48a58e99f55826516f3f03d931e4",
+    "response_hash": "f370c7a64f1084ff50d13d44009aee6c0dc6adeb411081b3734ddb0de2b02e41",
+    "call_hash": "51ac72ce2c6d4c39face8efb4fd171624fb237a0bb824cec301b94e8de4306b0",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 3,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 13455,
+    "output_tokens": 550,
+    "cached_tokens": 9984,
+    "http_ms": 10128,
+    "request_hash": "cb4f3b417ea4ba53ad1f9e7ef44029645ebde6e7547841bd4453045d56d9d9e2",
+    "response_hash": "779a588d57a0a42894b578ecc4e732edf5d9de2f7ef1c4adad1f96bb70e7edea",
+    "call_hash": "99b50da6ca3dd851b0abe5fa39ce1d2e07712448559598f218de69921371260b",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 3,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 14319,
+    "output_tokens": 60,
+    "cached_tokens": 12416,
+    "http_ms": 2302,
+    "request_hash": "c37c612c20b54f7bbb09225167ce807dca62747376d6140a2cfe83cd6a942565",
+    "response_hash": "f71ca9f2bc5e4b287245402d24970afbdd4fa60f03e38651825b2b9568acc64e",
+    "call_hash": "7cc2290e8e2060a183e512ff8196d5c63230cba274aab11528fc297f10383f77",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 3,
+    "round": 5,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [
+      "issue"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 16518,
+    "output_tokens": 841,
+    "cached_tokens": 13312,
+    "http_ms": 13966,
+    "request_hash": "f4129f39452d382aee07ea730e97696a5550399043df85663ce205c1bf7ccc7b",
+    "response_hash": "e3abc4cb039436475f1fdf6640340c04ee8d5b8b1acb5d507999f33d43cbbe63",
+    "call_hash": "c387b3bac626c3f35393b52ceca844a99a1c939b8346b2dcb592f461d2d1932f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 3,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 17673,
+    "output_tokens": 63,
+    "cached_tokens": 14976,
+    "http_ms": 2162,
+    "request_hash": "1fa8431cedf2b77195136f9878ca8bef09ae58e51d28e59372c0c818390a78dd",
+    "response_hash": "6744973991a1876f294799a905424742208ae32344bc0283c2380a2112e0a6d6",
+    "call_hash": "6750c71b93768246078f4484f71b06ccc6b2c87a16a24db85391ea20782c937c",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 3,
+    "round": 7,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 19796,
+    "output_tokens": 64,
+    "cached_tokens": 16640,
+    "http_ms": 3793,
+    "request_hash": "0022d8c2f9c90a3c0dad3b52c1c9d0a9196fc223dc4127b0712e4ed5504f82ec",
+    "response_hash": "ef74592e520ab8c1101e99d34dc05195afdd0a6096e9ae8dfe4dfedf3f3ba866",
+    "call_hash": "f862503d928ead44f61ce5b466352d3dd38707880ea8cafd295eecb4e035c42b",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 3,
+    "round": 8,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 21338,
+    "output_tokens": 74,
+    "cached_tokens": 18304,
+    "http_ms": 2216,
+    "request_hash": "91a753c0bef15e11757efc01f0dcffac760b3e72500afe333d7e0ca46cb8ff17",
+    "response_hash": "bf97b3bd4fa359c03a063418960b5f1af25816caab39ec27ff12efef05e9d80d",
+    "call_hash": "e4e3b265d93db139fbff651bd212dc8e5abd8c369b8d62397a1ae71f7f816eb6",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 3,
+    "round": 9,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 23184,
+    "output_tokens": 65,
+    "cached_tokens": 19968,
+    "http_ms": 3104,
+    "request_hash": "23576f3d54be2661b034c34e6acac51a4726423fd5c37e17afa499350b199ec7",
+    "response_hash": "02713dd3f733f9dfdcfeec3aa05eb5420e0146f1ef1ea978b80ed259ee6cb26e",
+    "call_hash": "ddef6fe83d97fa60ded863e28aea493e950fe093a44136159d5eafd1677de88b",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 3,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3",
+      "check_4"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 25490,
+    "output_tokens": 1734,
+    "cached_tokens": 21632,
+    "http_ms": 30435,
+    "request_hash": "b8e2124eebf7f6adecc0895eb765fd3f9886bcf44ab4811b66c7c7dd2296d008",
+    "response_hash": "3ff5b9c67b3d5dfd1d0a83569531a88f3c0aba5902dcc4fc2da21112335610c7",
+    "call_hash": "bdafd882a53cf884f3e2268399ab3520beaa0da844f35c803874ecfbcc7e588a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 3,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 27610,
+    "output_tokens": 1194,
+    "cached_tokens": 24064,
+    "http_ms": 20180,
+    "request_hash": "9017291bdf99fd829d559bab75f6f823078f7f23ac8b00c45ebb37e36d99dee3",
+    "response_hash": "499c84471ba08800d1b8a601c2c07515d5c463fd62b7e822066d41b2e4561cc3",
+    "call_hash": "a631d40312386f2d72f9e4e098dd69e81d3ab8335212ab83506b809d42d12378",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 32,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11268,
+    "output_tokens": 936,
+    "cached_tokens": 0,
+    "http_ms": 17283,
+    "request_hash": "a949767dc2a99d07879b2aa5d0796f6367b5697c3144d4bcfb1b4ab201ef4122",
+    "response_hash": "25a32accce7a1606b373fdfad5c0a6f5871f17657caa79736e206300fed88b50",
+    "call_hash": "01380a68fdf5d4b206447766b4f18b9974d8e0981d7185a952ebf5558cc3dc12",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 32,
+    "round": 2,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb",
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 12588,
+    "output_tokens": 158,
+    "cached_tokens": 0,
+    "http_ms": 5656,
+    "request_hash": "de6fbd24980495a9f60f5a4817256b8a504ca06b3e99df487023986d7862cbb2",
+    "response_hash": "f1f68b0d70acfee7d4df6041cbc7d4d210ca12725c7af029e37b4e9f70eab316",
+    "call_hash": "858ba2971757a5dcde2ebc7cc0ee18c4f2d7e223209919caad90048d80353f4d",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 32,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb",
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 16864,
+    "output_tokens": 136,
+    "cached_tokens": 11648,
+    "http_ms": 3785,
+    "request_hash": "eb1dcd58f6b5e2e82fadc46f24bac50f74900983ca068b5fdb036fa8e0af3792",
+    "response_hash": "8c61198de55fcca0edec336eb6ab9ba00c2e48fc79c7a3f517e07bf3cbecd2cd",
+    "call_hash": "dae042b6910e6d1194c452ebfac1ab554a39e5d811a3da1994f6d6b458a00a7d",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 32,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 21082,
+    "output_tokens": 76,
+    "cached_tokens": 15744,
+    "http_ms": 3316,
+    "request_hash": "fe669ce53c678d56772a7e1c68256b957b0e0a49da46e749ff5237bfa0fc33b1",
+    "response_hash": "b531a8f52393ee5e4e4faa1e8c798fdce8e62db77273cf3edf60da0a9654653f",
+    "call_hash": "42a50a4327634b9ec2e47fa45de6f7be42a74f7971eaecf7f5e11b181e0ff8b2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 32,
+    "round": 5,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 23151,
+    "output_tokens": 99,
+    "cached_tokens": 19968,
+    "http_ms": 2784,
+    "request_hash": "162aff7c099d740b27719e5ae027b8b8fae31bf21fd5d6f25768595834e5d9ad",
+    "response_hash": "85b2b8f7af6c36e1386bb6f21375b9156945d041815077330fd41bbe526694e0",
+    "call_hash": "09e2df3fbc1cc8fe474b0643f8232b505c574a165f0c820eb18e72bc0b75e603",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 32,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 25065,
+    "output_tokens": 72,
+    "cached_tokens": 21632,
+    "http_ms": 2581,
+    "request_hash": "606d4fb4a0e5af8385f73156d79ba26e0c315d34d34f2ddaf8575d06e2f6f71d",
+    "response_hash": "c557e251acc4c396acc1742c321defa0785ef00525ba10560a8a7cce76a4adaa",
+    "call_hash": "7597e12c922371ae60a9cdf23819e810950e414d5065cb8152a587df61e97b9f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 32,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 27021,
+    "output_tokens": 479,
+    "cached_tokens": 24064,
+    "http_ms": 8520,
+    "request_hash": "dfe29b9c98e0a9f71597b3c30858c294aa2f42f0a99a0631f86ed379b1f87a36",
+    "response_hash": "604320168d8cfb5b986c27975c43fa9d00e01c3b37269449c5224186eb2339f5",
+    "call_hash": "2fd15ebb2f0606c1163b3d604e6ad78b2ba26b14160318e403f61138df4e362c",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 32,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 27813,
+    "output_tokens": 590,
+    "cached_tokens": 25728,
+    "http_ms": 9610,
+    "request_hash": "ab4f0de67ca66a699417688a9eb06f2c6695fe2bd80a9f7f1d8e3fc75a9f594a",
+    "response_hash": "d6ad993b0e58c3078428d3f1c6ca81735c4476f4b5e3a7d9c26e1436eacf7da6",
+    "call_hash": "45e3a2e3a14d3de4348a688be4978696ad7bb643985d03184f6c9f93398eda0b",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 32,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [
+      "issue"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 28716,
+    "output_tokens": 636,
+    "cached_tokens": 26624,
+    "http_ms": 9917,
+    "request_hash": "4f6a8d97e28f1b4ac6616c58cadec11d63675fb077d3160f38ad3ca8f127d5dc",
+    "response_hash": "c160c005a3dc696d5523f4e654157d931cca16cec2f607d7a6c9d961585f2f13",
+    "call_hash": "ce0b5376e342442e5bba71358e3835c5b557c14137d8a3f2ec4ec3cfa4737aef",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 32,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 29665,
+    "output_tokens": 821,
+    "cached_tokens": 27392,
+    "http_ms": 12586,
+    "request_hash": "9a6f3ae97275c358167ce7031ade5f107b76ac7a994d06c0f9d2f9c9286978b6",
+    "response_hash": "21bd7e75a1583cfbef67cac0da625c2cedb5f8fd24db83bcdb91f2e7fbb741c2",
+    "call_hash": "ba977cb05c131567095a3f9d5bdd1ed7a19588572d9f3818d50338cb87deb225",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 32,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 30504,
+    "output_tokens": 610,
+    "cached_tokens": 11648,
+    "http_ms": 14777,
+    "request_hash": "50e6fe2af8889f1b8a5db7e09d971884a27f9f779dba5165433cfd1368287f7f",
+    "response_hash": "3018ea14cf79daa117aa4e9d3b24c9dabf606b6eb4e707df348ada19c93d7fc9",
+    "call_hash": "cf402d1eb5fafe912b4bdfbf401efda560ab59e90167b7bd9cd95159a99edeee",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 32,
+    "round": 12,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 31427,
+    "output_tokens": 1108,
+    "cached_tokens": 29056,
+    "http_ms": 17434,
+    "request_hash": "a815f2718e09f35dd8faa6f9904be0e37a2289f294c67a9883320b2ddb094100",
+    "response_hash": "92cd7a04a6ea8d92d6e3efd073b162808f579c5686e643e76637d18cecf78209",
+    "call_hash": "784fa3e2b88e35a3d9df2c4947d2fc145294f691570de7f049399176c827861f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 35,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11787,
+    "output_tokens": 1099,
+    "cached_tokens": 7424,
+    "http_ms": 18302,
+    "request_hash": "5f7109f6ab67bead65784d632e273a62c704c2cf7b22f80510826267a72e230b",
+    "response_hash": "61924ad10aef01030f204723e97826039decdb101016edf2a8c13a507af134f7",
+    "call_hash": "89ac45fc2bf0b81121c27afcc9fd6c3945520d6bf0d3dfc272af67ecd3f9fae2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 35,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 13280,
+    "output_tokens": 779,
+    "cached_tokens": 7424,
+    "http_ms": 18155,
+    "request_hash": "f69c3f719de8e2e4af18a03ac7bd41ac78b3414208ef1d30cfac9e7cc3883b8d",
+    "response_hash": "40b8a1877d2c4939950c8db396f0e6220e4f295ae34bdba65f0cf339119a4c19",
+    "call_hash": "4907c5fd9133202bd97296c57a641d6787c5bbcdbc2bc10f8f4e6c13a0e2de56",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 35,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb",
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 14453,
+    "output_tokens": 156,
+    "cached_tokens": 11648,
+    "http_ms": 3382,
+    "request_hash": "b7dea07c19e84c9169e0e133608a140ea29d8a01e940ea1ac7e904fa518ba9a2",
+    "response_hash": "9af23daf0ed27718a1d64c1970eb6a98c37d18f8a02f4f5976e8dd1116dead2a",
+    "call_hash": "5402f85dcaa3bfc2bee6603b034e5874eb0dea7e8bd8aa041fe0151bd135773f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 35,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section",
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 18565,
+    "output_tokens": 181,
+    "cached_tokens": 13312,
+    "http_ms": 4629,
+    "request_hash": "269f65ffbffdbaf8715de4ceb657e8f3cd19ed2786a1ec1f2ba00c78db2c2da4",
+    "response_hash": "3ed0425b5a2b29621f4f8b41e7ffa4ea4725fb4703063cd90db1feaa380f49e8",
+    "call_hash": "8d7f5ca45dc56fb8a205e53f286841802097608afc656b890edb38aac231f1dd",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 35,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 22396,
+    "output_tokens": 99,
+    "cached_tokens": 17408,
+    "http_ms": 3424,
+    "request_hash": "3d6bfd8353867a3d93ece65ebfa44ecf640e50ee0c88c1c364b7f54e07457ca6",
+    "response_hash": "0cb495956deddb81d9cc81d22e11a347b67aad3c14e25231df9e0a1e3d35b4d2",
+    "call_hash": "c2e96e1b5db49494d5c86db82d4abeb47505fb918f82bd9c86a9c2e1daa74023",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 35,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 24406,
+    "output_tokens": 99,
+    "cached_tokens": 20736,
+    "http_ms": 3900,
+    "request_hash": "7e4d7af6842dc9f2619a75e7be5dc637cfffd96b24c9173353bd547db489f9c6",
+    "response_hash": "b22ecd7e89fd887b33ed301c876b7b616f14bc97ee4fe4ce2a63269c1bc850f7",
+    "call_hash": "e8af6090c419077df86944f0f9b06bfaf7db9681e5f02944b68dae36ec187957",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 35,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 26583,
+    "output_tokens": 1266,
+    "cached_tokens": 23296,
+    "http_ms": 18679,
+    "request_hash": "3f06a3f7d0c79dc21c69774d4d741b0761b2bf57d377cbaadc772eb2636baaac",
+    "response_hash": "35bdd70403b4295e3d7a90dcba864224159a2356302f54f290ad19aa7ca5b78f",
+    "call_hash": "c0567ef81dd0fce063940f14b3c532ff7dadc086a22b178e63db2b436c14085f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 35,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4",
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 28243,
+    "output_tokens": 1495,
+    "cached_tokens": 24960,
+    "http_ms": 26798,
+    "request_hash": "cf410714e1d74e44aef7452f852bf477753b802fe47e98de0e1645aca70c1b70",
+    "response_hash": "72bdcde4e73439dcfd80009a6be1dc931cd4195cfb0a3180a9e49193b97333d4",
+    "call_hash": "8736459008ca3410c49ad3477c85ad4ca0d0a4b334bef7bff8f6c2e7330381cc",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 42,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11457,
+    "output_tokens": 1009,
+    "cached_tokens": 7424,
+    "http_ms": 15305,
+    "request_hash": "f32e8791aaa2fb88dca445ea5c59410a1d5ca84f5a9c99097227bd82e70e8dfd",
+    "response_hash": "d7de516bc3f6692206590617e0e6b7a3755713b492f84ffbf1f0566c15b59bb2",
+    "call_hash": "878db3fda5aa9eab4311caa8de88bc25bfdc85a96e98f42490160590c03cdcc2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 42,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 12858,
+    "output_tokens": 843,
+    "cached_tokens": 7424,
+    "http_ms": 16136,
+    "request_hash": "c01ae8a7c12eb4421349829db44ca35014857287115c7c8ffed8b9fcea4f742f",
+    "response_hash": "d0e0d98a5dcfd6c62bc78703e7d8e1ff6fb96911c61c966adb6ab3071babb410",
+    "call_hash": "4b375a01df9adf9049b4e962c37de47a0f4a3048d5aa63fff5afbddeda020146",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 42,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 14093,
+    "output_tokens": 59,
+    "cached_tokens": 9984,
+    "http_ms": 2380,
+    "request_hash": "be1b9a611da447ece42446d514b70c27df891518033ac65eff8cfc221d94dc34",
+    "response_hash": "c7aaea265904d6b4981c62b0b2a3235ccfc7ce0ea61d9b2f4ffff3985eef31b7",
+    "call_hash": "d3170eca087115cc874abdf14a447afc0959dd3661a535ab2405671fdae556d1",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 42,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 16396,
+    "output_tokens": 53,
+    "cached_tokens": 12416,
+    "http_ms": 3001,
+    "request_hash": "1b7018fad583a2e02615a3dccf60442d708bb28e723d4ad631312f0a81230933",
+    "response_hash": "9e67bd2219925c224274732df3e81b46835741ca193b161dabfbd13616fd7831",
+    "call_hash": "55a33f5c36286fcb7f184d69d432809067d090a5bef975e1c78f9ae1c41c8784",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 42,
+    "round": 5,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "issue"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 18655,
+    "output_tokens": 1099,
+    "cached_tokens": 14976,
+    "http_ms": 17384,
+    "request_hash": "f2a0739e451e9333dd20b6a12b2a67b215fc78913dd10e75401aea496e00c92e",
+    "response_hash": "dfbdf5b7149f8c860a9f60d5a0c5c65a0c35edf8ded3a0c24ea300fd9815a03b",
+    "call_hash": "767ff049ce9a74098a067b2d8c070a2a439f0e391fb826fb1ebec1bcb2a7abc6",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 42,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 20078,
+    "output_tokens": 58,
+    "cached_tokens": 11648,
+    "http_ms": 4406,
+    "request_hash": "bb3d56880fd0e2f7cdffb7849b3738e063c8699d9cc5b1df3a0593403dd5aeb8",
+    "response_hash": "d0206b01f4ce44451b3a24490572d0bf7ccc1bbdc337c3de68898ff6be2e9dc7",
+    "call_hash": "5508bfba48877a85c53877617355c621ad7dd6d95e5595333f6e08cd541d790a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 42,
+    "round": 7,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 22163,
+    "output_tokens": 81,
+    "cached_tokens": 19072,
+    "http_ms": 2525,
+    "request_hash": "7080b00fa9585c4e3abdb6c87ecab9f8294395dee479c5f014dcaaaec3f163cd",
+    "response_hash": "1d7edd03d25c7bf572744a30e20568f87ca9760c8e2138ba6301991168445ca0",
+    "call_hash": "ce95734c9d60cf0359f5ea8a0ff044db626dee9cd59ff0d50e8934fadc8f0a72",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 42,
+    "round": 8,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 24085,
+    "output_tokens": 62,
+    "cached_tokens": 20736,
+    "http_ms": 2505,
+    "request_hash": "cc240c4b9f68df5ead40217b9c66041a58e294a38bc58930799bb11c35845daa",
+    "response_hash": "55cfb48290aa866b29507f624a6991a219dc7ae8be3cea15173193a7f911e97b",
+    "call_hash": "0545913d00f82a504673c0198a7a83cf9ce6b7f153468498276f1f3de78a4746",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 42,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4",
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 26062,
+    "output_tokens": 1215,
+    "cached_tokens": 22400,
+    "http_ms": 18859,
+    "request_hash": "27ef31baa4375ef7f1692b6731311d2b7879a8554e9811ba64fdff8474f38880",
+    "response_hash": "c7cb2b3383b96401380b95a77faa17ac7985918bf0f7b6066906b4c002606f7a",
+    "call_hash": "62f929e4a90c2be47fdf73af2fe286f34e678bacfa5579ba50de341a6bc0d72a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 48,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11756,
+    "output_tokens": 1289,
+    "cached_tokens": 7424,
+    "http_ms": 20046,
+    "request_hash": "99bd7672605b1eb7cddc08d1275f725515c91f9f540ee540dac406b2591c3f23",
+    "response_hash": "71ead374c4215f77ab41214cfaee24f74d5843fb0d0831a1e2622e43df801984",
+    "call_hash": "ba0712d1826d7f4ca1f2ca7bf9e3e36fb3e9ddb5722728343afe6b88555078a8",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 48,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 13437,
+    "output_tokens": 865,
+    "cached_tokens": 7424,
+    "http_ms": 16096,
+    "request_hash": "59e39cf7c364781322a10067b0922d68fea8a328eec85669a615c2bd8808ae49",
+    "response_hash": "8a86d70fccab932e76195acd1c8d96e16d58af3f89c5a21146c3ec4d5b3532e7",
+    "call_hash": "348d009900e916b2623c3a1d4c10aa64f3ac701755f9598417e155cb020af494",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 48,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 14694,
+    "output_tokens": 153,
+    "cached_tokens": 7424,
+    "http_ms": 5503,
+    "request_hash": "f05dfeb828c02776c7a903e72b4c826a3b46b312292dc33fcb38ef51d2ed5a5a",
+    "response_hash": "d34aa9875ec22ed29e6822ea74bea0eb08b6e3ce7773b1a63e7a9b27b10d84dd",
+    "call_hash": "07c1e80d5cc370d6d102e245d3ac9bd9a4b92c6aa96badd7f3e113921540478d",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 48,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 17133,
+    "output_tokens": 96,
+    "cached_tokens": 10752,
+    "http_ms": 4019,
+    "request_hash": "8428f40613fd8178494087904ad0c30e84c1d8127c4af4cdffa57c37612ba0cc",
+    "response_hash": "26c9ac916115235e7d809645a5df978bf8ad6ee42d1d175f088f432cecebe433",
+    "call_hash": "9b613b03b605f3ce9e473a5fcec89aa9c03025326e35a027e6cd93fdc2806251",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 48,
+    "round": 5,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 19462,
+    "output_tokens": 834,
+    "cached_tokens": 15744,
+    "http_ms": 17269,
+    "request_hash": "b39b55ef1bc0cddcb3db65b9fe42d8f9f63313b70aba7eb531c74df795493fd1",
+    "response_hash": "844f066e5725f191610c057b3dd5c35f01f5c99417358825dc198316413db142",
+    "call_hash": "8121aad0e3d27e616582333ca4e44e1c638e9b17481f47faa2e2bb40e3edc31e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 48,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 20542,
+    "output_tokens": 125,
+    "cached_tokens": 13312,
+    "http_ms": 5286,
+    "request_hash": "86867787f057612ae8c32d7dc4701c1b738e4d9ef51b6f2ef21beb68aa765787",
+    "response_hash": "c52c2a19c7473fdc0b512f65ec2f928e23b0b951ae56f5f3273b416c487a9e48",
+    "call_hash": "a9ed03b59419ad70bb09c606c9c641770df797d726764a022264f9012a39e2a9",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 48,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 23030,
+    "output_tokens": 701,
+    "cached_tokens": 19072,
+    "http_ms": 11611,
+    "request_hash": "abd8180ea25f0f50a2970a945d877655cb474d5ad353f7a5f39d0742b5b4a86b",
+    "response_hash": "247ffb0cfc2b70fd00e4a3187d7092eb4b82eaf8594725693b4afa7997602b22",
+    "call_hash": "86fc124f6f97c96f9932a56fa3111093b103fea76aeea4364a0b7d5aa2d545d4",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 48,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 24048,
+    "output_tokens": 684,
+    "cached_tokens": 21632,
+    "http_ms": 13150,
+    "request_hash": "64afa16a649a07b97d53e6f60d165d3805277f18fe3817f625b741926dd649f2",
+    "response_hash": "cd05be4a0928912de4c323f29d7d2a7d634aea26838f358eb2075b6f9b4cf953",
+    "call_hash": "1d309b48b791a7b3a6ee40f743b3483c9a1acca6ed2a2624d661beba61d13d96",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 48,
+    "round": 9,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 25049,
+    "output_tokens": 159,
+    "cached_tokens": 22400,
+    "http_ms": 3806,
+    "request_hash": "15161c76160cd33eac597105f28f4ab7c2cc907627aa8576006d1481f412b8de",
+    "response_hash": "944cdb9804277121f55a85107c668e5617d3aef2c64c9d291e3f8e5f16b06642",
+    "call_hash": "498b3b612b803377a018e005f9ba67443e07d565aab159155377cb1df7e02e23",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 48,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 27113,
+    "output_tokens": 1117,
+    "cached_tokens": 19072,
+    "http_ms": 21050,
+    "request_hash": "93f5666ce58061163d9b26b514fd88b08ef24dd2791f9e33453f550b93650b37",
+    "response_hash": "8cc75bc02254a88f13b38209da9687cb948472ce3719664b842f67d3e6fbc25a",
+    "call_hash": "6b2a486a3b1f03b90b82bc15097c89373830569d164260e96031f3d6ce7aa46e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 5,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11231,
+    "output_tokens": 918,
+    "cached_tokens": 7424,
+    "http_ms": 17184,
+    "request_hash": "4d04ad744601a9a1e10a4e47a18aab293479da6b4edc31cfb2b6874670c88632",
+    "response_hash": "0fc3111f80311ae9ac9c28394d0997bb3c1d9ff5107ce9fcf14b3768aa875cb1",
+    "call_hash": "82e9232c00f8e5bdda3c884d96c4a7811d35d48ced8573f9d20ca27ed5bc1a85",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 5,
+    "round": 2,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb",
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 12541,
+    "output_tokens": 160,
+    "cached_tokens": 9984,
+    "http_ms": 3633,
+    "request_hash": "1d2124a74085a5f284969e578375e43066e218fad18946210e29bb0918827121",
+    "response_hash": "8455bfc66e497d1fc6a08d293e1441e1c312e43653eabe15e1e20aff996384ee",
+    "call_hash": "55576b239cc9ca988cfb81959d08c4c4b88096b3b669ac332f5f8a4a5f5c210e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 5,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 16646,
+    "output_tokens": 1182,
+    "cached_tokens": 7424,
+    "http_ms": 20268,
+    "request_hash": "73046ce5fce2f9ce3dce64e5d0ea89a4167ef41d8ad14643c603ce3f7dfe4b72",
+    "response_hash": "72798fd19cf0f98c8d9c4b70d88a3dc7165a1bd11d322ec9b769a62079edbd52",
+    "call_hash": "d896fdda130a81ac1183b7080534591bbf7f8b71534982aff7073f93b48dd2ae",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 5,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 18120,
+    "output_tokens": 158,
+    "cached_tokens": 7424,
+    "http_ms": 6959,
+    "request_hash": "339eefec06d6ba0e446919e86509e40d26705645e2aa507c21ad1bb2ab04111c",
+    "response_hash": "d2e53cdf6a2048fb10242123a59146a68b9d3433383d775a81e0d291d31f0d2c",
+    "call_hash": "7f3545c1d3d99bc9f763bacd0b310ef1a2d45d704e61f2f28cd4837c5457e410",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 5,
+    "round": 5,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [
+      "issue"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 20187,
+    "output_tokens": 903,
+    "cached_tokens": 16640,
+    "http_ms": 16292,
+    "request_hash": "17dd2a6e37faafdb5e6006177dc6108922046962d743f2c3672139d2ed2d48bb",
+    "response_hash": "dc3ea3e5d87fac7979b750f5533dc804d8ef7b21457b0dfbd9703224fbdd3b2f",
+    "call_hash": "0fbaf2344aeda4f4c5f098ff503c8a89f72180dde8e3dc62004a4aa4576397bd",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 5,
+    "round": 6,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3",
+      "check_4"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 21407,
+    "output_tokens": 1656,
+    "cached_tokens": 19072,
+    "http_ms": 26551,
+    "request_hash": "8f76236c396d85923b495697406a946e7da7c34f9b7b51e99a6efbff23afbf72",
+    "response_hash": "b0a952198c24e0789ca97dbdced787eb49ff6b24e0413be30e39619997b46d19",
+    "call_hash": "a19be52ee2c844c5855c28cca39527081dd0bb2ee8e08858347b2ee1725ce332",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 5,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 23455,
+    "output_tokens": 187,
+    "cached_tokens": 19968,
+    "http_ms": 4087,
+    "request_hash": "a74809532709c2a865849b6c0665afe9dde27fcca1e4217f03a4bc6a17696fe8",
+    "response_hash": "f067d5cc968fd1e508f2dbac6b8006e7f0fb3ca19331dd8206968ae84cfa197e",
+    "call_hash": "524deae9ca9435892285be87b3d57a8d6495d5ffb531454cbf682c2ca46078b5",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 5,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 25765,
+    "output_tokens": 783,
+    "cached_tokens": 22400,
+    "http_ms": 12615,
+    "request_hash": "1d8e155343bd557d2d7dad3e4687de744540ecffd3e4b1e125b2a0eeb7ced3cf",
+    "response_hash": "ac028e6ed6f6f9e43b98e0dc5e9e0d3b8f8af422e2c369f34e0a47d24c586c8f",
+    "call_hash": "0f17a686c679125dfa3940a951ed5ca3ded214877f62217fd7b741ae9bc48c8e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11217,
+    "output_tokens": 749,
+    "cached_tokens": 7424,
+    "http_ms": 12298,
+    "request_hash": "43770f5fbecaadc60bedede9caf7a5d5adca62746e7aa1f46b867c50a2792a6f",
+    "response_hash": "f3185c2478e737272beb8e939fd7e1770d8ecf8230f5c4e7a51ee296820d1973",
+    "call_hash": "c541181e4372c60aa527877a826061e614182e93ce1d23be7d65ac8118beb92c",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 12350,
+    "output_tokens": 689,
+    "cached_tokens": 7424,
+    "http_ms": 10971,
+    "request_hash": "a81f5d5f84e84074ab0fb07d72b07896e156d82e303e841a736c03d16fa68796",
+    "response_hash": "f4c8cfb9ac4890b23b15eb44f9dd2a2900a805c9073eec06390420c20faf071d",
+    "call_hash": "3e4a3d78925ee6fdd643561e5ab3e2f9ea119ba450eed464deb2d649b5afe0ab",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 13423,
+    "output_tokens": 267,
+    "cached_tokens": 9984,
+    "http_ms": 5855,
+    "request_hash": "7a93bb898e9918870f6bbac3a48f9ce368f103a506396d4ad1d5e154f45c555b",
+    "response_hash": "d881315d433a66bfcf8870c6f83a00655ccce769173ec0dda6e998f8aeaad65c",
+    "call_hash": "5c31b20709cbad8107844fe06e9e8ca3fed1818f7af4f857bbde784b8fbb33a2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 15814,
+    "output_tokens": 123,
+    "cached_tokens": 10752,
+    "http_ms": 3800,
+    "request_hash": "6268582fe7bc23d4a36f3b4ae402d71aa4b6b25ac43e3411f88590fa33da230d",
+    "response_hash": "0fc4e28dc4d3499ba12ff86c7286d89b4a01e1a0e881e03b2be24c9e3bfea539",
+    "call_hash": "25a6795580ac9626d73ac851194f15106eb978f7ed14fcfd7ccb1d96e6bd1cb2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 17805,
+    "output_tokens": 87,
+    "cached_tokens": 14976,
+    "http_ms": 2661,
+    "request_hash": "7092394bf7925ec335178f0d0eb181c37bfcbd3a168f86bbf5dd278cb6b1cbb0",
+    "response_hash": "648fd94a49e012da7b79e82519b6ba3242f532fc4928e5ddfa5f56c941c603d5",
+    "call_hash": "41d027ff23809ba1f0db93addffb14a26b830e5f1d2d2bdac7954948131c377d",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 19965,
+    "output_tokens": 97,
+    "cached_tokens": 16640,
+    "http_ms": 4284,
+    "request_hash": "8b1120374bb7c3e1999633fa37f5d759fe5fcd20277792218dc81fc6d80b6d69",
+    "response_hash": "172f7cdd01ed0500c4804e022958cd4bb5f394be89e15fd647cfd8e95bd6a044",
+    "call_hash": "4ca65941de9f8d8ff8a618d770a3f5987780211e51be2a5d581274955cb03e1e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 22294,
+    "output_tokens": 89,
+    "cached_tokens": 18304,
+    "http_ms": 3633,
+    "request_hash": "aa5ca1838bdca164ca38d687932830392fd542dc8417d0b97082892120311d75",
+    "response_hash": "4f2511c980149b310cf6c404e1908aa903e980122deffb9f238637b8b1547353",
+    "call_hash": "0f678895bf9657672ef3ca8875cd4a6ed411c8535d0ec4e3ffec77d1bb786629",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 8,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 24368,
+    "output_tokens": 92,
+    "cached_tokens": 20736,
+    "http_ms": 3244,
+    "request_hash": "9202ea840123ce3ed3b2aa15487496d6ce35b4e40e4f7a51a5a95ced8827477a",
+    "response_hash": "36e300d156a84cd6febadbfa56f2120feb7c7844780da63ca3abb018d0299077",
+    "call_hash": "a909bcdd65cf12ad89e85ddebfd78965116bf454af9610bf8b0a1ea46a36224d",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 9,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 26336,
+    "output_tokens": 95,
+    "cached_tokens": 23296,
+    "http_ms": 2757,
+    "request_hash": "c3d86dd7689f2e6940902479704a5ba8c9d2f8fa795f9e892a012bc859886274",
+    "response_hash": "99785b1634c6e685a6f00a434fb89cd5252f3b888b021cad623270c9c7854622",
+    "call_hash": "b2052ca683fbad27d7676e415170129aa9d2d0d3b8483be36b6cf751eb625a29",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 10,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 28657,
+    "output_tokens": 91,
+    "cached_tokens": 24960,
+    "http_ms": 2820,
+    "request_hash": "fa2dcb2bf4a0149fd9fab7d2b00cf5e1af65355f3d7bbbb7aec9c2a4722a609b",
+    "response_hash": "462a36a69e09ef48b3ea7c222c6af96ab30b11f7ba46b0bfff43a33a68402f28",
+    "call_hash": "d5bdf630b9a0c4350cb0bbdea72578c7d6a4092b5dbd781c555e6bad9432c664",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 11,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 30597,
+    "output_tokens": 93,
+    "cached_tokens": 27392,
+    "http_ms": 2923,
+    "request_hash": "d2eb2646fb1099c222a16e154f68874538c0e5b9cde17705b15879224a95850f",
+    "response_hash": "514b7b6de92b7dd97dd3e9690796d7c3b6b35fe7fa5c82040829cb7c2c158a6d",
+    "call_hash": "b8d442afc2f51c5964472289b3b65b8a77bb38d8f7b6478bce735edcdd6f8a94",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 12,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 32563,
+    "output_tokens": 93,
+    "cached_tokens": 0,
+    "http_ms": 7731,
+    "request_hash": "a7f7acb2db880654252e15e1630e8e8b8a4683509cfce7a16b07caffffe7aaa2",
+    "response_hash": "7131ccdd8c7b7603afd2c438a531dffd68daded51f3ff27bbb91ceb64a923f85",
+    "call_hash": "b8ceeb3a228b2a65348970a4972769bdf3397c20cdfce2908195e5bdd4544e75",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 13,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 34596,
+    "output_tokens": 1013,
+    "cached_tokens": 31616,
+    "http_ms": 10271,
+    "request_hash": "13c45d663fa914387ad80d0a6727c361db44979ea82ac083288ab63dcfdecd12",
+    "response_hash": "a905399978b7a8c7df85f8f1e18bbf526910c3b8ee2f7659ab480f1b7e03aa7c",
+    "call_hash": "5bea0fafcfb3340f4ed045b5125d3a91f5364356e2bb056e5829d9b7f87f69b4",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 50,
+    "round": 14,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4",
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 35597,
+    "output_tokens": 1214,
+    "cached_tokens": 11648,
+    "http_ms": 17690,
+    "request_hash": "3d7f242ca997870ad420559bab53661dd08344dca37726d1bc10da9eb9556f45",
+    "response_hash": "53d89e2d780ef957c206343ab7ebc7af61edee03a8b2a6047be0de98f0ecf73a",
+    "call_hash": "4fa879923f6adfa42c474446d9258eb21ae05cdfec2aba869ad9cf0496549e27",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 55,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11115,
+    "output_tokens": 849,
+    "cached_tokens": 0,
+    "http_ms": 14617,
+    "request_hash": "cc7540b8e8323ef2b24f87e6700a3a702914eb56e9cf54cfda17dcf7be7c6580",
+    "response_hash": "35a2344275f48385f9688871b58f5f009af9f0508f8d90e48d5ade841e866ca2",
+    "call_hash": "17cf15f400929aef3ac099299bd539a444b56e84f4070e72af662b48bf9879ec",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 55,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 12344,
+    "output_tokens": 799,
+    "cached_tokens": 9984,
+    "http_ms": 13556,
+    "request_hash": "ff5ecf61c7840356acb694c9a2588bd38520c3dd8092c0ad215b39bb20cc3641",
+    "response_hash": "dbe33277906b911625da9679d7e762d276b8aacd97505ff3fcba6648dd35b8cf",
+    "call_hash": "b724686197f8cdbad3fcae924bf7cb67cd46d75ddb53bb9c228a597e43e211c2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 55,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 13523,
+    "output_tokens": 106,
+    "cached_tokens": 10752,
+    "http_ms": 2812,
+    "request_hash": "e66ba2e06dd1e52a769e004b40d7cae4a212c739331ffe589c454226038744c9",
+    "response_hash": "7a1aadb784c5ea585d63ae6c0f57ec7743be891f069cda9d06e57c7ef42caa3a",
+    "call_hash": "9a238e0c976da58385ebecd8449d4b40a163d59d03b90885d49789c4fc4f36bb",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 55,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 15883,
+    "output_tokens": 94,
+    "cached_tokens": 7424,
+    "http_ms": 4068,
+    "request_hash": "25e21962a988a88e4edbd4244a812f57d06f016a739427a9601c32fdb01f3d85",
+    "response_hash": "605592d322ad491a5dff2afb82e33b088a4774d139d986e29f5061b575f52539",
+    "call_hash": "150a49dea378a80e9f7e92243d1fedfc57ee5897035f24581eb56f241dccd389",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 55,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 18359,
+    "output_tokens": 76,
+    "cached_tokens": 12416,
+    "http_ms": 4390,
+    "request_hash": "270c5a0e407cb1e22e9b51f361698ec680b29dd6a3cb825e90317c5c7c65268d",
+    "response_hash": "493b022d674fbfd2037d3eb017c49291034483c1c9db37829f38b4aa728bedb0",
+    "call_hash": "0fc3d6bfdd7f23f6b22ab75cd0214dddf9686898af6edc679c9f30ec1f34d353",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 55,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 20938,
+    "output_tokens": 72,
+    "cached_tokens": 17408,
+    "http_ms": 2666,
+    "request_hash": "0041b76c2aaca881110835e21292c44e6698e7d64029f358bfe3d01adb837406",
+    "response_hash": "1b1549dc531c851b8fb361dc8697d3df16b2218b2683ed81df6071e0764ffae1",
+    "call_hash": "0b65125f66411a8c67bfc84f4ef59b4903eb7146c46e4545f2e48b0f1ab91df7",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 55,
+    "round": 7,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 23537,
+    "output_tokens": 83,
+    "cached_tokens": 19968,
+    "http_ms": 2597,
+    "request_hash": "c3cc9478dcfc039faf5b77ea68f3a991a7cf996be8737d63c915e61da8811a1e",
+    "response_hash": "53de9ada4f8ab37bb4b73111398f75e7325997c26c579da25ac36ed07c5a52d7",
+    "call_hash": "57fb7380a67a068b98985b701db406caa76a175886f7f1be7504e00b514a1b36",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 55,
+    "round": 8,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 25957,
+    "output_tokens": 84,
+    "cached_tokens": 22400,
+    "http_ms": 2615,
+    "request_hash": "ca93f9d95510693ac75a641bc9945f1ceb18cc2a871e7499b8e0e1ee10c0a82b",
+    "response_hash": "eed513f8c8149b5eec96d325a27e66ffcd0992f1e5e292f3f2ddd334a49ed354",
+    "call_hash": "6ce3dc0cde0ca778e2b796e91378f74a9379d7c01d1ce16d51717405e42324f0",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 55,
+    "round": 9,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 28484,
+    "output_tokens": 91,
+    "cached_tokens": 24960,
+    "http_ms": 3069,
+    "request_hash": "9901d018cf451a4283b066e3a4383ed6c1afe48d8366bc4ddb1ae42a7bc4f98f",
+    "response_hash": "a9732472cd283f1259a8c99c6f57fd6cbece112e0aad93e3a29482c26491d6be",
+    "call_hash": "ee321a8c7c915c330edea0956faaad22d7af2610adf901b5afaa8c648029d44d",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 55,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "issue"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 31246,
+    "output_tokens": 1134,
+    "cached_tokens": 27392,
+    "http_ms": 20611,
+    "request_hash": "12aac671e3283cbe0ef6e989e6907d3f1e42deeaebae13a6da73bc832a19174b",
+    "response_hash": "75c355bb7269e2c59500acbb142003d7db25b35a18de392cf035007865fc5cdf",
+    "call_hash": "771cb5b16023382038e38ace1d06da3913cf0064a18063877c195df23c95001a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 55,
+    "round": 11,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 32760,
+    "output_tokens": 130,
+    "cached_tokens": 5760,
+    "http_ms": 6124,
+    "request_hash": "ae670fe5aebcd2e2334d747c6f3a38d187cd6a576f2bfbaff93b0d1520285ce2",
+    "response_hash": "4882f7c53ef6c34f683b3533a33d0c80afd2543f32f5b4280a4c6a9aedbeced5",
+    "call_hash": "aead71c27b0c69009fb588c74ad0c484ddd24cc769c19f038fb52eff45e1692f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 55,
+    "round": 12,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4",
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 34873,
+    "output_tokens": 1178,
+    "cached_tokens": 31616,
+    "http_ms": 26397,
+    "request_hash": "4614d4be6ec189563fdd193e12743fc06e5a4be96522d08a71e2b2a2eae04c23",
+    "response_hash": "03a2ddc17769c3f5f57b7dda5b6f13bcc6b38db5b20ce0d5b419eeac76a692e4",
+    "call_hash": "b619f92fe9142076d92f5097244756cb9bd205c22e65f7f90f033b5c1383f23f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 58,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11509,
+    "output_tokens": 872,
+    "cached_tokens": 0,
+    "http_ms": 15678,
+    "request_hash": "39ce3b63f5811ee7fec5bd80e65a090aec8151dcb7da79eb38fbef38165f859c",
+    "response_hash": "64f0c2b4c231e57dd929e61412d50ddf778537fe17cb11578f91564127d50904",
+    "call_hash": "ac9572326c9bd1f26e03f4618b32fe67e78389a69d626bbad7a84cc4cc7ad4ce",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 58,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 12773,
+    "output_tokens": 850,
+    "cached_tokens": 9984,
+    "http_ms": 12866,
+    "request_hash": "92b609077c51a198ea5e9a4a273bc7b3d5d11b0747e9a61a0a42488ba761d0d6",
+    "response_hash": "c2537930ae1a699728f9b624e63ab31438fe8e5a01d7b80c012f0b02accb656c",
+    "call_hash": "bd81c9e200cdccb2b3c233a8eda77574f2c2bb78445390f2fefd79bc5a3738c5",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 58,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 14015,
+    "output_tokens": 94,
+    "cached_tokens": 7424,
+    "http_ms": 3663,
+    "request_hash": "afa174133d554a3e1debeb6890dba6a7032fdf84273d24e9aaab9a0f6784ddd5",
+    "response_hash": "74e2ebe6cba99027603f01a1d04273879a680bd111327dd872567b16d7e671db",
+    "call_hash": "b44a1775fc30e008f655b82c96e5d3d622766874224ba6b0ba3252d0122d0b5e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 58,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 16408,
+    "output_tokens": 84,
+    "cached_tokens": 12416,
+    "http_ms": 2829,
+    "request_hash": "91daa9e9b8b50abdd6240ec6f3602147beaabe563582ae07b223f6e1f4239ad8",
+    "response_hash": "945838478efa1523b83c9cfdccbb343801aa00de458ad0d4f8abe4c73f84bbba",
+    "call_hash": "9de3fd3e3e34a7aa91a31a79cfe83cc4c338cc3df8995cdef4976f58bd5d1364",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 58,
+    "round": 5,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [
+      "issue"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 18725,
+    "output_tokens": 861,
+    "cached_tokens": 14976,
+    "http_ms": 14096,
+    "request_hash": "4778f01879d4073a1f2acde8b49468c11b4615d3e0a572626cab76b9372f6ff0",
+    "response_hash": "b58335c1e48e9f82ab5c3a82bc6b4f658a8a57c4661afb38b35cc15442f1a711",
+    "call_hash": "528befad35f61cadf620d14f33a9cd2d691931c0de7ebdb5b6de02517a7b90fe",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 58,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 19903,
+    "output_tokens": 876,
+    "cached_tokens": 17408,
+    "http_ms": 17310,
+    "request_hash": "4a48ef59775b57f2a54b78cee982e3f096d1a8f2a024b185034eee4bb62aa258",
+    "response_hash": "bacd836c3b058c96406e128ed0b64465afd0de272e0abd76a1b2ac26be488d36",
+    "call_hash": "76e54a6e59436f72b1170820f35620204ec9c19d4891819fbafc854cf4c5b6fc",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 58,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3",
+      "check_4"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 22760,
+    "output_tokens": 1338,
+    "cached_tokens": 18304,
+    "http_ms": 22781,
+    "request_hash": "d66dc3e853eaf08ea551096cf60612e674b3b7c64650fc3182a3b7d359e33cdb",
+    "response_hash": "3b72613b452edacd563e2337c4eebe33b4fe4281a7995a6c7255f9aca319dcb1",
+    "call_hash": "25fc5354d48792737ec4c2fca353bb8600df7399b60dcafedb43b2772dc6017e",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 58,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 24345,
+    "output_tokens": 726,
+    "cached_tokens": 14976,
+    "http_ms": 14448,
+    "request_hash": "44c05d0fb9fc3c618f84ec9951d9c048db5682112e33fe8c1f2475452d0ac84c",
+    "response_hash": "5ae741b37e5c809c2210546d20ddde4dbbf555c520d88f260e36109a943e1e64",
+    "call_hash": "f3ed680d1014f758bce878f9b5582dff0c0ed8a45f5dddaf6f1ffea45aca7de3",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 59,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11207,
+    "output_tokens": 807,
+    "cached_tokens": 7424,
+    "http_ms": 15127,
+    "request_hash": "a95d8155682d6873c13aeb771db08ea2b64fd9092c541b16ec56971da964fb64",
+    "response_hash": "632d50298b4cb3917df701806d21ecd505666578a54a4402c71961fe2e4751f1",
+    "call_hash": "e359a47d67c19f433160b38b94f502af3b1926f2e2ffac7369d34956477ff152",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 59,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 12404,
+    "output_tokens": 473,
+    "cached_tokens": 0,
+    "http_ms": 9450,
+    "request_hash": "f6db12bf824ea73028a1e08efbf243940da156c2ed58295fc6ac473ff8dc04af",
+    "response_hash": "a085ebb7720cc86702e0a007b7e11f7096e56b2ef32336b22581931fd2c09328",
+    "call_hash": "cd67de250e05846e2e336aed8b16050df914b9a3c11959648a97cf947b30aeb2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 59,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 13193,
+    "output_tokens": 120,
+    "cached_tokens": 7424,
+    "http_ms": 4525,
+    "request_hash": "3c0053913616566df307c444380dbffdaa54cc211e7951b7c01de3587fd4969d",
+    "response_hash": "ef98119fd02316584497805e7099bb00db1c04f59dbb968b68f7cb0b3ff05a44",
+    "call_hash": "64ad96812eb78d4dd32a99ec34e003a5fc5515808285e6f5e0a1fcc1ddddbdb1",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 59,
+    "round": 4,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "manual_required"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 15201,
+    "output_tokens": 687,
+    "cached_tokens": 10752,
+    "http_ms": 11577,
+    "request_hash": "d5865ba88f0be169cf86fdd7fc2e97ee3ed4dfc264d429a18270c3379056707d",
+    "response_hash": "6eaccc129b3979e5bea26849368e09367098e7e6e5a61fb498b1cd368eb311f5",
+    "call_hash": "16c682107b64da9471fba6098a69c1f5abcade31f579f09e0210707af8b267c5",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 59,
+    "round": 5,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 16204,
+    "output_tokens": 470,
+    "cached_tokens": 9984,
+    "http_ms": 8872,
+    "request_hash": "2988f8a415ef77419436b96956bc0da5d66f373d6215929d52b433b491dc3f69",
+    "response_hash": "37bb43e22ac4731b0065b3f4144dbbd0666e3e4230144b094eb0f0e97d0d88cc",
+    "call_hash": "72ef569b77a2953e4b87a1dbdc1960c69eb80c3622e020f9225f4d6930594a04",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 59,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 16990,
+    "output_tokens": 101,
+    "cached_tokens": 14976,
+    "http_ms": 3616,
+    "request_hash": "aeb757e98aeb7ccfbd72ea153cf5b57684c509f89553b76b9f437990af912e0c",
+    "response_hash": "f4fb19daf206961f62f6a911b5047511ff6d85e94932fe1234e16cce1863326e",
+    "call_hash": "629d61fbd6115e1d40264d69b959fbe5203e7bed61ba5314b8ed952791eba89f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 59,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 19157,
+    "output_tokens": 94,
+    "cached_tokens": 15744,
+    "http_ms": 2982,
+    "request_hash": "c47e6c463677fe52a09e3a578c7340fb847242f026fb79c3d27a4a16ca9ba6a1",
+    "response_hash": "399b44ea40b770c1c3a828de4408b395667539f670f966c252b8995e60f7ac86",
+    "call_hash": "6218f707a8f14ea307f77021c43fbd9e27be5b2432f957bb3a7cecc03811696f",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 59,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 21407,
+    "output_tokens": 745,
+    "cached_tokens": 18304,
+    "http_ms": 12055,
+    "request_hash": "d89bed959c326b9863e1929660f9c4c67c56b005a9e37e481e443447cfd473e3",
+    "response_hash": "c3951d6bf24e5a7121065e1e70973f1c1daba08df0c7d9c658253d9c5aa572d7",
+    "call_hash": "d676907759dd206a20a6bb4e7d89fb64996ab2bc38efaa35b6c9b249dc1c1ed0",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 59,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 22468,
+    "output_tokens": 601,
+    "cached_tokens": 19968,
+    "http_ms": 12138,
+    "request_hash": "ee261b9c9693086d0f052d0be2fa83965e2f37b8ad8eef41d436d79d21e46cc6",
+    "response_hash": "bfbfaab0a0c873138ec4d2f6c59ae183f02f133a1d5a24d9aa76e180ba46ac41",
+    "call_hash": "e58b9a9c9f8b17a4bf7bc172171fe1c809412a5c304acba29721d732380c5220",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 59,
+    "round": 10,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 23385,
+    "output_tokens": 127,
+    "cached_tokens": 21632,
+    "http_ms": 3928,
+    "request_hash": "667ef0bb1c8a67d3d057a2323bf2e6cb9d2b7453cb696cd6946cad31cd81231f",
+    "response_hash": "78cdf006c94efc5564e833fdbd2a9ee32b10b760d821563c09524d5046c47218",
+    "call_hash": "88b65b12f825bcf4095237a9b554f37b5012790c62e2074f899d69a026c96db9",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 59,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern"
+    ],
+    "submitted_rows": 1,
+    "correction_pending_count": 0,
+    "input_tokens": 25498,
+    "output_tokens": 720,
+    "cached_tokens": 18304,
+    "http_ms": 13819,
+    "request_hash": "6a97815192abe377ed72cefdd9caf7d7b2527aeec3f79f165a5fff26db8015d8",
+    "response_hash": "b41c735977d2232349a8bc1c3ae94fb312cd8d286cdf20b9f176a2640315e900",
+    "call_hash": "b16a87a285d02eab38d52ab6c252f97bef2313dc2dac4da9f6ad6db559bb2dc7",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 6,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11283,
+    "output_tokens": 939,
+    "cached_tokens": 0,
+    "http_ms": 17716,
+    "request_hash": "3c841ff1b763890e701186143bcfd83527d0fbb5f5304f73f9c44d8cc60f3d67",
+    "response_hash": "0310d5f93a6543fca945c077cbb8b54b304a884705f96ee11fc576956583770c",
+    "call_hash": "531b0a183e4f4755b1cad7ceb26e59eb1410692559dfa2f02a8af5d8280826ad",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 6,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 12605,
+    "output_tokens": 735,
+    "cached_tokens": 7424,
+    "http_ms": 13146,
+    "request_hash": "886ea5748a9473f5256d76fc4043ed8b33823740053c3f6739281c5f545ada2b",
+    "response_hash": "b930274b08c1cc969826487335a4f5ee3feae49ef434a2c97488306980b987bc",
+    "call_hash": "b79c860a736c4b9c720169ed56acafc4189c8dac24792b36fe0ee5e7a89ee354",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 6,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 13722,
+    "output_tokens": 57,
+    "cached_tokens": 9984,
+    "http_ms": 2166,
+    "request_hash": "6bea932d7f4cc49417f740d031c64c3793df7c920cd187f977fca63ba9d34256",
+    "response_hash": "e4aafcf765e2129f3b07aa48e6a238b7eb80aea45c4d8e3d59d11d76d1d4e96d",
+    "call_hash": "6f9f412654a5dc7a00daae6e5b3f85a3834879d087e435e14ac5c8d0da239386",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 6,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 15859,
+    "output_tokens": 64,
+    "cached_tokens": 12416,
+    "http_ms": 2329,
+    "request_hash": "ac9ad8a0eca26909dfa3d3a4f6e4f66b82adad07e286a627ea5db28027d7dd47",
+    "response_hash": "0c1053ffb5ab837a7231029525b444476b3636471504cd042f02e827fcf09d05",
+    "call_hash": "709f7028cd5619c7c08ac675700c746fb983ac0b698a571acdb841e15d6631a2",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 6,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 18233,
+    "output_tokens": 72,
+    "cached_tokens": 11648,
+    "http_ms": 3296,
+    "request_hash": "d05612b8ab0d23edfc8b38d9d0337f0f8ebce83e9702522d97a67cb3d105b343",
+    "response_hash": "b986e6d6c7bfb9ad27f6035d2d824020efa8fa6344bd413deef75b9cbb52d509",
+    "call_hash": "5164917ffd8efe12c3e92650149f633ec40d153bc9f2d3320c271bee09358f42",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 6,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 20546,
+    "output_tokens": 56,
+    "cached_tokens": 16640,
+    "http_ms": 2889,
+    "request_hash": "d4f36dfbc13ca54a31748b2c164d14ff3db7d2db3934d7b9d0e7f8cdc0bd3173",
+    "response_hash": "6e325e23f5eb434226fd01907c7e1a027c6dfa471b59642db8c5c413c16fc23b",
+    "call_hash": "27629f1c63fbc07ca3f28df6e912d0b887ef8ef85948d3689a2ff1146ae47936",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 6,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 22819,
+    "output_tokens": 55,
+    "cached_tokens": 19072,
+    "http_ms": 2332,
+    "request_hash": "f4eb053f7a73cc108d374018ff4fba5f6cde7c9a64c7a6f2d937c781b29609e2",
+    "response_hash": "ec7a5a8c1fb009dd9583b0738509574b60540bc3903769c17d17e76ad60351a5",
+    "call_hash": "1373b57de6e5002cf3433f30ebe7cb481ba2153fd597bba792e86401ddb84a7c",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 6,
+    "round": 8,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 25169,
+    "output_tokens": 64,
+    "cached_tokens": 21632,
+    "http_ms": 2329,
+    "request_hash": "17dd9b6b492d99463528689dfc4242ca917abe8be3b657b9bac7fb9196f3247d",
+    "response_hash": "8c087c1f415753eade1811f11d51255d765d255783de241b2a210a02222dbe2d",
+    "call_hash": "a9a35a08b5a3c09558c12a6e7ac5398ef80d9fca4181bbfa04ed3df3be0ed87d",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 6,
+    "round": 9,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 26724,
+    "output_tokens": 72,
+    "cached_tokens": 24064,
+    "http_ms": 3708,
+    "request_hash": "5b77209825aaba73c97a6f9be2fa42b0f3b25b245d3b1df0253fcecc22ba9c7a",
+    "response_hash": "981277478ec78ecfcca543bd83fc4a426ca9a38782858359d466e3db049cc1ff",
+    "call_hash": "3453034e174de78b176cc0dfd6c6d0a42c1d5b97b50890da409f1884da59bee7",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 6,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 28574,
+    "output_tokens": 1019,
+    "cached_tokens": 25728,
+    "http_ms": 17677,
+    "request_hash": "143100e3757da936f537713ca68bd3980a2092326f314aa351afca12cbae1d30",
+    "response_hash": "73806a60ab5f93a7bf8095454c9d2042d113021ede7d5da04bc96fe3b596958b",
+    "call_hash": "08e62d3d4ae62ef53a6320ecc259a7a606c2c03e7ce44221dee0988785619d2a",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 6,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4",
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 29869,
+    "output_tokens": 1308,
+    "cached_tokens": 16640,
+    "http_ms": 25894,
+    "request_hash": "3f3d9b2a8fa93a04b03afec4f5ec95c19d140c1f1280076baaa17ed740466419",
+    "response_hash": "6f14916e79837584b33ab1ce77571db0fb59c257e6ac1d183d6a34223b6e134a",
+    "call_hash": "961e4b72d3807b674f19e944760f2cfa8b9e6264c0527624498d9c28411cdced",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 7,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 11152,
+    "output_tokens": 873,
+    "cached_tokens": 7424,
+    "http_ms": 14583,
+    "request_hash": "6814e463cc0bd21c35bb274bcfa2ba057edd3b30e10a8a62febd845722e926db",
+    "response_hash": "58425cfbb0d07f2a15ebf6dd0937e5046d6471cf9ef32251def16b5fdc39bd16",
+    "call_hash": "228ac97db42119cc16ed422b8dca96e0cfcb64db4455beedec8e8794b8925198",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 7,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 12417,
+    "output_tokens": 809,
+    "cached_tokens": 7424,
+    "http_ms": 13888,
+    "request_hash": "07b06369963c1825b12cfc616abf7a5be240934073b0118d125a17a388ffcabe",
+    "response_hash": "736f0fd29b54ab78c9a44e8640b4cc32b8271e8c7a3a705d12afcf340d990eaf",
+    "call_hash": "93a72f51e214e18fe57650909bcfe2c630976228c123163d419aa1b98816b896",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 7,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb",
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 13618,
+    "output_tokens": 171,
+    "cached_tokens": 10752,
+    "http_ms": 5398,
+    "request_hash": "fd818b2788ad70d223c3c0721d2ce1d03a84dc785d707e7337a158c4703b63cd",
+    "response_hash": "8f764448faaf32eb12d89ce15f21507214c723f26c6b65c701f27f2ba08e2587",
+    "call_hash": "3d8eaf61aaeecb44cc197e8ec3a3f787b712a7f6f25b16b4548b086259c4445d",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 7,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb",
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 18508,
+    "output_tokens": 146,
+    "cached_tokens": 9984,
+    "http_ms": 4656,
+    "request_hash": "aacb220548c39bd494bb262bb285ed8eb7fcf6361a578c56ddb8d5a28165e5f5",
+    "response_hash": "4f1b720b890e6af145d25be1d4f706f564b1acce4f854f9c4b83f4d157daaad5",
+    "call_hash": "64426d0481153428ee336ac53a9d5d2fed74a219b5099880458323b4b3043760",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 7,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 22836,
+    "output_tokens": 89,
+    "cached_tokens": 17408,
+    "http_ms": 4292,
+    "request_hash": "fd59c75e185ea4b90534cd2df751b73a79cf4a7c612625c59632b1a5bfd5eb5f",
+    "response_hash": "ebf5369f9a9a5af43180798e3dc5a1bfd9d7e2a78884e918ce1d6fa0c0d06a17",
+    "call_hash": "1e52401ffdb43b3abe4e6b48504e1309f8df23fae23efccb31bf0218df829771",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 7,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 25166,
+    "output_tokens": 75,
+    "cached_tokens": 21632,
+    "http_ms": 4081,
+    "request_hash": "66c941a6981853f4f7641a0b3b3914584c7955c533776d575a499fda67a92ac3",
+    "response_hash": "ec91e7a3af17d51e91c67cc6e2e058aa7bf72cff6ee8fd7138cda649fbde7abd",
+    "call_hash": "9c2f86b664dbbe1e890d3ac4e5ab4564774489c4bdb46ada466531bac868368c",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 7,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "submitted_rows": 0,
+    "correction_pending_count": 0,
+    "input_tokens": 27587,
+    "output_tokens": 78,
+    "cached_tokens": 24064,
+    "http_ms": 2794,
+    "request_hash": "4499bdb0337f121b0bb19e1b5b57517403e43482cc435248a8917816fa85d46e",
+    "response_hash": "21e51a50c6d02c05b7f8abc695ce656fb17649698ef41e9242f8a1af2528e41d",
+    "call_hash": "0a3fbb43b3edfa5bd7415799eea875173b8310d27acec753ba1633a6eedf68d8",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 7,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "manual_required"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 29670,
+    "output_tokens": 1200,
+    "cached_tokens": 26624,
+    "http_ms": 18329,
+    "request_hash": "ee10c031605952cb39db6de954416a002e11e1e6b863c612181f707f400d994c",
+    "response_hash": "2c6d395a5092570b58c03bc7731767398ddac8e80308165e368001475f054cc2",
+    "call_hash": "abd42404edf99868b137ce4f09ff4fd4a082a3d2701969521cdc23c0b2ba1643",
+    "provider_audit_usage_matches": true
+  },
+  {
+    "prescription_no": 7,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4",
+      "check_8"
+    ],
+    "conclusion_codes": [
+      "no_concern",
+      "no_concern"
+    ],
+    "submitted_rows": 2,
+    "correction_pending_count": 0,
+    "input_tokens": 31262,
+    "output_tokens": 1182,
+    "cached_tokens": 28288,
+    "http_ms": 19920,
+    "request_hash": "01933672615fe6da70180fde5152c632be50031425ba785370cac15f5cff38f9",
+    "response_hash": "9ae7d1c825584c678f4a7d655bd4bd87eee8e83b7da86cc693759aa4d9a6c6fc",
+    "call_hash": "0c8d22a908da7e82e28330884af7db0a5d7f866dd4d4652c71d39a75daa510cb",
+    "provider_audit_usage_matches": true
+  }
+]

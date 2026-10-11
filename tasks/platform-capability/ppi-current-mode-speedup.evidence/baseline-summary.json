@@ -1,0 +1,209 @@
+{
+  "cases": [
+    {
+      "prescription_no": 1,
+      "calls": 8,
+      "seconds": 108.764,
+      "tool_calls": 7,
+      "trace_rounds": 7,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 3,
+      "calls": 11,
+      "seconds": 139.624,
+      "tool_calls": 10,
+      "trace_rounds": 10,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 5,
+      "calls": 12,
+      "seconds": 157.012,
+      "tool_calls": 11,
+      "trace_rounds": 11,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 6,
+      "calls": 17,
+      "seconds": 199.546,
+      "tool_calls": 16,
+      "trace_rounds": 16,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 7,
+      "calls": 18,
+      "seconds": 161.086,
+      "tool_calls": 17,
+      "trace_rounds": 17,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 15,
+      "calls": 16,
+      "seconds": 224.08,
+      "tool_calls": 15,
+      "trace_rounds": 15,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 17,
+      "calls": 14,
+      "seconds": 153.656,
+      "tool_calls": 13,
+      "trace_rounds": 13,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 18,
+      "calls": 14,
+      "seconds": 163.589,
+      "tool_calls": 13,
+      "trace_rounds": 13,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 19,
+      "calls": 10,
+      "seconds": 123.142,
+      "tool_calls": 9,
+      "trace_rounds": 9,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 22,
+      "calls": 13,
+      "seconds": 135.406,
+      "tool_calls": 12,
+      "trace_rounds": 12,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 27,
+      "calls": 10,
+      "seconds": 104.56,
+      "tool_calls": 9,
+      "trace_rounds": 9,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 29,
+      "calls": 12,
+      "seconds": 162.795,
+      "tool_calls": 11,
+      "trace_rounds": 11,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 32,
+      "calls": 16,
+      "seconds": 152.32,
+      "tool_calls": 15,
+      "trace_rounds": 15,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 35,
+      "calls": 18,
+      "seconds": 177.558,
+      "tool_calls": 17,
+      "trace_rounds": 17,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 42,
+      "calls": 15,
+      "seconds": 215.058,
+      "tool_calls": 14,
+      "trace_rounds": 14,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 48,
+      "calls": 15,
+      "seconds": 168.019,
+      "tool_calls": 14,
+      "trace_rounds": 14,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 50,
+      "calls": 11,
+      "seconds": 133.578,
+      "tool_calls": 10,
+      "trace_rounds": 10,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 55,
+      "calls": 9,
+      "seconds": 87.054,
+      "tool_calls": 8,
+      "trace_rounds": 8,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 58,
+      "calls": 17,
+      "seconds": 179.366,
+      "tool_calls": 16,
+      "trace_rounds": 16,
+      "untraced_calls": 1
+    },
+    {
+      "prescription_no": 59,
+      "calls": 14,
+      "seconds": 145.161,
+      "tool_calls": 13,
+      "trace_rounds": 13,
+      "untraced_calls": 1
+    }
+  ],
+  "categories": {
+    "submit": {
+      "calls": 133,
+      "input_tokens": 2511006,
+      "output_tokens": 84126,
+      "cached_known_sum": 0,
+      "cached_unknown": 133,
+      "http_ms": 2016325
+    },
+    "search": {
+      "calls": 90,
+      "input_tokens": 1832162,
+      "output_tokens": 6561,
+      "cached_known_sum": 0,
+      "cached_unknown": 90,
+      "http_ms": 573024
+    },
+    "completion_or_untraced": {
+      "calls": 20,
+      "input_tokens": 581375,
+      "output_tokens": 120,
+      "cached_known_sum": 0,
+      "cached_unknown": 20,
+      "http_ms": 181699
+    },
+    "read": {
+      "calls": 23,
+      "input_tokens": 531079,
+      "output_tokens": 2303,
+      "cached_known_sum": 0,
+      "cached_unknown": 23,
+      "http_ms": 143623
+    },
+    "host_correction_resubmit": {
+      "calls": 4,
+      "input_tokens": 105303,
+      "output_tokens": 3245,
+      "cached_known_sum": 0,
+      "cached_unknown": 4,
+      "http_ms": 67596
+    }
+  },
+  "calls": 270,
+  "average_seconds": 154.5687,
+  "trace_alignment_exact": true
+}

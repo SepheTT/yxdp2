@@ -1,0 +1,6203 @@
+[
+  {
+    "prescription_no": 1,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11230,
+    "output_tokens": 1006,
+    "cached_tokens": null,
+    "http_ms": 21101,
+    "call_hash": "d272f495d0762460877c75173f68782fe8e3fb50bff2720411de26727947ba29"
+  },
+  {
+    "prescription_no": 1,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12538,
+    "output_tokens": 820,
+    "cached_tokens": null,
+    "http_ms": 16400,
+    "call_hash": "4b0897aef7fa9d2365cf207c4d04c30b06ead2ac1e845aa435dc73075f977a95"
+  },
+  {
+    "prescription_no": 1,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13660,
+    "output_tokens": 58,
+    "cached_tokens": null,
+    "http_ms": 3580,
+    "call_hash": "3cf2e0b3dc976f113624cf49c9ad0b22f4ad8d0853ca093b9aadd2c3dd4b0970"
+  },
+  {
+    "prescription_no": 1,
+    "round": 4,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 15673,
+    "output_tokens": 960,
+    "cached_tokens": null,
+    "http_ms": 16272,
+    "call_hash": "452eb46f008415d2512223c2a1257e8c95d4c9b09cafa61e477093b1a5733eb5"
+  },
+  {
+    "prescription_no": 1,
+    "round": 5,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 16935,
+    "output_tokens": 624,
+    "cached_tokens": null,
+    "http_ms": 14043,
+    "call_hash": "619a8b61976d7cf3a3ae26689cb3216f49ad7e12de752951c3f629504a059ad4"
+  },
+  {
+    "prescription_no": 1,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 17789,
+    "output_tokens": 54,
+    "cached_tokens": null,
+    "http_ms": 6500,
+    "call_hash": "721e6429dc12d9fdf2c0e3eb3f64de27226b2cd0d347f46620a7de5dabdf3379"
+  },
+  {
+    "prescription_no": 1,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 19630,
+    "output_tokens": 897,
+    "cached_tokens": null,
+    "http_ms": 19003,
+    "call_hash": "34fd8ce028f293717c54f94aeaa185c55b2a1c486626f92ffc7722eb5ee45ba3"
+  },
+  {
+    "prescription_no": 1,
+    "round": 8,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 20734,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 8828,
+    "call_hash": "a80e1ccb31a46ee3586f526ac2bec5bdf6ec72fb58a633a2f063a9997f395691"
+  },
+  {
+    "prescription_no": 3,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11188,
+    "output_tokens": 580,
+    "cached_tokens": null,
+    "http_ms": 17771,
+    "call_hash": "47b99c6f33646959a19612b9608e83ce8b92141880a7ce763c12584eff1a8d53"
+  },
+  {
+    "prescription_no": 3,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11998,
+    "output_tokens": 912,
+    "cached_tokens": null,
+    "http_ms": 15532,
+    "call_hash": "86412842b12abbfee851d7c65f37776d727eaca22a0c6790d2a2158335f13f8f"
+  },
+  {
+    "prescription_no": 3,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 13212,
+    "output_tokens": 503,
+    "cached_tokens": null,
+    "http_ms": 11658,
+    "call_hash": "4c23865553eaccdd6811ad13acf31afed1cef7be6be4aea135d44a682c8e71fb"
+  },
+  {
+    "prescription_no": 3,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13945,
+    "output_tokens": 57,
+    "cached_tokens": null,
+    "http_ms": 5126,
+    "call_hash": "6c1656f08314a01771870f6e81be435a0f2e9a89a3bdb548002c5d40551fa491"
+  },
+  {
+    "prescription_no": 3,
+    "round": 5,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 16150,
+    "output_tokens": 892,
+    "cached_tokens": null,
+    "http_ms": 22355,
+    "call_hash": "96d531c94795e495e335ad32e6737cc79964e964c64aee5abe2c40ce31fcda25"
+  },
+  {
+    "prescription_no": 3,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 17272,
+    "output_tokens": 60,
+    "cached_tokens": null,
+    "http_ms": 4628,
+    "call_hash": "a8e0313386298f20f7c03cc4c313247964edf94e54b1d346b23a701ce404100e"
+  },
+  {
+    "prescription_no": 3,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 19620,
+    "output_tokens": 710,
+    "cached_tokens": null,
+    "http_ms": 19212,
+    "call_hash": "7545168037b09d1c44a267d9f638dda5f13163ac989cf9a4b18adadafcd87e9d"
+  },
+  {
+    "prescription_no": 3,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 20561,
+    "output_tokens": 579,
+    "cached_tokens": null,
+    "http_ms": 13424,
+    "call_hash": "fcecc6665da051732865c8d3757a591144f1095c445a20f37c75cbe43b80d437"
+  },
+  {
+    "prescription_no": 3,
+    "round": 9,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 21370,
+    "output_tokens": 55,
+    "cached_tokens": null,
+    "http_ms": 7129,
+    "call_hash": "8538586adf5956e42babcda4c50e43ace1b2c318077dcce2d4f0d6164a804691"
+  },
+  {
+    "prescription_no": 3,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 23067,
+    "output_tokens": 574,
+    "cached_tokens": null,
+    "http_ms": 13786,
+    "call_hash": "9dc2efb90309492e634e98f9092be1d0f953d73d454827fd6bc5fc3db64bddd5"
+  },
+  {
+    "prescription_no": 3,
+    "round": 11,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 23848,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 5235,
+    "call_hash": "f54a698d664db0db75d904161cd7f35c5d3499cac05be679cd1a439ab59153aa"
+  },
+  {
+    "prescription_no": 5,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11180,
+    "output_tokens": 399,
+    "cached_tokens": null,
+    "http_ms": 10977,
+    "call_hash": "f0dc75815161cc5f273479cce982801960c982404839250bedbd40db3d902e91"
+  },
+  {
+    "prescription_no": 5,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11812,
+    "output_tokens": 400,
+    "cached_tokens": null,
+    "http_ms": 9996,
+    "call_hash": "c1f2a3625e5013e61f7b5ea7211a41e6af0abc9347d98fda2f25e738412c285e"
+  },
+  {
+    "prescription_no": 5,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12445,
+    "output_tokens": 362,
+    "cached_tokens": null,
+    "http_ms": 9411,
+    "call_hash": "b7ec7d011e7eb4849bd814d72cc322145a58920ded1e36742fcb0e0e29e5b6d1"
+  },
+  {
+    "prescription_no": 5,
+    "round": 4,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 13040,
+    "output_tokens": 385,
+    "cached_tokens": null,
+    "http_ms": 7926,
+    "call_hash": "bb8210bc093661d2291b657a9e57ae23911d67a54b676b3353a251941d4c9984"
+  },
+  {
+    "prescription_no": 5,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13658,
+    "output_tokens": 59,
+    "cached_tokens": null,
+    "http_ms": 5192,
+    "call_hash": "7de665a5192a457df58cf53fae69375249b3c77bfb38df49326d792f564e6ff3"
+  },
+  {
+    "prescription_no": 5,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 15755,
+    "output_tokens": 56,
+    "cached_tokens": null,
+    "http_ms": 6495,
+    "call_hash": "985c215dd26f556e7015c6791efe3adc9b0a880bbf45b461ad81a8d574bad8cd"
+  },
+  {
+    "prescription_no": 5,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 18139,
+    "output_tokens": 580,
+    "cached_tokens": null,
+    "http_ms": 13031,
+    "call_hash": "d56e3d3eaed850463e02494e162092aab360810127bc90f394bd6f4faab772d0"
+  },
+  {
+    "prescription_no": 5,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 18952,
+    "output_tokens": 652,
+    "cached_tokens": null,
+    "http_ms": 14016,
+    "call_hash": "f0c457a9cbdc83313b7474ef03f4f629b7bf472c4af0cd0c79a7e76e19ca5c51"
+  },
+  {
+    "prescription_no": 5,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 19736,
+    "output_tokens": 471,
+    "cached_tokens": null,
+    "http_ms": 28887,
+    "call_hash": "8d7500fd3a4c25c9fdacfe2b9ba6ff5858c0c486d81b8f3d9d4a2914f39936fd"
+  },
+  {
+    "prescription_no": 5,
+    "round": 10,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 20440,
+    "output_tokens": 61,
+    "cached_tokens": null,
+    "http_ms": 16563,
+    "call_hash": "cd1e1eabdabfb441d988a8e2b3a971fda01c6252f0ae81e9e8c4564efc74e069"
+  },
+  {
+    "prescription_no": 5,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 22578,
+    "output_tokens": 577,
+    "cached_tokens": null,
+    "http_ms": 18393,
+    "call_hash": "396005500b9b2e853f638024cea09e58fa57f519ac23c6b814e9364fec7ba5dd"
+  },
+  {
+    "prescription_no": 5,
+    "round": 12,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 23365,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 12664,
+    "call_hash": "fe4f4db53b50ab82136ea7cf80171a0e432c39188c5d3615049001989e63cd5c"
+  },
+  {
+    "prescription_no": 6,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11232,
+    "output_tokens": 475,
+    "cached_tokens": null,
+    "http_ms": 9718,
+    "call_hash": "a03d767e113a30a5e876d24b85825a4b21410eb58864abafe01c1851776fd1a0"
+  },
+  {
+    "prescription_no": 6,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11935,
+    "output_tokens": 458,
+    "cached_tokens": null,
+    "http_ms": 13944,
+    "call_hash": "218f7a55345fb4b90a5d45a96f994ca4497a61be6bb7762b7049de825df0bb6c"
+  },
+  {
+    "prescription_no": 6,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12620,
+    "output_tokens": 411,
+    "cached_tokens": null,
+    "http_ms": 14628,
+    "call_hash": "38f21d99bc626d0d339d0619983efc3d62d692ff2c3a5a1c9c1bc2a97fe5d3c0"
+  },
+  {
+    "prescription_no": 6,
+    "round": 4,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 13259,
+    "output_tokens": 365,
+    "cached_tokens": null,
+    "http_ms": 7828,
+    "call_hash": "fb03b2e2f16b3f2d81dc950f678d00b7f3cec41a07a1eb361a2897489eb4af9d"
+  },
+  {
+    "prescription_no": 6,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13852,
+    "output_tokens": 56,
+    "cached_tokens": null,
+    "http_ms": 9767,
+    "call_hash": "9b1baf647bbafee1c52bc76e9eb057d42e6936fb38c49ad05f450ea4caad7446"
+  },
+  {
+    "prescription_no": 6,
+    "round": 6,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 16061,
+    "output_tokens": 84,
+    "cached_tokens": null,
+    "http_ms": 4534,
+    "call_hash": "3381471a09d4420b74a573978029898eb3ac7c43bd9de977aeafad7193cd2859"
+  },
+  {
+    "prescription_no": 6,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 17957,
+    "output_tokens": 60,
+    "cached_tokens": null,
+    "http_ms": 4578,
+    "call_hash": "133babf7a29e09fd15414bec22b94d3ac88b4882c19537cea4a13130cc2e310e"
+  },
+  {
+    "prescription_no": 6,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 20224,
+    "output_tokens": 382,
+    "cached_tokens": null,
+    "http_ms": 7933,
+    "call_hash": "65f16ed5d5dba7137cc10823805df42960b5634e57a985a9de7f9bbdea283261"
+  },
+  {
+    "prescription_no": 6,
+    "round": 9,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 20834,
+    "output_tokens": 61,
+    "cached_tokens": null,
+    "http_ms": 7160,
+    "call_hash": "b1c401d0993937b6b05bc501f7bb02847f16272c14241fef445b5eba5a2193f6"
+  },
+  {
+    "prescription_no": 6,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 23069,
+    "output_tokens": 528,
+    "cached_tokens": null,
+    "http_ms": 14496,
+    "call_hash": "15ec984c3df958fce9c42b1403995e222ae27197aee4ae8d42a12208a9e2ecea"
+  },
+  {
+    "prescription_no": 6,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 23825,
+    "output_tokens": 491,
+    "cached_tokens": null,
+    "http_ms": 13527,
+    "call_hash": "a7a5f1d690314b412719ccba9c1f9c1fa749ac430d184d69bf14c15ed2fa2ffc"
+  },
+  {
+    "prescription_no": 6,
+    "round": 12,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 24544,
+    "output_tokens": 55,
+    "cached_tokens": null,
+    "http_ms": 7857,
+    "call_hash": "67bc92d1898a2695c5b392736f78f0a440a100e523eb978e1105e77228bce00f"
+  },
+  {
+    "prescription_no": 6,
+    "round": 13,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 26685,
+    "output_tokens": 66,
+    "cached_tokens": null,
+    "http_ms": 6883,
+    "call_hash": "b51c29b72bd58634e6cddde74620bc1df821561c5f5e4db09e4af15cd476d13e"
+  },
+  {
+    "prescription_no": 6,
+    "round": 14,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 28748,
+    "output_tokens": 56,
+    "cached_tokens": null,
+    "http_ms": 6190,
+    "call_hash": "bd94694d01fcf0627211374abd8fb1b2a6c9527188cc17b13afa39dda83c2bfa"
+  },
+  {
+    "prescription_no": 6,
+    "round": 15,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 30926,
+    "output_tokens": 65,
+    "cached_tokens": null,
+    "http_ms": 3608,
+    "call_hash": "8777b90507a4bf6b3007f6879931e8dd6662ad5c8cfbedff258378b835101f69"
+  },
+  {
+    "prescription_no": 6,
+    "round": 16,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 33256,
+    "output_tokens": 779,
+    "cached_tokens": null,
+    "http_ms": 12907,
+    "call_hash": "c34fa24fa3da183744dbd69b9609ef9362527d8f0f96c09f06e3ec4feb8e6045"
+  },
+  {
+    "prescription_no": 6,
+    "round": 17,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 34240,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 45382,
+    "call_hash": "30966dd42db7358db207498485cba211d0b30b17f3575917ce44ebc1d304b902"
+  },
+  {
+    "prescription_no": 7,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11101,
+    "output_tokens": 472,
+    "cached_tokens": null,
+    "http_ms": 13038,
+    "call_hash": "7823d900068e331dcdba53c4c2c712dec96b1e0e686fcbf624f07329066753bb"
+  },
+  {
+    "prescription_no": 7,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11806,
+    "output_tokens": 849,
+    "cached_tokens": null,
+    "http_ms": 22209,
+    "call_hash": "6562ae1554c9e973c54cfb2dcb97d813fe3f09bd996c017abb29eedbd9773e98"
+  },
+  {
+    "prescription_no": 7,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12963,
+    "output_tokens": 455,
+    "cached_tokens": null,
+    "http_ms": 10731,
+    "call_hash": "a500cd408ab5480ad55dea50c95b3b2aa9ef1c31505694e00f86e34134244615"
+  },
+  {
+    "prescription_no": 7,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13651,
+    "output_tokens": 58,
+    "cached_tokens": null,
+    "http_ms": 5265,
+    "call_hash": "e71a763f000373a7e951a8d7eda023f4f72ec10c495263e0801edc8c47d10575"
+  },
+  {
+    "prescription_no": 7,
+    "round": 5,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 15966,
+    "output_tokens": 64,
+    "cached_tokens": null,
+    "http_ms": 5406,
+    "call_hash": "e8874856a7843db84123ff4a7a71baa07cd0893888efcb607495675bbe71a882"
+  },
+  {
+    "prescription_no": 7,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 18204,
+    "output_tokens": 57,
+    "cached_tokens": null,
+    "http_ms": 3268,
+    "call_hash": "f112e596893fc4a952c770400abac37019b614622aa085cbad508e613a4f73d2"
+  },
+  {
+    "prescription_no": 7,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 20626,
+    "output_tokens": 60,
+    "cached_tokens": null,
+    "http_ms": 5566,
+    "call_hash": "246bbe773489322ea0b3ca54d2d8fc57f9cb25b58745132aebe61e9bf30bb6b1"
+  },
+  {
+    "prescription_no": 7,
+    "round": 8,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 23043,
+    "output_tokens": 56,
+    "cached_tokens": null,
+    "http_ms": 3142,
+    "call_hash": "a4aadc5c979ffe6196860c179c5256ac4bdce7cad8f63146a044345aab705d31"
+  },
+  {
+    "prescription_no": 7,
+    "round": 9,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 25301,
+    "output_tokens": 58,
+    "cached_tokens": null,
+    "http_ms": 4115,
+    "call_hash": "a117bd0404fb82f6796285ec9d1712ccfa6183a2de43cade15e6b2780b561234"
+  },
+  {
+    "prescription_no": 7,
+    "round": 10,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 27778,
+    "output_tokens": 61,
+    "cached_tokens": null,
+    "http_ms": 3568,
+    "call_hash": "8a586798ae6dbeb3f16fb6b6d1c5a40579ed2d93bd5934856442052e3fef1dd3"
+  },
+  {
+    "prescription_no": 7,
+    "round": 11,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 30067,
+    "output_tokens": 58,
+    "cached_tokens": null,
+    "http_ms": 3309,
+    "call_hash": "3a63e00a9f61a50794a69c17bb9401b26ae7d4a17a6540ae5aa35b11149fd86d"
+  },
+  {
+    "prescription_no": 7,
+    "round": 12,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 32447,
+    "output_tokens": 58,
+    "cached_tokens": null,
+    "http_ms": 7466,
+    "call_hash": "6844bce8f80bde5af9b682bc812d4c092b130be064578dc537075dabb49c298e"
+  },
+  {
+    "prescription_no": 7,
+    "round": 13,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 34887,
+    "output_tokens": 578,
+    "cached_tokens": null,
+    "http_ms": 9818,
+    "call_hash": "02c67b806b9e75d07010fd816e2338e08a396479923e390bdefaefa63e635ad3"
+  },
+  {
+    "prescription_no": 7,
+    "round": 14,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 35698,
+    "output_tokens": 841,
+    "cached_tokens": null,
+    "http_ms": 19745,
+    "call_hash": "5d6e646a3eaa1883f94e181b8800b161435f40cdc273c94afbe11cd2d1d5745c"
+  },
+  {
+    "prescription_no": 7,
+    "round": 15,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 36203,
+    "output_tokens": 524,
+    "cached_tokens": null,
+    "http_ms": 10106,
+    "call_hash": "4e6801c6a93ec745195527fc9679aefa0c29d37e40e0579d1ad388ecdefc572a"
+  },
+  {
+    "prescription_no": 7,
+    "round": 16,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 36960,
+    "output_tokens": 57,
+    "cached_tokens": null,
+    "http_ms": 6399,
+    "call_hash": "932786e58c0922f2d0a2b997ac883c8cafe5da97c5a5041f6a9b0ab8c0643790"
+  },
+  {
+    "prescription_no": 7,
+    "round": 17,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 38964,
+    "output_tokens": 877,
+    "cached_tokens": null,
+    "http_ms": 14324,
+    "call_hash": "f69e124fe6bdfec84be3f9eadd04df05fd40959fa7f133fa43b30cfbd45be56d"
+  },
+  {
+    "prescription_no": 7,
+    "round": 18,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 40051,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 5843,
+    "call_hash": "43cd3ac58dbd95d128f9e4be050aceabdbce0943d0eb598cf2d9efb058f17606"
+  },
+  {
+    "prescription_no": 15,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11124,
+    "output_tokens": 706,
+    "cached_tokens": null,
+    "http_ms": 15039,
+    "call_hash": "32c112bfa549df32c900edc74ed1cb7bb226423dd8cfcd9541cdfd2708937f51"
+  },
+  {
+    "prescription_no": 15,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12130,
+    "output_tokens": 635,
+    "cached_tokens": null,
+    "http_ms": 13410,
+    "call_hash": "38b221c5e65d7ecfe789bcdae6a5db81988456d5693a201e6d0e8f234f97c777"
+  },
+  {
+    "prescription_no": 15,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13065,
+    "output_tokens": 127,
+    "cached_tokens": null,
+    "http_ms": 6549,
+    "call_hash": "9dd958f3c8f604d6cad01b947ac415e5971a2ba3ae413876494a5888ecf9f398"
+  },
+  {
+    "prescription_no": 15,
+    "round": 4,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 15290,
+    "output_tokens": 662,
+    "cached_tokens": null,
+    "http_ms": 14591,
+    "call_hash": "800c24dc6cff5e793a1c3c9cab215ab835099b3c8bc30d5a3e6ef56c8141f2ce"
+  },
+  {
+    "prescription_no": 15,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 16181,
+    "output_tokens": 234,
+    "cached_tokens": null,
+    "http_ms": 8927,
+    "call_hash": "45c7b33255b91c78029110be88784d89c83e0516bda40a2dd4f8ca974b473c77"
+  },
+  {
+    "prescription_no": 15,
+    "round": 6,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 18553,
+    "output_tokens": 142,
+    "cached_tokens": null,
+    "http_ms": 9011,
+    "call_hash": "a5b882791d63f5b3d6659520d449af1ca345c31b321ff6ee7a7ff4b67a2a2555"
+  },
+  {
+    "prescription_no": 15,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 20357,
+    "output_tokens": 92,
+    "cached_tokens": null,
+    "http_ms": 7536,
+    "call_hash": "3d0f1348ac28c0713909e074220d46221626c1e08ab9e0630b615eb90f056ccf"
+  },
+  {
+    "prescription_no": 15,
+    "round": 8,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 22689,
+    "output_tokens": 152,
+    "cached_tokens": null,
+    "http_ms": 4258,
+    "call_hash": "ac1d0090d2e5091cc0a193e37d01fba278b39dbfaff37eb5597ee1dcdd6d84bf"
+  },
+  {
+    "prescription_no": 15,
+    "round": 9,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 24575,
+    "output_tokens": 104,
+    "cached_tokens": null,
+    "http_ms": 4797,
+    "call_hash": "76c9360203f0778fd2588a2bbc7437aa3292858a661a8eaccc7ccbac69271aa2"
+  },
+  {
+    "prescription_no": 15,
+    "round": 10,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 26150,
+    "output_tokens": 123,
+    "cached_tokens": null,
+    "http_ms": 4374,
+    "call_hash": "84b98443bd2ba50a76c70354a5f619cf8329d9b564ea4a06a6c8d9d8b6625607"
+  },
+  {
+    "prescription_no": 15,
+    "round": 11,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 28042,
+    "output_tokens": 110,
+    "cached_tokens": null,
+    "http_ms": 10687,
+    "call_hash": "1c6981c295a08c253e015c46ecda7648d91d6bbf0ede1d164a4fe7563dcc77fe"
+  },
+  {
+    "prescription_no": 15,
+    "round": 12,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 30027,
+    "output_tokens": 202,
+    "cached_tokens": null,
+    "http_ms": 6326,
+    "call_hash": "a47e3369087609721192c9246ec44c92f8ed88356223611c4d40986fe28b88dc"
+  },
+  {
+    "prescription_no": 15,
+    "round": 13,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [
+      "citation_rejected_preview"
+    ],
+    "submitted_rows": 0,
+    "correction_offered": 1,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 32001,
+    "output_tokens": 1001,
+    "cached_tokens": null,
+    "http_ms": 52829,
+    "call_hash": "f1781d40489720fb64b05c6a2ddb88e719d36a9a2a86854d10304d8708ffe7e8"
+  },
+  {
+    "prescription_no": 15,
+    "round": 14,
+    "category": "host_correction_resubmit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 34499,
+    "output_tokens": 1675,
+    "cached_tokens": null,
+    "http_ms": 22956,
+    "call_hash": "4c83ca456e2e0d20f17039b9e887bf16b5562e9d3ea23e235057dfe10c6e46ae"
+  },
+  {
+    "prescription_no": 15,
+    "round": 15,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4",
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 35595,
+    "output_tokens": 1202,
+    "cached_tokens": null,
+    "http_ms": 28540,
+    "call_hash": "6cb1fdedd6549ca82644cc4b52c8b80a4def63950f59553c372643095d851a42"
+  },
+  {
+    "prescription_no": 15,
+    "round": 16,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 37099,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 8138,
+    "call_hash": "41c5c9041818e72a0d19c79d76cd4947706368b1ef68679a7bce54de6dad3502"
+  },
+  {
+    "prescription_no": 17,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11123,
+    "output_tokens": 381,
+    "cached_tokens": null,
+    "http_ms": 12900,
+    "call_hash": "bf8d07f1f52e63b358cad828a523813c0811c16d47cb3cf97a4dc90fb4f6ba61"
+  },
+  {
+    "prescription_no": 17,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11728,
+    "output_tokens": 656,
+    "cached_tokens": null,
+    "http_ms": 15681,
+    "call_hash": "3d5dec500aeced41df8ebe78d73e610a5244a5640566afbd8d6689e0041683e0"
+  },
+  {
+    "prescription_no": 17,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12674,
+    "output_tokens": 340,
+    "cached_tokens": null,
+    "http_ms": 10234,
+    "call_hash": "a2c9efec528194ea0b187d37cb7e42dfe70a44ec596fcaf7889bfd32e1c7624b"
+  },
+  {
+    "prescription_no": 17,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13238,
+    "output_tokens": 54,
+    "cached_tokens": null,
+    "http_ms": 4664,
+    "call_hash": "1762ea1a1bf2aa60265c06612fa99bdd2f4f7bf39413b5649624192198c46570"
+  },
+  {
+    "prescription_no": 17,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 15576,
+    "output_tokens": 55,
+    "cached_tokens": null,
+    "http_ms": 4315,
+    "call_hash": "c057855fb57257a7ae5d8b4038e246571f86f668da50b2c067b5e8e495a8bc20"
+  },
+  {
+    "prescription_no": 17,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 17676,
+    "output_tokens": 63,
+    "cached_tokens": null,
+    "http_ms": 9098,
+    "call_hash": "755d9ed18126ca40213fe839a27d821e0bd2824c4b7d1133405de7471a32e312"
+  },
+  {
+    "prescription_no": 17,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 19747,
+    "output_tokens": 60,
+    "cached_tokens": null,
+    "http_ms": 5926,
+    "call_hash": "871af57bee6017f1e82faf6bb2b5fc2734baad3fb9114f53b10ab83c9ed6f04c"
+  },
+  {
+    "prescription_no": 17,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 22235,
+    "output_tokens": 567,
+    "cached_tokens": null,
+    "http_ms": 11799,
+    "call_hash": "d32d904e6c9b9fa3d70a1feee95b6d3b4ef077bd95d7b8cb079c304d6f806d13"
+  },
+  {
+    "prescription_no": 17,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [
+      "citation_rejected_preview"
+    ],
+    "submitted_rows": 0,
+    "correction_offered": 1,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 23026,
+    "output_tokens": 513,
+    "cached_tokens": null,
+    "http_ms": 14407,
+    "call_hash": "80a0f45506cd98f48be9a6b6b540eee27cd3a6835ad4b8a6d4f80cba83f07066"
+  },
+  {
+    "prescription_no": 17,
+    "round": 10,
+    "category": "host_correction_resubmit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 24727,
+    "output_tokens": 457,
+    "cached_tokens": null,
+    "http_ms": 13630,
+    "call_hash": "75b8f7cd1fe5b793e3dcd5eb16dc0cff050e037e58313e7ab558776b080b80c9"
+  },
+  {
+    "prescription_no": 17,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 24762,
+    "output_tokens": 415,
+    "cached_tokens": null,
+    "http_ms": 19483,
+    "call_hash": "062c411e5eacaead3b4f2a8bb08d72126a28ac78fe7eeb24df7bde2b421500e3"
+  },
+  {
+    "prescription_no": 17,
+    "round": 12,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 25426,
+    "output_tokens": 57,
+    "cached_tokens": null,
+    "http_ms": 7815,
+    "call_hash": "eaf1da8caf499f9b1a8f9711897eff1347f1a83a9bad8f6fa007567f46f721b4"
+  },
+  {
+    "prescription_no": 17,
+    "round": 13,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 27386,
+    "output_tokens": 491,
+    "cached_tokens": null,
+    "http_ms": 10241,
+    "call_hash": "af1ab9de291a375e3c877c2f09bcf39addd536fe5d09e38b1ab91e90131f4118"
+  },
+  {
+    "prescription_no": 17,
+    "round": 14,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 28103,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 7314,
+    "call_hash": "38b3a83d07c92d8b66912e199b58ae675d8de9ea6ce5c59b96c5ee5c81415ec2"
+  },
+  {
+    "prescription_no": 18,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11110,
+    "output_tokens": 474,
+    "cached_tokens": null,
+    "http_ms": 9807,
+    "call_hash": "ebcbb8cfb1f8bc2d59bc38ebc3a892ed09288c4027171e934fdac81dade0e0d6"
+  },
+  {
+    "prescription_no": 18,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11812,
+    "output_tokens": 802,
+    "cached_tokens": null,
+    "http_ms": 15740,
+    "call_hash": "07511c31005a2051c927f89178cf1e8e1fbba5d3eb2cac0d36048fed1fb262a6"
+  },
+  {
+    "prescription_no": 18,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12912,
+    "output_tokens": 437,
+    "cached_tokens": null,
+    "http_ms": 10000,
+    "call_hash": "d7eac68ed368f62365387c3d5e51a8a06f172268d944bbed8f14f9e3e42ebb25"
+  },
+  {
+    "prescription_no": 18,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13577,
+    "output_tokens": 54,
+    "cached_tokens": null,
+    "http_ms": 3288,
+    "call_hash": "4c58af74a7604d45e1cd934acb1220a94002a822692e6a2b4ff5d2b003e9d042"
+  },
+  {
+    "prescription_no": 18,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 15925,
+    "output_tokens": 57,
+    "cached_tokens": null,
+    "http_ms": 5742,
+    "call_hash": "d64d61b12ec27f0e3ac7767a72637f90611a183b39af8d9e2eaffc028aa60248"
+  },
+  {
+    "prescription_no": 18,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 18033,
+    "output_tokens": 63,
+    "cached_tokens": null,
+    "http_ms": 6102,
+    "call_hash": "9cac2fa9de23c10543d161e2abfc3cfec9986c0b3d98251aa0d84446f1a0469d"
+  },
+  {
+    "prescription_no": 18,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 20120,
+    "output_tokens": 61,
+    "cached_tokens": null,
+    "http_ms": 8042,
+    "call_hash": "bc9a1140eae64309ec47d9c889a9ae6a95957823b0a8f2b069b28232507f1051"
+  },
+  {
+    "prescription_no": 18,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 22625,
+    "output_tokens": 663,
+    "cached_tokens": null,
+    "http_ms": 13647,
+    "call_hash": "922f7501730f7f7acb7e63d70a56fc633374cb2e889be3d245aa648ecb1c845c"
+  },
+  {
+    "prescription_no": 18,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [
+      "citation_rejected_preview"
+    ],
+    "submitted_rows": 0,
+    "correction_offered": 1,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 23516,
+    "output_tokens": 606,
+    "cached_tokens": null,
+    "http_ms": 14386,
+    "call_hash": "5a1bd6aa532b26a51f6d24e0b46b043084f274c62a96c77c654217eed92fe985"
+  },
+  {
+    "prescription_no": 18,
+    "round": 10,
+    "category": "host_correction_resubmit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 25346,
+    "output_tokens": 637,
+    "cached_tokens": null,
+    "http_ms": 19328,
+    "call_hash": "d3557e453a7862b0a536c4d9426b8fe0be9a833ed9afac94d11bac11ff271a23"
+  },
+  {
+    "prescription_no": 18,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 25557,
+    "output_tokens": 494,
+    "cached_tokens": null,
+    "http_ms": 13490,
+    "call_hash": "03575d42ad88ef0403db320bd4f766a3acfc1e1f5ca2c208c4797803d24dada5"
+  },
+  {
+    "prescription_no": 18,
+    "round": 12,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 26304,
+    "output_tokens": 52,
+    "cached_tokens": null,
+    "http_ms": 12617,
+    "call_hash": "75b6c013d72f1889d5b7b097ca542179d41f1b674053aaddc6a3a0e332454d53"
+  },
+  {
+    "prescription_no": 18,
+    "round": 13,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 28273,
+    "output_tokens": 575,
+    "cached_tokens": null,
+    "http_ms": 19009,
+    "call_hash": "1c88f2bb099004a21d8608691032b3ad7cee2ca449a771b48019b8f29cc95c2f"
+  },
+  {
+    "prescription_no": 18,
+    "round": 14,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 29078,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 7627,
+    "call_hash": "549912ec212766fae8f41ebbe88d19bfd55f35fa53b4033e46bea0998bc44861"
+  },
+  {
+    "prescription_no": 19,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11192,
+    "output_tokens": 710,
+    "cached_tokens": null,
+    "http_ms": 13810,
+    "call_hash": "3be11894601f6f563380120f963e4c3c1be46bc208b1161953bead1b02a5b4be"
+  },
+  {
+    "prescription_no": 19,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12208,
+    "output_tokens": 652,
+    "cached_tokens": null,
+    "http_ms": 13090,
+    "call_hash": "0baa532f293de85bb82ce3e06ba7d45c5bfe0d4e91d4a430c132896e54ed0175"
+  },
+  {
+    "prescription_no": 19,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13166,
+    "output_tokens": 54,
+    "cached_tokens": null,
+    "http_ms": 5946,
+    "call_hash": "fe050495f7b70d09ed475a9e1b65ca16ea5327be4ca71080413b90c2dcdbd89d"
+  },
+  {
+    "prescription_no": 19,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 15506,
+    "output_tokens": 54,
+    "cached_tokens": null,
+    "http_ms": 9388,
+    "call_hash": "9b166fac3605dfd66b1ff0105b4ffc09725b5c6acc3d3813c69517fb8501fec6"
+  },
+  {
+    "prescription_no": 19,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 17598,
+    "output_tokens": 63,
+    "cached_tokens": null,
+    "http_ms": 6478,
+    "call_hash": "9066f0a62b4d2875bea63996487995366fd1e313dfcbd2fa21eaef6170ab7f48"
+  },
+  {
+    "prescription_no": 19,
+    "round": 6,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 19671,
+    "output_tokens": 656,
+    "cached_tokens": null,
+    "http_ms": 12764,
+    "call_hash": "82879ab14c4a8e810f59a12a5e1b291120f6e4b95bd11d19f9ba5bcd0675ae49"
+  },
+  {
+    "prescription_no": 19,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3",
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 20559,
+    "output_tokens": 1026,
+    "cached_tokens": null,
+    "http_ms": 22659,
+    "call_hash": "4a0d062e105f02f1d189428d68e2dfde7e7acf73e13940aed2c773a3b3cb95d2"
+  },
+  {
+    "prescription_no": 19,
+    "round": 8,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 21891,
+    "output_tokens": 52,
+    "cached_tokens": null,
+    "http_ms": 12748,
+    "call_hash": "b09f61af64750c6e25c3dc064fa9159e476b62804cdb77a008431d70ca7f3b8c"
+  },
+  {
+    "prescription_no": 19,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 23645,
+    "output_tokens": 570,
+    "cached_tokens": null,
+    "http_ms": 16437,
+    "call_hash": "dfeb1d256dbe1fc0a55d6b2bc9d5e754491dc54fb6d56bd2ed6ecc489735b660"
+  },
+  {
+    "prescription_no": 19,
+    "round": 10,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 24424,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 5486,
+    "call_hash": "c361a183b5604d988b7afb95dfa487a2839793c3ceb351110edb06397ed26628"
+  },
+  {
+    "prescription_no": 22,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11159,
+    "output_tokens": 392,
+    "cached_tokens": null,
+    "http_ms": 8891,
+    "call_hash": "00f56583b4010b4330f1178d0c890562c30abd7aeafbe638224b8bf256b44d24"
+  },
+  {
+    "prescription_no": 22,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11780,
+    "output_tokens": 377,
+    "cached_tokens": null,
+    "http_ms": 10309,
+    "call_hash": "9990964fc57d529fa07c04ad5b32d2765c8f2beb059c9ea6cbd863fdb142520f"
+  },
+  {
+    "prescription_no": 22,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12386,
+    "output_tokens": 367,
+    "cached_tokens": null,
+    "http_ms": 8564,
+    "call_hash": "019e1bce8d895b7fcd33f763ae01eb0ae71cf9c982976ef26fb8cec55e81d1c1"
+  },
+  {
+    "prescription_no": 22,
+    "round": 4,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12982,
+    "output_tokens": 374,
+    "cached_tokens": null,
+    "http_ms": 11041,
+    "call_hash": "019c7d72d0855e9fceffcaf04fcafe9ceee8dd30d3b5cd6c44eb74fc50031fb5"
+  },
+  {
+    "prescription_no": 22,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13585,
+    "output_tokens": 60,
+    "cached_tokens": null,
+    "http_ms": 5195,
+    "call_hash": "5f4e679624880a682104ad15eb9daa7d98ae55a82b46c9ff53881f3a1a02d3e8"
+  },
+  {
+    "prescription_no": 22,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 15722,
+    "output_tokens": 60,
+    "cached_tokens": null,
+    "http_ms": 2696,
+    "call_hash": "1cd1aa6b837330fa490091db0a8961fbcf527b0f7349d85b2b33be7951af7f31"
+  },
+  {
+    "prescription_no": 22,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 18115,
+    "output_tokens": 624,
+    "cached_tokens": null,
+    "http_ms": 16721,
+    "call_hash": "bac7447fb5929cbbe646beb7ad9b8b1b8798613156c2c5cb3c07e12f5c6bc48d"
+  },
+  {
+    "prescription_no": 22,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [
+      "citation_rejected_preview"
+    ],
+    "submitted_rows": 0,
+    "correction_offered": 1,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 18968,
+    "output_tokens": 532,
+    "cached_tokens": null,
+    "http_ms": 12714,
+    "call_hash": "d09c8e9c8d8159337e98e71887efc915463fe5a06b84c6789e8e44241c8f081e"
+  },
+  {
+    "prescription_no": 22,
+    "round": 9,
+    "category": "host_correction_resubmit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 20731,
+    "output_tokens": 476,
+    "cached_tokens": null,
+    "http_ms": 11682,
+    "call_hash": "a77b24c3b1132d028cc4cfa47c4f036de1de473e4d5c196ccd2a164cbcb498a5"
+  },
+  {
+    "prescription_no": 22,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 20876,
+    "output_tokens": 429,
+    "cached_tokens": null,
+    "http_ms": 10152,
+    "call_hash": "f1511087bf84d64e64ffa0f0bca870e46333f2d10e88185c19c064915c0aede0"
+  },
+  {
+    "prescription_no": 22,
+    "round": 11,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 21559,
+    "output_tokens": 62,
+    "cached_tokens": null,
+    "http_ms": 12650,
+    "call_hash": "38a77f16ccd566690862d49f385e2a6e97d5c56d91ff958e3b0be1e88ca11adc"
+  },
+  {
+    "prescription_no": 22,
+    "round": 12,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 23676,
+    "output_tokens": 538,
+    "cached_tokens": null,
+    "http_ms": 15407,
+    "call_hash": "8beca40c4233e3f65d3abd91e46865c1c272823a5b53efed7a288feaa104ff9e"
+  },
+  {
+    "prescription_no": 22,
+    "round": 13,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 24445,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 5738,
+    "call_hash": "9ea919d319ea9ef5a06737eb2b497779af5ccc74dff235b84d997b6dea3e7ca5"
+  },
+  {
+    "prescription_no": 27,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11123,
+    "output_tokens": 685,
+    "cached_tokens": null,
+    "http_ms": 12654,
+    "call_hash": "17761a254b35cebc346256fcb65132a70d85abb92622ff5a66ad82d67c5f3e2d"
+  },
+  {
+    "prescription_no": 27,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12102,
+    "output_tokens": 671,
+    "cached_tokens": null,
+    "http_ms": 13965,
+    "call_hash": "59d60578adf7d002d567d2dd9c1d5199c2e92a1e34a90c6e12988167e5b52748"
+  },
+  {
+    "prescription_no": 27,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13067,
+    "output_tokens": 54,
+    "cached_tokens": null,
+    "http_ms": 5522,
+    "call_hash": "38eb9116941d23b99519e6a68b4287cafa9ce05703795f7520b9dceb9afdbf56"
+  },
+  {
+    "prescription_no": 27,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 15429,
+    "output_tokens": 57,
+    "cached_tokens": null,
+    "http_ms": 5351,
+    "call_hash": "5b3c93c27296faa86bb57162ffcb16e87699f180ccb10f2476e937dea4419dc9"
+  },
+  {
+    "prescription_no": 27,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 17549,
+    "output_tokens": 58,
+    "cached_tokens": null,
+    "http_ms": 6370,
+    "call_hash": "6bd21a9ce58ed3e9683eea948f5c2aabf0dab6b22a829369dd04c46952fa398c"
+  },
+  {
+    "prescription_no": 27,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 19629,
+    "output_tokens": 55,
+    "cached_tokens": null,
+    "http_ms": 8121,
+    "call_hash": "cf2899e723f368a6c65a68545cd6659a46fe9447061761ea98bc76a0b47caaec"
+  },
+  {
+    "prescription_no": 27,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 22038,
+    "output_tokens": 479,
+    "cached_tokens": null,
+    "http_ms": 9484,
+    "call_hash": "3cc858aea67f47d0ce3ecc7b92123e911e434f243e8955d5cde5647145ab2c97"
+  },
+  {
+    "prescription_no": 27,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3",
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 22743,
+    "output_tokens": 888,
+    "cached_tokens": null,
+    "http_ms": 18521,
+    "call_hash": "ff4e5539efabe9c6d84e68af6f7a97327783fbff7dcce4dd0fc5b93a9df66edc"
+  },
+  {
+    "prescription_no": 27,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 23729,
+    "output_tokens": 450,
+    "cached_tokens": null,
+    "http_ms": 14304,
+    "call_hash": "06c74cfa4e4b654b4d00b0d40d8426c559788dcc31341bcc21817397d909a13e"
+  },
+  {
+    "prescription_no": 27,
+    "round": 10,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 24382,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 6999,
+    "call_hash": "c95aadf2d05444d561879be1c959036ba584806ba53b4b5015918f65108b0b69"
+  },
+  {
+    "prescription_no": 29,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2",
+      "check_6"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11407,
+    "output_tokens": 781,
+    "cached_tokens": null,
+    "http_ms": 16706,
+    "call_hash": "aa313c21424d21de9efdf9e76f8470a486d811421a701cb4e1663d5478d2e0e2"
+  },
+  {
+    "prescription_no": 29,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_5",
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12492,
+    "output_tokens": 607,
+    "cached_tokens": null,
+    "http_ms": 17518,
+    "call_hash": "b8910772e2f9648f6319288139e21e3b2431b3082904108b7c072b2077f96d29"
+  },
+  {
+    "prescription_no": 29,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13403,
+    "output_tokens": 616,
+    "cached_tokens": null,
+    "http_ms": 13768,
+    "call_hash": "e5d6f0d15773a1734a9ea38bdeb2b3d92c55bd2a1bb4a0552327df0cc8495954"
+  },
+  {
+    "prescription_no": 29,
+    "round": 4,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 15942,
+    "output_tokens": 597,
+    "cached_tokens": null,
+    "http_ms": 14864,
+    "call_hash": "4a6326262e179dbcb19790be8affc70ea7dc13dbd180afa4aa5b0d6193a20481"
+  },
+  {
+    "prescription_no": 29,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 16770,
+    "output_tokens": 125,
+    "cached_tokens": null,
+    "http_ms": 6785,
+    "call_hash": "3d13467ca097b6f4a19850e97ffa4837a3c54bb9eaf066c72dd374d01a2be51c"
+  },
+  {
+    "prescription_no": 29,
+    "round": 6,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 19041,
+    "output_tokens": 1336,
+    "cached_tokens": null,
+    "http_ms": 24555,
+    "call_hash": "cc34445538a69262f979d889fdc3f7d122ee578cf5520040ed59f71b31dddfe3"
+  },
+  {
+    "prescription_no": 29,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 20608,
+    "output_tokens": 937,
+    "cached_tokens": null,
+    "http_ms": 21297,
+    "call_hash": "b8e3664093408b9ff5fb10eab5766dba3f9354e484a0703adbfffdf15e24bba8"
+  },
+  {
+    "prescription_no": 29,
+    "round": 8,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 21776,
+    "output_tokens": 117,
+    "cached_tokens": null,
+    "http_ms": 8331,
+    "call_hash": "aef79549804e909b6a9383d3f59da001fc179a8ba3a1136eb1e60b30e2e0790a"
+  },
+  {
+    "prescription_no": 29,
+    "round": 9,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 23621,
+    "output_tokens": 151,
+    "cached_tokens": null,
+    "http_ms": 6395,
+    "call_hash": "240fb11513d502568f5f9dc104f31ee06d2f6e04df3c24aed055fa02854f3144"
+  },
+  {
+    "prescription_no": 29,
+    "round": 10,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 25600,
+    "output_tokens": 97,
+    "cached_tokens": null,
+    "http_ms": 3993,
+    "call_hash": "2b043c7945bb5669c5a6012298226c25a3e944c6decf1f59bc334e52a5ec21ff"
+  },
+  {
+    "prescription_no": 29,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 27935,
+    "output_tokens": 828,
+    "cached_tokens": null,
+    "http_ms": 13437,
+    "call_hash": "b75d8a2d071992619f8e8a8eb14173dc08a761772b7f3cf753d4860b14d5e197"
+  },
+  {
+    "prescription_no": 29,
+    "round": 12,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 28971,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 9338,
+    "call_hash": "7ebbace95b105442810d21eb5d17c7eba78236e7202aed7fb1875282cd200063"
+  },
+  {
+    "prescription_no": 32,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11217,
+    "output_tokens": 583,
+    "cached_tokens": null,
+    "http_ms": 11264,
+    "call_hash": "fd725d512c04d318b83f2499eb714be9eeabd960504f4ae4b9e9a90c2c50d4f7"
+  },
+  {
+    "prescription_no": 32,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12029,
+    "output_tokens": 851,
+    "cached_tokens": null,
+    "http_ms": 20544,
+    "call_hash": "36908a21484b6128eb6d3a613252eb1bcfd6d9f1322ee6ef72331ab20dfb3145"
+  },
+  {
+    "prescription_no": 32,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 13180,
+    "output_tokens": 441,
+    "cached_tokens": null,
+    "http_ms": 9955,
+    "call_hash": "89e6313a08849682040e38d3893af718afaf9b3c62a4ce6671ceac76a56395e8"
+  },
+  {
+    "prescription_no": 32,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13850,
+    "output_tokens": 54,
+    "cached_tokens": null,
+    "http_ms": 3987,
+    "call_hash": "7b2457d1e78a1f70fcfd7592adfac444d096e1b3721b19fc1ce805b56ebddcd8"
+  },
+  {
+    "prescription_no": 32,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 15973,
+    "output_tokens": 56,
+    "cached_tokens": null,
+    "http_ms": 3808,
+    "call_hash": "e6cfe8cd9384a2a8953beef42fdd225a09d08430386afd897b5121c22931b3e5"
+  },
+  {
+    "prescription_no": 32,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 18121,
+    "output_tokens": 58,
+    "cached_tokens": null,
+    "http_ms": 3089,
+    "call_hash": "30dc70b121ce39a408fee1b3871334a6a86caf4fb8830525c44668e653763141"
+  },
+  {
+    "prescription_no": 32,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 20507,
+    "output_tokens": 53,
+    "cached_tokens": null,
+    "http_ms": 2612,
+    "call_hash": "dafb93b2be9c5626e322613da570e7d9433f1f121f5f354fd2506c95550c0911"
+  },
+  {
+    "prescription_no": 32,
+    "round": 8,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 22541,
+    "output_tokens": 80,
+    "cached_tokens": null,
+    "http_ms": 3452,
+    "call_hash": "62590c0dd64bf100b94445523e6e3e67c6481866b66822707c5d60a807d45d12"
+  },
+  {
+    "prescription_no": 32,
+    "round": 9,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 24447,
+    "output_tokens": 57,
+    "cached_tokens": null,
+    "http_ms": 2808,
+    "call_hash": "4b5fc711de69368051e7e0117e80d17ecfab6aa46778e51d73155c5cf5eacc1f"
+  },
+  {
+    "prescription_no": 32,
+    "round": 10,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 26480,
+    "output_tokens": 85,
+    "cached_tokens": null,
+    "http_ms": 4150,
+    "call_hash": "e3c96e264387f365eb4a79608603d79909881576683027290ba9f3e4b58a88f3"
+  },
+  {
+    "prescription_no": 32,
+    "round": 11,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 28394,
+    "output_tokens": 63,
+    "cached_tokens": null,
+    "http_ms": 3902,
+    "call_hash": "8fae89dc2fbaaa6f53bc6c492c15bae72d9f363a211f3c5219b7a3dc93563c43"
+  },
+  {
+    "prescription_no": 32,
+    "round": 12,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 30659,
+    "output_tokens": 869,
+    "cached_tokens": null,
+    "http_ms": 15765,
+    "call_hash": "13d9791c210004aca5f8c8809ceea927585e788f9e957c4ca61981fdae03ee47"
+  },
+  {
+    "prescription_no": 32,
+    "round": 13,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 31757,
+    "output_tokens": 782,
+    "cached_tokens": null,
+    "http_ms": 28024,
+    "call_hash": "47f415ecf8cdc11c3cc2840a98fe93690a9b1d96ecd2e802508698ae58165efc"
+  },
+  {
+    "prescription_no": 32,
+    "round": 14,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 32768,
+    "output_tokens": 577,
+    "cached_tokens": null,
+    "http_ms": 12594,
+    "call_hash": "cc3d04e6ce3e0d78771a6fa629d919dc964ca4b6ac6270c0709f98be9ff9cf99"
+  },
+  {
+    "prescription_no": 32,
+    "round": 15,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 33574,
+    "output_tokens": 776,
+    "cached_tokens": null,
+    "http_ms": 12523,
+    "call_hash": "0b42ac561b78d122f95823bc0aa325b331e001781dd9f688002732e440dc38d5"
+  },
+  {
+    "prescription_no": 32,
+    "round": 16,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 34556,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 5785,
+    "call_hash": "be2cb07158d06d6f420f7f1e5a7b616fb01a35cd36ced676b8619abb9304d5f8"
+  },
+  {
+    "prescription_no": 35,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11736,
+    "output_tokens": 625,
+    "cached_tokens": null,
+    "http_ms": 14826,
+    "call_hash": "0ff9c6607285c2aafe4887c8a55791f423fcbaa1731b734f112e0068a2e2166e"
+  },
+  {
+    "prescription_no": 35,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12595,
+    "output_tokens": 712,
+    "cached_tokens": null,
+    "http_ms": 15682,
+    "call_hash": "e6429dd122e34f944d7e5600fd0071910ce98e64b571225f2fbe61d40417473e"
+  },
+  {
+    "prescription_no": 35,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 13617,
+    "output_tokens": 378,
+    "cached_tokens": null,
+    "http_ms": 18270,
+    "call_hash": "c3500148953a39f466f97e3d7658135ad09e19672139f1da06b2f14fa57e0895"
+  },
+  {
+    "prescription_no": 35,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 14229,
+    "output_tokens": 60,
+    "cached_tokens": null,
+    "http_ms": 7744,
+    "call_hash": "8009d50ef028ec2bbf39c8fcd38a1f255f04a60139ba4376647d74375e9643c3"
+  },
+  {
+    "prescription_no": 35,
+    "round": 5,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 16236,
+    "output_tokens": 84,
+    "cached_tokens": null,
+    "http_ms": 4947,
+    "call_hash": "abe500c9bde58293c523fb224569c5831e79d851f647a52e9e07576d96edd2ed"
+  },
+  {
+    "prescription_no": 35,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 18125,
+    "output_tokens": 66,
+    "cached_tokens": null,
+    "http_ms": 3039,
+    "call_hash": "3044fe0e0175c7e7853328aa5bd131fb9af283c4b30926400afa54a2d53a6350"
+  },
+  {
+    "prescription_no": 35,
+    "round": 7,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 20482,
+    "output_tokens": 84,
+    "cached_tokens": null,
+    "http_ms": 3945,
+    "call_hash": "c482ec3738082ca5a265b9b294cc3396a5f1b444fd8060e43634961739bdb464"
+  },
+  {
+    "prescription_no": 35,
+    "round": 8,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 22368,
+    "output_tokens": 72,
+    "cached_tokens": null,
+    "http_ms": 4326,
+    "call_hash": "eb9a7663f59537782ae90e844fc46d4d667b40e3345ea614bdbe2f229f8ef5b2"
+  },
+  {
+    "prescription_no": 35,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1",
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 24680,
+    "output_tokens": 1054,
+    "cached_tokens": null,
+    "http_ms": 17932,
+    "call_hash": "87b3acd1ad6b4dcb58eb6d554f3d76f216ebd2b72ea88625166834df293528ac"
+  },
+  {
+    "prescription_no": 35,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 26044,
+    "output_tokens": 442,
+    "cached_tokens": null,
+    "http_ms": 14259,
+    "call_hash": "26e1f1b8b0b1fcb435a4eebeb329cba4c01e899c01d62e0319c65cbc754c6c4f"
+  },
+  {
+    "prescription_no": 35,
+    "round": 11,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 26720,
+    "output_tokens": 66,
+    "cached_tokens": null,
+    "http_ms": 6777,
+    "call_hash": "6544339bdac97cb50f2ebcde304b7b47362040c40f0797b0714d1703bf07a28d"
+  },
+  {
+    "prescription_no": 35,
+    "round": 12,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 28590,
+    "output_tokens": 81,
+    "cached_tokens": null,
+    "http_ms": 14570,
+    "call_hash": "1c61fe998bf67e7c8eb3a3dee3c4170e8c83862fa13b55038787a90d503bc4f5"
+  },
+  {
+    "prescription_no": 35,
+    "round": 13,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 30256,
+    "output_tokens": 77,
+    "cached_tokens": null,
+    "http_ms": 7381,
+    "call_hash": "54bdedcd9e24306ef5aab3c715373e674e8678eff282f969051cc7dc9cbca242"
+  },
+  {
+    "prescription_no": 35,
+    "round": 14,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 32410,
+    "output_tokens": 60,
+    "cached_tokens": null,
+    "http_ms": 9924,
+    "call_hash": "881a20d702c4a6d9ce4229a4587ee557ba162fbf80321ee864c991dac1079b23"
+  },
+  {
+    "prescription_no": 35,
+    "round": 15,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 34339,
+    "output_tokens": 74,
+    "cached_tokens": null,
+    "http_ms": 2759,
+    "call_hash": "86ad3f05be6cf36b103ac99ab679fd594f512c96e9bdf38f1fc80d1d191d6f66"
+  },
+  {
+    "prescription_no": 35,
+    "round": 16,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 36559,
+    "output_tokens": 93,
+    "cached_tokens": null,
+    "http_ms": 3012,
+    "call_hash": "6509eb70599000be10206a5b2c19dffbab038035b7ccef5f2ec13a589d540872"
+  },
+  {
+    "prescription_no": 35,
+    "round": 17,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 38899,
+    "output_tokens": 970,
+    "cached_tokens": null,
+    "http_ms": 12249,
+    "call_hash": "3b8bbd525989680c4254f91b6a808ab9e8c88a9663ce51df38d4bcf05d979710"
+  },
+  {
+    "prescription_no": 35,
+    "round": 18,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 40078,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 6514,
+    "call_hash": "27b3664d5f767b8c0270a5a82a6de4f1a656fb1252e4340090575957311a9892"
+  },
+  {
+    "prescription_no": 42,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11406,
+    "output_tokens": 570,
+    "cached_tokens": null,
+    "http_ms": 14741,
+    "call_hash": "7a352487e65fe18fe4c388bb87f72cff8bc9cbb4441248fcd05dbd1164d53f90"
+  },
+  {
+    "prescription_no": 42,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12209,
+    "output_tokens": 688,
+    "cached_tokens": null,
+    "http_ms": 12918,
+    "call_hash": "744ec1dd110e6868e20c5b951b7eb5d98b1065c7a98b181d13793f8d7cf0ae02"
+  },
+  {
+    "prescription_no": 42,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 13205,
+    "output_tokens": 354,
+    "cached_tokens": null,
+    "http_ms": 8784,
+    "call_hash": "592cfef25aab8ac9217f329c6f1cb003c3a69ecdfd84d6d00c5f28898a489568"
+  },
+  {
+    "prescription_no": 42,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13792,
+    "output_tokens": 81,
+    "cached_tokens": null,
+    "http_ms": 5579,
+    "call_hash": "d870af226db1875ccacb045a8a86b278ec7ed30e4d36455de33ffe0da116650b"
+  },
+  {
+    "prescription_no": 42,
+    "round": 5,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 16105,
+    "output_tokens": 451,
+    "cached_tokens": null,
+    "http_ms": 13233,
+    "call_hash": "e0e27f755494d19e53e5c03be087db4e7da7eca4262b0c5a5cfd7b277294968a"
+  },
+  {
+    "prescription_no": 42,
+    "round": 6,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 16789,
+    "output_tokens": 2548,
+    "cached_tokens": null,
+    "http_ms": 49498,
+    "call_hash": "38ea49bd73e75454d3390d2c76e995ea8771ebc58b3eed684e81021cc326a559"
+  },
+  {
+    "prescription_no": 42,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 19570,
+    "output_tokens": 724,
+    "cached_tokens": null,
+    "http_ms": 18103,
+    "call_hash": "9bf240d7b81124a210ad3867df3ff0c05e2a69b0d5505e421e745a580fc875ec"
+  },
+  {
+    "prescription_no": 42,
+    "round": 8,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 20527,
+    "output_tokens": 116,
+    "cached_tokens": null,
+    "http_ms": 11209,
+    "call_hash": "2b99250ed9fb388bed7ac644ad6ff2a9c5cbc28f6cde324980e0a5571db6bc90"
+  },
+  {
+    "prescription_no": 42,
+    "round": 9,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 22482,
+    "output_tokens": 112,
+    "cached_tokens": null,
+    "http_ms": 7635,
+    "call_hash": "45cce523ba4e51cd44f20da834b4fc76f02a536252753b1fd52b3ac3361e7b62"
+  },
+  {
+    "prescription_no": 42,
+    "round": 10,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 24400,
+    "output_tokens": 93,
+    "cached_tokens": null,
+    "http_ms": 14668,
+    "call_hash": "d0fabdbad24b6ba112e0c04a463581f804b4de2310bea265ea035c8c91a33aa7"
+  },
+  {
+    "prescription_no": 42,
+    "round": 11,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 26355,
+    "output_tokens": 102,
+    "cached_tokens": null,
+    "http_ms": 4887,
+    "call_hash": "046b30dd681af8f6a48c1d64904e7bb5a447c860f60830a6fe79ef13a59119ef"
+  },
+  {
+    "prescription_no": 42,
+    "round": 12,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 28365,
+    "output_tokens": 100,
+    "cached_tokens": null,
+    "http_ms": 5375,
+    "call_hash": "5ecca8df14ee311c1813e9a948ebe7cab598117da0de29a64b5ec29f2fb7af75"
+  },
+  {
+    "prescription_no": 42,
+    "round": 13,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 29944,
+    "output_tokens": 71,
+    "cached_tokens": null,
+    "http_ms": 9825,
+    "call_hash": "6b084894a79f2734fd60e9a82b89e0792404fd22355e15cfd7de4ae378f21014"
+  },
+  {
+    "prescription_no": 42,
+    "round": 14,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 31783,
+    "output_tokens": 1231,
+    "cached_tokens": null,
+    "http_ms": 22387,
+    "call_hash": "a4ef0c79614565f78450410d28936b64ab702c260d225285ed09f89a080c64bc"
+  },
+  {
+    "prescription_no": 42,
+    "round": 15,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 33224,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 8899,
+    "call_hash": "82513c1a265235cb1d1ba6a214f190b3808c41e5ea3581407d0d9032fe54632f"
+  },
+  {
+    "prescription_no": 48,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11705,
+    "output_tokens": 718,
+    "cached_tokens": null,
+    "http_ms": 17948,
+    "call_hash": "8af30fb0505d6d3e3d5943a86d90bded19e3fdbe3f91a0fae89a4b596a5d11a0"
+  },
+  {
+    "prescription_no": 48,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12656,
+    "output_tokens": 688,
+    "cached_tokens": null,
+    "http_ms": 13373,
+    "call_hash": "d596d423e0dcb65eb1cd5d22bbcdbe47e03679e69dd2c17f28164f6c1da8d798"
+  },
+  {
+    "prescription_no": 48,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 13652,
+    "output_tokens": 356,
+    "cached_tokens": null,
+    "http_ms": 14570,
+    "call_hash": "3e993be300846c0c0c447b31e6c38bccbe55b12c2fe6ef7ce573aa3d858e1d1b"
+  },
+  {
+    "prescription_no": 48,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 14241,
+    "output_tokens": 57,
+    "cached_tokens": null,
+    "http_ms": 5563,
+    "call_hash": "72c55c17767da97effd646550bdee007de240f63ef541e8019b6471a55d3640d"
+  },
+  {
+    "prescription_no": 48,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 16564,
+    "output_tokens": 69,
+    "cached_tokens": null,
+    "http_ms": 6014,
+    "call_hash": "4c7aaf7c1f4a0737777137135621c2993f04841070928bb8d5502aafed903740"
+  },
+  {
+    "prescription_no": 48,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 18998,
+    "output_tokens": 59,
+    "cached_tokens": null,
+    "http_ms": 2935,
+    "call_hash": "8d031c3c6328f493ca19773ef933fc207de5bf3b5791dcbdca2ee896ebcaeeef"
+  },
+  {
+    "prescription_no": 48,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 21346,
+    "output_tokens": 59,
+    "cached_tokens": null,
+    "http_ms": 12091,
+    "call_hash": "e069e7b08983a043d2e6debed3d55b2cde65fd9ec12811916a44968252c3105e"
+  },
+  {
+    "prescription_no": 48,
+    "round": 8,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 23644,
+    "output_tokens": 82,
+    "cached_tokens": null,
+    "http_ms": 3958,
+    "call_hash": "d4319f3b5e84acd5daa0a1235824a1a1b7be167c3717b5d9a922cfd89ca41512"
+  },
+  {
+    "prescription_no": 48,
+    "round": 9,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 24531,
+    "output_tokens": 697,
+    "cached_tokens": null,
+    "http_ms": 13687,
+    "call_hash": "da0fe84e6c2a2cc1bdb49b99066bb8ecf98b8c7ecf2c1c20f52934c1b3e6cb65"
+  },
+  {
+    "prescription_no": 48,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 25461,
+    "output_tokens": 620,
+    "cached_tokens": null,
+    "http_ms": 16901,
+    "call_hash": "d83f4929303309a1b3b844da9e9c839c98744672d45250b327ca1279e4526cf0"
+  },
+  {
+    "prescription_no": 48,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 26172,
+    "output_tokens": 456,
+    "cached_tokens": null,
+    "http_ms": 18325,
+    "call_hash": "d2fa16d07b8f0a52493e65443e6b3826ec74ba86a3a18a0965d59954eaa76507"
+  },
+  {
+    "prescription_no": 48,
+    "round": 12,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 26861,
+    "output_tokens": 56,
+    "cached_tokens": null,
+    "http_ms": 10801,
+    "call_hash": "169100bcf8021c8202485d51a77a560949c5190e24638be95b0769a4943a2e16"
+  },
+  {
+    "prescription_no": 48,
+    "round": 13,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 28893,
+    "output_tokens": 80,
+    "cached_tokens": null,
+    "http_ms": 2995,
+    "call_hash": "cb80b5e0b38a67bc3325fde2afc0b4bedd641186891b264154a8dbfd8d4cd13b"
+  },
+  {
+    "prescription_no": 48,
+    "round": 14,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 30791,
+    "output_tokens": 804,
+    "cached_tokens": null,
+    "http_ms": 14786,
+    "call_hash": "73939e84326ba583880d7436e20e4f1e6bea035756863333d11cecc70473c147"
+  },
+  {
+    "prescription_no": 48,
+    "round": 15,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 31805,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 8857,
+    "call_hash": "fb9821f80b8decfad73bfc4334c27844436901500f747decbc6fe40b00f5ae48"
+  },
+  {
+    "prescription_no": 50,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11166,
+    "output_tokens": 479,
+    "cached_tokens": null,
+    "http_ms": 8955,
+    "call_hash": "bc21aa9e87c50ada0e14ca66fd7576f6c849640a2001fe1e50d92f939edfa78b"
+  },
+  {
+    "prescription_no": 50,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11874,
+    "output_tokens": 822,
+    "cached_tokens": null,
+    "http_ms": 15111,
+    "call_hash": "07a5817fad5a7449eeec1c0b31dc5f3f6074e0051e79fe9aa7f0c1d53381048a"
+  },
+  {
+    "prescription_no": 50,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12996,
+    "output_tokens": 435,
+    "cached_tokens": null,
+    "http_ms": 10230,
+    "call_hash": "3b8c326f47ff4b8784d95c95266057de266ab648db90deb9b05e6280fca95b15"
+  },
+  {
+    "prescription_no": 50,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13660,
+    "output_tokens": 61,
+    "cached_tokens": null,
+    "http_ms": 5174,
+    "call_hash": "5d433ce34dd8bf36cd4c81b7433d6a5c1723ed7d2c15db3076097a052b19f24e"
+  },
+  {
+    "prescription_no": 50,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 15775,
+    "output_tokens": 59,
+    "cached_tokens": null,
+    "http_ms": 5494,
+    "call_hash": "fb47c6d31e09f160b526d6f08f89b38595996a1eca9b15b2bb748a826efbf632"
+  },
+  {
+    "prescription_no": 50,
+    "round": 6,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 17839,
+    "output_tokens": 423,
+    "cached_tokens": null,
+    "http_ms": 15091,
+    "call_hash": "8dec45e6e0ea3b82acb16d5da844801e875b634d38840abd2fd81593e1595ee3"
+  },
+  {
+    "prescription_no": 50,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 18491,
+    "output_tokens": 662,
+    "cached_tokens": null,
+    "http_ms": 23720,
+    "call_hash": "4b470b4053d975ba28d60421f5905df8bad9b5c514181d342892dbc46e130445"
+  },
+  {
+    "prescription_no": 50,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 19283,
+    "output_tokens": 466,
+    "cached_tokens": null,
+    "http_ms": 11905,
+    "call_hash": "771c5d570ce00b77e6a03f34deb554e45255173fbd47f4bfd70d60a3268728e8"
+  },
+  {
+    "prescription_no": 50,
+    "round": 9,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 19978,
+    "output_tokens": 55,
+    "cached_tokens": null,
+    "http_ms": 8825,
+    "call_hash": "b4cf80cf4219bc28792971139a33ce5ae5cc821e52f5b098d839832eef52ee8e"
+  },
+  {
+    "prescription_no": 50,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 21899,
+    "output_tokens": 764,
+    "cached_tokens": null,
+    "http_ms": 19106,
+    "call_hash": "7f4779e508ac9bdd3e05f96d50ba63671d56b6fbabb380303f71fb1bc03b0452"
+  },
+  {
+    "prescription_no": 50,
+    "round": 11,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 22869,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 6314,
+    "call_hash": "a75531307ff33fe27e00ffeb6548cd29fc545f7dac68e671c55410c0e03f7cea"
+  },
+  {
+    "prescription_no": 55,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11064,
+    "output_tokens": 374,
+    "cached_tokens": null,
+    "http_ms": 8529,
+    "call_hash": "75b6bcb04068bd051a4f3d50580bdde003520d0ee4a6d870be2946313ec50657"
+  },
+  {
+    "prescription_no": 55,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11665,
+    "output_tokens": 642,
+    "cached_tokens": null,
+    "http_ms": 10094,
+    "call_hash": "75701ea9ac8254c97a6db20f1a118bd37b990be7d3eb5e9c6f1836bf695fe087"
+  },
+  {
+    "prescription_no": 55,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12603,
+    "output_tokens": 352,
+    "cached_tokens": null,
+    "http_ms": 10394,
+    "call_hash": "f2d2daf07a818f9d75df7289d5a763b3ce98921c81cf5555bee7fdc78b4ee6f8"
+  },
+  {
+    "prescription_no": 55,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13182,
+    "output_tokens": 61,
+    "cached_tokens": null,
+    "http_ms": 6880,
+    "call_hash": "8b7d4584d4b2942e95243b32290cc5708b037ceae68963dedb83c6e9d1c22f0f"
+  },
+  {
+    "prescription_no": 55,
+    "round": 5,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 15500,
+    "output_tokens": 336,
+    "cached_tokens": null,
+    "http_ms": 9956,
+    "call_hash": "d59a55f053aee356fa63b3652cbd54bbe8c6d6d3e8adce7baf51a3a3c5f001a4"
+  },
+  {
+    "prescription_no": 55,
+    "round": 6,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 16063,
+    "output_tokens": 483,
+    "cached_tokens": null,
+    "http_ms": 11990,
+    "call_hash": "0983c43b83978aec0eb1bf4e8248a9935b66e15d958e28018ef938b0e1ccff1e"
+  },
+  {
+    "prescription_no": 55,
+    "round": 7,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 16773,
+    "output_tokens": 395,
+    "cached_tokens": null,
+    "http_ms": 14781,
+    "call_hash": "3dad062321f6182cf5a5e5f3ef8c85663948a77ead470f4144bfcc6fac9cf673"
+  },
+  {
+    "prescription_no": 55,
+    "round": 8,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 17395,
+    "output_tokens": 366,
+    "cached_tokens": null,
+    "http_ms": 8558,
+    "call_hash": "bf2918c25c1bdc1da536c106994a873d2b3a33f6d4e6f47845afb02c48e29881"
+  },
+  {
+    "prescription_no": 55,
+    "round": 9,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 17965,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 3697,
+    "call_hash": "0d4ab6c4e09a07193319c31fe9f2647e1420f9adc1208d6421314b87caa34ae2"
+  },
+  {
+    "prescription_no": 58,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11458,
+    "output_tokens": 587,
+    "cached_tokens": null,
+    "http_ms": 11899,
+    "call_hash": "47e56dce72e8f3b55ec50f9424c210ea98fe11154aeb66017202e3b7c3e0b578"
+  },
+  {
+    "prescription_no": 58,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 12278,
+    "output_tokens": 713,
+    "cached_tokens": null,
+    "http_ms": 14583,
+    "call_hash": "140b8391b1ccd5f0b4e9399e2983ae5498b9928eda49518eab81c3123521270c"
+  },
+  {
+    "prescription_no": 58,
+    "round": 3,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 13299,
+    "output_tokens": 372,
+    "cached_tokens": null,
+    "http_ms": 13686,
+    "call_hash": "bedc0a4a798710753d5bf4d8c2745f6dbaf375712c61bd72de28ed5731567eff"
+  },
+  {
+    "prescription_no": 58,
+    "round": 4,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 13904,
+    "output_tokens": 63,
+    "cached_tokens": null,
+    "http_ms": 5067,
+    "call_hash": "ab27f50520b81d224a9684ce519b3a2208102c7fdeecb8d997d38d369f2550ef"
+  },
+  {
+    "prescription_no": 58,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 15948,
+    "output_tokens": 74,
+    "cached_tokens": null,
+    "http_ms": 5664,
+    "call_hash": "0df7d7b8d53ef4b535e988e9e02c1b7df8f6dd16aa5464f8219c83e7b143b71b"
+  },
+  {
+    "prescription_no": 58,
+    "round": 6,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 18175,
+    "output_tokens": 70,
+    "cached_tokens": null,
+    "http_ms": 6284,
+    "call_hash": "3143714fbe6d208ea085033ce265bf27fe5a6ee13e5d95d87ec8625b2b076dbe"
+  },
+  {
+    "prescription_no": 58,
+    "round": 7,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 20129,
+    "output_tokens": 76,
+    "cached_tokens": null,
+    "http_ms": 3756,
+    "call_hash": "2a893248e90a009449e07478f35e68a2ee48844b39e48304e58b0e0712fda27e"
+  },
+  {
+    "prescription_no": 58,
+    "round": 8,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 22064,
+    "output_tokens": 85,
+    "cached_tokens": null,
+    "http_ms": 12415,
+    "call_hash": "616deefa7b6e0004bed863e61128949bdae9a11abc342c82809c75f0ce644894"
+  },
+  {
+    "prescription_no": 58,
+    "round": 9,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 22798,
+    "output_tokens": 74,
+    "cached_tokens": null,
+    "http_ms": 3090,
+    "call_hash": "252bca42477c42c774713d799b2d8f7d7a19bc1f6b80164f88decdd3d51c8cc5"
+  },
+  {
+    "prescription_no": 58,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 24781,
+    "output_tokens": 859,
+    "cached_tokens": null,
+    "http_ms": 20687,
+    "call_hash": "f929520a1eaf54161117208eb898cd944af988e6fa81de7951ad0aeec19c91c5"
+  },
+  {
+    "prescription_no": 58,
+    "round": 11,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 25873,
+    "output_tokens": 59,
+    "cached_tokens": null,
+    "http_ms": 8372,
+    "call_hash": "98c5870e1d0972179ac47005f67979965b4f79395db46633df452b9630f57dbd"
+  },
+  {
+    "prescription_no": 58,
+    "round": 12,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 28024,
+    "output_tokens": 65,
+    "cached_tokens": null,
+    "http_ms": 7098,
+    "call_hash": "9c4078a214be92335a229c95d255b605336d86494dcb48b2d2487adf6d9653f0"
+  },
+  {
+    "prescription_no": 58,
+    "round": 13,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 30442,
+    "output_tokens": 638,
+    "cached_tokens": null,
+    "http_ms": 14426,
+    "call_hash": "3b86a2d97eee58499ba43aa894ea23632f359e053cab311fc28a7cb244934879"
+  },
+  {
+    "prescription_no": 58,
+    "round": 14,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 31313,
+    "output_tokens": 548,
+    "cached_tokens": null,
+    "http_ms": 21339,
+    "call_hash": "49c72d49937f727f180ebb879d3f9b63e9c825ed6d744dc246d43a33f4a21624"
+  },
+  {
+    "prescription_no": 58,
+    "round": 15,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 32094,
+    "output_tokens": 57,
+    "cached_tokens": null,
+    "http_ms": 5892,
+    "call_hash": "58db17fe6262462ad651cccc9571482c12921b925a8f5c56b8f35e1b6e798619"
+  },
+  {
+    "prescription_no": 58,
+    "round": 16,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 34085,
+    "output_tokens": 895,
+    "cached_tokens": null,
+    "http_ms": 10170,
+    "call_hash": "473e5646dd6d255be0aff0d908eab9c1ea2b8b4f6a4812575608af44435cab93"
+  },
+  {
+    "prescription_no": 58,
+    "round": 17,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 35190,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 6412,
+    "call_hash": "bc49709823106e44c18a1dbf7de5e474ad4c07f5d01102014c2ca80922c04901"
+  },
+  {
+    "prescription_no": 59,
+    "round": 1,
+    "category": "submit",
+    "first_round": true,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_2"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11156,
+    "output_tokens": 480,
+    "cached_tokens": null,
+    "http_ms": 19775,
+    "call_hash": "e7d3629a03a956eea093f7ef7ba7474772a077094f6a3752847e38b411802649"
+  },
+  {
+    "prescription_no": 59,
+    "round": 2,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_6",
+      "check_5"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 2,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 11868,
+    "output_tokens": 823,
+    "cached_tokens": null,
+    "http_ms": 19112,
+    "call_hash": "0e82aaa785e5f13e0063b9bebbe2a22e3f95993792f9525d81af5531ad2ebf11"
+  },
+  {
+    "prescription_no": 59,
+    "round": 3,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 12997,
+    "output_tokens": 54,
+    "cached_tokens": null,
+    "http_ms": 4598,
+    "call_hash": "bb69b4638e7c5884624937c79fbe4febb541b541f0cc883a9605aaad8bb89895"
+  },
+  {
+    "prescription_no": 59,
+    "round": 4,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_7"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 14935,
+    "output_tokens": 600,
+    "cached_tokens": null,
+    "http_ms": 10650,
+    "call_hash": "522b18341131218bd6191d4c7006914bb860681916db3e3bb4ac433bb4e32108"
+  },
+  {
+    "prescription_no": 59,
+    "round": 5,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 15767,
+    "output_tokens": 57,
+    "cached_tokens": null,
+    "http_ms": 7622,
+    "call_hash": "9a843705912bde30519f2aa2fca006abfcfd82dadb7d812e2fe2672a15ad8f3a"
+  },
+  {
+    "prescription_no": 59,
+    "round": 6,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 17958,
+    "output_tokens": 94,
+    "cached_tokens": null,
+    "http_ms": 9558,
+    "call_hash": "9b5e4dd18c92bb014efe217a06dc80f96049d21f0b66b8d503b509b8a2fa8f32"
+  },
+  {
+    "prescription_no": 59,
+    "round": 7,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 18082,
+    "output_tokens": 64,
+    "cached_tokens": null,
+    "http_ms": 2126,
+    "call_hash": "d345d4af1fd269ec59a045ff160119122ee50efae29323882c7226e8673d0b97"
+  },
+  {
+    "prescription_no": 59,
+    "round": 8,
+    "category": "read",
+    "first_round": false,
+    "tool_codes": [
+      "read_skill_kb_section"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 19634,
+    "output_tokens": 69,
+    "cached_tokens": null,
+    "http_ms": 2884,
+    "call_hash": "1ca8dc4a515c1b36ae2950b1122f7eac33daae9db5edc43da6f53b1526b3d426"
+  },
+  {
+    "prescription_no": 59,
+    "round": 9,
+    "category": "search",
+    "first_round": false,
+    "tool_codes": [
+      "search_skill_kb"
+    ],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 1,
+    "search_arguments_available": false,
+    "input_tokens": 21489,
+    "output_tokens": 60,
+    "cached_tokens": null,
+    "http_ms": 2976,
+    "call_hash": "92384b54069c0019d107e9a84bc9414208f4d54b581dc408b5abfbc55d402282"
+  },
+  {
+    "prescription_no": 59,
+    "round": 10,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_1"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 23890,
+    "output_tokens": 443,
+    "cached_tokens": null,
+    "http_ms": 8286,
+    "call_hash": "ed0386c0a946c217b81cdbff2ab3da8f389100e93867473cbb90e3d36af2171e"
+  },
+  {
+    "prescription_no": 59,
+    "round": 11,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_3"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 24565,
+    "output_tokens": 606,
+    "cached_tokens": null,
+    "http_ms": 14584,
+    "call_hash": "dd0284b66788b52516cc874bcf86da1c492df466d6924a72debba3646deb4b78"
+  },
+  {
+    "prescription_no": 59,
+    "round": 12,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_4"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 25403,
+    "output_tokens": 515,
+    "cached_tokens": null,
+    "http_ms": 16144,
+    "call_hash": "8a1dfe1275557623b006b74b1734751725ba1e9fc6284dd76a49967d9873c468"
+  },
+  {
+    "prescription_no": 59,
+    "round": 13,
+    "category": "submit",
+    "first_round": false,
+    "tool_codes": [
+      "append_table_rows"
+    ],
+    "check_ids": [
+      "check_8"
+    ],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 1,
+    "correction_offered": 0,
+    "receipt_parsed": 1,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 26150,
+    "output_tokens": 589,
+    "cached_tokens": null,
+    "http_ms": 16180,
+    "call_hash": "4f594772cc9b7aa2b96ec6057ecf30b8daeae1e7825718395adea06c8958ba1a"
+  },
+  {
+    "prescription_no": 59,
+    "round": 14,
+    "category": "completion_or_untraced",
+    "first_round": false,
+    "tool_codes": [],
+    "check_ids": [],
+    "conclusion_codes": [],
+    "rejection_codes": [],
+    "submitted_rows": 0,
+    "correction_offered": 0,
+    "receipt_parsed": 0,
+    "receipt_truncated": 0,
+    "search_arguments_available": false,
+    "input_tokens": 26948,
+    "output_tokens": 6,
+    "cached_tokens": null,
+    "http_ms": 6629,
+    "call_hash": "c7f3933171aebedf4a5bd3407e0ec85ae9b37910179bba8a8bab838a8d1d7487"
+  }
+]

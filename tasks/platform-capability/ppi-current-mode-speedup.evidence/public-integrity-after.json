@@ -1,0 +1,10 @@
+{
+  "public_rows_count": 21,
+  "public_rows_hash": "bc199eec976cbc38544096db560076a7a52f3e1ebd8a2feb137e98d9e7e824e8",
+  "published_version_hash": "ee285d43d4aab22da2589add0e54602435c90557cab5a972fcb16a5706c64d8f",
+  "public_audit_count": 270,
+  "health": {
+    "8000": 200,
+    "3000": 200
+  }
+}

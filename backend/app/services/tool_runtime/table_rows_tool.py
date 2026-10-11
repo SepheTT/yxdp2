@@ -42,7 +42,8 @@ def builder(item_contract=None, *, section=False):
             '不适用/范围外只需对象原文，有问题/未见可疑还须规范原文。reason中的引用、导航或页码不能替代basis。')
         if item_contract['object_collection'] == 'table_objects':
             schema['function']['description'] = ('保存冻结清单的逐项审核结果。先取得检查所需原文，再提交尚未保存项；'
-                '不得重复或改写已保存项；仅correction_rows所列依据或标签失败项允许按next_start_row纠正一次。reason必须以conclusion_code对应中文标签开头。remaining_pairs为0且无correction_rows时停止调用并只输出{"complete":true}。'
+                '当前依据已齐的多个检查项请合并为同一批提交，不必每项单独调用；依据未齐的项先补读，不要为了合批提前定稿。'
+                '不得重复或改写已保存项；仅correction_rows所列依据或标签失败项允许按next_start_row纠正一次。reason必须以conclusion_code对应中文标签开头。remaining_pairs为0且无correction_rows时宿主自动结束，无需额外确认。'
                 '依据不足明确标为需人工及缺口，宿主累计导出Excel。')
             properties['rows']['items']['properties']['basis']['description'] = (
                 '每项附本项对象原文的source_ref+quote，原样复制实际交付编号与逐字原文；'
