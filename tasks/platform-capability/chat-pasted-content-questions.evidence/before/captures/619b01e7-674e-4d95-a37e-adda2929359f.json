@@ -1,0 +1,618 @@
+{
+  "capture_point": "application dispatch immediately before registry transport; not raw provider HTTP bytes",
+  "completed": true,
+  "created_at": "2026-10-11T07:34:32.844658Z",
+  "request": {
+    "api_base": "https://aiapi.chocwell.com/v1",
+    "attempt_id": "01a129e2-7806-770f-bcc6-b522b1250011",
+    "config_version": 57,
+    "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+    "max_tokens": 16384,
+    "messages": [
+      {
+        "content": "You are the completion preflight for one ordinary Chat turn. Judge the entire exact candidate against the current user request and the listed Host publications. Choose not_required only when every candidate statement is an independent ordinary deliverable and no requested or generated factual claim depends on documents or medical evidence. A status, acknowledgement, pointer, or restatement such as saying that the reviewed answer is published above is never an independent deliverable. When existing_publications already are the complete requested result and candidate_text only refers to them, choose publication_only so the Host publishes the reviewed object without the candidate. A valid publication covers only its own exact reviewed body; it never exempts other claims. Choose required when QFO must continue, and uncertain when reliable separation is not possible. Call document_source_quote exactly once with action=completion_review. Do not emit prose.",
+        "role": "system"
+      },
+      {
+        "content": "{\"candidate_text\":\"入院记录中未提供明确的入院诊断。\\n\\n原文仅记载\\\"因上腹不适、进食减少入院\\\"，且多次强调\\\"未作出任何诊断性结论\\\"。因此无法从现有文本确定具体诊断（如消化性溃疡、胃炎等），只能确认主诉为**上腹不适、进食减少**。\",\"candidate_text_hash\":\"f746818f1654af89058afe3fb2eeef591d0436a25f4808c3ffccc0fc7fca42a3\",\"completion_token\":\"v2.ANzMWOHMXFVBkfBlNllbBfKTfCAqe156LaDRL_5soXg\",\"decision_contract\":{\"not_required\":\"Every visible statement in candidate_text is a genuinely independent ordinary task result and does not state, transform, infer, or complete source-dependent facts.\",\"publication_only\":\"candidate_text contains only a status, acknowledgement, pointer, or restatement about existing_publications and no independently requested ordinary deliverable. The Host must publish the reviewed object without this candidate text.\",\"required\":\"The request or candidate contains a source-dependent factual task not fully represented by existing_publications; normal QFO must continue before publication.\",\"uncertain\":\"The separation cannot be established reliably. Withhold the candidate and continue the evidence path or finish with an explicit Host status.\"},\"delivery_review\":{\"instruction\":\"Judge all requested deliverables against the complete bound publication bodies and the permissible ordinary candidate. complete requires every requested part delivered; a gap acknowledgement is partial, not complete. Do not infer completeness from publication count, the latest direct verdict, or protocol success.\",\"schema_version\":\"composable-delivery-coverage/v1\"},\"existing_publications\":[],\"schema_version\":\"default-agent-composable-completion-preflight/v4\",\"user_request\":\"入院诊断是什么？\"}",
+        "role": "user"
+      }
+    ],
+    "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+    "model_name": "qwen3.8-27b",
+    "parallel_tool_calls": false,
+    "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+    "run_id": "agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462",
+    "session_id": "agent_chat_aa83bf22599d55e5890205f73eb930ef",
+    "task_name": "default_agent_turn_v1",
+    "temperature": 0,
+    "tool_choice": "auto",
+    "tools": [
+      {
+        "function": {
+          "description": "Submit exactly one semantic completion verdict for the Host-frozen candidate. Do not answer the user and do not call any other action.",
+          "name": "document_source_quote",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "completion_review"
+                ],
+                "type": "string"
+              },
+              "completion_token": {
+                "const": "v2.ANzMWOHMXFVBkfBlNllbBfKTfCAqe156LaDRL_5soXg",
+                "type": "string"
+              },
+              "delivery_coverage": {
+                "description": "Coverage of every requested deliverable by the bound publications and allowed ordinary candidate. Acknowledging an unanswered part is partial. Evaluate the exact content; never use publication count or a local direct verdict as a shortcut.",
+                "enum": [
+                  "complete",
+                  "partial",
+                  "undetermined"
+                ],
+                "type": "string"
+              },
+              "evidence_requirement": {
+                "enum": [
+                  "not_required",
+                  "publication_only",
+                  "required",
+                  "uncertain"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "completion_token",
+              "evidence_requirement",
+              "delivery_coverage"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "function"
+      }
+    ]
+  },
+  "response_events": [
+    {
+      "event": "model.tool_call_start",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "name": "document_source_quote",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "{\"action\": \"completion_review",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": ", \"completion_token\": ",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"v2.AN",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "zMWOHMX",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "FVBkfBl",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "NllbB",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "fKTfCA",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "qe156",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "LaDRL_",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "5soXg",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": ", \"delivery_coverage\": ",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"partial",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": ", \"evidence_requirement\": \"required",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "}",
+      "event": "model.tool_call_delta",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "args": {
+        "action": "completion_review",
+        "completion_token": "v2.ANzMWOHMXFVBkfBlNllbBfKTfCAqe156LaDRL_5soXg",
+        "delivery_coverage": "partial",
+        "evidence_requirement": "required"
+      },
+      "event": "model.tool_call_done",
+      "id": "call_f3ce14a60a0e47c9ad9a2f71",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "name": "document_source_quote",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "error_code": null,
+      "event": "model.terminal",
+      "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+      "receipt": {
+        "audit_call_id": "llma_754df0a1ae3946a6939d454c906d24c9",
+        "config_version": 57,
+        "created_at": "2026-10-11T07:34:34.633885Z",
+        "elapsed_ms": 1785,
+        "logical_call_id": "619b01e7-674e-4d95-a37e-adda2929359f",
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "request_hash": "c1bd791093f2cb378a1a05c92bce2cfc32fe7ceee2d0d578020b700a4d6976fc",
+        "retry_index": 0,
+        "route_binding_epoch": 1,
+        "route_binding_id": "route_928a04f2a7da485aae53c43fffd1499d",
+        "schema_version": "agent-runtime.v1",
+        "status": "succeeded",
+        "task_name": "default_agent_turn_v1",
+        "usage": {
+          "input_tokens": 1023,
+          "output_tokens": 99,
+          "total_tokens": 1122,
+          "usage_unavailable": false
+        }
+      },
+      "schema_version": "agent-runtime.v1",
+      "stop_reason": "toolUse"
+    }
+  ],
+  "schema_version": "agent-model-evaluation-capture/v1",
+  "transport_observation": {
+    "request": {
+      "capture_point": "final JSON argument immediately before HTTP client.stream; not wire bytes",
+      "keys": [
+        "enable_thinking",
+        "max_tokens",
+        "messages",
+        "model",
+        "parallel_tool_calls",
+        "stream",
+        "stream_options",
+        "temperature",
+        "tool_choice",
+        "tools"
+      ],
+      "messages_hash": "14ce46ce687e2a138648e6e4199fcac8500d5364e5e3c39e7a99154620b61d7b",
+      "parameters": {
+        "enable_thinking": false,
+        "max_tokens": 16384,
+        "model": "qwen3.8-27b",
+        "parallel_tool_calls": false,
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0,
+        "tool_choice": "auto"
+      },
+      "payload_hash": "7214b8ebeed91716ea96fa5726ed648d9bbc4b6f9c3ff587f4ab9cfff6650793",
+      "payload_json_utf8_bytes": 4063,
+      "tools_hash": "37f07fe86b224fd905b96f13450f790a0ba59942bde60a3575ca0352e6edf51e"
+    },
+    "response_shape": {
+      "content_after_sanitizer_utf8_bytes": 0,
+      "content_before_sanitizer_utf8_bytes": 0,
+      "content_chunks": 22,
+      "content_utf8_bytes": 0,
+      "exit_kind": "completed",
+      "fields": {
+        "choice.delta": {
+          "chunks": 22,
+          "types": [
+            "dict"
+          ],
+          "utf8_bytes": 2273
+        },
+        "choice.finish_reason": {
+          "chunks": 22,
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "utf8_bytes": 96
+        },
+        "choice.index": {
+          "chunks": 22,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 22
+        },
+        "choice.logprobs": {
+          "chunks": 22,
+          "types": [
+            "NoneType"
+          ],
+          "utf8_bytes": 88
+        },
+        "chunk.choices": {
+          "chunks": 23,
+          "types": [
+            "list"
+          ],
+          "utf8_bytes": 3581
+        },
+        "chunk.created": {
+          "chunks": 23,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 230
+        },
+        "chunk.id": {
+          "chunks": 23,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 1081
+        },
+        "chunk.model": {
+          "chunks": 23,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 299
+        },
+        "chunk.object": {
+          "chunks": 23,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 529
+        },
+        "chunk.usage": {
+          "chunks": 23,
+          "types": [
+            "NoneType",
+            "dict"
+          ],
+          "utf8_bytes": 247
+        },
+        "delta.content": {
+          "chunks": 22,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 44
+        },
+        "delta.role": {
+          "chunks": 1,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 11
+        },
+        "delta.tool_calls": {
+          "chunks": 21,
+          "types": [
+            "list"
+          ],
+          "utf8_bytes": 1652
+        },
+        "usage.completion_tokens": {
+          "chunks": 1,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 2
+        },
+        "usage.completion_tokens_details": {
+          "chunks": 1,
+          "types": [
+            "dict"
+          ],
+          "utf8_bytes": 2
+        },
+        "usage.prompt_tokens": {
+          "chunks": 1,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 4
+        },
+        "usage.prompt_tokens_details": {
+          "chunks": 1,
+          "types": [
+            "dict"
+          ],
+          "utf8_bytes": 38
+        },
+        "usage.total_tokens": {
+          "chunks": 1,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 4
+        }
+      },
+      "measurement_complete": true,
+      "observation_complete": true,
+      "parsed_sse_chunks": 23,
+      "provider_finish_reason": "tool_calls",
+      "reasoning_content_chunks": 0,
+      "reasoning_content_utf8_bytes": 0,
+      "reasoning_usage_tokens": null,
+      "saw_done": true,
+      "schema_version": "decoded-stream-response-shape/v2",
+      "scope": "parsed delta field counters, not raw HTTP bytes or reasoning text",
+      "standard_tool_calls": [
+        {
+          "arguments": "{\"action\": \"completion_review\", \"completion_token\": \"v2.ANzMWOHMXFVBkfBlNllbBfKTfCAqe156LaDRL_5soXg\", \"delivery_coverage\": \"partial\", \"evidence_requirement\": \"required\"}",
+          "id": "call_f3ce14a60a0e47c9ad9a2f71",
+          "index": 0,
+          "json_status": "object",
+          "name": "document_source_quote",
+          "started": true
+        }
+      ],
+      "stream_completed": true,
+      "tool_arguments_chunks": 21,
+      "tool_arguments_utf8_bytes": 169,
+      "uncountable_string_fields": 0,
+      "unexpected_field_shapes": 0,
+      "unmeasurable_paths": []
+    }
+  },
+  "transport_response_shape": {
+    "content_after_sanitizer_utf8_bytes": 0,
+    "content_before_sanitizer_utf8_bytes": 0,
+    "content_chunks": 22,
+    "content_utf8_bytes": 0,
+    "exit_kind": "completed",
+    "fields": {
+      "choice.delta": {
+        "chunks": 22,
+        "types": [
+          "dict"
+        ],
+        "utf8_bytes": 2273
+      },
+      "choice.finish_reason": {
+        "chunks": 22,
+        "types": [
+          "NoneType",
+          "str"
+        ],
+        "utf8_bytes": 96
+      },
+      "choice.index": {
+        "chunks": 22,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 22
+      },
+      "choice.logprobs": {
+        "chunks": 22,
+        "types": [
+          "NoneType"
+        ],
+        "utf8_bytes": 88
+      },
+      "chunk.choices": {
+        "chunks": 23,
+        "types": [
+          "list"
+        ],
+        "utf8_bytes": 3581
+      },
+      "chunk.created": {
+        "chunks": 23,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 230
+      },
+      "chunk.id": {
+        "chunks": 23,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 1081
+      },
+      "chunk.model": {
+        "chunks": 23,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 299
+      },
+      "chunk.object": {
+        "chunks": 23,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 529
+      },
+      "chunk.usage": {
+        "chunks": 23,
+        "types": [
+          "NoneType",
+          "dict"
+        ],
+        "utf8_bytes": 247
+      },
+      "delta.content": {
+        "chunks": 22,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 44
+      },
+      "delta.role": {
+        "chunks": 1,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 11
+      },
+      "delta.tool_calls": {
+        "chunks": 21,
+        "types": [
+          "list"
+        ],
+        "utf8_bytes": 1652
+      },
+      "usage.completion_tokens": {
+        "chunks": 1,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 2
+      },
+      "usage.completion_tokens_details": {
+        "chunks": 1,
+        "types": [
+          "dict"
+        ],
+        "utf8_bytes": 2
+      },
+      "usage.prompt_tokens": {
+        "chunks": 1,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 4
+      },
+      "usage.prompt_tokens_details": {
+        "chunks": 1,
+        "types": [
+          "dict"
+        ],
+        "utf8_bytes": 38
+      },
+      "usage.total_tokens": {
+        "chunks": 1,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 4
+      }
+    },
+    "measurement_complete": true,
+    "observation_complete": true,
+    "parsed_sse_chunks": 23,
+    "provider_finish_reason": "tool_calls",
+    "reasoning_content_chunks": 0,
+    "reasoning_content_utf8_bytes": 0,
+    "reasoning_usage_tokens": null,
+    "saw_done": true,
+    "schema_version": "decoded-stream-response-shape/v2",
+    "scope": "parsed delta field counters, not raw HTTP bytes or reasoning text",
+    "standard_tool_calls": [
+      {
+        "arguments": "{\"action\": \"completion_review\", \"completion_token\": \"v2.ANzMWOHMXFVBkfBlNllbBfKTfCAqe156LaDRL_5soXg\", \"delivery_coverage\": \"partial\", \"evidence_requirement\": \"required\"}",
+        "id": "call_f3ce14a60a0e47c9ad9a2f71",
+        "index": 0,
+        "json_status": "object",
+        "name": "document_source_quote",
+        "started": true
+      }
+    ],
+    "stream_completed": true,
+    "tool_arguments_chunks": 21,
+    "tool_arguments_utf8_bytes": 169,
+    "uncountable_string_fields": 0,
+    "unexpected_field_shapes": 0,
+    "unmeasurable_paths": []
+  }
+}

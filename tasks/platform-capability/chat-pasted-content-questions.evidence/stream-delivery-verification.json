@@ -1,0 +1,56 @@
+[
+  {
+    "case": "next_message-2",
+    "data_stream_frames": 42,
+    "text_frames": 1,
+    "complete_persisted_answer_in_stream": true,
+    "assembled_text_equals_persisted_answer": true,
+    "assembled_text_chars": 349,
+    "protocol": "Vercel AI Data Stream; frame 0 is assistant text"
+  },
+  {
+    "case": "same_message-1",
+    "data_stream_frames": 43,
+    "text_frames": 1,
+    "complete_persisted_answer_in_stream": true,
+    "assembled_text_equals_persisted_answer": true,
+    "assembled_text_chars": 326,
+    "protocol": "Vercel AI Data Stream; frame 0 is assistant text"
+  },
+  {
+    "case": "next_message-3",
+    "data_stream_frames": 27,
+    "text_frames": 1,
+    "complete_persisted_answer_in_stream": true,
+    "assembled_text_equals_persisted_answer": true,
+    "assembled_text_chars": 99,
+    "protocol": "Vercel AI Data Stream; frame 0 is assistant text"
+  },
+  {
+    "case": "same_message-2",
+    "data_stream_frames": 36,
+    "text_frames": 1,
+    "complete_persisted_answer_in_stream": true,
+    "assembled_text_equals_persisted_answer": true,
+    "assembled_text_chars": 337,
+    "protocol": "Vercel AI Data Stream; frame 0 is assistant text"
+  },
+  {
+    "case": "next_message-1",
+    "data_stream_frames": 31,
+    "text_frames": 1,
+    "complete_persisted_answer_in_stream": true,
+    "assembled_text_equals_persisted_answer": true,
+    "assembled_text_chars": 183,
+    "protocol": "Vercel AI Data Stream; frame 0 is assistant text"
+  },
+  {
+    "case": "same_message-3",
+    "data_stream_frames": 32,
+    "text_frames": 1,
+    "complete_persisted_answer_in_stream": true,
+    "assembled_text_equals_persisted_answer": true,
+    "assembled_text_chars": 234,
+    "protocol": "Vercel AI Data Stream; frame 0 is assistant text"
+  }
+]

@@ -1,0 +1,40 @@
+{
+  "ports": [
+    8020,
+    8120,
+    6420
+  ],
+  "schema": "agent_runtime_pasteqa_final",
+  "synthetic_chars": 7813,
+  "synthetic_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+  "processes": [
+    {
+      "name": "private-redis",
+      "pid": 12498
+    },
+    {
+      "name": "isolated-backend",
+      "pid": 12499
+    },
+    {
+      "name": "isolated-runtime",
+      "pid": 12512
+    },
+    {
+      "name": "isolated-worker",
+      "pid": 12517
+    }
+  ],
+  "source_hashes": {
+    "agent-runtime/src/runtime/isolated-review-context.ts": "04c3c97bb272f30f40b24513e5faa44e90da6803639f1b7f4776fec8571b44ab",
+    "agent-runtime/dist/runtime/isolated-review-context.js": "d91c06b7102e99176b37fb922687c6bbdb055003b1b947ce4a86f60f198093a5",
+    "backend/app/contracts/agent-runtime/v1/default-agent-assets/system-prompt.md": "09932dca44e8c780906b02eea972169d9adacd52217041bd02f4a38fb997b360",
+    "backend/app/contracts/agent-runtime/v1/runtime-constants.json": "723edbb71ff55729a2c0b0f5bd9b7cef8a3037bc0ea44383ba506d782c194f9e",
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": "291ff5f569eaed2632dfb1c4cd3dc9b5b104ca6852b5266adc0089b52082f108",
+    "agent-runtime/src/runtime/tool-argument-recovery.ts": "3b8d8ede13c903c9d0fe8150633f7a71c6a4bc2890e6c33fda9d3ce8f0cc134c",
+    "agent-runtime/dist/runtime/tool-argument-recovery.js": "a6d6791a8ff56c04d20544df0506467ff4d35446da707ff2b9c910e4535007e1",
+    "backend/app/api/internal/agent_runtime.py": "ff70fea7c068abbb37fbd50e9a5bb411847397d5ec220f7f133ce778864483ed",
+    "backend/app/services/agent_default_finalizer_service.py": "efc6a0de21981f76536b54209d1c792d58664237f9ccda50479cc2d76849c668"
+  },
+  "worktree_head": "95f2d7afc671d0d46c354fdf772fbf33e1754e53"
+}

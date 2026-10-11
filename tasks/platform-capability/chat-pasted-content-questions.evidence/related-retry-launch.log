@@ -1,0 +1,8 @@
+create_database pg_stat_activity 30
+node pg_stat_activity 30
+START node
+DONE {'suite': 'node', 'exit_code': 0, 'seconds': 92.243}
+python-related pg_stat_activity 25
+START python-related
+DONE {'suite': 'python-related', 'exit_code': 0, 'seconds': 1.909}
+database_deleted True

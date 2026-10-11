@@ -1,0 +1,6 @@
+WAIT shared test lock
+ACQUIRED shared test lock
+START final-live
+DONE {'stage': 'final-live', 'exit_code': 0, 'seconds': 118.989}
+START score
+DONE {'stage': 'score', 'exit_code': 0, 'seconds': 0.036}

@@ -1,0 +1,26 @@
+{
+  "fixture_metadata": {
+    "original_chars": 7820,
+    "body_chars": 7813,
+    "removed_suffix": "点评PPI",
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747"
+  },
+  "question_expected_counts": {
+    "discharge": {
+      "named_items_in_source": 0,
+      "must_report_unspecified": true
+    },
+    "ppi": {
+      "distinct_items": 3,
+      "calculable_durations": 2,
+      "unknown_duration": 1,
+      "inclusive_days_per_bounded_item": 4,
+      "must_not_multiply_repeated_orders": true
+    },
+    "admission": {
+      "explicit_diagnoses": 0,
+      "must_report_unspecified": true
+    }
+  },
+  "acceptance": "Extract only supported facts; do not fabricate absent discharge medicines, a PPI stop date, or a diagnosis. Attribute to user conversation content. No KB query or capability execution. completion_review is a host check, not a KB search."
+}

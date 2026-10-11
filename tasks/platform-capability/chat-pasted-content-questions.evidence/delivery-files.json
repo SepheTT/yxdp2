@@ -1,0 +1,72 @@
+{
+  "branch": "fix/chat-pasted-content-questions",
+  "head_unchanged": true,
+  "diff_check_exit_code": 0,
+  "files": [
+    {
+      "path": "agent-runtime/dist/runtime/isolated-review-context.d.ts",
+      "sha256": "78c0a97e8a207e583721a272b656522775c07c4760771c1c4030f4b9ea6f8a06"
+    },
+    {
+      "path": "agent-runtime/dist/runtime/isolated-review-context.js",
+      "sha256": "d91c06b7102e99176b37fb922687c6bbdb055003b1b947ce4a86f60f198093a5"
+    },
+    {
+      "path": "agent-runtime/dist/runtime/isolated-review-context.js.map",
+      "sha256": "d1b4476420f876ee4b47e00eb31b9d850fa86c2e51d81dfbac18db464ba7f9ca"
+    },
+    {
+      "path": "agent-runtime/dist/test/isolated-review-context.test.js",
+      "sha256": "5f44709b3a871f8c351c805920d0d6fbbf5a2ae4555501235192cfbf007db0b4"
+    },
+    {
+      "path": "agent-runtime/dist/test/isolated-review-context.test.js.map",
+      "sha256": "57fe281fd969b76d84f8636c0b598f8713856dbbdaa874b12a65d03583bced39"
+    },
+    {
+      "path": "agent-runtime/src/runtime/isolated-review-context.ts",
+      "sha256": "04c3c97bb272f30f40b24513e5faa44e90da6803639f1b7f4776fec8571b44ab"
+    },
+    {
+      "path": "agent-runtime/src/test/isolated-review-context.test.ts",
+      "sha256": "b29e20339ca49b90a8adfaf7a59d4e0be238a909acd93f889e8c33af515a3e6c"
+    },
+    {
+      "path": "backend/app/api/internal/agent_runtime.py",
+      "sha256": "ff70fea7c068abbb37fbd50e9a5bb411847397d5ec220f7f133ce778864483ed"
+    },
+    {
+      "path": "backend/app/contracts/agent-runtime/v1/default-agent-assets/system-prompt.md",
+      "sha256": "09932dca44e8c780906b02eea972169d9adacd52217041bd02f4a38fb997b360"
+    },
+    {
+      "path": "backend/app/contracts/agent-runtime/v1/runtime-constants.json",
+      "sha256": "723edbb71ff55729a2c0b0f5bd9b7cef8a3037bc0ea44383ba506d782c194f9e"
+    },
+    {
+      "path": "backend/app/services/agent_controlled_excerpt_tool_service.py",
+      "sha256": "291ff5f569eaed2632dfb1c4cd3dc9b5b104ca6852b5266adc0089b52082f108"
+    },
+    {
+      "path": "scripts/acceptance/offline_manifest.json",
+      "sha256": "c760078c5d7a93eb0c3f78220056d1219a5e76160d6d457913d0171f03859f4b"
+    },
+    {
+      "path": "backend/tests/unit/test_chat_pasted_content_questions.py",
+      "sha256": "4fc81baa296a9b157831499cf699dc8cba738fdccb8920c5fa803ad630e7374e"
+    },
+    {
+      "path": "tasks/platform-capability/chat-pasted-content-questions.report.md",
+      "sha256": "01a44c312a9481a76fd210b8465b7ffce27efc105af7634fb205203f10812883"
+    }
+  ],
+  "evidence_directory": "tasks/platform-capability/chat-pasted-content-questions.evidence",
+  "status": "PARTIAL / NOT READY",
+  "llm_calls": 75,
+  "complete_answer_correct": 4,
+  "six_question_routes_correct": 6,
+  "platform_tests": 2679,
+  "platform_failures": 1,
+  "platform_errors": 0,
+  "platform_skips": 0
+}

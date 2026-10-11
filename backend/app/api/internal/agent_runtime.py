@@ -654,6 +654,7 @@ def composable_completion_preflight(
                 and host["frozen_target_json"].get("controlled_publication_contract") is None
             )
             context = None if selection_required else composable_completion_preflight_context(
+                conn=conn,
                 run_id=run_id,
                 attempt_id=attempt_id,
                 frozen_target=dict(host["frozen_target_json"]),

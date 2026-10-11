@@ -476,5 +476,8 @@
   ],
   "PPI现行循环宿主结束回归": [
     "tests.unit.test_table_items_host_finish"
+  ],
+  "聊天贴入内容直接问答": [
+    "tests.unit.test_chat_pasted_content_questions"
   ]
 }

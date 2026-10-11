@@ -1,0 +1,567 @@
+[10/11/26 15:32:33] INFO     MCP endpoint mounted at /mcp            main.py:169
+INFO:     Started server process [39362]
+INFO:     Uvicorn running on http://127.0.0.1:8020 (Press CTRL+C to quit)
+INFO:     127.0.0.1:59936 - "GET /health HTTP/1.1" 200 OK
+[10/11/26 15:32:36] INFO     PG connection pool initialized       database.py:51
+                             (min=2, max=10)                                    
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/recovery-ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59973 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_b5a9bacf5bcd58ae8c2de36528d7efd9/execution-profile HTTP/1.1" 200 OK
+[10/11/26 15:32:37] INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions "HTTP/1.1 200 OK"                          
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions/d59a19cc-4dff-488e-b5e6-d3720b61394b/messages HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_b5a9bacf5bcd58ae8c2de36528d7efd9/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_b5a9bacf5bcd58ae8c2de36528d7efd9/execution-profile HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_b5a9bacf5bcd58ae                
+                             8c2de36528d7efd9/runs/prepare                      
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_b5a9bacf5bcd58ae8c2de36528d7efd9/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60001 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_1bb0fb75fdc96617a62c6                
+                             73ef3ffa17aea56d308969564be/start                  
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60001 - "GET /internal/agent-runtime/v1/runs/agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be/finalization-context?attempt_id=01a129e0-beee-770f-bcc6-b3fd6fe17d2d HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be/host/rounds/1/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:32:41] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e0-d1db-770f-bcc6-b40a2a164dd6 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e0-d1db-770f-bcc6-b40a2a164dd6 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e0-d1db-770f-bcc6-b40a2a164dd6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60152 - "GET /internal/agent-runtime/v1/runs/agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be/finalization-context?attempt_id=01a129e0-beee-770f-bcc6-b3fd6fe17d2d HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be/host/rounds/2/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:32:48] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e0-eab8-770f-bcc6-b4150b0dbd72 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e0-eab8-770f-bcc6-b4150b0dbd72 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e0-eab8-770f-bcc6-b4150b0dbd72/receipt?run_id=agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be&attempt_id=01a129e0-beee-770f-bcc6-b3fd6fe17d2d HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/runs/agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be/finalization-context?attempt_id=01a129e0-beee-770f-bcc6-b3fd6fe17d2d HTTP/1.1" 200 OK
+[10/11/26 15:32:49] INFO     HTTP Request: GET                   _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_b5a9bacf5bcd58ae                
+                             8c2de36528d7efd9/messages?after_seq                
+                             =0&limit=200 "HTTP/1.1 200 OK"                     
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_3d95ec7bbfdf5625bfb0012d1b2f336f/execution-profile HTTP/1.1" 200 OK
+[10/11/26 15:32:50] INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions "HTTP/1.1 200 OK"                          
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions/299d43f2-cb7b-453e-bdb7-d955764a6b91/messages HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_3d95ec7bbfdf5625bfb0012d1b2f336f/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_3d95ec7bbfdf5625bfb0012d1b2f336f/execution-profile HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_3d95ec7bbfdf5625                
+                             bfb0012d1b2f336f/runs/prepare                      
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_3d95ec7bbfdf5625bfb0012d1b2f336f/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60321 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_c2f67c8e0aeba78b9a5bc                
+                             5873f0bcbd75895ff92806960e3/start                  
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_c2f67c8e0aeba78b9a5bc5873f0bcbd75895ff92806960e3/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60321 - "GET /internal/agent-runtime/v1/runs/agent_run_c2f67c8e0aeba78b9a5bc5873f0bcbd75895ff92806960e3/finalization-context?attempt_id=01a129e0-f189-770f-bcc6-b41e6b1d2011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_c2f67c8e0aeba78b9a5bc5873f0bcbd75895ff92806960e3/host/rounds/1/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:32:52] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e0-fcc0-770f-bcc6-b42d93969d1d HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e0-fcc0-770f-bcc6-b42d93969d1d HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_c2f67c8e0aeba78b9a5bc5873f0bcbd75895ff92806960e3/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60321 - "GET /internal/agent-runtime/v1/runs/agent_run_c2f67c8e0aeba78b9a5bc5873f0bcbd75895ff92806960e3/finalization-context?attempt_id=01a129e0-f189-770f-bcc6-b41e6b1d2011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_c2f67c8e0aeba78b9a5bc5873f0bcbd75895ff92806960e3/host/rounds/2/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:32:55] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-1860-770f-bcc6-b437c6098ce2 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-1860-770f-bcc6-b437c6098ce2 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-1860-770f-bcc6-b437c6098ce2/receipt?run_id=agent_run_c2f67c8e0aeba78b9a5bc5873f0bcbd75895ff92806960e3&attempt_id=01a129e0-f189-770f-bcc6-b41e6b1d2011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/runs/agent_run_c2f67c8e0aeba78b9a5bc5873f0bcbd75895ff92806960e3/finalization-context?attempt_id=01a129e0-f189-770f-bcc6-b41e6b1d2011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60582 - "GET /internal/agent-runtime/v1/runs/agent_run_c2f67c8e0aeba78b9a5bc5873f0bcbd75895ff92806960e3/finalization-context?attempt_id=01a129e0-f189-770f-bcc6-b41e6b1d2011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_c2f67c8e0aeba78b9a5bc5873f0bcbd75895ff92806960e3/finalize-assistant HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/completions/verify HTTP/1.1" 200 OK
+[10/11/26 15:33:02] INFO     HTTP Request: GET                   _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_3d95ec7bbfdf5625                
+                             bfb0012d1b2f336f/messages?after_seq                
+                             =0&limit=200 "HTTP/1.1 200 OK"                     
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_3045529d35265ab3853b277f0dfaa540/execution-profile HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions "HTTP/1.1 200 OK"                          
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions/4ce33e55-e93c-4ae5-9c9f-590fdf90c592/messages HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_3045529d35265ab3853b277f0dfaa540/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_3045529d35265ab3853b277f0dfaa540/execution-profile HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_3045529d35265ab3                
+                             853b277f0dfaa540/runs/prepare                      
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_3045529d35265ab3853b277f0dfaa540/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60582 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_439e5f41dfe3daa34fbe0                
+                             1a62f782f31d201d4264f37e8f5/start                  
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60582 - "GET /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/finalization-context?attempt_id=01a129e1-2258-770f-bcc6-b442261a8424 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/host/rounds/1/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:33:05] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-2ea7-770f-bcc6-b45143b1139f HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-2ea7-770f-bcc6-b45143b1139f HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-2ea7-770f-bcc6-b45143b1139f HTTP/1.1" 202 Accepted
+[10/11/26 15:33:08] INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_439e5f41dfe3daa34fbe0                
+                             1a62f782f31d201d4264f37e8f5/measure                
+                             -next-input "HTTP/1.1 200 OK"                      
+                    INFO     agent_input_measurement_relay  agent_runtime.py:133
+                             run=agent_run_439e5f41dfe3daa3                     
+                             4fbe01a62f782f31d201d4264f37e8                     
+                             f5                                                 
+                             invocation=01a129e1-2ea7-770f-                     
+                             bcc6-b45143b1139f                                  
+                             started_at_ms=1791703988627                        
+                             elapsed_ms=35 status=200                           
+INFO:     127.0.0.1:60646 - "POST /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/measure-next-input HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-2ea7-770f-bcc6-b45143b1139f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60649 - "GET /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/finalization-context?attempt_id=01a129e1-2258-770f-bcc6-b442261a8424 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/host/rounds/2/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:33:13] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-5578-770f-bcc6-b45ab9f23f89 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-5578-770f-bcc6-b45ab9f23f89 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60877 - "GET /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/finalization-context?attempt_id=01a129e1-2258-770f-bcc6-b442261a8424 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/host/rounds/3/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:33:22] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-72f9-770f-bcc6-b465fc39f7e0 HTTP/1.1" 202 Accepted
+[10/11/26 15:33:24] INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_439e5f41dfe3daa34fbe0                
+                             1a62f782f31d201d4264f37e8f5/measure                
+                             -next-input "HTTP/1.1 200 OK"                      
+                    INFO     agent_input_measurement_relay  agent_runtime.py:133
+                             run=agent_run_439e5f41dfe3daa3                     
+                             4fbe01a62f782f31d201d4264f37e8                     
+                             f5                                                 
+                             invocation=01a129e1-72f9-770f-                     
+                             bcc6-b465fc39f7e0                                  
+                             started_at_ms=1791704004008                        
+                             elapsed_ms=46 status=200                           
+INFO:     127.0.0.1:61032 - "POST /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/measure-next-input HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-72f9-770f-bcc6-b465fc39f7e0 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61048 - "GET /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/finalization-context?attempt_id=01a129e1-2258-770f-bcc6-b442261a8424 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/host/rounds/4/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:33:29] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-8e50-770f-bcc6-b46f01292cc6 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-8e50-770f-bcc6-b46f01292cc6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-8e50-770f-bcc6-b46f01292cc6/receipt?run_id=agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5&attempt_id=01a129e1-2258-770f-bcc6-b442261a8424 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/finalization-context?attempt_id=01a129e1-2258-770f-bcc6-b442261a8424 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61211 - "GET /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/finalization-context?attempt_id=01a129e1-2258-770f-bcc6-b442261a8424 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5/finalize-assistant HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/completions/verify HTTP/1.1" 200 OK
+[10/11/26 15:33:32] INFO     HTTP Request: GET                   _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_3045529d35265ab3                
+                             853b277f0dfaa540/messages?after_seq                
+                             =0&limit=200 "HTTP/1.1 200 OK"                     
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_031687ced67654a88a3e9a05931080b5/execution-profile HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions "HTTP/1.1 200 OK"                          
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions/8aa39b33-ad9d-4d6c-82e6-a2b68cc4525b/messages HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_031687ced67654a88a3e9a05931080b5/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_031687ced67654a88a3e9a05931080b5/execution-profile HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_031687ced67654a8                
+                             8a3e9a05931080b5/runs/prepare                      
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_031687ced67654a88a3e9a05931080b5/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61211 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_dfea92867820f44af5909                
+                             412db6e7eb0580b0dc7179df433/start                  
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_dfea92867820f44af5909412db6e7eb0580b0dc7179df433/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61211 - "GET /internal/agent-runtime/v1/runs/agent_run_dfea92867820f44af5909412db6e7eb0580b0dc7179df433/finalization-context?attempt_id=01a129e1-97a8-770f-bcc6-b47b3f2142f2 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_dfea92867820f44af5909412db6e7eb0580b0dc7179df433/host/rounds/1/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:33:35] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-a3c1-770f-bcc6-b488768765ee HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-a3c1-770f-bcc6-b488768765ee HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_dfea92867820f44af5909412db6e7eb0580b0dc7179df433/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61211 - "GET /internal/agent-runtime/v1/runs/agent_run_dfea92867820f44af5909412db6e7eb0580b0dc7179df433/finalization-context?attempt_id=01a129e1-97a8-770f-bcc6-b47b3f2142f2 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_dfea92867820f44af5909412db6e7eb0580b0dc7179df433/host/rounds/2/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:33:42] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-cde4-770f-bcc6-b49338c1281b HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-cde4-770f-bcc6-b49338c1281b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-cde4-770f-bcc6-b49338c1281b/receipt?run_id=agent_run_dfea92867820f44af5909412db6e7eb0580b0dc7179df433&attempt_id=01a129e1-97a8-770f-bcc6-b47b3f2142f2 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/runs/agent_run_dfea92867820f44af5909412db6e7eb0580b0dc7179df433/finalization-context?attempt_id=01a129e1-97a8-770f-bcc6-b47b3f2142f2 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61676 - "GET /internal/agent-runtime/v1/runs/agent_run_dfea92867820f44af5909412db6e7eb0580b0dc7179df433/finalization-context?attempt_id=01a129e1-97a8-770f-bcc6-b47b3f2142f2 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_dfea92867820f44af5909412db6e7eb0580b0dc7179df433/finalize-assistant HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/completions/verify HTTP/1.1" 200 OK
+[10/11/26 15:33:48] INFO     HTTP Request: GET                   _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_031687ced67654a8                
+                             8a3e9a05931080b5/messages?after_seq                
+                             =0&limit=200 "HTTP/1.1 200 OK"                     
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions/8aa39b33-ad9d-4d6c-82e6-a2b68cc4525b/messages HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_031687ced67654a88a3e9a05931080b5/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_031687ced67654a8                
+                             8a3e9a05931080b5/runs/prepare                      
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_031687ced67654a88a3e9a05931080b5/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61676 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_c927402be02fc4be76ec9                
+                             74b7111bf8a213bcff55388a4cd/start                  
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_c927402be02fc4be76ec974b7111bf8a213bcff55388a4cd/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61676 - "GET /internal/agent-runtime/v1/runs/agent_run_c927402be02fc4be76ec974b7111bf8a213bcff55388a4cd/finalization-context?attempt_id=01a129e1-d5f7-770f-bcc6-b49a371ee1ea HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_c927402be02fc4be76ec974b7111bf8a213bcff55388a4cd/host/rounds/1/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:33:51] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-e124-770f-bcc6-b4a9bddb8b23 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-e124-770f-bcc6-b4a9bddb8b23 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_c927402be02fc4be76ec974b7111bf8a213bcff55388a4cd/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61676 - "GET /internal/agent-runtime/v1/runs/agent_run_c927402be02fc4be76ec974b7111bf8a213bcff55388a4cd/finalization-context?attempt_id=01a129e1-d5f7-770f-bcc6-b49a371ee1ea HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_c927402be02fc4be76ec974b7111bf8a213bcff55388a4cd/host/rounds/2/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:33:54] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-f204-770f-bcc6-b4b21185d511 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-f204-770f-bcc6-b4b21185d511 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e1-f204-770f-bcc6-b4b21185d511/receipt?run_id=agent_run_c927402be02fc4be76ec974b7111bf8a213bcff55388a4cd&attempt_id=01a129e1-d5f7-770f-bcc6-b49a371ee1ea HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/runs/agent_run_c927402be02fc4be76ec974b7111bf8a213bcff55388a4cd/finalization-context?attempt_id=01a129e1-d5f7-770f-bcc6-b49a371ee1ea HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62080 - "GET /internal/agent-runtime/v1/runs/agent_run_c927402be02fc4be76ec974b7111bf8a213bcff55388a4cd/finalization-context?attempt_id=01a129e1-d5f7-770f-bcc6-b49a371ee1ea HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_c927402be02fc4be76ec974b7111bf8a213bcff55388a4cd/finalize-assistant HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/completions/verify HTTP/1.1" 200 OK
+[10/11/26 15:33:57] INFO     HTTP Request: GET                   _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_031687ced67654a8                
+                             8a3e9a05931080b5/messages?after_seq                
+                             =0&limit=200 "HTTP/1.1 200 OK"                     
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_c58e9f2a82ce5f9ba98301a195ed6932/execution-profile HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions "HTTP/1.1 200 OK"                          
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions/5c95769d-8a7b-41fc-adec-d567a0d8120c/messages HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_c58e9f2a82ce5f9ba98301a195ed6932/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_c58e9f2a82ce5f9ba98301a195ed6932/execution-profile HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_c58e9f2a82ce5f9b                
+                             a98301a195ed6932/runs/prepare                      
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_c58e9f2a82ce5f9ba98301a195ed6932/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62080 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_5472ddab71f9942a55826                
+                             1715feecea11e2eb64ef5c34d75/start                  
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_5472ddab71f9942a558261715feecea11e2eb64ef5c34d75/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62080 - "GET /internal/agent-runtime/v1/runs/agent_run_5472ddab71f9942a558261715feecea11e2eb64ef5c34d75/finalization-context?attempt_id=01a129e1-f8c3-770f-bcc6-b4bfd8996cfb HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_5472ddab71f9942a558261715feecea11e2eb64ef5c34d75/host/rounds/1/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:34:00] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-0453-770f-bcc6-b4cd43cfc84d HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-0453-770f-bcc6-b4cd43cfc84d HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_5472ddab71f9942a558261715feecea11e2eb64ef5c34d75/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62080 - "GET /internal/agent-runtime/v1/runs/agent_run_5472ddab71f9942a558261715feecea11e2eb64ef5c34d75/finalization-context?attempt_id=01a129e1-f8c3-770f-bcc6-b4bfd8996cfb HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_5472ddab71f9942a558261715feecea11e2eb64ef5c34d75/host/rounds/2/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:34:03] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-210b-770f-bcc6-b4d7080c5886 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-210b-770f-bcc6-b4d7080c5886 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-210b-770f-bcc6-b4d7080c5886/receipt?run_id=agent_run_5472ddab71f9942a558261715feecea11e2eb64ef5c34d75&attempt_id=01a129e1-f8c3-770f-bcc6-b4bfd8996cfb HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/runs/agent_run_5472ddab71f9942a558261715feecea11e2eb64ef5c34d75/finalization-context?attempt_id=01a129e1-f8c3-770f-bcc6-b4bfd8996cfb HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62508 - "GET /internal/agent-runtime/v1/runs/agent_run_5472ddab71f9942a558261715feecea11e2eb64ef5c34d75/finalization-context?attempt_id=01a129e1-f8c3-770f-bcc6-b4bfd8996cfb HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_5472ddab71f9942a558261715feecea11e2eb64ef5c34d75/finalize-assistant HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/completions/verify HTTP/1.1" 200 OK
+[10/11/26 15:34:09] INFO     HTTP Request: GET                   _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_c58e9f2a82ce5f9b                
+                             a98301a195ed6932/messages?after_seq                
+                             =0&limit=200 "HTTP/1.1 200 OK"                     
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions/5c95769d-8a7b-41fc-adec-d567a0d8120c/messages HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_c58e9f2a82ce5f9ba98301a195ed6932/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_c58e9f2a82ce5f9b                
+                             a98301a195ed6932/runs/prepare                      
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_c58e9f2a82ce5f9ba98301a195ed6932/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62508 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_a3006fcac76c3248217a5                
+                             087572977262986e639632c8273/start                  
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_a3006fcac76c3248217a5087572977262986e639632c8273/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62508 - "GET /internal/agent-runtime/v1/runs/agent_run_a3006fcac76c3248217a5087572977262986e639632c8273/finalization-context?attempt_id=01a129e2-26ea-770f-bcc6-b4df1b89793b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_a3006fcac76c3248217a5087572977262986e639632c8273/host/rounds/1/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:34:10] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-2dcd-770f-bcc6-b4ed478e7f75 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-2dcd-770f-bcc6-b4ed478e7f75 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_a3006fcac76c3248217a5087572977262986e639632c8273/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62508 - "GET /internal/agent-runtime/v1/runs/agent_run_a3006fcac76c3248217a5087572977262986e639632c8273/finalization-context?attempt_id=01a129e2-26ea-770f-bcc6-b4df1b89793b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_a3006fcac76c3248217a5087572977262986e639632c8273/host/rounds/2/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:34:14] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-482d-770f-bcc6-b4f6f77c03aa HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-482d-770f-bcc6-b4f6f77c03aa HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-482d-770f-bcc6-b4f6f77c03aa/receipt?run_id=agent_run_a3006fcac76c3248217a5087572977262986e639632c8273&attempt_id=01a129e2-26ea-770f-bcc6-b4df1b89793b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/runs/agent_run_a3006fcac76c3248217a5087572977262986e639632c8273/finalization-context?attempt_id=01a129e2-26ea-770f-bcc6-b4df1b89793b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63031 - "GET /internal/agent-runtime/v1/runs/agent_run_a3006fcac76c3248217a5087572977262986e639632c8273/finalization-context?attempt_id=01a129e2-26ea-770f-bcc6-b4df1b89793b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_a3006fcac76c3248217a5087572977262986e639632c8273/finalize-assistant HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/completions/verify HTTP/1.1" 200 OK
+[10/11/26 15:34:19] INFO     HTTP Request: GET                   _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_c58e9f2a82ce5f9b                
+                             a98301a195ed6932/messages?after_seq                
+                             =0&limit=200 "HTTP/1.1 200 OK"                     
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_aa83bf22599d55e5890205f73eb930ef/execution-profile HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions "HTTP/1.1 200 OK"                          
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions/9fa467ff-adb8-43ab-be51-c446378f1f11/messages HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_aa83bf22599d55e5890205f73eb930ef/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_aa83bf22599d55e5890205f73eb930ef/execution-profile HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_aa83bf22599d55e5                
+                             890205f73eb930ef/runs/prepare                      
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_aa83bf22599d55e5890205f73eb930ef/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63031 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_123b8fb3d8261deb6aed7                
+                             3d2367a87a683d8577c3a14d9dc/start                  
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_123b8fb3d8261deb6aed73d2367a87a683d8577c3a14d9dc/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63031 - "GET /internal/agent-runtime/v1/runs/agent_run_123b8fb3d8261deb6aed73d2367a87a683d8577c3a14d9dc/finalization-context?attempt_id=01a129e2-4fa2-770f-bcc6-b50287bbe26c HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_123b8fb3d8261deb6aed73d2367a87a683d8577c3a14d9dc/host/rounds/1/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:34:21] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-5751-770f-bcc6-b510ec3689ad HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-5751-770f-bcc6-b510ec3689ad HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_123b8fb3d8261deb6aed73d2367a87a683d8577c3a14d9dc/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63031 - "GET /internal/agent-runtime/v1/runs/agent_run_123b8fb3d8261deb6aed73d2367a87a683d8577c3a14d9dc/finalization-context?attempt_id=01a129e2-4fa2-770f-bcc6-b50287bbe26c HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_123b8fb3d8261deb6aed73d2367a87a683d8577c3a14d9dc/host/rounds/2/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:34:23] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-703c-770f-bcc6-b51ad8ccb901 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-703c-770f-bcc6-b51ad8ccb901 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-703c-770f-bcc6-b51ad8ccb901/receipt?run_id=agent_run_123b8fb3d8261deb6aed73d2367a87a683d8577c3a14d9dc&attempt_id=01a129e2-4fa2-770f-bcc6-b50287bbe26c HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/runs/agent_run_123b8fb3d8261deb6aed73d2367a87a683d8577c3a14d9dc/finalization-context?attempt_id=01a129e2-4fa2-770f-bcc6-b50287bbe26c HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63291 - "GET /internal/agent-runtime/v1/runs/agent_run_123b8fb3d8261deb6aed73d2367a87a683d8577c3a14d9dc/finalization-context?attempt_id=01a129e2-4fa2-770f-bcc6-b50287bbe26c HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_123b8fb3d8261deb6aed73d2367a87a683d8577c3a14d9dc/finalize-assistant HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/completions/verify HTTP/1.1" 200 OK
+[10/11/26 15:34:29] INFO     HTTP Request: GET                   _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_aa83bf22599d55e5                
+                             890205f73eb930ef/messages?after_seq                
+                             =0&limit=200 "HTTP/1.1 200 OK"                     
+INFO:     127.0.0.1:59973 - "POST /api/v1/chat/sessions/9fa467ff-adb8-43ab-be51-c446378f1f11/messages HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_aa83bf22599d55e5890205f73eb930ef/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+[10/11/26 15:34:30] INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_aa83bf22599d55e5                
+                             890205f73eb930ef/runs/prepare                      
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/sessions/agent_chat_aa83bf22599d55e5890205f73eb930ef/execution-profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63291 - "GET /internal/agent-runtime/v1/ready?runtime_profile=default_agent_v1 HTTP/1.1" 200 OK
+                    INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_fa2ea245dd676785b981d                
+                             c54ba8037d00cf21a8b77c6b462/start                  
+                             "HTTP/1.1 200 OK"                                  
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63291 - "GET /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/finalization-context?attempt_id=01a129e2-7806-770f-bcc6-b522b1250011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/host/rounds/1/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:34:31] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:63291 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/composable-completion-preflight HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63291 - "GET /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/finalization-context?attempt_id=01a129e2-7806-770f-bcc6-b522b1250011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/host/rounds/2/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:34:33] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-898d-770f-bcc6-b53a0b905064 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-898d-770f-bcc6-b53a0b905064 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63291 - "GET /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/finalization-context?attempt_id=01a129e2-7806-770f-bcc6-b522b1250011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/host/rounds/3/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:34:39] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-a0cf-770f-bcc6-b544bcb2d403 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-a0cf-770f-bcc6-b544bcb2d403 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-a0cf-770f-bcc6-b544bcb2d403 HTTP/1.1" 202 Accepted
+[10/11/26 15:34:43] INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_fa2ea245dd676785b981d                
+                             c54ba8037d00cf21a8b77c6b462/measure                
+                             -next-input "HTTP/1.1 200 OK"                      
+                    INFO     agent_input_measurement_relay  agent_runtime.py:133
+                             run=agent_run_fa2ea245dd676785                     
+                             b981dc54ba8037d00cf21a8b77c6b4                     
+                             62                                                 
+                             invocation=01a129e2-a0cf-770f-                     
+                             bcc6-b544bcb2d403                                  
+                             started_at_ms=1791704083128                        
+                             elapsed_ms=31 status=200                           
+INFO:     127.0.0.1:63691 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/measure-next-input HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-a0cf-770f-bcc6-b544bcb2d403 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63698 - "GET /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/finalization-context?attempt_id=01a129e2-7806-770f-bcc6-b522b1250011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/host/rounds/4/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:34:48] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-c7d1-770f-bcc6-b54fecd4d4bc HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-c7d1-770f-bcc6-b54fecd4d4bc HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63957 - "GET /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/finalization-context?attempt_id=01a129e2-7806-770f-bcc6-b522b1250011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/host/rounds/5/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:34:59] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-eb06-770f-bcc6-b558deef4c34 HTTP/1.1" 202 Accepted
+[10/11/26 15:35:00] INFO     HTTP Request: POST                  _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/r                
+                             uns/agent_run_fa2ea245dd676785b981d                
+                             c54ba8037d00cf21a8b77c6b462/measure                
+                             -next-input "HTTP/1.1 200 OK"                      
+                    INFO     agent_input_measurement_relay  agent_runtime.py:133
+                             run=agent_run_fa2ea245dd676785                     
+                             b981dc54ba8037d00cf21a8b77c6b4                     
+                             62                                                 
+                             invocation=01a129e2-eb06-770f-                     
+                             bcc6-b558deef4c34                                  
+                             started_at_ms=1791704100018                        
+                             elapsed_ms=44 status=200                           
+INFO:     127.0.0.1:64092 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/measure-next-input HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e2-eb06-770f-bcc6-b558deef4c34 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/host/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64099 - "GET /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/finalization-context?attempt_id=01a129e2-7806-770f-bcc6-b522b1250011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/host/rounds/6/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/model/stream HTTP/1.1" 200 OK
+[10/11/26 15:35:04] INFO     HTTP Request: POST                  _client.py:1740
+                             https://aiapi.chocwell.com/v1/chat/                
+                             completions "HTTP/1.1 200 OK"                      
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/tools/invoke HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e3-0245-770f-bcc6-b5620ac803a5 HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e3-0245-770f-bcc6-b5620ac803a5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/tool-invocations/01a129e3-0245-770f-bcc6-b5620ac803a5/receipt?run_id=agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462&attempt_id=01a129e2-7806-770f-bcc6-b522b1250011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "GET /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/finalization-context?attempt_id=01a129e2-7806-770f-bcc6-b522b1250011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64119 - "GET /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/finalization-context?attempt_id=01a129e2-7806-770f-bcc6-b522b1250011 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/runs/agent_run_fa2ea245dd676785b981dc54ba8037d00cf21a8b77c6b462/finalize-assistant HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59956 - "POST /internal/agent-runtime/v1/completions/verify HTTP/1.1" 200 OK
+[10/11/26 15:35:07] INFO     HTTP Request: GET                   _client.py:1025
+                             http://127.0.0.1:8120/internal/v1/s                
+                             essions/agent_chat_aa83bf22599d55e5                
+                             890205f73eb930ef/messages?after_seq                
+                             =0&limit=200 "HTTP/1.1 200 OK"                     
+INFO:     Shutting down
+INFO:     Finished server process [39362]

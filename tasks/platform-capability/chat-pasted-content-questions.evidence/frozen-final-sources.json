@@ -1,0 +1,47 @@
+[
+  {
+    "path": "agent-runtime/src/runtime/isolated-review-context.ts",
+    "matches_live_verified_source": true,
+    "sha256": "04c3c97bb272f30f40b24513e5faa44e90da6803639f1b7f4776fec8571b44ab"
+  },
+  {
+    "path": "agent-runtime/dist/runtime/isolated-review-context.js",
+    "matches_live_verified_source": true,
+    "sha256": "d91c06b7102e99176b37fb922687c6bbdb055003b1b947ce4a86f60f198093a5"
+  },
+  {
+    "path": "backend/app/contracts/agent-runtime/v1/default-agent-assets/system-prompt.md",
+    "matches_live_verified_source": true,
+    "sha256": "09932dca44e8c780906b02eea972169d9adacd52217041bd02f4a38fb997b360"
+  },
+  {
+    "path": "backend/app/contracts/agent-runtime/v1/runtime-constants.json",
+    "matches_live_verified_source": true,
+    "sha256": "723edbb71ff55729a2c0b0f5bd9b7cef8a3037bc0ea44383ba506d782c194f9e"
+  },
+  {
+    "path": "backend/app/services/agent_controlled_excerpt_tool_service.py",
+    "matches_live_verified_source": true,
+    "sha256": "291ff5f569eaed2632dfb1c4cd3dc9b5b104ca6852b5266adc0089b52082f108"
+  },
+  {
+    "path": "agent-runtime/src/runtime/tool-argument-recovery.ts",
+    "matches_live_verified_source": true,
+    "sha256": "3b8d8ede13c903c9d0fe8150633f7a71c6a4bc2890e6c33fda9d3ce8f0cc134c"
+  },
+  {
+    "path": "agent-runtime/dist/runtime/tool-argument-recovery.js",
+    "matches_live_verified_source": true,
+    "sha256": "a6d6791a8ff56c04d20544df0506467ff4d35446da707ff2b9c910e4535007e1"
+  },
+  {
+    "path": "backend/app/api/internal/agent_runtime.py",
+    "matches_live_verified_source": true,
+    "sha256": "ff70fea7c068abbb37fbd50e9a5bb411847397d5ec220f7f133ce778864483ed"
+  },
+  {
+    "path": "backend/app/services/agent_default_finalizer_service.py",
+    "matches_live_verified_source": true,
+    "sha256": "efc6a0de21981f76536b54209d1c792d58664237f9ccda50479cc2d76849c668"
+  }
+]

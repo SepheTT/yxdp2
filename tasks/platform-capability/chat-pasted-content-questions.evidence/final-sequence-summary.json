@@ -1,0 +1,16 @@
+[
+  {
+    "stage": "final-live",
+    "exit_code": 0,
+    "seconds": 118.989
+  },
+  {
+    "stage": "score",
+    "exit_code": 0,
+    "seconds": 0.036
+  },
+  {
+    "stage": "final-platform",
+    "not_started": "final live questions not all correct"
+  }
+]

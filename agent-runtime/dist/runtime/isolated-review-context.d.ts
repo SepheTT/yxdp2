@@ -30,6 +30,7 @@ export declare function stripCompletedControlledToolHistory(payload: JsonValue, 
  * results, and artifact work remain available. This prevents a new turn from
  * treating an old candidate snapshot as current execution authority.
  */
+export declare function focusPastedContentQuestion(payload: JsonValue): JsonValue;
 export declare function stripCompletedComposableQfoHistory(payload: JsonValue): JsonValue;
 /**
  * Project the active v10+ turn to one complete, current Host workset.

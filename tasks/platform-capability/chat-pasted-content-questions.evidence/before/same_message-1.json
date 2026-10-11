@@ -1,0 +1,173 @@
+{
+  "case": "same_message-1",
+  "question": "这位患者出院带药有哪些？",
+  "session_id": "d59a19cc-4dff-488e-b5e6-d3720b61394b",
+  "turns": [
+    {
+      "turn_id": "chat_turn_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be",
+      "state": "terminal",
+      "runtime_run_id": "agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be",
+      "error_code": "agent_finalizer_terminal_tool_receipt_invalid",
+      "answer_mode": "enhanced"
+    }
+  ],
+  "tool_sequence": [
+    {
+      "name": "list_skills",
+      "arguments": {
+        "keyword": "出院带药 药学点评"
+      }
+    },
+    {
+      "name": "list_skills",
+      "arguments": {
+        "keyword": "出院带药 医嘱核对"
+      }
+    }
+  ],
+  "local_errors": [],
+  "domain_tools": [
+    {
+      "run_id": "agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be",
+      "tool_name": "list_skills",
+      "args_json": {
+        "keyword": "出院带药 药学点评"
+      },
+      "status": "failed",
+      "result_json": {
+        "ok": false,
+        "code": "capability_discovery_unavailable",
+        "error": "Discovery matched capabilities, but none are currently executable by the Default Agent. Retry list_skills once with a focused keyword.",
+        "total": 0,
+        "budget": {
+          "max_child_runs": 2,
+          "list_skills_calls": 1,
+          "child_runs_started": 0,
+          "remaining_child_runs": 2,
+          "max_list_skills_calls": 2
+        },
+        "skills": [],
+        "control": "continue",
+        "truncated": false,
+        "inline_total": 0,
+        "display_title": "已列出可用技能",
+        "matched_total": 3,
+        "_host_execution": {
+          "queue_wait_ms": 556,
+          "deadline_overrun_ms": 0,
+          "dispatch_elapsed_ms": 718
+        },
+        "_host_finalizer": {
+          "kb_search_audit": [],
+          "knowledge_scope": "system_kb",
+          "source_receipts": []
+        },
+        "content_sources": {
+          "artifacts": [],
+          "previous_answer": {
+            "available": false
+          },
+          "current_evidence": [],
+          "artifacts_complete": true,
+          "unique_artifact_leaf_id": null
+        },
+        "dedicated_total": 0,
+        "display_summary": "匹配到 3 个相关能力，但当前没有可用动作；请换关键词重试",
+        "unavailable_total": 3,
+        "sandbox_workspace_ref": "workspace:1140f33f6ec1c525b5d92a895e4f71cd",
+        "unavailable_reason_counts": {
+          "draft_not_published": 3
+        }
+      }
+    },
+    {
+      "run_id": "agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be",
+      "tool_name": "list_skills",
+      "args_json": {
+        "keyword": "出院带药 医嘱核对"
+      },
+      "status": "failed",
+      "result_json": {
+        "ok": false,
+        "code": "capability_execution_unavailable",
+        "error": "Matched capabilities are not currently executable by the Default Agent. Use the corresponding dedicated entry point or try again later.",
+        "total": 0,
+        "budget": {
+          "max_child_runs": 2,
+          "list_skills_calls": 2,
+          "child_runs_started": 0,
+          "remaining_child_runs": 2,
+          "max_list_skills_calls": 2
+        },
+        "skills": [],
+        "control": "terminate",
+        "terminal": true,
+        "truncated": false,
+        "inline_total": 0,
+        "display_title": "当前不可自动执行",
+        "matched_total": 3,
+        "_host_execution": {
+          "queue_wait_ms": 11,
+          "deadline_overrun_ms": 0,
+          "dispatch_elapsed_ms": 61
+        },
+        "_host_finalizer": {
+          "kb_search_audit": [],
+          "knowledge_scope": "system_kb",
+          "source_receipts": []
+        },
+        "content_sources": {
+          "artifacts": [],
+          "previous_answer": {
+            "available": false
+          },
+          "current_evidence": [],
+          "artifacts_complete": true,
+          "unique_artifact_leaf_id": null
+        },
+        "dedicated_total": 0,
+        "display_summary": "匹配到相关能力，但当前没有安全可用的启动方式",
+        "terminal_reason": "capability_execution_unavailable",
+        "unavailable_total": 3,
+        "sandbox_workspace_ref": "workspace:1140f33f6ec1c525b5d92a895e4f71cd",
+        "unavailable_reason_counts": {
+          "draft_not_published": 3
+        }
+      }
+    }
+  ],
+  "answer": "",
+  "model_calls": 2,
+  "model_audits": [
+    {
+      "run_id": "agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 4192
+    },
+    {
+      "run_id": "agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 4179
+    }
+  ],
+  "additional_model_calls": 0,
+  "seconds": 13.024,
+  "turn_client_seconds": [
+    12.974
+  ],
+  "hosts": [
+    {
+      "runtime_run_id": "agent_run_1bb0fb75fdc96617a62c673ef3ffa17aea56d308969564be",
+      "runtime_session_id": "agent_chat_b5a9bacf5bcd58ae8c2de36528d7efd9",
+      "created_at": "2026-10-11 15:32:37.805358+08:00",
+      "terminal_at": "2026-10-11 15:32:49.975711+08:00"
+    }
+  ],
+  "completion_receipts": []
+}

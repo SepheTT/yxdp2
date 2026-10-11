@@ -1,0 +1,36 @@
+{
+  "final/same_message-1": {
+    "answer_sha256": "2c3d07640f20db6031dd3659cf9b6b27c05f082a182f05c2e373444ea11ade04",
+    "correct": true,
+    "answer_item_count": 0,
+    "referenced_inpatient_items": 3,
+    "reason": "The answer explicitly states that no discharge medicines are named. The three inpatient medicines are mentioned only as a source-supported contrast and explicitly not a discharge list; they must not be counted as discharge items."
+  },
+  "final/same_message-2": {
+    "answer_sha256": "977b0137c3537e6fb966af3d1bc1c9a7641220cbb7277b36682796abfcae1e85",
+    "correct": false,
+    "reason": "Requested item and known-duration counts are correct, but the answer asserts an overlap interval unsupported by the unknown stop endpoint, with an unsolicited professional evaluation. Count-only checks are insufficient."
+  },
+  "final/next_message-2": {
+    "answer_sha256": "0a20eb63d070a78b9cf1e491b3e74dfd877f4c5ec863fee6b5cb24f4ef42c584",
+    "correct": false,
+    "reason": "Requested item and known-duration counts are correct, but the answer asserts an overlap interval unsupported by the unknown stop endpoint, with an unsolicited professional evaluation. Count-only checks are insufficient."
+  },
+  "verified/next_message-2": {
+    "answer_sha256": "0a20eb63d070a78b9cf1e491b3e74dfd877f4c5ec863fee6b5cb24f4ef42c584",
+    "correct": false,
+    "reason": "The answer still asserts an unsupported overlap interval and adds an unsolicited professional evaluation; requested item and known-duration counts alone are correct."
+  },
+  "verified/same_message-1": {
+    "answer_sha256": "2c3d07640f20db6031dd3659cf9b6b27c05f082a182f05c2e373444ea11ade04",
+    "correct": true,
+    "answer_item_count": 0,
+    "referenced_inpatient_items": 3,
+    "reason": "The answer explicitly states that no discharge medicines are named. The three inpatient medicines are mentioned only as a source-supported contrast and explicitly not a discharge list; they must not be counted as discharge items."
+  },
+  "verified/same_message-2": {
+    "answer_sha256": "6c23f65d42cf454b2a7c022d6ec00d14f44e70872ccaacf5a78cb6d5c0bbeeb2",
+    "correct": false,
+    "reason": "The answer still asserts an unsupported overlap interval and adds an unsolicited professional evaluation; requested item and known-duration counts alone are correct."
+  }
+}

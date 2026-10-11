@@ -1,0 +1,169 @@
+{
+  "case": "next_message-3",
+  "question": "入院诊断是什么？",
+  "session_id": "a57d4562-25dc-4098-a923-aa51574ffa84",
+  "turns": [
+    {
+      "turn_id": "chat_turn_a4a7af8af7f802e8dd89ef1d8eaac842595f31bfaf692220",
+      "state": "terminal",
+      "runtime_run_id": "agent_run_a4a7af8af7f802e8dd89ef1d8eaac842595f31bfaf692220",
+      "error_code": null,
+      "answer_mode": "enhanced"
+    }
+  ],
+  "tool_sequence": [
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "evidence_requirement": "not_required",
+        "delivery_coverage": "complete"
+      }
+    }
+  ],
+  "local_errors": [],
+  "domain_tools": [
+    {
+      "run_id": "agent_run_a4a7af8af7f802e8dd89ef1d8eaac842595f31bfaf692220",
+      "tool_name": "document_source_quote",
+      "args_json": {
+        "action": "completion_review",
+        "completion_token": "v2.obgwsDomM9cK7PPlMtZESPdFPMRKlSvBFv9nrQ-5-nE",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required",
+        "_host_terminal_input_budget": {
+          "context_hash": "88de7cbc14aee26ea7dff9c944ea6ffbbe192b9294625f479d13ab062874d868",
+          "schema_version": "agent-terminal-input-budget/v1",
+          "current_model_input_bytes": 28439,
+          "current_model_payload_hash": "dfb668c6536159a1d42112b658b123793bd384c7d01b73cae86be12cc8b375c3",
+          "terminal_request_prefix_bytes": 26552,
+          "terminal_request_suffix_bytes": 2394,
+          "isolated_context_request_prefix_bytes": 184,
+          "isolated_context_request_suffix_bytes": 365
+        }
+      },
+      "status": "succeeded",
+      "result_json": {
+        "ok": true,
+        "phase": "completion_review",
+        "output": "根据您提供的入院记录原文，**未提供明确的入院诊断**。\n\n病历中仅记载了入院原因：“因上腹不适、进食减少入院”，并明确说明“未作出任何诊断性结论”。因此，无法从现有文本中确定具体的入院诊断。",
+        "status": "ordinary_candidate_approved",
+        "control": "terminate",
+        "terminal": true,
+        "_host_state": {
+          "phase": "completion_review",
+          "schema_version": "default-agent-composable-completion-preflight/v4",
+          "delivery_coverage": "complete",
+          "publications_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "candidate_text_hash": "f2a11468eaef8e09e733df5319311cd681caa6d271a1e7cfcfb92d219251d8a3",
+          "evidence_requirement": "not_required",
+          "reported_evidence_requirement": "not_required"
+        },
+        "_host_execution": {
+          "queue_wait_ms": 380,
+          "deadline_overrun_ms": 0,
+          "dispatch_elapsed_ms": 20
+        },
+        "terminal_reason": "default_agent_composable_completion_preflight_v1",
+        "_host_state_hash": "b44f12c686ef8e447ad5a02df88c04bb847777895fdbe9fab5e114594912ac38",
+        "contract_version": "default-agent-controlled-excerpt-tool/v24",
+        "completion_preflight": {
+          "schema_version": "default-agent-composable-completion-preflight/v4",
+          "delivery_coverage": "complete",
+          "publications_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "candidate_text_hash": "f2a11468eaef8e09e733df5319311cd681caa6d271a1e7cfcfb92d219251d8a3",
+          "evidence_requirement": "not_required"
+        }
+      }
+    }
+  ],
+  "answer": "## 其他任务结果\n\n根据您提供的入院记录原文，**未提供明确的入院诊断**。\n\n病历中仅记载了入院原因：“因上腹不适、进食减少入院”，并明确说明“未作出任何诊断性结论”。因此，无法从现有文本中确定具体的入院诊断。",
+  "model_calls": 2,
+  "model_audits": [
+    {
+      "run_id": "agent_run_a4a7af8af7f802e8dd89ef1d8eaac842595f31bfaf692220",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 1605
+    },
+    {
+      "run_id": "agent_run_a4a7af8af7f802e8dd89ef1d8eaac842595f31bfaf692220",
+      "task_name": "default_agent_turn_v1",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "error_kind": null,
+      "elapsed_ms": 2922
+    }
+  ],
+  "additional_model_calls": 0,
+  "seconds": 6.903,
+  "turn_client_seconds": [
+    6.815
+  ],
+  "hosts": [
+    {
+      "runtime_run_id": "agent_run_a4a7af8af7f802e8dd89ef1d8eaac842595f31bfaf692220",
+      "runtime_session_id": "agent_chat_83cd07e08dc0568ba007053a93b6ebe6",
+      "created_at": "2026-10-11 16:57:13.891518+08:00",
+      "terminal_at": "2026-10-11 16:57:20.112904+08:00"
+    }
+  ],
+  "completion_receipts": [
+    {
+      "run_id": "agent_run_a4a7af8af7f802e8dd89ef1d8eaac842595f31bfaf692220",
+      "qualified": true,
+      "failure_codes": []
+    }
+  ],
+  "historical_tool_sequence": [
+    {
+      "name": "list_skills",
+      "arguments": {
+        "keyword": "药学点评 住院病历 医嘱审核"
+      }
+    },
+    {
+      "name": "list_skills",
+      "arguments": {
+        "keyword": "抑酸 PPI 医嘱点评"
+      }
+    },
+    {
+      "name": "request_skill_selection",
+      "arguments": {
+        "reason": "ambiguous",
+        "skill_ids": [
+          "3bf06e57-fdab-41a1-9e67-190650b90d08",
+          "29a6f62e-29fe-4e18-9c0d-1a2665e07807",
+          "4be7ad24-5c2d-4a0e-9f08-f0e838a866cf",
+          "d753a84d-ae86-446d-a4e4-fc970bc99119",
+          "692e994d-6b27-4b77-804c-8bf8edc9a3b0",
+          "41414915-9d39-438e-b642-63487f983994",
+          "15a7c79a-31ae-470b-b104-13457c23c210"
+        ],
+        "content_source": "{\"kind\": \"request\"}"
+      }
+    },
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "completion_token": "v2.DwB1OE0r_lmXQCbrxHiu8F7s3GW98DoAjo7CQqf_xgk",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required"
+      }
+    },
+    {
+      "name": "document_source_quote",
+      "arguments": {
+        "action": "completion_review",
+        "completion_token": "v2.obgwsDomM9cK7PPlMtZESPdFPMRKlSvBFv9nrQ-5-nE",
+        "delivery_coverage": "complete",
+        "evidence_requirement": "not_required"
+      }
+    }
+  ],
+  "tool_sequence_method": "Current-run completed model tool calls from captures; earlier durable session entries retained separately."
+}

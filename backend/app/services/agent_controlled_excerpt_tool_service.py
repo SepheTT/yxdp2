@@ -232,8 +232,28 @@ def _composable_publication_snapshot(tool_rows: list[dict[str, Any]]) -> list[di
     return publications
 
 
+def completion_preflight_user_messages(
+    conn: Any, *, run_id: str, attempt_id: str,
+) -> list[str]:
+    """Read only user content up to this bound turn, never assistant claims."""
+    rows = fetch_all(
+        conn,
+        """SELECT message.content
+             FROM agent_host_runs host
+             JOIN chat_agent_turns turn ON turn.runtime_run_id=host.runtime_run_id
+             JOIN chat_messages current_message ON current_message.message_id=turn.user_message_id
+             JOIN chat_messages message ON message.session_id=current_message.session_id
+            WHERE host.runtime_run_id=%s AND host.attempt_id=%s
+              AND message.seq<=current_message.seq AND message.role='user'
+            ORDER BY message.seq""",
+        (run_id, attempt_id),
+    )
+    return [str(row["content"]) for row in rows if row.get("content")]
+
+
 def composable_completion_preflight_context(
     *,
+    conn: Any = None,
     run_id: str,
     attempt_id: str,
     frozen_target: dict[str, Any],
@@ -272,11 +292,17 @@ def composable_completion_preflight_context(
         or frozen_target.get("current_user_message")
         or ""
     )
+    user_messages = completion_preflight_user_messages(
+        conn, run_id=run_id, attempt_id=attempt_id,
+    ) if conn is not None else []
+    if not user_messages and user_request:
+        user_messages = [user_request]
     review_context = {
         "schema_version": COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
         "completion_token": token,
         "candidate_text_hash": actual_hash,
         "user_request": user_request,
+        "conversation_user_messages": user_messages,
         "candidate_text": candidate,
         "existing_publications": publications,
         **({"delivery_review": {
@@ -286,7 +312,11 @@ def composable_completion_preflight_context(
         "decision_contract": {
             "not_required": (
                 "Every visible statement in candidate_text is a genuinely independent ordinary "
-                "task result and does not state, transform, infer, or complete source-dependent facts."
+                "task result, or a faithful extraction, summary, comparison, or calculation from the "
+                "supplied user messages, attributed to conversation content. No external knowledge "
+                "or medical judgment may be introduced; missing or conflicting facts remain explicit. "
+                "A brief receipt acknowledgement for material supplied without a task is also allowed "
+                "when it adds no factual or medical claims."
             ),
             "publication_only": (
                 "candidate_text contains only a status, acknowledgement, pointer, or restatement "
@@ -294,7 +324,7 @@ def composable_completion_preflight_context(
                 "The Host must publish the reviewed object without this candidate text."
             ),
             "required": (
-                "The request or candidate contains a source-dependent factual task not fully "
+                "The request or candidate contains an external source-dependent factual task not fully "
                 "represented by existing_publications; normal QFO must continue before publication."
             ),
             "uncertain": (
@@ -310,6 +340,7 @@ def composable_completion_preflight_context(
             "schema_version": COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
             "candidate_text": candidate,
             "candidate_text_hash": actual_hash,
+            "conversation_user_messages": user_messages,
             "publications": publications,
             "publications_hash": publications_hash,
         },

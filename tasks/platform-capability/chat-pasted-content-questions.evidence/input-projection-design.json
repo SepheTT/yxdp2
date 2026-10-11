@@ -1,0 +1,7 @@
+{
+  "observed_failure": "Same-message discharge/PPI questions still discover capabilities although capture contains full source and closing question.",
+  "change": "At existing measured Node model boundary, append a verbatim closing-question reminder only for multiline user messages ending in a question. Preserve original messages and tools. Ignore isolated reviewers, host recovery and active QFO.",
+  "why_now": "Closes 2 of 6 still-failing question cases without a medical router or changing capability permissions.",
+  "metric": "same-message correct answers from 1/3 to 3/3",
+  "if_deferred": "two same-message pasted-content questions remain misrouted"
+}

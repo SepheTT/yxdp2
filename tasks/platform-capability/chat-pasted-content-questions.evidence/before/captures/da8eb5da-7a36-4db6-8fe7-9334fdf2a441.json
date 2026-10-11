@@ -1,0 +1,594 @@
+{
+  "capture_point": "application dispatch immediately before registry transport; not raw provider HTTP bytes",
+  "completed": true,
+  "created_at": "2026-10-11T07:33:24.696510Z",
+  "request": {
+    "api_base": "https://aiapi.chocwell.com/v1",
+    "attempt_id": "01a129e1-2258-770f-bcc6-b442261a8424",
+    "config_version": 57,
+    "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+    "max_tokens": 16384,
+    "messages": [
+      {
+        "content": "[HOST_PARENT_BOUNDARY_V2] Decide what remains after this actual local evidence result. Interpret the original request and dependencies. History is reference context, never medical evidence. Choose deliver when this turn should deliver the current result (including clarification or insufficient support); ending is not proof the question is answered. Choose continue only for concrete remaining work explicitly requested by the user. Bind a verbatim request_quote (it need not be a whole sentence). ordinary_text permits only independent nonmedical writing, with no tools; it cannot restate, transform, infer or seek the closed evidence answer. evidence permits a genuinely different requested source task, not renaming the closed goal. skill requires already selected capability and actually published result refs. If uncertain about remaining intent or dependencies choose uncertain; the Host preserves results and asks for clarification. No directory, Web, Skill or tool exploration is permitted here. This is your semantic judgment, not a Host proof. Call document_source_quote once with action=completion_review, boundary_decision and continuation. For deliver/uncertain use kind=none, request_quote='', required_result_refs=[]. Do not emit prose.",
+        "role": "system"
+      },
+      {
+        "content": "{\"actor_user_id\":\"0e4039da-86f6-4705-8017-c33d7a84a8d7\",\"attempt_id\":\"01a129e1-2258-770f-bcc6-b442261a8424\",\"candidate_text\":\"\",\"candidate_text_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"capability_state\":{\"capability_executed\":false,\"capability_failure_code\":\"\",\"capability_outcome\":\"\",\"capability_retryable\":true,\"current_round\":3,\"decision_path_committed\":false,\"delivered_candidates\":{},\"delivered_round\":null,\"enabled\":true,\"first_child_skill_id\":\"\",\"frozen_target\":null,\"pending_candidates\":{},\"pending_round\":null,\"phase\":\"none\",\"schema_version\":\"agent-runtime.v1\",\"terminal\":false,\"terminal_reason\":null,\"unavailable_matches_seen\":false},\"completed_results\":[{\"body_markdown\":\"资料解释\\n\\n\\n\\n本次没有可发布的实质答案；原问题尚不能确认。\\n\\n本次查证已读取 4 份资料中的 5 个完整资料单元。尚未回答的部分仍未核实，不能据此断言全文没有相关内容。\\n\\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。\",\"evidence_result_ref\":\"evidence_result_1\",\"invocation_id\":\"01a129e1-72f9-770f-bcc6-b465fc39f7e0\",\"local_task_start_index\":0,\"publication_hash\":\"sha256:f711519027ec90615543dc1571e39b54c830d98b0662a52aa011ae5b140f6acb\",\"publication_status\":\"published\",\"request_scope\":[0,7822],\"source_scope\":[{\"active_parse_run_id\":\"prun_d199356caed8e65fed8ed681a52350cd\",\"active_projection_id\":\"drp_93b8f0ed7ffcf27202e5667ee8cbef2f\",\"confirmed_table_ids\":[],\"doc_id\":\"0085b589-382d-49bf-926a-386bf7128c4c\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":6,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":428,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":116,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_f7b6c114ed1bec259da6b3b07323da25\",\"active_projection_id\":\"drp_1a2bb325baf8669835cfd86260db88a4\",\"confirmed_table_ids\":[],\"doc_id\":\"0196d998-a2ee-4592-bcdc-856b2962f6b9\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":46,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":294,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":67,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_f9e597f51046e6c5109a55d6ba4648b2\",\"active_projection_id\":\"drp_43dca70fcd84d58019f9b40dd60abdf5\",\"confirmed_table_ids\":[],\"doc_id\":\"07491404-47c4-4251-a88a-64dc93379353\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":31,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":114,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":1,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_f978eaa32a9b6f22fff24f693fec644e\",\"active_projection_id\":\"drp_8fe9894bdb7ec0e9a289622452b38dba\",\"confirmed_table_ids\":[],\"doc_id\":\"0a3f2fe0-9d4a-4518-9460-7f50de2f8f5a\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":32,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":239,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":0,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_499984dd858e24fd4e96503ab4c96445\",\"active_projection_id\":\"drp_3cbd130ab2634947d927c8c2cd3fc619\",\"confirmed_table_ids\":[],\"doc_id\":\"10b76404-2c27-4f68-945f-1b339fd91447\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":77,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":768,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":322,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_010f1e0cd0468438870d5358680f88f3\",\"active_projection_id\":\"drp_1e558c42a4286c3025858638478537c5\",\"confirmed_table_ids\":[],\"doc_id\":\"15307166-f668-4412-81b6-51d82648b233\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":26,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":150,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":32,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_d8b5407609325756623d5d12c0da49c3\",\"active_projection_id\":\"drp_3ad06f4b8970c34ab6b2ed014cb1741b\",\"confirmed_table_ids\":[],\"doc_id\":\"26725c22-5e95-4d79-b1ec-5b071ecf6d58\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":52,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":294,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":31,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_215bdc33169a4c51f9d281e2d38cff7a\",\"active_projection_id\":\"drp_58c8f3b6a4b578cb561eb03659e316e4\",\"confirmed_table_ids\":[],\"doc_id\":\"2a8fed7b-3954-46a1-8d75-e16c9021a746\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":68,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":132,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":0,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_dc4a6201ac1a5d97611b33175b0949d4\",\"active_projection_id\":\"drp_5e9738f96e6108168528f1fe4b279e8f\",\"confirmed_table_ids\":[],\"doc_id\":\"2d90336e-b5b5-43a7-b923-6b95c51b3812\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":31,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":177,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":50,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_a3e9a8ec98ef93c5b1d086c2f25d172a\",\"active_projection_id\":\"drp_19a1336beef1f2509325a5ee77c55977\",\"confirmed_table_ids\":[],\"doc_id\":\"344036e0-e763-440b-bd7f-abd652bb2b11\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":79,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":479,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":8,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_e0859b1e2fc1e17a3d12278959ef651c\",\"active_projection_id\":\"drp_569ad3a83fbab384d59a9cb7a6a461b0\",\"confirmed_table_ids\":[],\"doc_id\":\"35467110-15af-4fbb-9218-4666b67e1561\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":64,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":366,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":91,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_376bda7a26d1ff337551b9faa07636e1\",\"active_projection_id\":\"drp_9934e2485888f7db0737541fd1924730\",\"confirmed_table_ids\":[],\"doc_id\":\"3c202a3d-2ba6-4c43-87c2-fe84110ae803\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":199,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":950,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":886,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_032004670be43869a266588b125a7e32\",\"active_projection_id\":\"drp_b49dd847e4e9ebc93efe68c44c28e7c7\",\"confirmed_table_ids\":[],\"doc_id\":\"415429c4-efa9-47ea-94bc-6c2d9ec038eb\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":36,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":258,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":36,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_9d672d234f15dfa9c92bce2db29e055d\",\"active_projection_id\":\"drp_4b09523e70c133d7500c87be31740c32\",\"confirmed_table_ids\":[],\"doc_id\":\"41731986-73bb-4c20-982d-278c1f165a75\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":23,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":471,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":207,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_c1537ccfb2363be223574e5a73ced68c\",\"active_projection_id\":\"drp_af5273264f599654bd081625ffda5740\",\"confirmed_table_ids\":[],\"doc_id\":\"44deb53a-04a2-4960-b8a1-a1c6865279e6\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":101,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":1047,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":375,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_b414d73217454ae94ede05946db0b24f\",\"active_projection_id\":\"drp_3276547d5d491172b7fa41d8dfd1b7f4\",\"confirmed_table_ids\":[],\"doc_id\":\"459126cb-fc83-4c22-b02d-843bc7159537\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":4,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":119,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":5,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_778f7745f7d1f477f08af9bff86e5ad6\",\"active_projection_id\":\"drp_38410383176de64bf37d29f8c61c4c7e\",\"confirmed_table_ids\":[],\"doc_id\":\"4925d0cf-b06c-4091-a35a-c1273ee2f9b1\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":17,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":122,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":40,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_eab7c6c22e6bbce0d1ed833e7f7f8236\",\"active_projection_id\":\"drp_4648bba9f82eae133dbfaf1d8958a81f\",\"confirmed_table_ids\":[],\"doc_id\":\"49b65548-372c-4c0d-b6ff-544d828ac95c\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":40,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":426,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":131,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_2dc18def3bb4700ec2481cb427dc616c\",\"active_projection_id\":\"drp_7eecfdff69fa84b4698e8fc87b068073\",\"confirmed_table_ids\":[],\"doc_id\":\"62311f88-6ac6-42b1-b94a-987ac533a2af\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":58,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":669,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":132,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_f202e6d857816c6a903af1023af45601\",\"active_projection_id\":\"drp_db834a7bb0784d276b881da789582010\",\"confirmed_table_ids\":[],\"doc_id\":\"65034a8e-383e-4b44-8b63-707f87c60532\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":15,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":113,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":7,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_f735cc632d20f020c62ea492431d29ba\",\"active_projection_id\":\"drp_db231c562c92ad73beb0813fe5e3552a\",\"confirmed_table_ids\":[],\"doc_id\":\"66d20800-cc80-492a-ba72-ffedecf1076a\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":12,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":194,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":41,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_7e47307b60969ea459b2bfef7df742d5\",\"active_projection_id\":\"drp_781fbb897ac27c66175e15f36173a0fa\",\"confirmed_table_ids\":[],\"doc_id\":\"74061a80-cf2d-4395-8c3d-9b2671c0b5eb\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":30,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":555,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":295,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_b65f329f7df48adee3d2893a166971c4\",\"active_projection_id\":\"drp_abdb83cdc276195e250c420bc7a1c2e7\",\"confirmed_table_ids\":[],\"doc_id\":\"8582627a-bcc4-4788-b545-0d3afecf6b99\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":37,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":564,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":166,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_d94d16a7fb0db60eb1dc5e7804053193\",\"active_projection_id\":\"drp_0837bdbd66375b02f201f209012bf0f7\",\"confirmed_table_ids\":[],\"doc_id\":\"87045b86-2ba0-4017-bb1a-c193ccc14532\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":29,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":180,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":6,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_b3534d248c77fb08b8aae1a2884da2a3\",\"active_projection_id\":\"drp_a393fd243902f15c0701308bd8544d76\",\"confirmed_table_ids\":[],\"doc_id\":\"8c4b806d-c7d6-475c-980a-fa3ef428ed4d\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":14,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":123,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":22,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_1c52774db5e722945a274f0c1f618372\",\"active_projection_id\":\"drp_99cc6672bff5264790aaa572af205266\",\"confirmed_table_ids\":[],\"doc_id\":\"9db1470a-3de1-41d9-a100-9040d0f11433\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":69,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":312,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":15,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_c14331816422b92bdf3aba7012593e96\",\"active_projection_id\":\"drp_0ddbd9e9bd2af373c20a79016ca452c8\",\"confirmed_table_ids\":[],\"doc_id\":\"a11e5c23-eb2f-416a-8d33-93de39a709e3\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":55,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":349,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":48,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_64d001ae816bdc6614476ef78dbabcdb\",\"active_projection_id\":\"drp_ff5bbdf112202a6c70cb31fbaa02b425\",\"confirmed_table_ids\":[],\"doc_id\":\"a4be786c-9ec0-44e0-9742-2ad62e9b92f6\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":5,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":116,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":36,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_f4374b972e9998a0e7582fd77e9be367\",\"active_projection_id\":\"drp_bffe39a7c1d82fcf4a6028fb86688730\",\"confirmed_table_ids\":[],\"doc_id\":\"aca10e4e-a985-4f80-b899-b015fc591d19\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":38,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":196,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":19,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_b07b4e1cbc2cdc76a78b867ed744c375\",\"active_projection_id\":\"drp_f7c90b3b4ad0eb0831643c085f8883ee\",\"confirmed_table_ids\":[],\"doc_id\":\"b3b9e47d-d713-479c-8ad5-545ccd80c28a\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":53,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":479,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":358,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_0694ae692f336febc4d7072979e40836\",\"active_projection_id\":\"drp_9fc625df5fb8bb424ec53c772472449f\",\"confirmed_table_ids\":[],\"doc_id\":\"b3cad7ed-4724-4306-9033-bc4a66d0a211\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":21,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":528,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":171,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_c6fb43c332f6871898732a7b2b3cdaee\",\"active_projection_id\":\"drp_4756e77386e41d878924f4ecd1aa1e2e\",\"confirmed_table_ids\":[],\"doc_id\":\"b9a39b8d-e8f4-48a1-acb0-8f18e45b05b2\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":34,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":280,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":10,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_6a5db201d4d9541bae2a60a037a18216\",\"active_projection_id\":\"drp_326209233cd2fcc29b8201ab0b332e0c\",\"confirmed_table_ids\":[],\"doc_id\":\"c2ea8223-65e0-441e-8a64-9e748d6d1c80\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":6,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":98,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":1,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_605a484ba76396aadf744152b07162df\",\"active_projection_id\":\"drp_f15ebc02d7ee5438330dd941aac7ca96\",\"confirmed_table_ids\":[],\"doc_id\":\"c40b46c6-500c-4d8f-b5ad-c087056bae24\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":110,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":670,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":157,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_0156eeabd1bdca24bbfd0f39c66da13e\",\"active_projection_id\":\"drp_771c95b4b2ab762bc4b900503d9bbb23\",\"confirmed_table_ids\":[],\"doc_id\":\"cda8b87e-f69e-4285-9a50-825187d95c7b\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":34,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":157,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":14,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_d81d68e13e534cfee6b21aeb3e69bc30\",\"active_projection_id\":\"drp_a402b2a10ff47c79cc207dd6dbc523b2\",\"confirmed_table_ids\":[],\"doc_id\":\"d11fb7ad-f11f-446b-a295-f939817dfc5d\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":36,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":170,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":9,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_2477ac117ae4554fa0f2731f39bf084c\",\"active_projection_id\":\"drp_ca0cbaeba5ac2bf1ef821bb9f604d124\",\"confirmed_table_ids\":[],\"doc_id\":\"d6c4f9e1-c172-472d-9658-a2d890ef6698\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":48,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":232,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":78,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_e1cda5d7102b1fe0e8b9a542bc7b252c\",\"active_projection_id\":\"drp_78a51c9ac0c87b4faf959241aac5114c\",\"confirmed_table_ids\":[],\"doc_id\":\"d9292460-92a4-406c-b4d0-46b27bc6f71f\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":99,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":590,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":223,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_50513abd1a8d9e1f7d3d06224d1b290c\",\"active_projection_id\":\"drp_fb78c5683b65040468103b4857c767b4\",\"confirmed_table_ids\":[],\"doc_id\":\"db4b9eed-8f28-4c8c-9e59-7fe0718f9886\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":47,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":380,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":72,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_c169244f5d467fab5d518022b3f8a57a\",\"active_projection_id\":\"drp_46dfc42075eb994c1a9f404beb4d6648\",\"confirmed_table_ids\":[],\"doc_id\":\"ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":88,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":376,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":80,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_2e87f59ecf481c3c1a88b4a788fa09a0\",\"active_projection_id\":\"drp_9853eb854874bca7b21ac635ce7e6292\",\"confirmed_table_ids\":[],\"doc_id\":\"e04e3129-9586-49cf-bb99-24d54e4b171e\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":112,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":887,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":401,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_83d4e62724f90a3676b478c849144fe3\",\"active_projection_id\":\"drp_b4ee76f4f256b3328e6d5040fa2afcb0\",\"confirmed_table_ids\":[],\"doc_id\":\"e2ae073a-4a4a-4661-8927-8d97c5e015e0\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":43,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":359,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":54,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false},{\"active_parse_run_id\":\"prun_03e7663e2ce4214e1df256bdb531e17b\",\"active_projection_id\":\"drp_1da15819abb3e4b7e854d78e01aa701b\",\"confirmed_table_ids\":[],\"doc_id\":\"f5a8ecf4-5ff6-4f28-907c-d8800794e185\",\"evidence_role\":\"availability_only\",\"excluded_page_numbers\":[],\"excluded_unit_count\":48,\"instruction\":\"Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.\",\"projected_unit_count\":150,\"reason_codes\":[],\"receipt_hash\":null,\"retrieval_tier\":\"canonical\",\"schema_version\":\"bound-projection-availability/v1\",\"unresolved_projected_unit_count\":42,\"verified_prose_page_numbers\":[],\"whole_source_coverage_proven\":false}],\"status\":\"success\"}],\"completion_token\":\"v2.NgsRish7MkmS_PuGcmgsSXKv-SHuoQ84CZFEhc4AoWA\",\"contract_hash\":\"e26bc0ad422a76be39700e41c71a98ac0a5d99335ad8beeef8e218231c02808f\",\"history_for_reference_only\":[{\"content\":\"【合成住院病历：仅用于系统验证，无真实患者信息】\\n\\n入院记录：成年模拟病例，因上腹不适、进食减少入院。仅作为能力路由验证，不用于治疗决策。既往病史为合成描述，无真实身份字段。\\n\\n第1日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第2日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第3日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第4日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第5日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝\",\"role\":\"user\"}],\"remaining_parent_models\":45,\"result_invocation_id\":\"01a129e1-72f9-770f-bcc6-b465fc39f7e0\",\"result_state_hash\":\"986d0a2dcae0e737daed925a673e18810a9aed1e9145968f5b85e1c02a2225fb\",\"round\":3,\"run_id\":\"agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5\",\"schema_version\":\"default-agent-composable-parent-boundary/v2\",\"session_id\":\"4ce33e55-e93c-4ae5-9c9f-590fdf90c592\",\"task_and_dependency_state\":{\"child_runs_started\":0,\"hard_cap\":3,\"list_skills_calls\":0,\"list_skills_keywords_seen\":[],\"max_child_runs\":2,\"max_list_skills_calls\":2,\"schema_version\":\"agent-runtime.v1\"},\"user_request\":\"【合成住院病历：仅用于系统验证，无真实患者信息】\\n\\n入院记录：成年模拟病例，因上腹不适、进食减少入院。仅作为能力路由验证，不用于治疗决策。既往病史为合成描述，无真实身份字段。\\n\\n第1日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第2日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第3日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第4日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第5日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第6日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第7日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第8日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第9日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第10日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第11日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第12日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第13日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n第14日病程：模拟病例神志清楚，饮食逐渐恢复，腹部轻度不适。今日记录强调评估抑酸治疗指征、给药途径、疗程及重复用药；消化道出血风险因素需要结合全部记录核对。未作出任何诊断性结论。\\n\\n护理记录与检查摘要：一般状态平稳，生命体征为模拟描述；血常规、肝肾功能及凝血项目均为示例，记录未提供可用于真实治疗的数值。无机械通气或重症监护场景。模拟入院前短期服用抑酸药，病历未完整记录既往疗程，点评时应标识信息不足。\\n\\n药师交接：核对住院期间所有抑酸相关医嘱，明确是否存在药物重复、静脉给药转口服时机和停药评价；抗栓用药风险及消化性溃疡病史信息不完整。点评应按所选能力执行，必要时提示补充资料。复核不能将缺少原文证据等同于事实不存在。\\n\\n医嘱表：奥美拉唑注射剂 40mg 静脉滴注 每日一次（模拟第1至第4日）；泮托拉唑注射剂 40mg 静脉滴注 每日一次（模拟第3日新增，停药时点待核对）；埃索美拉唑肠溶片 20mg 口服 每日一次（模拟第5至第8日）；生理盐水为静脉配液。以上医嘱用于软件验证。\\n\\n当日补充病程：复核入院适应证记录并不完整，预防用药与治疗用药需区分。记录未报告明确消化道出血症状，未提供内镜结果，不可依据缺失推断不存在相关疾病。点评输出应能追踪本次完整文本，不能只处理最后一句短指令。\\n\\n出院小结：模拟病例一般情况稳定，能够口服进食；出院带药为合成示例，需评估是否仍需抑酸治疗与复诊安排。请结合入院记录、连续病程及医嘱表进行完整药学点评。\\n入院诊断是什么？\"}",
+        "role": "user"
+      }
+    ],
+    "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+    "model_name": "qwen3.8-27b",
+    "parallel_tool_calls": false,
+    "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+    "run_id": "agent_run_439e5f41dfe3daa34fbe01a62f782f31d201d4264f37e8f5",
+    "session_id": "agent_chat_3045529d35265ab3853b277f0dfaa540",
+    "task_name": "default_agent_turn_v1",
+    "temperature": 0,
+    "tool_choice": "auto",
+    "tools": [
+      {
+        "function": {
+          "description": "Submit one bound parent deliver/continue/uncertain decision.",
+          "name": "document_source_quote",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "completion_review"
+                ],
+                "type": "string"
+              },
+              "boundary_decision": {
+                "enum": [
+                  "deliver",
+                  "continue",
+                  "uncertain"
+                ],
+                "type": "string"
+              },
+              "continuation": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "none",
+                      "ordinary_text",
+                      "evidence",
+                      "skill"
+                    ],
+                    "type": "string"
+                  },
+                  "request_quote": {
+                    "type": "string"
+                  },
+                  "required_result_refs": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array",
+                    "uniqueItems": true
+                  }
+                },
+                "required": [
+                  "kind",
+                  "request_quote",
+                  "required_result_refs"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "action",
+              "boundary_decision",
+              "continuation"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "function"
+      }
+    ]
+  },
+  "response_events": [
+    {
+      "event": "model.tool_call_start",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "name": "document_source_quote",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "{\"action\": \"completion_review",
+      "event": "model.tool_call_delta",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"",
+      "event": "model.tool_call_delta",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": ", \"boundary_decision\": ",
+      "event": "model.tool_call_delta",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"deliver",
+      "event": "model.tool_call_delta",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\"",
+      "event": "model.tool_call_delta",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": ", \"continuation\": ",
+      "event": "model.tool_call_delta",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "{\"kind\":",
+      "event": "model.tool_call_delta",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": " \"none\", \"",
+      "event": "model.tool_call_delta",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "request_quote\": \"\",",
+      "event": "model.tool_call_delta",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": " \"required_result_refs",
+      "event": "model.tool_call_delta",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "\": []}",
+      "event": "model.tool_call_delta",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "delta": "}",
+      "event": "model.tool_call_delta",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "args": {
+        "action": "completion_review",
+        "boundary_decision": "deliver",
+        "continuation": {
+          "kind": "none",
+          "request_quote": "",
+          "required_result_refs": []
+        }
+      },
+      "event": "model.tool_call_done",
+      "id": "call_132e647ac90d4936bbffb14b",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "name": "document_source_quote",
+      "schema_version": "agent-runtime.v1"
+    },
+    {
+      "error_code": null,
+      "event": "model.terminal",
+      "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+      "receipt": {
+        "audit_call_id": "llma_11976cf4cd534e708f893b668be369b1",
+        "config_version": 57,
+        "created_at": "2026-10-11T07:33:30.303950Z",
+        "elapsed_ms": 5604,
+        "logical_call_id": "da8eb5da-7a36-4db6-8fe7-9334fdf2a441",
+        "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+        "model_name": "qwen3.8-27b",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "request_hash": "9229950e0d61b8df354fced15c47c885e0e70a5b8f3d3dcafec9df5237843f89",
+        "retry_index": 0,
+        "route_binding_epoch": 1,
+        "route_binding_id": "route_d324a9194f024a2e9878cd49d5dc5cb5",
+        "schema_version": "agent-runtime.v1",
+        "status": "succeeded",
+        "task_name": "default_agent_turn_v1",
+        "usage": {
+          "input_tokens": 18659,
+          "output_tokens": 71,
+          "total_tokens": 18730,
+          "usage_unavailable": false
+        }
+      },
+      "schema_version": "agent-runtime.v1",
+      "stop_reason": "toolUse"
+    }
+  ],
+  "schema_version": "agent-model-evaluation-capture/v1",
+  "transport_observation": {
+    "request": {
+      "capture_point": "final JSON argument immediately before HTTP client.stream; not wire bytes",
+      "keys": [
+        "enable_thinking",
+        "max_tokens",
+        "messages",
+        "model",
+        "parallel_tool_calls",
+        "stream",
+        "stream_options",
+        "temperature",
+        "tool_choice",
+        "tools"
+      ],
+      "messages_hash": "15320c002134c4873bff567ef6a62a40c2c842ee639b3d1d43a74c2be7caa6aa",
+      "parameters": {
+        "enable_thinking": false,
+        "max_tokens": 16384,
+        "model": "qwen3.8-27b",
+        "parallel_tool_calls": false,
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0,
+        "tool_choice": "auto"
+      },
+      "payload_hash": "0c4b09339f70a973f46cf6edfdfc76c625f2c0edb08aaddc9e58d6ebc9f7f08a",
+      "payload_json_utf8_bytes": 71320,
+      "tools_hash": "433ce3fa5d18f62c7c065057811368a0e861f4b52f0a69cd73af906bb514b76b"
+    },
+    "response_shape": {
+      "content_after_sanitizer_utf8_bytes": 0,
+      "content_before_sanitizer_utf8_bytes": 0,
+      "content_chunks": 16,
+      "content_utf8_bytes": 0,
+      "exit_kind": "completed",
+      "fields": {
+        "choice.delta": {
+          "chunks": 16,
+          "types": [
+            "dict"
+          ],
+          "utf8_bytes": 1684
+        },
+        "choice.finish_reason": {
+          "chunks": 16,
+          "types": [
+            "NoneType",
+            "str"
+          ],
+          "utf8_bytes": 72
+        },
+        "choice.index": {
+          "chunks": 16,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 16
+        },
+        "choice.logprobs": {
+          "chunks": 16,
+          "types": [
+            "NoneType"
+          ],
+          "utf8_bytes": 64
+        },
+        "chunk.choices": {
+          "chunks": 17,
+          "types": [
+            "list"
+          ],
+          "utf8_bytes": 2638
+        },
+        "chunk.created": {
+          "chunks": 17,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 170
+        },
+        "chunk.id": {
+          "chunks": 17,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 799
+        },
+        "chunk.model": {
+          "chunks": 17,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 221
+        },
+        "chunk.object": {
+          "chunks": 17,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 391
+        },
+        "chunk.usage": {
+          "chunks": 17,
+          "types": [
+            "NoneType",
+            "dict"
+          ],
+          "utf8_bytes": 226
+        },
+        "delta.content": {
+          "chunks": 16,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 32
+        },
+        "delta.role": {
+          "chunks": 1,
+          "types": [
+            "str"
+          ],
+          "utf8_bytes": 11
+        },
+        "delta.tool_calls": {
+          "chunks": 15,
+          "types": [
+            "list"
+          ],
+          "utf8_bytes": 1231
+        },
+        "usage.completion_tokens": {
+          "chunks": 1,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 2
+        },
+        "usage.completion_tokens_details": {
+          "chunks": 1,
+          "types": [
+            "dict"
+          ],
+          "utf8_bytes": 2
+        },
+        "usage.prompt_tokens": {
+          "chunks": 1,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 5
+        },
+        "usage.prompt_tokens_details": {
+          "chunks": 1,
+          "types": [
+            "dict"
+          ],
+          "utf8_bytes": 39
+        },
+        "usage.total_tokens": {
+          "chunks": 1,
+          "types": [
+            "int"
+          ],
+          "utf8_bytes": 5
+        }
+      },
+      "measurement_complete": true,
+      "observation_complete": true,
+      "parsed_sse_chunks": 17,
+      "provider_finish_reason": "tool_calls",
+      "reasoning_content_chunks": 0,
+      "reasoning_content_utf8_bytes": 0,
+      "reasoning_usage_tokens": null,
+      "saw_done": true,
+      "schema_version": "decoded-stream-response-shape/v2",
+      "scope": "parsed delta field counters, not raw HTTP bytes or reasoning text",
+      "standard_tool_calls": [
+        {
+          "arguments": "{\"action\": \"completion_review\", \"boundary_decision\": \"deliver\", \"continuation\": {\"kind\": \"none\", \"request_quote\": \"\", \"required_result_refs\": []}}",
+          "id": "call_132e647ac90d4936bbffb14b",
+          "index": 0,
+          "json_status": "object",
+          "name": "document_source_quote",
+          "started": true
+        }
+      ],
+      "stream_completed": true,
+      "tool_arguments_chunks": 15,
+      "tool_arguments_utf8_bytes": 146,
+      "uncountable_string_fields": 0,
+      "unexpected_field_shapes": 0,
+      "unmeasurable_paths": []
+    }
+  },
+  "transport_response_shape": {
+    "content_after_sanitizer_utf8_bytes": 0,
+    "content_before_sanitizer_utf8_bytes": 0,
+    "content_chunks": 16,
+    "content_utf8_bytes": 0,
+    "exit_kind": "completed",
+    "fields": {
+      "choice.delta": {
+        "chunks": 16,
+        "types": [
+          "dict"
+        ],
+        "utf8_bytes": 1684
+      },
+      "choice.finish_reason": {
+        "chunks": 16,
+        "types": [
+          "NoneType",
+          "str"
+        ],
+        "utf8_bytes": 72
+      },
+      "choice.index": {
+        "chunks": 16,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 16
+      },
+      "choice.logprobs": {
+        "chunks": 16,
+        "types": [
+          "NoneType"
+        ],
+        "utf8_bytes": 64
+      },
+      "chunk.choices": {
+        "chunks": 17,
+        "types": [
+          "list"
+        ],
+        "utf8_bytes": 2638
+      },
+      "chunk.created": {
+        "chunks": 17,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 170
+      },
+      "chunk.id": {
+        "chunks": 17,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 799
+      },
+      "chunk.model": {
+        "chunks": 17,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 221
+      },
+      "chunk.object": {
+        "chunks": 17,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 391
+      },
+      "chunk.usage": {
+        "chunks": 17,
+        "types": [
+          "NoneType",
+          "dict"
+        ],
+        "utf8_bytes": 226
+      },
+      "delta.content": {
+        "chunks": 16,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 32
+      },
+      "delta.role": {
+        "chunks": 1,
+        "types": [
+          "str"
+        ],
+        "utf8_bytes": 11
+      },
+      "delta.tool_calls": {
+        "chunks": 15,
+        "types": [
+          "list"
+        ],
+        "utf8_bytes": 1231
+      },
+      "usage.completion_tokens": {
+        "chunks": 1,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 2
+      },
+      "usage.completion_tokens_details": {
+        "chunks": 1,
+        "types": [
+          "dict"
+        ],
+        "utf8_bytes": 2
+      },
+      "usage.prompt_tokens": {
+        "chunks": 1,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 5
+      },
+      "usage.prompt_tokens_details": {
+        "chunks": 1,
+        "types": [
+          "dict"
+        ],
+        "utf8_bytes": 39
+      },
+      "usage.total_tokens": {
+        "chunks": 1,
+        "types": [
+          "int"
+        ],
+        "utf8_bytes": 5
+      }
+    },
+    "measurement_complete": true,
+    "observation_complete": true,
+    "parsed_sse_chunks": 17,
+    "provider_finish_reason": "tool_calls",
+    "reasoning_content_chunks": 0,
+    "reasoning_content_utf8_bytes": 0,
+    "reasoning_usage_tokens": null,
+    "saw_done": true,
+    "schema_version": "decoded-stream-response-shape/v2",
+    "scope": "parsed delta field counters, not raw HTTP bytes or reasoning text",
+    "standard_tool_calls": [
+      {
+        "arguments": "{\"action\": \"completion_review\", \"boundary_decision\": \"deliver\", \"continuation\": {\"kind\": \"none\", \"request_quote\": \"\", \"required_result_refs\": []}}",
+        "id": "call_132e647ac90d4936bbffb14b",
+        "index": 0,
+        "json_status": "object",
+        "name": "document_source_quote",
+        "started": true
+      }
+    ],
+    "stream_completed": true,
+    "tool_arguments_chunks": 15,
+    "tool_arguments_utf8_bytes": 146,
+    "uncountable_string_fields": 0,
+    "unexpected_field_shapes": 0,
+    "unmeasurable_paths": []
+  }
+}

@@ -1,0 +1,17 @@
+[
+  {
+    "path": "backend/.venv",
+    "removed_owned_temporary_symlink": true,
+    "target_untouched": true
+  },
+  {
+    "path": "agent-runtime/node_modules",
+    "removed_owned_temporary_symlink": true,
+    "target_untouched": true
+  },
+  {
+    "path": "frontend/node_modules",
+    "removed_owned_temporary_symlink": true,
+    "target_untouched": true
+  }
+]

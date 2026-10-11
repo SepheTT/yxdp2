@@ -1,0 +1,83 @@
+[
+  {
+    "phase": "verified",
+    "case": "next_message-1",
+    "capture": "ef11b8f5-f976-4788-a3c7-09268508b4ce.json",
+    "source_messages": 3,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7813,
+      12,
+      12
+    ],
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "source_only_user_messages": true
+  },
+  {
+    "phase": "verified",
+    "case": "next_message-2",
+    "capture": "bd6f5142-8a3f-4e23-a0fb-9f802cd08720.json",
+    "source_messages": 3,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7813,
+      18,
+      18
+    ],
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "source_only_user_messages": true
+  },
+  {
+    "phase": "verified",
+    "case": "next_message-3",
+    "capture": "d1a58ebc-9c0e-4e1d-ada8-a0af132074ef.json",
+    "source_messages": 3,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7813,
+      8,
+      8
+    ],
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "source_only_user_messages": true
+  },
+  {
+    "phase": "verified",
+    "case": "same_message-1",
+    "capture": "c7d63e86-98d8-439d-8677-1c2800fe0c02.json",
+    "source_messages": 2,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7826,
+      7826
+    ],
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "source_only_user_messages": true
+  },
+  {
+    "phase": "verified",
+    "case": "same_message-2",
+    "capture": "8595d0ab-104e-4f35-acd0-bc95e2b7e85d.json",
+    "source_messages": 2,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7832,
+      7832
+    ],
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "source_only_user_messages": true
+  },
+  {
+    "phase": "verified",
+    "case": "same_message-3",
+    "capture": "7c446211-f95a-485f-8df9-4e0bba2705e2.json",
+    "source_messages": 2,
+    "complete_pasted_body_delivered": true,
+    "source_lengths": [
+      7822,
+      7822
+    ],
+    "body_sha256": "990a93f260f872279fc027c9bb1d29db02fa8f8131a6ce9d7057dedad76d3747",
+    "source_only_user_messages": true
+  }
+]

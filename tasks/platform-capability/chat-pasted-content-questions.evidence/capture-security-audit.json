@@ -1,0 +1,38 @@
+[
+  {
+    "phase": "before",
+    "captures": 24,
+    "known_credential_matches": 0,
+    "suspicious_credential_fields": 0,
+    "embedded_url_credentials": 0,
+    "forbidden_route_count": 0,
+    "completed_captures": 24
+  },
+  {
+    "phase": "after",
+    "captures": 18,
+    "known_credential_matches": 0,
+    "suspicious_credential_fields": 0,
+    "embedded_url_credentials": 0,
+    "forbidden_route_count": 0,
+    "completed_captures": 18
+  },
+  {
+    "phase": "final",
+    "captures": 21,
+    "known_credential_matches": 0,
+    "suspicious_credential_fields": 0,
+    "embedded_url_credentials": 0,
+    "forbidden_route_count": 0,
+    "completed_captures": 21
+  },
+  {
+    "phase": "verified",
+    "captures": 12,
+    "known_credential_matches": 0,
+    "suspicious_credential_fields": 0,
+    "embedded_url_credentials": 0,
+    "forbidden_route_count": 0,
+    "completed_captures": 12
+  }
+]
