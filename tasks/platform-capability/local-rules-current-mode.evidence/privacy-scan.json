@@ -1,0 +1,10 @@
+{
+  "pattern_counts": {
+    "connection_uri": 0,
+    "bearer_token": 0,
+    "api_key_assignment": 0,
+    "patient_field_assignment": 0
+  },
+  "files_with_matches": [],
+  "scanned_artifact_files": 60
+}

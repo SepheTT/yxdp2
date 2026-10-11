@@ -221,7 +221,7 @@ def normalize_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
             ),
         }
         # Keep declaration order: it is the host's material retention priority.
-        for key in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format"):
+        for key in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format", "local_rules"):
             if spec.get(key) is not None:
                 normalized["skill_spec"][key] = deepcopy(spec[key])
     workflow = snapshot.get("workflow_spec")

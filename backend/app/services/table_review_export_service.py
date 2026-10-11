@@ -231,21 +231,26 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     from app.services.check_items_contract import LABELS
     from app.services.runtime_limits import completion_summary, stop_label
     table = report.get('table_review_contract') == 'frozen_table_items_v1'
+    local = bool(report.get('coverage_snapshot', {}).get('local_rule_snapshot'))
     sheet = book.create_sheet(prefix+'逐项明细')
     append_row(sheet,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','分区','检查项','结论状态','结论','待核原判断','原因','建议动作','对象依据','规范依据','依据核对','缺口','药师审核'])
     sources=book.create_sheet(prefix+'原文依据')
     append_row(sources,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','检查项','依据角色','文档','物理页','单元','起点','终点','原文','原页','识别质量'])
+    if local:
+        sheet.cell(1,15,'本院规则依据')
+        sources.cell(1,13,'规则ID'); sources.cell(1,14,'技能版本')
     for item in report['items']:
         append_row(sheet,[record_label,item['object_name'],item.get('object_source_role'),item['check_label'],LABELS[item['conclusion_code']],
             item['conclusion'],item.get('proposed_conclusion'),item['reason'],item['recommendation'],
             item['basis_status']['object_original'],item['basis_status']['reference_original'],item['evidence_floor_verdict'],
-            '\n'.join(item.get('review_reasons',item['gap_reasons'])),'待药师审核'])
+            '\n'.join(item.get('review_reasons',item['gap_reasons'])),'待药师审核'] + ([item['basis_status'].get('local_rule_original','not_required')] if local else []))
         for source in item['basis']:
             for offset in range(0,max(1,len(source['quote'])),30000):
                 append_row(sources,[record_label,item['object_name'],item['check_label'],
-                    ('表格对象原文' if table else '病历对象原文') if source['role']=='object_original' else '规范资料原文',source.get('document_name'),source.get('page_no'),
+                    ('本院规则原文' if source['role']=='local_rule_original' else '对象原文' if source['role']=='object_original' else '指南·说明书原文') if local else
+                    ('表格对象原文' if table else '病历对象原文') if source['role']=='object_original' else '规范资料原文',source.get('document_name'),None if source['role']=='local_rule_original' else source.get('page_no'),
                     source.get('unit_id'),source.get('start'),source.get('end'),source['quote'][offset:offset+30000],source.get('original_page_url'),
-                    json.dumps({k:source.get(k) for k in ('quality','recognition','physical_spans','location') if source.get(k) is not None},ensure_ascii=False)])
+                    json.dumps({k:source.get(k) for k in ('quality','recognition','physical_spans','location') if source.get(k) is not None},ensure_ascii=False)] + ([source.get('rule_id'),source.get('skill_version_id')] if local else []))
     state=book.create_sheet(prefix+'检查状态')
     append_row(state,['就诊','完成状态','应答组合','已交代组合','已核对组合','模型提交组合','宿主补缺组合','停止原因','药师审核'])
     c=report['completion']

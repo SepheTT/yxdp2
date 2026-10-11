@@ -1,0 +1,467 @@
+[
+  {
+    "prescription_no": 1,
+    "gold_code": "no_concern",
+    "test_qd_trigger": false,
+    "status": "success",
+    "ordinary_mode": true,
+    "saved_validated": true,
+    "seal_verified": true,
+    "seconds": 74.98,
+    "audit_calls": 7,
+    "logical_calls": 7,
+    "route_matches": true,
+    "actual_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "rule_sent_in_full": true,
+    "output_contains_local_rule_label": true,
+    "export_rule_rows": 2,
+    "export_rule_ids_and_version_valid": true,
+    "export_no_fabricated_rule_pages": true,
+    "workbook_sha256": "668da48033e0e35273c2d9b7bc9a8c797b9991504fce82526dd448bedd0fe02b",
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original",
+          "reference_original",
+          "local_rule_original"
+        ],
+        "rule_ids": [
+          "LR_TEST_QD"
+        ]
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original",
+          "reference_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original",
+          "local_rule_original"
+        ],
+        "rule_ids": [
+          "LR_TEST_ORAL"
+        ]
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original",
+          "reference_original",
+          "reference_original",
+          "reference_original"
+        ],
+        "rule_ids": []
+      }
+    ]
+  },
+  {
+    "prescription_no": 3,
+    "gold_code": "issue",
+    "test_qd_trigger": true,
+    "status": "success",
+    "ordinary_mode": true,
+    "saved_validated": true,
+    "seal_verified": true,
+    "seconds": 92.28,
+    "audit_calls": 11,
+    "logical_calls": 11,
+    "route_matches": true,
+    "actual_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "rule_sent_in_full": true,
+    "output_contains_local_rule_label": true,
+    "export_rule_rows": 2,
+    "export_rule_ids_and_version_valid": true,
+    "export_no_fabricated_rule_pages": true,
+    "workbook_sha256": "f7cdc8bd1db6ce888d609c880d9c960dc32acf07d493a8849433a369f0e4118a",
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "issue",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original",
+          "reference_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "issue",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original",
+          "local_rule_original"
+        ],
+        "rule_ids": [
+          "LR_TEST_QD"
+        ]
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original",
+          "local_rule_original"
+        ],
+        "rule_ids": [
+          "LR_TEST_ORAL"
+        ]
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original",
+          "reference_original",
+          "reference_original",
+          "reference_original",
+          "reference_original",
+          "reference_original",
+          "reference_original",
+          "reference_original",
+          "reference_original",
+          "reference_original"
+        ],
+        "rule_ids": []
+      }
+    ]
+  },
+  {
+    "prescription_no": 6,
+    "gold_code": "no_concern",
+    "test_qd_trigger": true,
+    "status": "success",
+    "ordinary_mode": true,
+    "saved_validated": true,
+    "seal_verified": true,
+    "seconds": 136.21,
+    "audit_calls": 23,
+    "logical_calls": 23,
+    "route_matches": true,
+    "actual_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "rule_sent_in_full": true,
+    "output_contains_local_rule_label": true,
+    "export_rule_rows": 2,
+    "export_rule_ids_and_version_valid": true,
+    "export_no_fabricated_rule_pages": true,
+    "workbook_sha256": "0da185fdab29be64905100a2b340ac8c3b0059ede8c9e9cc79bd309f4ece7833",
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "issue",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original",
+          "local_rule_original",
+          "reference_original"
+        ],
+        "rule_ids": [
+          "LR_TEST_QD"
+        ]
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original",
+          "reference_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original",
+          "local_rule_original"
+        ],
+        "rule_ids": [
+          "LR_TEST_ORAL"
+        ]
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "manual_required",
+        "proposed_conclusion_code": null,
+        "gap_codes": [
+          "manual_required"
+        ],
+        "basis_roles": [
+          "object_original",
+          "reference_original"
+        ],
+        "rule_ids": []
+      }
+    ]
+  },
+  {
+    "prescription_no": 7,
+    "gold_code": "no_concern",
+    "test_qd_trigger": false,
+    "status": "success",
+    "ordinary_mode": true,
+    "saved_validated": true,
+    "seal_verified": true,
+    "seconds": 31.59,
+    "audit_calls": 4,
+    "logical_calls": 4,
+    "route_matches": true,
+    "actual_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "rule_sent_in_full": true,
+    "output_contains_local_rule_label": true,
+    "export_rule_rows": 1,
+    "export_rule_ids_and_version_valid": true,
+    "export_no_fabricated_rule_pages": true,
+    "workbook_sha256": "8b11cbdad3c8b6a5b2bbe9d0ee27e29947999402f60971ddaa02c111d6bb2b5a",
+    "items": [
+      {
+        "check_id": "check_1",
+        "conclusion_code": "not_checked",
+        "proposed_conclusion_code": null,
+        "gap_codes": [
+          "result_not_submitted",
+          "not_checked"
+        ],
+        "basis_roles": [],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_2",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_3",
+        "conclusion_code": "not_checked",
+        "proposed_conclusion_code": null,
+        "gap_codes": [
+          "result_not_submitted",
+          "not_checked"
+        ],
+        "basis_roles": [],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_4",
+        "conclusion_code": "not_checked",
+        "proposed_conclusion_code": null,
+        "gap_codes": [
+          "result_not_submitted",
+          "not_checked"
+        ],
+        "basis_roles": [],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_5",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original",
+          "local_rule_original"
+        ],
+        "rule_ids": [
+          "LR_TEST_ORAL"
+        ]
+      },
+      {
+        "check_id": "check_6",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_7",
+        "conclusion_code": "no_concern",
+        "proposed_conclusion_code": null,
+        "gap_codes": [],
+        "basis_roles": [
+          "object_original"
+        ],
+        "rule_ids": []
+      },
+      {
+        "check_id": "check_8",
+        "conclusion_code": "not_checked",
+        "proposed_conclusion_code": null,
+        "gap_codes": [
+          "result_not_submitted",
+          "not_checked"
+        ],
+        "basis_roles": [],
+        "rule_ids": []
+      }
+    ]
+  }
+]

@@ -1,0 +1,18 @@
+{
+  "samples": 4,
+  "pair_counts": {
+    "no_concern": 24,
+    "issue": 3,
+    "manual_required": 1,
+    "not_checked": 4
+  },
+  "generation_requests_captured": 45,
+  "stable_front": true,
+  "all_saved_validated": true,
+  "all_sealed": true,
+  "all_declared_rules_fully_sent": true,
+  "all_route_matches": true,
+  "all_export_rule_ids_versions": true,
+  "all_export_no_rule_pages": true,
+  "rule_citations": 7
+}

@@ -236,6 +236,8 @@ def reauthorize_child(conn, child, result):
     registry = HostReceiptRegistry(request_id=child['run_id'],scope=SCOPE_SKILL_KB,run_id=child['run_id'])
     registry.windowed_delivery = True
     registry.restore_delivery_windows(trace['document_delivery_snapshot'])
+    from app.services.skill_rule_basis_service import restore_rule_snapshot
+    restore_rule_snapshot(registry, result['output_object'].get('coverage_snapshot', {}).get('local_rule_snapshot'))
     delivery = DocumentDelivery(registry,None,[])
     context, _, _ = start_run_context(conn,child['run_id'])
     public_keys = set(SourceReceipt(source_ref='x',registry_id='x',document_id='x',document_name='x',
@@ -250,7 +252,7 @@ def reauthorize_child(conn, child, result):
             if not window:
                 raise ItemIdentityError('record_object_saved_window_missing')
             source = window['source']
-            if source.get('source_kind') not in ('record','supplement'):
+            if source.get('source_kind') not in ('record','supplement','skill_rule'):
                 keys = public_keys | ({'retrieval_tier','lifecycle_identity','lifecycle_hash'}
                                       if 'retrieval_tier' in source else set())
                 if 'delivery_window' in source:

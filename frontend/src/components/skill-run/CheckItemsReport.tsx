@@ -13,13 +13,14 @@ export type CheckItem = {
   origin?: 'model' | 'host_missing' | 'host_scope';
   completion_state?: 'done' | 'manual_required' | 'not_checked';
   conclusion: string; proposed_conclusion?: string; proposed_conclusion_code?: string; reason: string; recommendation: string;
-  basis: (OriginalSource & { quote: string; role: 'object_original' | 'reference_original'; general_run_id?: string; channel?: string; row?: number })[];
-  basis_status: { object_original: string; reference_original: string }; evidence_floor_verdict: string;
+  basis: (OriginalSource & { quote: string; role: 'object_original' | 'reference_original' | 'local_rule_original'; rule_id?: string; skill_version_id?: string; general_run_id?: string; channel?: string; row?: number })[];
+  basis_status: { object_original: string; reference_original: string; local_rule_original?: string }; evidence_floor_verdict: string;
   gap_reasons: string[]; review_reasons?: string[]; rejected_citations?: { code: string }[]; clinical_review_status: string;
 };
 export type CheckItemsReportValue = {
   schema_version: 'check_items/v1'; record_reading_contract?: 'bound_document_items_v1';
   table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
+  coverage_snapshot?: {local_rule_snapshot?: unknown};
   encounter_ref?: { encounter_id: string; version_id: string }; items: CheckItem[];
   object_scope?: {mode: 'scope_first/v1'; excluded_objects: number; call_usage?: {http_attempts: number; logical_calls: number; prompt_tokens: number | null; unknown_usage_attempts: number}; decisions: {object_id: string; decision: string; scope_quote?: string; reason?: string; check_ids?: string[]; items?: CheckItem[]}[]};
   record_identity?: { label: string };
@@ -49,6 +50,7 @@ export function CheckItemsReport({ report }: { report: CheckItemsReportValue }) 
   const c=report.completion;
   const reasons = [...new Set(report.items.filter(i=>i.conclusion_code==='manual_required'||i.conclusion_code==='not_checked').map(i=>i.reason||'尚未形成可核对结论'))];
   const table = report.table_review_contract === 'frozen_table_items_v1';
+  const local = Boolean(report.coverage_snapshot?.local_rule_snapshot) || report.items.some(i=>i.basis_status.local_rule_original !== undefined);
   return <div className="space-y-4" data-testid="patient-record-report">
     {report.object_scope && <section aria-label="范围外对象清单" className="space-y-2">
       <h2>范围外对象清单（待药师核对）</h2>
@@ -78,11 +80,11 @@ export function CheckItemsReport({ report }: { report: CheckItemsReportValue }) 
         <p className="whitespace-pre-wrap">结论：{item.conclusion}</p>
         {item.proposed_conclusion && <p className="whitespace-pre-wrap">待核原判断：{item.proposed_conclusion}</p>}
         <p className="whitespace-pre-wrap">原因：{item.reason}</p><p className="whitespace-pre-wrap">建议动作：{item.recommendation}</p>
-        <p>{table ? '表格对象依据' : '病历对象依据'}：{basisLabel(item.basis_status.object_original)} · 规范资料依据：{basisLabel(item.basis_status.reference_original)}</p>
+        <p>{table ? '表格对象依据' : '病历对象依据'}：{basisLabel(item.basis_status.object_original)} · 规范资料依据：{basisLabel(item.basis_status.reference_original)}{local && <> · 本院规则依据：{basisLabel(item.basis_status.local_rule_original || 'not_required')}</>}</p>
         {item.gap_reasons.length>0 && <p>缺口：{(item.review_reasons || item.gap_reasons).join('；')}</p>}
         {item.rejected_citations?.map((r,i)=><p key={i}>引用未接受：{r.code}</p>)}
         {item.basis.map((b,i)=><div key={`${b.source_ref}:${i}`}>
-          <p>{b.role==='object_original'?(table ? '表格对象原文' : '病历对象原文'):'规范资料原文'} · {b.document_name} · {table && b.role==='object_original' ? `第${b.row}行` : citationLocationLabel(b)}</p>
+          <p>{b.role==='local_rule_original' ? '本院规则原文' : local ? (b.role==='object_original' ? '对象原文' : '指南·说明书原文') : b.role==='object_original'?(table ? '表格对象原文' : '病历对象原文'):'规范资料原文'} · {b.document_name} · {b.role==='local_rule_original' ? `${b.rule_id} · 技能版本 ${b.skill_version_id}` : table && b.role==='object_original' ? `第${b.row}行` : citationLocationLabel(b)}</p>
           <blockquote className="whitespace-pre-wrap">{b.quote}</blockquote>
           {b.channel?.startsWith('supplement') ? <Supplement source={b} /> : b.role==='object_original' && !table && report.encounter_ref ?
             <ReportSources sources={[{...b,excerpt:b.quote}]} encounterRef={report.encounter_ref} /> : null}
