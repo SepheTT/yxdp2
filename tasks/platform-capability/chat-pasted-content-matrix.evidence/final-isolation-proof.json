@@ -1,0 +1,67 @@
+{
+  "worktree_head": "9adf14c076e20bbd591c4005d5ed91cf1f7f1db0",
+  "offline_databases": [
+    {
+      "file": "initial-offline-summary-retry.json",
+      "database": "pastematrix_55106_test",
+      "recorded_deleted": true
+    },
+    {
+      "file": "timeout-offline-summary.json",
+      "database": "pastematrix_10415_test",
+      "recorded_deleted": true
+    },
+    {
+      "file": "second-offline-summary-retry.json",
+      "database": "pastematrix_55952_test",
+      "recorded_deleted": true
+    },
+    {
+      "file": "related-offline-summary.json",
+      "database": "pastematrix_83147_test",
+      "recorded_deleted": true
+    },
+    {
+      "file": "platform-offline-summary.json",
+      "database": "pastematrix_92402_test",
+      "recorded_deleted": true
+    }
+  ],
+  "exact_created_databases_still_present": 0,
+  "dependency_links_removed": [
+    "backend/.venv",
+    "agent-runtime/node_modules",
+    "frontend/node_modules"
+  ],
+  "private_ports": [
+    {
+      "port": 8031,
+      "closed": true
+    },
+    {
+      "port": 8131,
+      "closed": true
+    },
+    {
+      "port": 6431,
+      "closed": true
+    }
+  ],
+  "primary_listeners_equal": true,
+  "primary_listeners_nonempty": true,
+  "post_live_source_hashes_unchanged": true,
+  "source_hashes": {
+    "backend/app/services/general_task_service.py": "14481bcb56bf868887d89b1233ae4a22e8f6779ade402ad95da81ca34d9fa46f",
+    "agent-runtime/src/providers/yxdp-python-tool-gateway.ts": "a5c1e18338418f7a93447f0096e7f2ef575a510602f4aa70fda7dbcc20eecb79",
+    "agent-runtime/dist/providers/yxdp-python-tool-gateway.js": "aa22913e38b7608ca042baa5cfbe01d3b53e87bde0dd06dcd0b342cacf18c3ca",
+    "agent-runtime/src/runtime/isolated-review-context.ts": "71777b3b2a87443b19d053b8dc76f10c71be83e5284499e764514a5a73981816",
+    "agent-runtime/dist/runtime/isolated-review-context.js": "729772cbb0628ac1773105eaa286ac5b9c994a572c7543bf69b22fe3057e308f",
+    "backend/app/contracts/agent-runtime/v1/default-agent-assets/system-prompt.md": "baaa4eddb9ea6d81afb537b3ea4cdd6f139cf874c59fb9b91abc18ce7c3b0aa5",
+    "backend/app/contracts/agent-runtime/v1/runtime-constants.json": "ec1585606c83a0f8e1c373174ad4d25b703047231cc7508a1547cb12fd0e7815",
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": "fc052207d0f5333b36d37b64c1b679d2c83b761f70b0142292183d0c3b0c8c41",
+    "agent-runtime/src/runtime/tool-argument-recovery.ts": "3b8d8ede13c903c9d0fe8150633f7a71c6a4bc2890e6c33fda9d3ce8f0cc134c",
+    "agent-runtime/dist/runtime/tool-argument-recovery.js": "a6d6791a8ff56c04d20544df0506467ff4d35446da707ff2b9c910e4535007e1",
+    "backend/app/api/internal/agent_runtime.py": "ff70fea7c068abbb37fbd50e9a5bb411847397d5ec220f7f133ce778864483ed",
+    "backend/app/services/agent_default_finalizer_service.py": "efc6a0de21981f76536b54209d1c792d58664237f9ccda50479cc2d76849c668"
+  }
+}

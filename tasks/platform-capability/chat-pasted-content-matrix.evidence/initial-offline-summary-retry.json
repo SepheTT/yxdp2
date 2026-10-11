@@ -1,0 +1,53 @@
+{
+  "database": "pastematrix_55106_test",
+  "database_deleted": true,
+  "idle_checks": [
+    {
+      "suite": "create_database",
+      "at": 1791712326.536056,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "lint",
+      "at": 1791712326.705562,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "build",
+      "at": 1791712329.010436,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "node",
+      "at": 1791712331.107054,
+      "pg_stat_activity": 26
+    },
+    {
+      "suite": "python-related",
+      "at": 1791712412.496503,
+      "pg_stat_activity": 26
+    }
+  ],
+  "results": [
+    {
+      "suite": "lint",
+      "exit_code": 2,
+      "seconds": 2.292
+    },
+    {
+      "suite": "build",
+      "exit_code": 1,
+      "seconds": 2.092
+    },
+    {
+      "suite": "node",
+      "exit_code": 0,
+      "seconds": 81.348
+    },
+    {
+      "suite": "python-related",
+      "exit_code": 0,
+      "seconds": 3.07
+    }
+  ]
+}

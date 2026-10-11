@@ -51,6 +51,11 @@ export declare function dispatchedRevisionCandidateHash(payload: JsonValue): str
  * receives its own Host-signed schema in isolateControlledReviewRequest.
  */
 export declare function projectControlledGeneratorRequest(payload: JsonValue, currentToolContractVersion?: string): JsonValue;
+/** A reviewer that wrote prose must retry the same Host-frozen candidate.
+ * The input is the persisted, dispatched model payload, never reviewer text.
+ * No tool action is inferred from prose; Python reissues the round-bound review.
+ */
+export declare function completionPreflightNoToolCandidate(payload: JsonValue): string | undefined;
 /** Isolate the exact frozen parent candidate from ordinary and QFO generation. */
 export declare function isolateComposableCompletionPreflightRequest(payload: JsonValue): JsonValue;
 export declare function isolateControlledReviewRequest(payload: JsonValue): JsonValue;

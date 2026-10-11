@@ -1,0 +1,34 @@
+{
+  "tsc_no_emit": true,
+  "tsc_build": true,
+  "dist_synchronized": true,
+  "node": {
+    "tests": 308,
+    "passed": 308,
+    "failed": 0,
+    "skipped": 0
+  },
+  "python_related": {
+    "tests": 206,
+    "passed": 206,
+    "failed": 0,
+    "skipped": 0
+  },
+  "platform": {
+    "tests": 2682,
+    "passed": 2680,
+    "failed": 2,
+    "skipped": 0,
+    "failures": [
+      "tests.unit.test_user_table_call_skill.CallSkillPG.test_child_timeout_isolated_and_other_object_trace_survives",
+      "tests.unit.test_ability_details.AbilityDetailsFrontendTests.test_details_and_entry_dom"
+    ]
+  },
+  "timeout_single_retry": {
+    "tests": 1,
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0
+  },
+  "whole_platform_gate": "FAILED"
+}

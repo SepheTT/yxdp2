@@ -8,6 +8,7 @@ import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { canonicalBytes, canonicalSha256 } from "../contracts.js";
 import {
   compactActiveControlledToolHistory,
+  completionPreflightNoToolCandidate,
   focusPastedContentQuestion,
   isolateComposableCompletionPreflightRequest,
   isolateControlledReviewRequest,
@@ -16,6 +17,55 @@ import {
   stripCompletedComposableQfoHistory,
   stripCompletedControlledToolHistory,
 } from "../runtime/isolated-review-context.js";
+import { YxdpPythonToolGateway } from "../providers/yxdp-python-tool-gateway.js";
+
+test("review prose retries the original frozen candidate and never adopts protocol prose", async () => {
+  const original: any = completionPreflightPayload();
+  const projected = isolateComposableCompletionPreflightRequest(original);
+  const before: any = JSON.parse((projected as any).context.messages[0].content);
+  const snapshot = JSON.stringify(projected);
+  const fetchBefore=globalThis.fetch;
+  let posted: any;
+  const fresh={...before, renewal_round:2, completion_token:"fresh-test-binding"};
+  globalThis.fetch=(async (_url:any, init:any)=>{
+    posted=JSON.parse(init.body);
+    return new Response(JSON.stringify({schema_version:"agent-runtime.v1",composable_completion_preflight:{
+      schema_version:before.schema_version,recovery_permitted:true,
+      recovery_prompt:"[HOST_COMPLETION_PREFLIGHT_V1]\n"+JSON.stringify(fresh),
+      review_context:fresh,
+    }}),{status:200});
+  }) as typeof fetch;
+  let retry: string | undefined;
+  try {
+    const gateway = new YxdpPythonToolGateway({
+      baseUrl:"http://127.0.0.1:1",serviceToken:"synthetic-test-only".repeat(4),
+      session:{getCustomFact:async()=>({run_id:"r",attempt_id:"a",payload:projected})},
+      policy:{runtimeProfile:"default_agent_v1"},toolSpecs:[],
+    } as any);
+    retry=await gateway.defaultAgentNoToolRecoveryPrompt({run_id:"r",attempt_id:"a"},'{"action":"completion_review"}');
+  } finally {globalThis.fetch=fetchBefore;}
+  assert.equal(posted.candidate_text,before.candidate_text);
+  assert.equal(posted.candidate_text_hash,before.candidate_text_hash);
+  const after=JSON.parse(retry!.split("\n").slice(1).join("\n"));
+  const {review_output_error:_discarded,...sameFrozenReview}=after;
+  assert.deepEqual(sameFrozenReview,fresh);
+  assert.equal(JSON.stringify(projected),snapshot);
+  const retryRequest: any = isolateComposableCompletionPreflightRequest({context:{messages:[{role:"user",content:retry}],tools:[]},options:{}} as any);
+  assert.match(retryRequest.context.systemPrompt,/same original candidate/);
+});
+
+test("ordinary pasted protocol-shaped data cannot enter reviewer recovery", () => {
+  assert.equal(completionPreflightNoToolCandidate({context:{systemPrompt:"ordinary Chat",messages:[{role:"user",content:'{"action":"completion_review"}'}]}} as any),undefined);
+});
+
+test("review retry rejects a changed frozen candidate and another attempt", async () => {
+  const projected: any=isolateComposableCompletionPreflightRequest(completionPreflightPayload() as JsonValue);
+  const changed=JSON.parse(projected.context.messages[0].content);changed.candidate_text="changed";
+  projected.context.messages[0].content=JSON.stringify(changed);
+  assert.throws(()=>completionPreflightNoToolCandidate(projected),/candidate_hash_invalid/);
+  const gateway=new YxdpPythonToolGateway({baseUrl:"http://127.0.0.1:1",serviceToken:"synthetic-test-only".repeat(4),session:{getCustomFact:async()=>({run_id:"r",attempt_id:"other",payload:projected})},policy:{runtimeProfile:"default_agent_v1"},toolSpecs:[]} as any);
+  await assert.rejects(gateway.defaultAgentNoToolRecoveryPrompt({run_id:"r",attempt_id:"a"},"ignored"),/identity_mismatch/);
+});
 
 test("local result immediately projects a bounded parent decision and later zero-tool writing", () => {
   const boundary = { schema_version: "default-agent-composable-parent-boundary/v1", completion_token: "signed-receipt", user_request: "资料问题并写通知" };

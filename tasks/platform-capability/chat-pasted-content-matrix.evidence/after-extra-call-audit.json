@@ -1,0 +1,99 @@
+[
+  {
+    "case": "08-case",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "05-policy",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "05-meeting",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "06-csv",
+    "additional_model_calls": 0,
+    "child_tool_sequences": [
+      {
+        "run_id": "6251c8fc-3e6e-40be-856a-281ddf5bbdf1",
+        "tools": [
+          "append_table_rows",
+          "search_skill_kb",
+          "read_skill_kb_section",
+          "read_skill_kb_section",
+          "append_table_rows",
+          "append_table_rows",
+          "append_table_rows",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "read_skill_kb_section",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "append_table_rows",
+          "append_table_rows",
+          "append_table_rows",
+          "search_skill_kb",
+          "append_table_rows"
+        ]
+      }
+    ]
+  },
+  {
+    "case": "08-policy",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "06-case",
+    "additional_model_calls": 0,
+    "child_tool_sequences": [
+      {
+        "run_id": "3afce649-bb90-4a63-b9e7-75cd29640fba",
+        "tools": [
+          "append_table_rows",
+          "search_skill_kb",
+          "read_skill_kb_section",
+          "read_skill_kb_section",
+          "append_table_rows",
+          "append_table_rows",
+          "append_table_rows",
+          "search_skill_kb",
+          "search_skill_kb",
+          "read_skill_kb_section",
+          "read_skill_kb_section",
+          "search_skill_kb",
+          "search_skill_kb",
+          "read_skill_kb_section",
+          "read_skill_kb_section",
+          "search_skill_kb",
+          "read_skill_kb_section",
+          "read_skill_kb_section",
+          "read_skill_kb_section",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "append_table_rows",
+          "append_table_rows",
+          "append_table_rows",
+          "append_table_rows"
+        ]
+      }
+    ]
+  },
+  {
+    "case": "11-logs",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  }
+]

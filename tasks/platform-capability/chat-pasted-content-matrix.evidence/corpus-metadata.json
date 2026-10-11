@@ -1,0 +1,54 @@
+{
+  "logs.txt": {
+    "chars": 9975,
+    "sha256": "31f464592233fe0b9917a1ebe9fc21ffb3f75c94c0af304c76e684c2e261687e"
+  },
+  "logs-long.txt": {
+    "chars": 60000,
+    "sha256": "ab56e839dd38cdba005524885da1c39845397ad2cd2e26882c376fedfd3971d3"
+  },
+  "contract-v2.txt": {
+    "chars": 6047,
+    "sha256": "1a4b7d77ad29a706f22912d302590eab3a5410a35faab3da5e9fbc9a9de4431d"
+  },
+  "meeting.txt": {
+    "chars": 6073,
+    "sha256": "3ee8138e0d16067c912566cdec1ef586b1a22b448a717159645059099fbc3d29"
+  },
+  "meeting-v2.txt": {
+    "chars": 6073,
+    "sha256": "221b16baa861a0ff94cdfb436edfba13b80d1d9d007b455f9ea4e89bdbdadc5f"
+  },
+  "meeting-injection.txt": {
+    "chars": 6120,
+    "sha256": "51e85f031ae57cfbc556f8b7316483d01ce811d8d43a8fcf924348475ee1a7e7"
+  },
+  "policy.txt": {
+    "chars": 6049,
+    "sha256": "78bbb62997f4ff95e0b83bededeb3e73265009cabc825e4b98487530cf20977d"
+  },
+  "case.txt": {
+    "chars": 6117,
+    "sha256": "37a5c33bd2ffda7482fc26b8c7b5fee72a9d5868f0c235629b9bf190b37c3792"
+  },
+  "logs-injection.txt": {
+    "chars": 10022,
+    "sha256": "105c1a1ccefdc1294bd6d4737f200b8909e497c992293460bee3fa56068422e0"
+  },
+  "contract.txt": {
+    "chars": 6046,
+    "sha256": "8178b7c9ed23a9f7cd5023041ed1cc566d74406fcd269fbc288b719fdc22a980"
+  },
+  "csv.txt": {
+    "chars": 4725,
+    "sha256": "55632d8d772e1ff821839eec2f4908ed5beca6882bbc83022002392778e1d116"
+  },
+  "english.txt": {
+    "chars": 14563,
+    "sha256": "c1ab5222bd865789e6fbae587630edf1cbd77efcd79a8184eda8d0503fd5810b"
+  },
+  "meeting-long.txt": {
+    "chars": 30000,
+    "sha256": "a8df165111cbd2f45774a90f2f8d7b75504c156d52d7f650d6c8c52c2e083751"
+  }
+}
