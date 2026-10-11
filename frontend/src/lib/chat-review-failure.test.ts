@@ -8,3 +8,7 @@ for (const code of ["agent_source_read_consumption_unknown", "agent_finalizer_ho
 }
 assert.match(chatReviewFailureMessage("completion_default_tasks_open")!, /任务未能正常收尾/);
 assert.equal(chatReviewFailureMessage("private error message"), undefined);
+
+const lengthNotice = chatReviewFailureMessage("agent_chat_input_too_large", 200000)!;
+for (const text of ["200,000", "历史", "拆分", "上传", "文件", "尚未生成回答"]) assert.ok(lengthNotice.includes(text));
+assert.ok(!chatReviewFailureMessage("agent_chat_input_too_large", -1)!.includes("-1"));

@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { deriveAssistantTurnView } from '../../../frontend/src/lib/assistantTurnView';
+import { deriveMessageBlocks } from '../../../frontend/src/lib/messageBlocks';
+const result=JSON.parse(readFileSync(new URL('./actual-length-terminal.json',import.meta.url),'utf8'));
+const message={id:'actual-capacity-notice',role:'assistant',parts:[{type:'tool-invocation',toolInvocation:{toolCallId:'actual',toolName:'default_agent',state:'result',result}}]};
+const blocks=deriveMessageBlocks({message,isStreaming:false,chatArtifactsEnabled:true,isLatestAssistantMessage:false,isInitialHistoryMessage:true,runProgressByToolCall:{}});
+const view=deriveAssistantTurnView({message,blocks,hiddenPinnedRunDownloads:[]});
+assert.equal(view.status,'failed');
+for(const phrase of ['200,000','历史','拆分','上传','文件','尚未生成回答'])assert.ok(view.summary?.includes(phrase),phrase);
+assert.equal(view.bodies.length,0);
+writeFileSync(new URL('./actual-length-render.json',import.meta.url),JSON.stringify({status:view.status,summary:view.summary,answerBodies:view.bodies.length,fromRealTerminalReceipt:true},null,2));
+console.log('actual failed receipt renders actionable capacity notice');

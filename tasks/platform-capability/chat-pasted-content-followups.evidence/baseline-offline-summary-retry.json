@@ -1,0 +1,23 @@
+{
+  "database": "pastefollow_41078_test",
+  "database_deleted": true,
+  "idle_checks": [
+    {
+      "suite": "create_database",
+      "at": 1791717715.1451032,
+      "pg_stat_activity": 29
+    },
+    {
+      "suite": "python-related",
+      "at": 1791717715.276514,
+      "pg_stat_activity": 30
+    }
+  ],
+  "results": [
+    {
+      "suite": "python-related",
+      "exit_code": 1,
+      "seconds": 3.994
+    }
+  ]
+}

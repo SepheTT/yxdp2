@@ -1,0 +1,11 @@
+create_database pg_stat_activity 32
+lint pg_stat_activity 33
+START lint
+DONE {'suite': 'lint', 'exit_code': 0, 'seconds': 2.392}
+build pg_stat_activity 33
+START build
+DONE {'suite': 'build', 'exit_code': 0, 'seconds': 2.515}
+python-related pg_stat_activity 30
+START python-related
+DONE {'suite': 'python-related', 'exit_code': 0, 'seconds': 2.475}
+database_deleted True

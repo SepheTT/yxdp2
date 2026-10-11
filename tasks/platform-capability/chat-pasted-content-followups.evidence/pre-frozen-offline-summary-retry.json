@@ -1,0 +1,93 @@
+{
+  "database": "pastefollow_45890_test",
+  "database_deleted": true,
+  "idle_checks": [
+    {
+      "suite": "create_database",
+      "at": 1791718308.385057,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "lint",
+      "at": 1791718308.513717,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "build",
+      "at": 1791718310.778332,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "node",
+      "at": 1791718313.0919402,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "frontend-followups",
+      "at": 1791718353.5615308,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "frontend-view",
+      "at": 1791718353.823287,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "frontend-typecheck",
+      "at": 1791718354.092513,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "python-related",
+      "at": 1791718367.365029,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "acceptance",
+      "at": 1791718369.553823,
+      "pg_stat_activity": 23
+    }
+  ],
+  "results": [
+    {
+      "suite": "lint",
+      "exit_code": 0,
+      "seconds": 2.253
+    },
+    {
+      "suite": "build",
+      "exit_code": 0,
+      "seconds": 2.3
+    },
+    {
+      "suite": "node",
+      "exit_code": 0,
+      "seconds": 40.456
+    },
+    {
+      "suite": "frontend-followups",
+      "exit_code": 0,
+      "seconds": 0.249
+    },
+    {
+      "suite": "frontend-view",
+      "exit_code": 1,
+      "seconds": 0.257
+    },
+    {
+      "suite": "frontend-typecheck",
+      "exit_code": 0,
+      "seconds": 13.26
+    },
+    {
+      "suite": "python-related",
+      "exit_code": 0,
+      "seconds": 2.178
+    },
+    {
+      "suite": "acceptance",
+      "exit_code": 1,
+      "seconds": 697.319
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "database": "pastefollow_69197_test",
+  "database_deleted": true,
+  "idle_checks": [
+    {
+      "suite": "create_database",
+      "at": 1791719800.768592,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "lint",
+      "at": 1791719800.871458,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "build",
+      "at": 1791719803.2530298,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "node-followup",
+      "at": 1791719805.62257,
+      "pg_stat_activity": 23
+    },
+    {
+      "suite": "frontend-actual-length",
+      "at": 1791719805.9936798,
+      "pg_stat_activity": 23
+    }
+  ],
+  "results": [
+    {
+      "suite": "lint",
+      "exit_code": 0,
+      "seconds": 2.373
+    },
+    {
+      "suite": "build",
+      "exit_code": 0,
+      "seconds": 2.36
+    },
+    {
+      "suite": "node-followup",
+      "exit_code": 0,
+      "seconds": 0.364
+    },
+    {
+      "suite": "frontend-actual-length",
+      "exit_code": 0,
+      "seconds": 0.34
+    }
+  ]
+}

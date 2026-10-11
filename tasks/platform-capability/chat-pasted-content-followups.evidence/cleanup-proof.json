@@ -1,0 +1,18 @@
+{
+  "temporary_dependency_symlinks_removed": [
+    "backend/.venv",
+    "agent-runtime/node_modules",
+    "frontend/node_modules"
+  ],
+  "source_hashes_match": true,
+  "git_diff_check_passed": true,
+  "test_databases_remaining": 0,
+  "private_ports_closed": true,
+  "shared_listener_pids_match_observed_snapshot": true,
+  "retained_private_runtime_schemas_for_audit": [
+    "agent_runtime_pastefollow_after",
+    "agent_runtime_pastefollow_baseline2",
+    "agent_runtime_pastefollow_baseline3",
+    "agent_runtime_pastefollow_before"
+  ]
+}

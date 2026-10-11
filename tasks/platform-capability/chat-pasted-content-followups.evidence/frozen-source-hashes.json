@@ -1,0 +1,19 @@
+{
+  "agent-runtime/src/providers/yxdp-python-gateway.ts": "b2bfaed7481d90fdbbcc6283b3bb2f2c4eece024a462c2518ac5bce250a1ede2",
+  "agent-runtime/dist/providers/yxdp-python-gateway.js": "b5a82c489bf5a9f92ed8392234ab77a2f6c8b762d660808b0b85fe064d9abf07",
+  "agent-runtime/dist/providers/yxdp-python-gateway.js.map": "0d941d75de7a6e01ecf2d7f28e1fe5a80935a4f6ef46b444159310c6a5e43b7b",
+  "agent-runtime/src/test/gateway-provider.test.ts": "8930a0ddc13dc6d238247e42894244ae33c69952e7ce24620b0a3d8f2beecc93",
+  "agent-runtime/dist/test/gateway-provider.test.js": "b831ab1cae9cb899039b46f8ef76f98621202d7bb97e639dae46b552b9661631",
+  "agent-runtime/dist/test/gateway-provider.test.js.map": "0fca50f41b5e17321c5882cc707c204e4627fa2939fa2329d5262d4ce984250b",
+  "backend/app/services/agent_composable_delivery_service.py": "5aeffadedab6dd4e8959fc71cfc471d7c50345c7e2a861b22e5e7c29f09d4c66",
+  "backend/app/services/agent_model_gateway_service.py": "9f73c65ca3458965c53ed082435c37e4926ac6615d620f9022e63f5302ad2fc1",
+  "backend/app/services/agent_runtime_chat_adapter.py": "181859cd3d366bc0678cdea1011f2dff10521196680e59dec6dfdf264a84533f",
+  "backend/app/services/chat_content_work_context_service.py": "39817d0c8941cca95a04e6d7b00e95a7956427571b41141d880353382d8807bb",
+  "backend/app/services/document_source_quote_publication_service.py": "27cf536000307430a8058bed0517c33d6f9339b75c16745bd216419910581d55",
+  "backend/tests/unit/test_chat_pasted_content_followups.py": "369ca407cc61de6882d0917e3895abca78cf5a25db10c20fac4a7042acf4441f",
+  "frontend/src/lib/assistantTurnView.ts": "1e175a6a6f0f1c92bdafff510cbd4abbd4d641830777c58e18863830054c9b42",
+  "frontend/src/lib/assistantTurnView.test.ts": "876514bd64c8a34760c8c61f7f445d93ab4a720c381182970184412cacd65f10",
+  "frontend/src/lib/chat-review-failure.ts": "37f912c2141a4cf90cb800a12721af700ea544fcc01287c03b82b52a66931024",
+  "frontend/src/lib/chat-review-failure.test.ts": "4f5cce9d46699e12f7b3e5d0e24fd37a1116a73223aad3b695f9698e020f2c8e",
+  "scripts/acceptance/offline_manifest.json": "7a991ca8c2a1005fa3edc65cbb76eb5469334c44a1b6f9f5c5582534f7402bc5"
+}

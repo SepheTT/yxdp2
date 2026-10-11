@@ -1,0 +1,14 @@
+create_database pg_stat_activity 23
+lint pg_stat_activity 23
+START lint
+DONE {'suite': 'lint', 'exit_code': 0, 'seconds': 2.373}
+build pg_stat_activity 23
+START build
+DONE {'suite': 'build', 'exit_code': 0, 'seconds': 2.36}
+node-followup pg_stat_activity 23
+START node-followup
+DONE {'suite': 'node-followup', 'exit_code': 0, 'seconds': 0.364}
+frontend-actual-length pg_stat_activity 23
+START frontend-actual-length
+DONE {'suite': 'frontend-actual-length', 'exit_code': 0, 'seconds': 0.34}
+database_deleted True

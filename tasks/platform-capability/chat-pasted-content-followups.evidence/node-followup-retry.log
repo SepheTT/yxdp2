@@ -1,0 +1,45 @@
+✔ bounded parent request rejects ordinary tools before any executor sees a call (10.125708ms)
+✔ controlled dispatch leaves action validation to Host when tool is offered: query from closed task (0.981708ms)
+✔ controlled dispatch leaves action validation to Host when tool is offered: query from read/explain/stop (1.202083ms)
+✔ controlled dispatch leaves action validation to Host when tool is offered: find from read/explain/stop (0.480875ms)
+✔ controlled dispatch leaves action validation to Host when tool is offered: query from query (0.4575ms)
+✔ controlled dispatch leaves action validation to Host when tool is offered: review from review/stop (0.606667ms)
+✔ offered controlled action violation preserves the call for Host feedback and the next ordinary round (1.060375ms)
+✔ parent decision still rejects an unoffered action even when the controlled tool exists (8.0445ms)
+✔ v23 reasoning-only-length is an incomplete review; no partial tools or transport retries (1.981875ms)
+✔ v23 tool-length is an incomplete review; no partial tools or transport retries (0.831416ms)
+✔ v23 drop is an incomplete review; no partial tools or transport retries (0.518292ms)
+✔ v23 error is an incomplete review; no partial tools or transport retries (0.373417ms)
+✔ v23 http is an incomplete review; no partial tools or transport retries (0.342083ms)
+✔ v23 network is an incomplete review; no partial tools or transport retries (0.316208ms)
+✔ v23 malformed-tool is an incomplete review; no partial tools or transport retries (0.347ms)
+✔ v23 missing-verdict is an incomplete review; no partial tools or transport retries (8.056541ms)
+✔ v23 complete main decision survives omitted optional feedback (6.006708ms)
+✔ v23 complete main decision survives valid optional feedback (4.936625ms)
+✔ v23 complete main decision survives malformed optional feedback (5.115083ms)
+✔ custom provider exposes one synthetic identity and maps audit receipt to responseId (0.370084ms)
+✔ default-agent requests carry the synthetic model output budget (0.1605ms)
+✔ controlled default-agent request can disable parallel tool calls (0.132375ms)
+✔ isolated completion review can require a tool call (0.12625ms)
+✔ beforeRequest receives the exact validated payload and can stop network dispatch (0.091333ms)
+✔ beforeRequest returned payload is the exact validated network dispatch (0.138583ms)
+✔ deferred handle remains stable until one fetch and cancel use the same request identity (0.542208ms)
+✔ malformed or unknown Python SSE fails closed without a fabricated audit receipt (0.155041ms)
+✔ v2 parent decision accepts native semantic choice (4.602292ms)
+✔ v2 parent decision fails malformed choice without a recovery call (4.293666ms)
+✔ parent decision preserves upstream error and audit identity (0.277375ms)
+✔ parent decision preserves upstream aborted and audit identity (0.117041ms)
+✔ oversized local tool carrier reaches Host projection before transport validation (1.415208ms)
+✔ transport text limit remains enforced after Host projection=false (1.130167ms)
+✔ transport text limit remains enforced after Host projection=[redacted] (2.230167ms)
+✔ oversized frozen carrier dispatches the unchanged isolated review and preserves rejection (10.000709ms)
+✔ 413 capacity refusal keeps only the allowlisted Host code: agent_chat_input_too_large (0.563167ms)
+✔ 413 capacity refusal keeps only the allowlisted Host code: untrusted_private_error (0.344417ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 252.958125

@@ -1,0 +1,190 @@
+test_combined_source_cap_has_same_actionable_message (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_combined_source_cap_has_same_actionable_message) ... FAIL
+test_explicit_readable_scope_excludes_other_users_candidate (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_explicit_readable_scope_excludes_other_users_candidate) ... FAIL
+test_multiple_matches_offer_candidates_without_binding (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_multiple_matches_offer_candidates_without_binding) ... ERROR
+test_request_cap_remains_24000_and_never_truncates (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_request_cap_remains_24000_and_never_truncates) ... FAIL
+test_unique_short_title_normalizes_wrappers_extension_spacing_and_width (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_unique_short_title_normalizes_wrappers_extension_spacing_and_width) ... FAIL
+test_versions_remain_ambiguous_until_named (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_versions_remain_ambiguous_until_named) ... FAIL
+test_zero_match_preserves_clarification (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_zero_match_preserves_clarification) ... ok
+test_ambiguous_or_unavailable_named_source_needs_clarification (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_ambiguous_or_unavailable_named_source_needs_clarification) ... ok
+test_deictic_source_uses_explicit_history_not_medical_claim (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_deictic_source_uses_explicit_history_not_medical_claim) ... ok
+test_excerpt_still_offers_select (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_excerpt_still_offers_select) ... ok
+test_explanation_does_not_offer_select_but_can_reuse_units (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_explanation_does_not_offer_select_but_can_reuse_units) ... ok
+test_explanation_is_default_and_mixed_request_is_not_excerpt (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_explanation_is_default_and_mixed_request_is_not_excerpt) ... ok
+test_global_answer_requires_bound_whole_request_coverage_verdict (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_global_answer_requires_bound_whole_request_coverage_verdict) ... ok
+test_history_can_resolve_a_single_title_but_not_multiple_assistant_sources (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_history_can_resolve_a_single_title_but_not_multiple_assistant_sources) ... ok
+test_later_failure_keeps_supported_partial_and_excerpt_cannot_hide_gap (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_later_failure_keeps_supported_partial_and_excerpt_cannot_hide_gap) ... ok
+test_multiple_explicit_sources_are_preserved (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_multiple_explicit_sources_are_preserved) ... ok
+test_named_source_is_distinct_from_authorized_scope (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_named_source_is_distinct_from_authorized_scope) ... ok
+test_new_contract_does_not_enable_v23_or_increase_limits (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_new_contract_does_not_enable_v23_or_increase_limits) ... ok
+test_new_query_requires_entire_explanation_chain_before_admission (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_new_query_requires_entire_explanation_chain_before_admission) ... ok
+test_new_task_requires_disjoint_complete_original_request_clause (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_new_task_requires_disjoint_complete_original_request_clause) ... ok
+test_only_explicit_literal_delivery_is_excerpt (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_only_explicit_literal_delivery_is_excerpt) ... ok
+test_partial_or_missing_does_not_become_whole_document_absence (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_partial_or_missing_does_not_become_whole_document_absence) ... ok
+test_protocol_qualified_does_not_override_unresolved_semantic_review (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_protocol_qualified_does_not_override_unresolved_semantic_review) ... ok
+test_published_excerpt_is_not_answered (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_published_excerpt_is_not_answered) ... ok
+test_reference_cannot_jump_over_an_intervening_topic (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_reference_cannot_jump_over_an_intervening_topic) ... ok
+test_requery_reserves_full_explain_review_chain (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_requery_reserves_full_explain_review_chain) ... ok
+test_unrelated_parent_tool_rounds_do_not_consume_local_model_budget (backend.tests.unit.test_composable_delivery_boundary.DeliveryBoundaryTests.test_unrelated_parent_tool_rounds_do_not_consume_local_model_budget) ... ok
+test_adopted_excerpt_is_reauthorized_deduplicated_and_cannot_restart (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_adopted_excerpt_is_reauthorized_deduplicated_and_cannot_restart) ... ok
+test_budget_diagnostics_distinguish_counts_reading_and_input (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_budget_diagnostics_distinguish_counts_reading_and_input) ... ok
+test_completed_exhausted_task_exposes_only_bound_new_request_parts (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_completed_exhausted_task_exposes_only_bound_new_request_parts) ... ok
+test_completed_first_task_then_skill_gap_then_independent_semantic_query (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_completed_first_task_then_skill_gap_then_independent_semantic_query) ... ok
+test_current_host_coverage_binds_review_and_exhaustive_absence_cannot_publish (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_current_host_coverage_binds_review_and_exhaustive_absence_cannot_publish) ... ok
+test_different_invalid_action_does_not_falsely_count_as_repeated_query (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_different_invalid_action_does_not_falsely_count_as_repeated_query) ... ok
+test_generic_scope_query_reaches_retrieval_but_q12_still_clarifies (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_generic_scope_query_reaches_retrieval_but_q12_still_clarifies) ... ok
+test_illegal_select_does_not_publish_and_keeps_explanation_available (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_illegal_select_does_not_publish_and_keeps_explanation_available) ... ok
+test_impossible_query_or_ambiguous_reference_never_calls_retrieval (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_impossible_query_or_ambiguous_reference_never_calls_retrieval) ... ok
+test_independent_request_can_reuse_units_without_another_retrieval (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_independent_request_can_reuse_units_without_another_retrieval) ... ok
+test_invalid_new_request_arguments_cannot_refresh_local_budget (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_invalid_new_request_arguments_cannot_refresh_local_budget) ... ok
+test_literal_select_retains_scope_and_future_reading_without_query (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_literal_select_retains_scope_and_future_reading_without_query) ... ok
+test_new_unread_range_after_success_keeps_old_units (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_new_unread_range_after_success_keeps_old_units) ... ok
+test_non_json_review_distinguishes_negative_fact_read_gap_and_whole_source_absence (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_non_json_review_distinguishes_negative_fact_read_gap_and_whole_source_absence) ... ok
+test_old_contract_still_restores_local_reset (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_old_contract_still_restores_local_reset) ... ok
+test_real_explain_review_publishes_and_preserves_units_without_query_reset (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_real_explain_review_publishes_and_preserves_units_without_query_reset) ... ok
+test_rejected_candidate_cannot_restart_or_select_under_new_query_text (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_rejected_candidate_cannot_restart_or_select_under_new_query_text) ... ok
+test_repeated_query_feedback_is_bounded_and_preserves_prior_publication (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_repeated_query_feedback_is_bounded_and_preserves_prior_publication) ... ok
+test_success_remeasures_continuation_and_never_overwrites_publication (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_success_remeasures_continuation_and_never_overwrites_publication) ... ok
+test_v24_completion_coverage_is_bound_to_frozen_candidate_and_publications (backend.tests.unit.test_composable_delivery_boundary.DeliveryStateTransitions.test_v24_completion_coverage_is_bound_to_frozen_candidate_and_publications) ... ok
+test_frozen_43_document_scope_reproduction (backend.tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests.test_frozen_43_document_scope_reproduction) ... ok
+test_generic_scope_does_not_request_a_document_name (backend.tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests.test_generic_scope_does_not_request_a_document_name) ... ok
+test_generic_scope_does_not_resolve_duplicate_titles (backend.tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests.test_generic_scope_does_not_resolve_duplicate_titles) ... ok
+test_generic_scope_keeps_exact_titles_and_multiple_versions (backend.tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests.test_generic_scope_keeps_exact_titles_and_multiple_versions) ... ok
+test_generic_scope_preserves_nearby_history_only (backend.tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests.test_generic_scope_preserves_nearby_history_only) ... ok
+test_scope_words_are_not_unquoted_document_titles (backend.tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests.test_scope_words_are_not_unquoted_document_titles) ... ok
+test_selected_scope_stays_empty_or_within_frozen_set (backend.tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests.test_selected_scope_stays_empty_or_within_frozen_set) ... ok
+test_unresolved_specific_names_are_not_generic_scope (backend.tests.unit.test_composable_delivery_boundary.GenericScopeResolutionTests.test_unresolved_specific_names_are_not_generic_scope) ... ok
+test_artifact_source_revalidates_session_file_and_hash (backend.tests.unit.test_chat_content_work_context_service.ChatContentWorkContextTests.test_artifact_source_revalidates_session_file_and_hash) ... ok
+test_freezes_only_visible_answer_and_bounded_artifact_metadata (backend.tests.unit.test_chat_content_work_context_service.ChatContentWorkContextTests.test_freezes_only_visible_answer_and_bounded_artifact_metadata) ... ok
+test_html_artifact_source_uses_declared_format_and_host_validation (backend.tests.unit.test_chat_content_work_context_service.ChatContentWorkContextTests.test_html_artifact_source_uses_declared_format_and_host_validation) ... ok
+test_multiple_unrelated_artifacts_require_explicit_id (backend.tests.unit.test_chat_content_work_context_service.ChatContentWorkContextTests.test_multiple_unrelated_artifacts_require_explicit_id) ... ok
+test_previous_answer_is_data_and_disables_ambient_files (backend.tests.unit.test_chat_content_work_context_service.ChatContentWorkContextTests.test_previous_answer_is_data_and_disables_ambient_files) ... ok
+test_previous_answer_over_budget_fails_without_truncation (backend.tests.unit.test_chat_content_work_context_service.ChatContentWorkContextTests.test_previous_answer_over_budget_fails_without_truncation) ... ok
+test_composable_local_model_guard_runs_before_write_but_not_on_round_replay (backend.tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_composable_local_model_guard_runs_before_write_but_not_on_round_replay) ... ok
+test_composable_qfo_records_real_input_without_applying_session_budget (backend.tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_composable_qfo_records_real_input_without_applying_session_budget) ... ok
+test_controlled_model_round_requires_measured_payload_and_hard_round_cap (backend.tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_controlled_model_round_requires_measured_payload_and_hard_round_cap) ... ok
+test_disabled_host_and_invalid_round_fail_before_database_access (backend.tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_disabled_host_and_invalid_round_fail_before_database_access) ... ok
+test_doctor_policy_records_cumulative_usage_but_enforces_each_request (backend.tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_doctor_policy_records_cumulative_usage_but_enforces_each_request) ... ok
+test_host_api_rejects_non_object_state_and_invalid_finalizer_contract (backend.tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_host_api_rejects_non_object_state_and_invalid_finalizer_contract) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pastefollow/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_host_state_rejects_unknown_fields_and_noncanonical_sets (backend.tests.unit.test_agent_runtime_phase6_host_policy.AgentRuntimePhase6HostPolicyTests.test_host_state_rejects_unknown_fields_and_noncanonical_sets) ... ok
+test_create_knowledge_query_skips_agent_runtime_provisioning (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_create_knowledge_query_skips_agent_runtime_provisioning) ... ok
+test_create_not_ready_has_zero_session_write (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_create_not_ready_has_zero_session_write) ... ok
+test_create_session_contract_defaults_to_chat_and_rejects_knowledge_agent_options (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_create_session_contract_defaults_to_chat_and_rejects_knowledge_agent_options) ... ok
+test_create_session_is_pi_only_and_provisions_before_returning (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_create_session_is_pi_only_and_provisions_before_returning) ... ok
+test_dispatch_freezes_model_route_before_starting_node_run (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_dispatch_freezes_model_route_before_starting_node_run) ... ok
+test_failed_host_reconciliation_targets_exact_attempt (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_failed_host_reconciliation_targets_exact_attempt) ... ok
+test_history_activity_survives_node_progress_unavailability (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_history_activity_survives_node_progress_unavailability) ... ok
+test_history_terminal_uses_persisted_product_outcome_when_node_is_down (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_history_terminal_uses_persisted_product_outcome_when_node_is_down) ... ok
+test_ingress_classifier_is_mutually_exclusive_and_fail_closed (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_ingress_classifier_is_mutually_exclusive_and_fail_closed) ... ok
+test_initial_message_timestamp_fails_closed_when_persisted_values_are_invalid (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_initial_message_timestamp_fails_closed_when_persisted_values_are_invalid) ... ok
+test_initial_message_timestamp_normalization_is_utc_millisecond_stable (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_initial_message_timestamp_normalization_is_utc_millisecond_stable) ... ok
+test_initial_message_timestamp_prefers_frozen_context_and_supports_legacy_turns (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_initial_message_timestamp_prefers_frozen_context_and_supports_legacy_turns) ... ok
+test_initial_provision_failure_archives_only_the_empty_session (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_initial_provision_failure_archives_only_the_empty_session) ... ok
+test_non_pi_and_conflicting_ingress_reject_before_message_or_run_write (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_non_pi_and_conflicting_ingress_reject_before_message_or_run_write) ... ok
+test_pi_retry_replays_before_loading_deleted_attachments_or_provisioning (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_pi_retry_replays_before_loading_deleted_attachments_or_provisioning) ... ok
+test_progress_projection_is_stable_and_omits_message_content (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_progress_projection_is_stable_and_omits_message_content) ... ok
+test_projection_error_streams_terminal_metadata_without_assistant_text (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_projection_error_streams_terminal_metadata_without_assistant_text) ... pi chat turn failed turn=turn-1
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pastefollow/backend/app/api/v1/chat.py", line 3927, in _handle_pi_default_agent_turn
+    dispatched = await asyncio.to_thread(dispatch_turn, turn_id=turn_id, node=node)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+RuntimeError: completion unavailable
+ok
+test_runtime_terminal_error_projection_accepts_only_sanitized_codes (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_runtime_terminal_error_projection_accepts_only_sanitized_codes) ... ok
+test_specialized_retry_reuses_message_and_conflict_is_409 (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_specialized_retry_reuses_message_and_conflict_is_409) ... ok
+test_terminal_completion_gate_controls_sse_text_projection (backend.tests.unit.test_agent_runtime_phase6_chat_adapter.AgentRuntimePhase6ChatAdapterTests.test_terminal_completion_gate_controls_sse_text_projection) ... ok
+test_default_agent_kb_scope (unittest.loader._FailedTest.test_default_agent_kb_scope) ... ERROR
+
+======================================================================
+ERROR: test_multiple_matches_offer_candidates_without_binding (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_multiple_matches_offer_candidates_without_binding)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pastefollow/backend/tests/unit/test_chat_pasted_content_followups.py", line 23, in test_multiple_matches_offer_candidates_without_binding
+    self.assertEqual(['a','b'],[d['document_id'] for d in result['title_candidates']])
+                                                          ~~~~~~^^^^^^^^^^^^^^^^^^^^
+KeyError: 'title_candidates'
+
+======================================================================
+ERROR: test_default_agent_kb_scope (unittest.loader._FailedTest.test_default_agent_kb_scope)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_default_agent_kb_scope
+Traceback (most recent call last):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/loader.py", line 162, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'backend.tests.unit.test_default_agent_kb_scope'
+
+
+======================================================================
+FAIL: test_combined_source_cap_has_same_actionable_message (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_combined_source_cap_has_same_actionable_message)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pastefollow/backend/tests/unit/test_chat_pasted_content_followups.py", line 67, in test_combined_source_cap_has_same_actionable_message
+    self.assertIn(phrase,str(caught.exception))
+AssertionError: '24000' not found in '当前请求没有可用的服务端来源快照。'
+
+======================================================================
+FAIL: test_explicit_readable_scope_excludes_other_users_candidate (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_explicit_readable_scope_excludes_other_users_candidate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pastefollow/backend/tests/unit/test_chat_pasted_content_followups.py", line 34, in test_explicit_readable_scope_excludes_other_users_candidate
+    self.assertEqual(['a'],result['target_document_ids'])
+AssertionError: Lists differ: ['a'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'a'
+
+- ['a']
++ []
+
+======================================================================
+FAIL: test_request_cap_remains_24000_and_never_truncates (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_request_cap_remains_24000_and_never_truncates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pastefollow/backend/tests/unit/test_chat_pasted_content_followups.py", line 60, in test_request_cap_remains_24000_and_never_truncates
+    self.assertIn(phrase,str(caught.exception))
+AssertionError: '拆分' not found in '当前请求超过 24000 字符，请缩小范围。'
+
+======================================================================
+FAIL: test_unique_short_title_normalizes_wrappers_extension_spacing_and_width (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_unique_short_title_normalizes_wrappers_extension_spacing_and_width)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pastefollow/backend/tests/unit/test_chat_pasted_content_followups.py", line 15, in test_unique_short_title_normalizes_wrappers_extension_spacing_and_width
+    self.assertFalse(result['needs_clarification'])
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_versions_remain_ambiguous_until_named (backend.tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_versions_remain_ambiguous_until_named)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pastefollow/backend/tests/unit/test_chat_pasted_content_followups.py", line 44, in test_versions_remain_ambiguous_until_named
+    self.assertEqual(['new'],exact['target_document_ids'])
+AssertionError: Lists differ: ['new'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'new'
+
+- ['new']
++ []
+
+----------------------------------------------------------------------
+Ran 89 tests in 0.428s
+
+FAILED (failures=5, errors=2)

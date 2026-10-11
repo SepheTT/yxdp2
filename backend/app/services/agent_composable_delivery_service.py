@@ -98,8 +98,13 @@ def remaining_request_parts(request: str, prior_scopes: list[list[int]]) -> list
 
 def _title(value: str) -> str:
     text = unicodedata.normalize("NFKC", value).casefold()
-    text = re.sub(r"\.(pdf|docx?|md)$", "", text)
-    return re.sub(r"\s+|[《》]", "", text)
+    text = re.sub(r"\s+|[《》]", "", text)
+    return re.sub(r"\.(pdf|docx?|md|txt|rtf|csv|tsv|xlsx?|html?)$", "", text)
+
+
+def _title_subject(value: str) -> str:
+    # Category prefixes are navigation decoration, not evidence identity.
+    return re.split(r"[-—–_:：]", value, maxsplit=1)[-1]
 
 
 def _output_mode(question: str) -> str:
@@ -153,13 +158,27 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         modifier = r"(?:的)?(?:([一二两三四五六七八九十0-9]+)(?:份|篇|个|部))?" if selected_source_classes else ""
         return bool(re.search(r"(?:所选|已选|已选择的|选中的)" + modifier + nouns, value))
 
+    ambiguous_ids: set[str] = set()
+
+    def named_documents(title: str) -> list[str]:
+        # The caller supplies only currently readable, version-resolved documents.
+        # Preserve selected upload-copy aliases; never infer a requested version.
+        if not title:
+            return []
+        exact = by_title.get(title, []) + aliases.get(title, [])
+        contained = [doc_id for name, doc_ids in by_title.items()
+                     if title in name for doc_id in doc_ids]
+        choices = list(dict.fromkeys(exact + contained))
+        if choices:
+            return choices
+        subject = _title_subject(title)
+        return list(dict.fromkeys(doc_id for name, doc_ids in by_title.items()
+                                  if subject and subject in name for doc_id in doc_ids))
+
     def matches(value: str) -> tuple[list[str], bool]:
         named = re.findall(r"《([^》]+)》", value)
-        # Explicit titles identify authorized documents exactly, never by prefix.
         titles = [_title(name) for name in named]
-        named_choices = [list(dict.fromkeys(by_title.get(title, []) + aliases.get(title, [])))
-                         if selected_document_ids is not None else by_title.get(title, [])
-                         for title in titles]
+        named_choices = [named_documents(title) for title in titles]
         # Strip definite scope operands before probing unquoted source names.
         # Keep the introducing verb before a connected source name so an
         # unknown consensus shorthand still requests clarification. Quoted
@@ -189,7 +208,8 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         # Unquoted mentions keep A's longest independent-occurrence rule.
         # Exact and alias identities compete only for each complete quoted title.
         choices = named_choices + [by_title[title] for title in unquoted]
-        ids = [doc_id for values in choices for doc_id in values]
+        ambiguous_ids.update(doc_id for values in choices if len(values) > 1 for doc_id in values)
+        ids = [values[0] for values in choices if len(values) == 1]
         ambiguous = unavailable_version or any(len(values) != 1 for values in choices)
         return list(dict.fromkeys(ids)), ambiguous
 
@@ -235,7 +255,12 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
             "output_operation_policy": "explicit-output-operation/v2",
             "bounded_status_policy": "host-owned-notice/v2",
             "mode": output_mode,
-            "target_document_ids": ids, "needs_clarification": unresolved}
+            "target_document_ids": ids, "needs_clarification": unresolved,
+            **({"title_candidates": [
+                {"document_id": str(doc["source_document_id"]),
+                 "document_title": str(doc.get("document_title") or "")}
+                for doc in documents if str(doc["source_document_id"]) in ambiguous_ids
+            ]} if ambiguous_ids else {})}
 
 
 def publication_outcome(publication: dict[str, Any]) -> str:

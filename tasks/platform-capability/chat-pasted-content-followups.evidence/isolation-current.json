@@ -1,0 +1,26 @@
+{
+  "pg_stat_activity": 23,
+  "task_test_databases": [],
+  "retained_private_runtime_schemas": [
+    "agent_runtime_pastefollow_after",
+    "agent_runtime_pastefollow_baseline2",
+    "agent_runtime_pastefollow_baseline3",
+    "agent_runtime_pastefollow_before"
+  ],
+  "ports_listening": {
+    "8000": true,
+    "3000": true,
+    "8036": false,
+    "8136": false,
+    "6436": false
+  },
+  "shared_listener_pids": {
+    "8000": [
+      63052,
+      63059
+    ],
+    "3000": [
+      63303
+    ]
+  }
+}

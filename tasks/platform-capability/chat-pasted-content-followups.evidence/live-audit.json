@@ -1,0 +1,169 @@
+{
+  "real_model_calls": 10,
+  "budget": 40,
+  "cases": [
+    {
+      "case": "oversize-just-over",
+      "model_calls": 0,
+      "chars": 156764,
+      "persisted_input_complete": true,
+      "completion": [],
+      "seconds": 1.393,
+      "error_code": "agent_chat_input_too_large",
+      "input_capacity_chars": 200000,
+      "external_calls_zero": true,
+      "generation_full_input_visible": false
+    },
+    {
+      "case": "long-tail",
+      "model_calls": 2,
+      "chars": 60048,
+      "persisted_input_complete": true,
+      "completion": [
+        {
+          "qualified": true,
+          "failure_codes": []
+        }
+      ],
+      "seconds": 21.784,
+      "generation_full_input_visible": true,
+      "tail_marker_correct": true,
+      "full_input_visible_in_model_requests": 1,
+      "full_input_visible_in_decoded_model_requests": 2
+    },
+    {
+      "case": "05-policy",
+      "model_calls": 4,
+      "chars": 6152,
+      "persisted_input_complete": true,
+      "completion": [
+        {
+          "qualified": true,
+          "failure_codes": []
+        }
+      ],
+      "seconds": 35.82,
+      "generation_full_input_visible": true,
+      "material_quote_count": 4,
+      "material_checks_hit": 3,
+      "external_quote_count": 6,
+      "external_title_correct": true,
+      "units": [
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 8,
+          "source_type": "paragraph",
+          "text_sha256": "fd66098db3c1e2cfd6cd8be99b17bac99e2d0261a8ac1ee901a27bf893b47832",
+          "model_visible": true,
+          "article19": true
+        },
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 10,
+          "source_type": "paragraph",
+          "text_sha256": "9949f62249714532d185161441998ac8b6912264d81fecfe7e5b6877961a4339",
+          "model_visible": true,
+          "article19": false
+        },
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 4,
+          "source_type": "paragraph",
+          "text_sha256": "712c5af945bd4a983c3353738c4636765c3a28fab2c12faaeac71f4c149ab575",
+          "model_visible": true,
+          "article19": false
+        },
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 10,
+          "source_type": "paragraph",
+          "text_sha256": "ec53601e0934cbcbd0bb4b8cdf8b7eff10f4f9ead595c7c5bfaac1935439c12c",
+          "model_visible": true,
+          "article19": false
+        },
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 10,
+          "source_type": "paragraph",
+          "text_sha256": "942715455a11336d2fc482c8f55aaf8f431ff56762f2977e0ac39671730b8f3c",
+          "model_visible": true,
+          "article19": false
+        }
+      ],
+      "final_code_resolves_same_documents": true,
+      "answer_sha256": "7f472407ca7d8a2e7156d2629cd6c6366dd2ec48bd2436061cdcfb286774b1fd"
+    },
+    {
+      "case": "05-meeting",
+      "model_calls": 4,
+      "chars": 6176,
+      "persisted_input_complete": true,
+      "completion": [
+        {
+          "qualified": true,
+          "failure_codes": []
+        }
+      ],
+      "seconds": 40.426,
+      "generation_full_input_visible": true,
+      "material_quote_count": 4,
+      "material_checks_hit": 3,
+      "external_quote_count": 4,
+      "external_title_correct": true,
+      "units": [
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 8,
+          "source_type": "paragraph",
+          "text_sha256": "fd66098db3c1e2cfd6cd8be99b17bac99e2d0261a8ac1ee901a27bf893b47832",
+          "model_visible": true,
+          "article19": true
+        },
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 8,
+          "source_type": "paragraph",
+          "text_sha256": "212ef1481db6b683b7224eb88e30bdda7a6b4962290637776aef5a8e6dcf9aea",
+          "model_visible": true,
+          "article19": false
+        },
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 10,
+          "source_type": "paragraph",
+          "text_sha256": "9949f62249714532d185161441998ac8b6912264d81fecfe7e5b6877961a4339",
+          "model_visible": true,
+          "article19": false
+        },
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 4,
+          "source_type": "paragraph",
+          "text_sha256": "ce579d441ada8d363de9cba63285a53884ef693f7bcde2b173874f1b1e093f1c",
+          "model_visible": true,
+          "article19": false
+        },
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 4,
+          "source_type": "paragraph",
+          "text_sha256": "712c5af945bd4a983c3353738c4636765c3a28fab2c12faaeac71f4c149ab575",
+          "model_visible": true,
+          "article19": false
+        }
+      ],
+      "final_code_resolves_same_documents": true,
+      "answer_sha256": "660bf8c3b3e869ce21b8d737c6edbe9b10fa7e871dcbe52ba980dded5f014c9a"
+    }
+  ]
+}

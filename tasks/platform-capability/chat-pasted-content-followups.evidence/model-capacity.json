@@ -1,0 +1,16 @@
+{
+  "qualified": true,
+  "model_name": "qwen3.8-27b",
+  "registry_capacity": {
+    "source": "runtime-limits-audit:2026-10-09; L7 56643 pass/113242 fail",
+    "output_tokens": 16384,
+    "accepted_input_tokens": 191239,
+    "effective_input_tokens": 100000
+  },
+  "frozen_capacity": {
+    "O": 16384,
+    "S": 100000,
+    "capacity_source": "runtime-limits-audit:2026-10-09; L7 56643 pass/113242 fail"
+  },
+  "parent_request_byte_limit": 800000
+}

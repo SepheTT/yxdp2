@@ -1,0 +1,12 @@
+{
+  "contract_version": "pi_default_agent_terminal/v1",
+  "run_id": "agent_run_1996abff03dd465756f76c7007a152cc9c86b7e4c94439ef",
+  "status": "failed",
+  "error_code": "agent_chat_input_too_large",
+  "answer_display": {
+    "mode": "enhanced",
+    "execution": "incomplete",
+    "verification": "incomplete"
+  },
+  "input_capacity_chars": 200000
+}

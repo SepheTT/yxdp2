@@ -606,4 +606,19 @@ test("oversized frozen carrier dispatches the unchanged isolated review and pres
     assert.equal(message.stopReason, "toolUse", message.errorMessage);
     assert.deepEqual(message.content[0]?.type === "toolCall" ? message.content[0].arguments : null, args);
 });
+for (const code of ["agent_chat_input_too_large", "untrusted_private_error"]) {
+    test(`413 capacity refusal keeps only the allowlisted Host code: ${code}`, async () => {
+        const original = requestContext();
+        original.messages[0].content = "x".repeat(24001) + "TAIL";
+        const before = JSON.stringify(original);
+        const gateway = createYxdpPythonGateway({ baseUrl: "http://local.invalid", serviceToken, modelId: "default_agent_turn_v1", authorization: () => authorization,
+            fetch: async () => new Response(JSON.stringify({ detail: { code } }), { status: 413 }),
+        });
+        const message = await gateway.models.completeSimple(gateway.model, original);
+        assert.equal(message.stopReason, "error");
+        assert.equal(message.errorMessage, code === "agent_chat_input_too_large" ? code : "agent_runtime_gateway_http_413");
+        assert.deepEqual(message.content, []);
+        assert.equal(JSON.stringify(original), before, "never shorten the source input");
+    });
+}
 //# sourceMappingURL=gateway-provider.test.js.map

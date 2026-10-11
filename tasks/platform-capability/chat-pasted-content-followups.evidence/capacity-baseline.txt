@@ -1,0 +1,3 @@
+has_composable_contract True
+model_capacity {'O': 16384, 'S': 100000, 'capacity_source': 'runtime-limits-audit:2026-10-09; L7 56643 pass/113242 fail'}
+{'ascii_repeat_max': 156756, 'total_chars_at_max': 156763, 'estimate_at_max': 100000, 'estimate_just_over': 100001, 'capacity': 100000, 'system_chars': 26826}

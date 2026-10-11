@@ -386,24 +386,8 @@ def _usage_payload(usage: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def stream_model(
-    request: dict[str, Any],
-    *,
-    grant_token: str,
-    expected_handle_id: str | None = None,
-    prepared: dict[str, Any] | None = None,
-) -> AsyncGenerator[dict[str, Any], None]:
-    prepared = prepared or preflight_model_request(
-        request,
-        grant_token=grant_token,
-        expected_handle_id=expected_handle_id,
-    )
-    request_hash = str(prepared["request_hash"])
-    binding = prepared.get("binding")
-    value = prepared["route"]
-    if binding is None:
-        yield _deferred_event(request, value)
-        return
+def _dispatch_target(request: dict[str, Any], binding: dict[str, Any]) -> ChatCompletionTarget:
+    """Resolve the same exact, frozen-capacity target for admission and dispatch."""
     source_context = {
         "source_kind": "agent_runtime_run",
         "source_id": request["run_id"],
@@ -452,6 +436,47 @@ async def stream_model(
         # The exact route changed after preflight but before dispatch. Do not
         # make an external provider call under a route the user did not bind.
         raise AgentModelGatewayError("agent_model_route_changed_before_dispatch")
+    return target
+
+
+def _admit_chat_input(request: dict[str, Any], target: ChatCompletionTarget) -> None:
+    from app.llm.chat_stream import _build_payload
+    from app.services.runtime_limits import admit_target_payload
+    from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+    options = request.get("options") or {}
+    payload, _ = _build_payload(
+        target, messages=_openai_messages(request["context"]),
+        tools=_openai_tools(request["context"]),
+        temperature=options.get("temperature"), max_tokens=options.get("maxTokens"),
+        parallel_tool_calls=options.get("parallelToolCalls"), tool_choice=options.get("toolChoice"),
+    )
+    try:
+        admit_target_payload(target, payload)
+    except ToolLoopBudgetExceeded as exc:
+        if exc.reason != "input_cap":
+            raise
+        raise AgentModelGatewayError("agent_chat_input_too_large", status_code=413) from exc
+
+
+async def stream_model(
+    request: dict[str, Any],
+    *,
+    grant_token: str,
+    expected_handle_id: str | None = None,
+    prepared: dict[str, Any] | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    prepared = prepared or preflight_model_request(
+        request,
+        grant_token=grant_token,
+        expected_handle_id=expected_handle_id,
+    )
+    request_hash = str(prepared["request_hash"])
+    binding = prepared.get("binding")
+    value = prepared["route"]
+    if binding is None:
+        yield _deferred_event(request, value)
+        return
+    target = _dispatch_target(request, binding)
     options = request.get("options") or {}
     messages = _openai_messages(request["context"])
     tools = _openai_tools(request["context"])
@@ -595,4 +620,6 @@ def preflight_model_request(
         route_result = ensure_route_binding(conn, session_id=request["session_id"])
         conn.commit()
     binding, value = route_result
+    if request["task_name"] == DEFAULT_AGENT_TASK and binding is not None:
+        _admit_chat_input(request, _dispatch_target(request, binding))
     return {"request_hash": request_hash, "binding": binding, "route": value}
