@@ -1,0 +1,23 @@
+{
+  "database": "pastematrix_10415_test",
+  "database_deleted": true,
+  "idle_checks": [
+    {
+      "suite": "create_database",
+      "at": 1791716471.676116,
+      "pg_stat_activity": 29
+    },
+    {
+      "suite": "python-timeout",
+      "at": 1791716471.7246778,
+      "pg_stat_activity": 29
+    }
+  ],
+  "results": [
+    {
+      "suite": "python-timeout",
+      "exit_code": 0,
+      "seconds": 3.177
+    }
+  ]
+}

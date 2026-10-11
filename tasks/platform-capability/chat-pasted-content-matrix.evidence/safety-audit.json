@@ -1,0 +1,7 @@
+{
+  "deliverable_files_scanned": 65,
+  "known_sensitive_value_match_count": 0,
+  "credential_url_match_count": 0,
+  "audited_model_calls": 174,
+  "forbidden_model_name_matches": 0
+}

@@ -1,0 +1,26 @@
+{
+  "processes": [
+    {
+      "name": "private-redis",
+      "pid": 85395,
+      "exit_code": 0
+    },
+    {
+      "name": "isolated-backend",
+      "pid": 85396,
+      "exit_code": -15
+    },
+    {
+      "name": "isolated-runtime",
+      "pid": 85500,
+      "exit_code": 0
+    },
+    {
+      "name": "isolated-worker",
+      "pid": 85550,
+      "exit_code": 0
+    }
+  ],
+  "schema_retained_for_audit": "agent_runtime_pastematrix_after",
+  "completed_cases": 7
+}

@@ -1,0 +1,174 @@
+[
+  {
+    "case": "11-meeting",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "08-case",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "05-policy",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "05-meeting",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "02-meeting",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "09-contract",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "10-meeting",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "06-csv",
+    "additional_model_calls": 0,
+    "child_tool_sequences": [
+      {
+        "run_id": "e82c69b2-9744-4eb3-914c-f7384f306d05",
+        "tools": [
+          "append_table_rows",
+          "search_skill_kb",
+          "read_skill_kb_section",
+          "read_skill_kb_section",
+          "append_table_rows",
+          "append_table_rows",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "read_skill_kb_section",
+          "search_skill_kb",
+          "read_skill_kb_section",
+          "search_skill_kb",
+          "append_table_rows",
+          "append_table_rows",
+          "append_table_rows",
+          "search_skill_kb",
+          "append_table_rows"
+        ]
+      }
+    ]
+  },
+  {
+    "case": "03-policy",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "07-logs",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "07-contract",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "04-contract",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "09-meeting",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "01-logs",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "08-policy",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "02-english",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "10-logs",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "04-english",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "01-case",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "06-case",
+    "additional_model_calls": 0,
+    "child_tool_sequences": [
+      {
+        "run_id": "a5bba994-452f-4ae3-9335-e918337537e0",
+        "tools": [
+          "append_table_rows",
+          "search_skill_kb",
+          "search_skill_kb",
+          "read_skill_kb_section",
+          "read_skill_kb_section",
+          "search_skill_kb",
+          "search_skill_kb",
+          "search_skill_kb",
+          "read_skill_kb_section",
+          "search_skill_kb",
+          "search_skill_kb",
+          "append_table_rows",
+          "append_table_rows",
+          "append_table_rows",
+          "append_table_rows",
+          "append_table_rows",
+          "append_table_rows",
+          "append_table_rows",
+          "append_table_rows"
+        ]
+      }
+    ]
+  },
+  {
+    "case": "11-logs",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "03-csv",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  },
+  {
+    "case": "01-meeting",
+    "additional_model_calls": 0,
+    "child_tool_sequences": []
+  }
+]
