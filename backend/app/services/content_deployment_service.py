@@ -964,13 +964,22 @@ def _general_target_payload(conn: Any, refs: Mapping[str, Any]) -> dict:
     release_meta = version.get("authoring_meta", {}).get("content_release") or {}
     if release_meta != refs["release_metadata"]:
         raise ContentReleaseError("general_skill_target_provenance_drift")
-    for key in ("table_batch_intent", "table_batch_entry"):
-        if key in source_meta:
-            actual = version["authoring_meta"].get(key)
-            expected = refs.get("batch_link") if key == "table_batch_entry" else None
-            if actual != expected:
-                raise ContentReleaseError("general_skill_pending_batch_drift")
-            version["authoring_meta"][key] = deepcopy(source_meta[key])
+    source_bundle = refs["source_payload"]["version"].get("authoring_bundle")
+    target_bundle = version.get("authoring_bundle")
+    meta_pairs = [(source_meta, version["authoring_meta"])]
+    if isinstance(source_bundle, dict) and isinstance(source_bundle.get("authoring_meta"), dict):
+        meta_pairs.append((source_bundle["authoring_meta"],
+                           target_bundle.get("authoring_meta") if isinstance(target_bundle, dict) else None))
+    for index, (original_meta, target_meta) in enumerate(meta_pairs):
+        for key in ("table_batch_intent", "table_batch_entry"):
+            if key in original_meta:
+                # Only the primary metadata owns the target lifecycle backlink.
+                # The creation-time bundle mirror remains pending; never accept
+                # a source/foreign target pin there as runtime authorization.
+                expected = refs.get("batch_link") if index == 0 and key == "table_batch_entry" else None
+                if not isinstance(target_meta, dict) or target_meta.get(key) != expected:
+                    raise ContentReleaseError("general_skill_pending_batch_drift")
+                target_meta[key] = deepcopy(original_meta[key])
     bindings = fetch_all(conn, "SELECT * FROM skill_kb_bindings WHERE skill_id=%s", (refs["skill_id"],))
     inverse = {doc: key for key, doc in target_docs.items()}
     if len(inverse) != len(target_docs) or any(b["doc_id"] not in inverse for b in bindings):
@@ -1125,8 +1134,10 @@ def _materialize_general_skill(conn: Any, *, deployment_id: str, item: Mapping[s
     for target_meta in (meta, nested_meta):
         if isinstance(target_meta, dict) and 'form_source' in target_meta:
             target_meta['form_source'] = project_form_source(target_meta['form_source'])
-    for key in ("table_batch_intent", "table_batch_entry"):
-        meta.pop(key, None)
+    for target_meta in (meta, nested_meta):
+        if isinstance(target_meta, dict):
+            for key in ("table_batch_intent", "table_batch_entry"):
+                target_meta.pop(key, None)
     release_meta = dict(schema_version="content_release_general_install/v1", deployment_id=deployment_id,
         asset_key=item["asset_key"], source_identity=_general_source_identity(manifest, asset), batch_pending=any(d["family"] == "general_workflow_v2" for d in payload["dependencies"]))
     meta["content_release"] = release_meta

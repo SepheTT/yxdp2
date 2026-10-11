@@ -1,0 +1,16 @@
+{"time": 1791715853.705237, "label": "backend-new", "connections": 30}
+{"time": 1791715912.181779, "label": "backend-new", "connections": 29}
+{"time": 1791715949.747178, "label": "backend-new", "connections": 30}
+{"time": 1791715987.906104, "label": "backend-targeted", "connections": 30}
+{"time": 1791716088.124314, "label": "backend-new", "connections": 28}
+{"time": 1791716116.3629088, "label": "backend-new", "connections": 28}
+{"time": 1791716184.502228, "label": "backend-targeted", "connections": 28}
+{"time": 1791716299.30269, "label": "ppi", "connections": 30}
+{"time": 1791716339.455122, "label": "ppi", "connections": 26}
+{"time": 1791716376.580876, "label": "ppi", "connections": 35}
+{"time": 1791716395.0020869, "label": "platform", "connections": 29}
+{"time": 1791717152.572105, "label": "backend-new", "connections": 28}
+{"time": 1791717268.298023, "label": "backend-new", "connections": 28}
+{"time": 1791717319.26859, "label": "ppi", "connections": 29}
+{"time": 1791717346.1848261, "label": "backend-targeted", "connections": 29}
+{"time": 1791717435.5609899, "label": "platform", "connections": 27}

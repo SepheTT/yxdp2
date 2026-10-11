@@ -196,7 +196,7 @@ class FormExportConsistencyPGTests(unittest.TestCase):
     asset = _fixture.asset
     row = _fixture.row
 
-    def test_real_form_export_preserves_bytes_and_generated_target_contract_drift_blocks(self):
+    def test_real_form_export_target_install_hashes_replay_and_business_drift(self):
         from app.schemas.authoring_form import FormAsset
         files=binary_bundle_fixture()
         uploads=[('input.xlsx',files['assets/templates/a.xlsx'],'input_sample'),
@@ -204,7 +204,11 @@ class FormExportConsistencyPGTests(unittest.TestCase):
                  ('template.png',files['images/d.png'],'template'),
                  ('reference.pdf',files['references/c.pdf'],'reference')]
         draft=self.create(assets=[FormAsset(file_id=self.asset(name,data),role=role) for name,data,role in uploads])
-        with patch.object(skill_service,'_run_deep_agent_preflight',return_value=('ready',None)):
+        def offline_preflight(conn, version_id, version):
+            # Match the existing preflight's persisted readiness side effect.
+            conn.execute("UPDATE skill_versions SET runtime_status='ready',runtime_error_text=NULL WHERE skill_version_id=%s",(version_id,))
+            return 'ready',None
+        with patch.object(skill_service,'_run_deep_agent_preflight',side_effect=offline_preflight):
             result=self.generate(draft,self.prepare(draft))
             row=self.row(result)
             with self.connection() as conn:
@@ -221,8 +225,12 @@ class FormExportConsistencyPGTests(unittest.TestCase):
 
         source_ids=[f['source_file_id'] for f in meta['bundle_assets']['result_files'] if f.get('source_file_id')]
         install.GeneralInstallPGTests.setUpClass()
+        from tests.unit.test_patient_record_api import PatientRecordApiTests
+        target_fixture=type('FormTargetFixture',(PatientRecordApiTests,),{})
+        target_fixture.setUpClass();self.addCleanup(target_fixture.tearDownClass)
         target_settings=replace(get_settings(),content_environment_key='binpr4-form-target',feature_general_engine=True,deep_agent_tool_runtime_enabled=True)
-        with get_conn() as target, patch.object(deployments,'get_settings',return_value=target_settings), patch.object(skill_service,'get_settings',return_value=target_settings), patch('app.services.runtime_capability_catalog_service.get_settings',return_value=target_settings), patch('app.services.library_file_service.get_file_or_raise',side_effect=AssertionError('source file consulted')):
+        with target_fixture.connection(target_fixture) as target, patch.object(deployments,'get_settings',return_value=target_settings), patch.object(skill_service,'get_settings',return_value=target_settings), patch('app.services.runtime_capability_catalog_service.get_settings',return_value=target_settings), patch('app.services.library_file_service.get_file_or_raise',side_effect=AssertionError('source file consulted')):
+            target.execute('INSERT INTO users SELECT * FROM public.users WHERE user_id=%s',('pr3-owner',));target.commit()
             self.assertEqual(target.execute('SELECT count(*) AS n FROM files WHERE file_id=ANY(%s)',(source_ids,)).fetchone()['n'],0)
             deployment=deployments.create_content_deployment_from_archive(target,incoming_path=archive,created_by='pr3-owner');target.commit()
             try:
@@ -231,26 +239,49 @@ class FormExportConsistencyPGTests(unittest.TestCase):
                 target.commit();self.assertEqual(pre['status'],'preflight_passed',pre)
                 with patch.object(skill_service,'_run_deep_agent_preflight',return_value=('ready',None)):
                     imported=deployments.install_content_deployment(target,deployment['deployment_id'],maintenance_confirmed=True)
-                if imported['status'] != 'validation_required':
-                    from app.services.general_skill_release_codec import project_general_skill_content
-                    refs=imported['items'][0]['target_refs']
-                    source_projection=project_general_skill_content(refs['source_payload'])
-                    target_projection=project_general_skill_content(deployments._general_target_payload(target,refs))
-                    def differences(a,b,p=''):
-                        if isinstance(a,dict) and isinstance(b,dict):
-                            return [q for k in set(a)|set(b) for q in differences(a.get(k),b.get(k),p+'.'+k)]
-                        return [p] if a!=b else []
-                    self.assertEqual(imported['error_code'],'general_skill_target_content_drift')
-                    self.assertEqual(sorted(differences(source_projection,target_projection)),['.version.authoring_bundle','.version.output_object_types','.version.output_schema.skill_meta'])
-                else:
-                    self.fail('Legacy form import boundary changed; re-evaluate the target contract proof')
-
-                refs=imported['items'][0]['target_refs']
+                self.assertEqual(imported['status'],'validation_required',imported)
+                refs=next(i['target_refs'] for i in imported['items'] if i['family']=='general_skill')
                 saved=target.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(refs['skill_version_id'],)).fetchone()
                 saved_meta=json.loads(saved['authoring_meta_json'])
                 for fid in source_ids:self.assertNotIn(fid,json.dumps(saved_meta))
                 assets.verify_result_bundle(Path(saved['bundle_root_path']),saved_meta['bundle_assets'])
                 self.assertEqual(saved_meta['bundle_assets']['result_digest'],meta['bundle_assets']['result_digest'])
                 self.assertEqual(saved_meta['bundle_assets']['baseline']['version_id'],refs['skill_version_id'])
+                from app.services.general_skill_release_codec import general_skill_content_hash
+                self.assertEqual(general_skill_content_hash(deployments._general_target_payload(target,refs)),refs['content_projection_hash'])
+                with zipfile.ZipFile(archive) as z:
+                    manifest=json.loads(z.read('manifest.json'))
+                    source_asset=next(a for a in manifest['assets'] if a['family']=='general_skill')
+                    payload=json.loads(z.read(source_asset['payload_prefix']+'/asset.json'))
+                    self.assertEqual(payload['content_hash'],refs['content_projection_hash'])
+                    for fact in payload['bundle_files']:
+                        original=z.read(source_asset['payload_prefix']+'/bundle/'+fact['path'])
+                        actual=(Path(saved['bundle_root_path'])/fact['path']).read_bytes()
+                        self.assertEqual(actual,original)
+                        self.assertEqual('sha256:'+hashlib.sha256(actual).hexdigest(),fact['sha256'])
+                target.commit()
+                again=deployments.create_content_deployment_from_archive(target,incoming_path=archive,created_by='pr3-owner')
+                self.assertEqual(again['deployment_id'],deployment['deployment_id'])
+                replay=again  # Completed install resumes through the existing upload receipt.
+                self.assertEqual(replay['status'],'validation_required',replay)
+                self.assertEqual(next(i['target_refs']['skill_version_id'] for i in replay['items'] if i['family']=='general_skill'),refs['skill_version_id'])
+                self.assertEqual(target.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s',(refs['skill_id'],)).fetchone()['n'],1)
+                # All fields beyond the three implicit defaults remain protected.
+                for column,value in [('logic_notes',saved['logic_notes']+' tampered'),
+                                     ('skill_config_json',json.dumps({**json.loads(saved['skill_config_json']),'table_review_contract':'tampered'})),
+                                     ('authoring_meta_json',json.dumps({**saved_meta,'evidence_required':not saved_meta.get('evidence_required',False)}))]:
+                    with self.subTest(column=column):
+                        target.execute('UPDATE skill_versions SET '+column+'=%s WHERE skill_version_id=%s',(value,refs['skill_version_id']))
+                        with self.assertRaisesRegex(deployments.ContentReleaseError,'general_skill_target_content_drift'):
+                            deployments._check_general_target(target,source_asset,refs)
+                        target.execute('UPDATE skill_versions SET '+column+'=%s WHERE skill_version_id=%s',(saved[column],refs['skill_version_id']))
             finally:
                 target.rollback();target.execute("DELETE FROM system_settings WHERE setting_key='content_release_write_fence'");target.commit()
+
+    def test_real_table_form_requires_published_batch_before_export(self):
+        from functools import partial
+        self.create = partial(self.create, 'table')
+        # Publishing a table form creates an unqualified/unpublished batch.
+        # Export must still wait for that exact batch's normal publish gate.
+        with self.assertRaisesRegex(deployments.ContentReleaseError,'skill_version_not_published'):
+            self.test_real_form_export_target_install_hashes_replay_and_business_drift()

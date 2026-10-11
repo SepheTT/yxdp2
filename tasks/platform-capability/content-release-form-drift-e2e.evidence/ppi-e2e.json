@@ -1,0 +1,228 @@
+{
+  "source": {
+    "source_skill_id": "3bf06e57-fdab-41a1-9e67-190650b90d08",
+    "source_version_id": "0d2b9708-8c18-43ce-8f5f-899786cefbff",
+    "source_published": true,
+    "source_runtime_status": "ready",
+    "bound_documents": 8,
+    "batch": {
+      "skill_id": "2542306c-bae9-4efe-8aba-0aaeb270c51a",
+      "skill_version_id": "15c179fa-7fe1-4fc6-b68c-63b7615edbb4",
+      "editor_kind": "workflow_v2",
+      "editor_url": "/skill-studio/flow/2542306c-bae9-4efe-8aba-0aaeb270c51a?format=general_workflow_v2&from=general_authoring&version_id=15c179fa-7fe1-4fc6-b68c-63b7615edbb4"
+    },
+    "files": [
+      {
+        "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+        "sha256": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5",
+        "size_bytes": 1712826
+      },
+      {
+        "file_id": "e6f12725-cd69-49b1-b3eb-a3417f0ef2a4",
+        "sha256": "da38a27458fec6b5f70cb9bee9cb793ecb33ac66e29546852be801582b0c9469",
+        "size_bytes": 4208432
+      },
+      {
+        "file_id": "29abb58e-ae97-45e7-9a55-04afe0d4abe2",
+        "sha256": "e79a8bccfadbbdf1b964c01cdc326509225dccbf79035c38cc81668b00ae020a",
+        "size_bytes": 799983
+      },
+      {
+        "file_id": "2bad83b6-729b-488d-91c0-c13e1e63bd99",
+        "sha256": "1e241c0597cd4720f37b8fab95e97d4a0f9b18925c5838c051d99e9d73493120",
+        "size_bytes": 1462820
+      },
+      {
+        "file_id": "721c4f3e-5f50-49f3-aa69-4c98ee816b6f",
+        "sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80",
+        "size_bytes": 3774017
+      },
+      {
+        "file_id": "215ae935-c6e0-4824-bde0-90c7c7e2f80a",
+        "sha256": "3fb9482f344712ea1d87cfc799d8f55a803df0b98faea9fa7971186f4f6ac17e",
+        "size_bytes": 239999
+      },
+      {
+        "file_id": "0a381886-b45c-4792-bdcb-e590379340de",
+        "sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521",
+        "size_bytes": 1779377
+      },
+      {
+        "file_id": "8666554b-1a74-4523-88e6-c2fa62b07e82",
+        "sha256": "61b07d3995a16518795483eb9455723f268004680391a20730dd5d99434b0fe9",
+        "size_bytes": 690890
+      }
+    ],
+    "read_only": true,
+    "authoring_bundle_present": true,
+    "output_object_types_present": true
+  },
+  "source_schema": "prp_m12_b693d7be87a148d0b4dda982f0344295",
+  "target_schema": "public",
+  "target_before": {
+    "skills": 0,
+    "kb_documents": 0
+  },
+  "release_id": "3d625600-3e2a-46f4-be1a-0dd0a73ecca8",
+  "deployment_id": "10934a8d-9d6e-4770-855c-dbfe0b0a143a",
+  "archive_sha256": "7effe0f2f4032484cb25e53f938419b78575571cb1a8439f0ade4f89dbc5e8af",
+  "archive_bytes": 13187362,
+  "manifest_hash": "sha256:e0d036de6eb864834458c957093890f2d82f4f0d304019845ecd76f4775fac32",
+  "desired_state_hash": "sha256:94f602820a8c394d9310cd7b98250dd3679ffd079a132687a8b8c361234f780c",
+  "content_hash": "sha256:86251bf251a2df6679bb7edb510d2f5f437d4ca3be5f7630d4a69ed7a14924a4",
+  "target_hash": "sha256:86251bf251a2df6679bb7edb510d2f5f437d4ca3be5f7630d4a69ed7a14924a4",
+  "target_skill_id": "7640fb72-d2cb-4fd9-b4f7-2f88fb2d998f",
+  "target_version_id": "e68fa474-8e41-4ee0-ab50-0ee781212c3a",
+  "files": [
+    {
+      "path": "SKILL.md",
+      "sha256": "sha256:3b704fcb5d361261f11af42885b92d9a0308a6cab4dad195c3f33cdf6a5fdc21",
+      "size_bytes": 17416
+    },
+    {
+      "path": "references/method.md",
+      "sha256": "sha256:bfe7f9e65b48c7f7f946a19d988701c55a7f52d1d526a34d60276728451fd055",
+      "size_bytes": 11340
+    }
+  ],
+  "knowledge": [
+    {
+      "asset_key": "kb:2a8fed7b-3954-46a1-8d75-e16c9021a746",
+      "target_doc_id": "79e9fd80-d54d-4b1b-9970-9064b5b52a35",
+      "target_file_id": "45624fbd-039c-4a7f-b73a-419dcc560395",
+      "source_sha256": "sha256:3fb9482f344712ea1d87cfc799d8f55a803df0b98faea9fa7971186f4f6ac17e",
+      "index_status": "pending",
+      "availability_state": "processing",
+      "binding": {
+        "role": "reference",
+        "scope": "specific_skill",
+        "enabled": true,
+        "priority": 0
+      },
+      "owned": true,
+      "reused": false
+    },
+    {
+      "asset_key": "kb:344036e0-e763-440b-bd7f-abd652bb2b11",
+      "target_doc_id": "5653e65a-daee-4155-8a6f-ecbce558ddff",
+      "target_file_id": "0cac533d-56f8-4491-89b4-61bbf66a4893",
+      "source_sha256": "sha256:d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80",
+      "index_status": "pending",
+      "availability_state": "processing",
+      "binding": {
+        "role": "reference",
+        "scope": "specific_skill",
+        "enabled": true,
+        "priority": 0
+      },
+      "owned": true,
+      "reused": false
+    },
+    {
+      "asset_key": "kb:4925d0cf-b06c-4091-a35a-c1273ee2f9b1",
+      "target_doc_id": "8d43e364-0c65-4556-93e1-b714335be134",
+      "target_file_id": "ea6394b7-ba5d-4cee-a239-ef568a3d458c",
+      "source_sha256": "sha256:1e241c0597cd4720f37b8fab95e97d4a0f9b18925c5838c051d99e9d73493120",
+      "index_status": "pending",
+      "availability_state": "processing",
+      "binding": {
+        "role": "reference",
+        "scope": "specific_skill",
+        "enabled": true,
+        "priority": 0
+      },
+      "owned": true,
+      "reused": false
+    },
+    {
+      "asset_key": "kb:62311f88-6ac6-42b1-b94a-987ac533a2af",
+      "target_doc_id": "1db8f8a5-aed9-4b61-93bb-902d8a1c75e3",
+      "target_file_id": "1886eb01-f477-4ba1-ab88-cad200851084",
+      "source_sha256": "sha256:e79a8bccfadbbdf1b964c01cdc326509225dccbf79035c38cc81668b00ae020a",
+      "index_status": "pending",
+      "availability_state": "processing",
+      "binding": {
+        "role": "reference",
+        "scope": "specific_skill",
+        "enabled": true,
+        "priority": 0
+      },
+      "owned": true,
+      "reused": false
+    },
+    {
+      "asset_key": "kb:87045b86-2ba0-4017-bb1a-c193ccc14532",
+      "target_doc_id": "1b5c5a4a-196c-42e6-8c16-9f89c7ce3a57",
+      "target_file_id": "8755d3d0-7774-49f6-9548-5b18739e4e00",
+      "source_sha256": "sha256:61b07d3995a16518795483eb9455723f268004680391a20730dd5d99434b0fe9",
+      "index_status": "pending",
+      "availability_state": "processing",
+      "binding": {
+        "role": "reference",
+        "scope": "specific_skill",
+        "enabled": true,
+        "priority": 0
+      },
+      "owned": true,
+      "reused": false
+    },
+    {
+      "asset_key": "kb:b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+      "target_doc_id": "b1b7f255-bfe3-454e-98c8-c877bd253405",
+      "target_file_id": "239f08ad-02e1-4b88-816a-3bbb9d727a82",
+      "source_sha256": "sha256:a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521",
+      "index_status": "pending",
+      "availability_state": "processing",
+      "binding": {
+        "role": "reference",
+        "scope": "specific_skill",
+        "enabled": true,
+        "priority": 0
+      },
+      "owned": true,
+      "reused": false
+    },
+    {
+      "asset_key": "kb:d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "target_doc_id": "7165b738-ca5b-4ae8-bbab-ca5c9fa38d2f",
+      "target_file_id": "239880b9-9cbf-4d88-9171-67ed2e84d3af",
+      "source_sha256": "sha256:fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5",
+      "index_status": "pending",
+      "availability_state": "processing",
+      "binding": {
+        "role": "reference",
+        "scope": "specific_skill",
+        "enabled": true,
+        "priority": 0
+      },
+      "owned": true,
+      "reused": false
+    },
+    {
+      "asset_key": "kb:f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+      "target_doc_id": "d0f15202-84f6-4777-8069-2b0291569b19",
+      "target_file_id": "e31f5118-9d5e-437d-a62c-eda3e5200585",
+      "source_sha256": "sha256:da38a27458fec6b5f70cb9bee9cb793ecb33ac66e29546852be801582b0c9469",
+      "index_status": "pending",
+      "availability_state": "processing",
+      "binding": {
+        "role": "reference",
+        "scope": "specific_skill",
+        "enabled": true,
+        "priority": 0
+      },
+      "owned": true,
+      "reused": false
+    }
+  ],
+  "status": "indexing",
+  "target_published": false,
+  "target_runtime_status": null,
+  "install_stage": "content_verified",
+  "batch_status": "validation_required",
+  "batch_stage": "awaiting_single_publish",
+  "allowed_actions": [],
+  "replay_same_version": true,
+  "model_calls": 0,
+  "indexing_executed": false
+}

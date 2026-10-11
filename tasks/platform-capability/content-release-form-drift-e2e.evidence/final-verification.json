@@ -1,0 +1,48 @@
+{
+  "frozen_implementation_matches": true,
+  "dependency_links_removed": [
+    "backend/.venv",
+    "frontend/node_modules",
+    "agent-runtime/node_modules"
+  ],
+  "isolation": {
+    "isolation-backend-targeted": {
+      "databases": [
+        "contentrel_backend_1791715987_test",
+        "contentrel_backend_1791716184_test",
+        "contentrel_backend_1791717346_test"
+      ],
+      "nonlocal_attempt_bytes": 0
+    },
+    "isolation-platform": {
+      "databases": [
+        "contentrel_platform_1791716394_test",
+        "contentrel_platform_1791717435_test"
+      ],
+      "nonlocal_attempt_bytes": 0
+    },
+    "isolation-ppi": {
+      "databases": [
+        "contentrel_ppi_1791716299_test",
+        "contentrel_ppi_1791716339_test",
+        "contentrel_ppi_1791716376_test",
+        "contentrel_ppi_1791717319_test"
+      ],
+      "nonlocal_attempt_bytes": 0
+    },
+    "isolation-backend-new": {
+      "databases": [
+        "contentrel_new_1791715853_test",
+        "contentrel_new_1791715912_test",
+        "contentrel_new_1791715949_test",
+        "contentrel_new_1791716088_test",
+        "contentrel_new_1791716116_test",
+        "contentrel_new_1791717152_test",
+        "contentrel_new_1791717268_test"
+      ],
+      "nonlocal_attempt_bytes": 0
+    }
+  },
+  "head": "31b9e953cacf96ec1def48d710d98d4fb4e9199f",
+  "git_index_empty": true
+}

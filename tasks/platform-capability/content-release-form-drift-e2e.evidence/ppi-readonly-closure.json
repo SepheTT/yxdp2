@@ -1,0 +1,56 @@
+{
+  "read_only": true,
+  "closure": [
+    {
+      "family": "uploaded_knowledge",
+      "content_hash": "sha256:64f698a33e425a0d96900c1a76afbc39c1848ba1d6f2a690ada4b48c90504185",
+      "files": 2
+    },
+    {
+      "family": "uploaded_knowledge",
+      "content_hash": "sha256:03db99864dff9d8b26d2db3ccba73457d55fc3eb49b35684d7c1db8ae468fade",
+      "files": 2
+    },
+    {
+      "family": "uploaded_knowledge",
+      "content_hash": "sha256:13ab9508ca998c3973db5e86e4eda789f4f4a4830633920fd21205118e777484",
+      "files": 2
+    },
+    {
+      "family": "uploaded_knowledge",
+      "content_hash": "sha256:f47f0062c936f077986150ca6550986bf46fbfd769ed1343a86056bcb8fad04e",
+      "files": 2
+    },
+    {
+      "family": "uploaded_knowledge",
+      "content_hash": "sha256:abcb855b0271d4105998a500df4b7cc3a1f96cb41d25ca669fa22e5ae9eb7582",
+      "files": 2
+    },
+    {
+      "family": "uploaded_knowledge",
+      "content_hash": "sha256:08e34db8d9d48202b5c9610249789a8a9eb2a3f461155422da733bb3d6cc8476",
+      "files": 2
+    },
+    {
+      "family": "uploaded_knowledge",
+      "content_hash": "sha256:ad4f6fc2bee8052567dbf7cee93e4054c0a9139aeca6078aa6c65eeb780668bc",
+      "files": 2
+    },
+    {
+      "family": "uploaded_knowledge",
+      "content_hash": "sha256:349d188f621f9d22c0647065af016afb7095610b2e2babb5579f0fffb3df51a1",
+      "files": 2
+    },
+    {
+      "family": "general_skill",
+      "content_hash": "sha256:86251bf251a2df6679bb7edb510d2f5f437d4ca3be5f7630d4a69ed7a14924a4",
+      "files": 4
+    },
+    {
+      "family": "general_workflow_v2",
+      "content_hash": "sha256:5531e46915b9b2d6500779a7a1fcb083fa18d6a1c4ae2aaf93c7c80fd9d9ad6a",
+      "files": 1
+    }
+  ],
+  "asset_count": 10
+}

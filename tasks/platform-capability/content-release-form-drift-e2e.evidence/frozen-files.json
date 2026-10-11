@@ -1,0 +1,8 @@
+{
+  "backend/app/services/content_release_service.py": "fd2857049a37a8cc5c65e1f3bdc7d291eb27319961a53b8fd2b9605abe4b6daf",
+  "backend/app/services/content_deployment_service.py": "dc8f04a375993fed6316934515ec62ca4c76e84f9af6d36e149cb9ca18c7ca84",
+  "backend/app/services/general_skill_release_codec.py": "d8dff6facea9398deb2fef8aab133c8d618a8fadcd9070915d53c987b78a2fff",
+  "backend/tests/unit/test_authoring_binary_consistency_pg.py": "f3597a7942a30094fcac956350fc679fe14393173072abed0714f72e5bc30603",
+  "backend/tests/unit/test_content_release_form_defaults.py": "61ec31a32c43bb9834e5a79cf62b54352bbbd9cf5bade907b04e249ad2d96c06",
+  "scripts/acceptance/offline_manifest.json": "b272e8b833451d7b8f265924876bb96dd2e847beca1c7f3c438efe6e4b140d0f"
+}
