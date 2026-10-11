@@ -13701,10 +13701,16 @@ export function getTableReviewSummary(runId: string) {
 export function reuseTableReviewMapping(runId: string) {
   return requestJson<import('@/components/skill-run/table-review-types').TableMapping>(`/skill-runs/${encodeURIComponent(runId)}/table-review/mapping`);
 }
-export async function downloadTableReview(runId: string): Promise<Blob> {
+export async function downloadTableReview(runId: string): Promise<Blob & { downloadFilename?: string }> {
   const response = await fetch(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/table-review/export`, { headers: userHeaders(), cache: 'no-store' });
   if (!response.ok) throw new Error('处方导出失败');
-  return response.blob();
+  const blob = await response.blob();
+  const disposition = response.headers.get('Content-Disposition') || '';
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  const plain = /filename=(?:"([^"]+)"|([^;]+))/i.exec(disposition);
+  let filename = plain?.[1] || plain?.[2]?.trim();
+  if (encoded) { try { filename = decodeURIComponent(encoded); } catch { /* Use plain filename if malformed. */ } }
+  return Object.assign(blob, { downloadFilename: filename?.split(/[\\/]/).pop() });
 }
 
 // Hospital terminology review (human decisions only).

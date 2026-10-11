@@ -231,9 +231,11 @@ class ScopeNotes(unittest.TestCase):
         item = {'item_index': 0, 'group_key': 'synthetic', 'row_indices': [46,47,48], 'rows': OBJ['rows'], 'status': 'success',
                 'result': {'verdict': '合理', 'findings': [], 'summary_notes': [{'text': '额外观察需人工。'}]}}
         book = load_workbook(BytesIO(user_workbook_bytes({'items': [item], 'counts': {'合理': 1}})))
-        headers = [c.value for c in book['逐对象'][1]]
-        self.assertEqual(book['逐对象'].cell(2, headers.index('附注（不参与总体结论）')+1).value, '额外观察需人工。')
-        self.assertEqual(book['逐对象'].cell(2, headers.index('需人工原因')+1).value, None)
+        audit = ''.join(str(c.value) for row in book['技术明细'] for c in row)
+        self.assertIn('额外观察需人工。', audit)
+        self.assertIn('附注不参与总体结论', audit)
+        self.assertEqual(book['逐对象汇总']['C2'].value, '合理')
+        self.assertEqual(book['逐对象汇总']['E2'].value, 0)
 
     def test_platform_prompts_state_scope_and_shared_notes_shape(self):
         from app.services.tool_loop_budget import _FINAL_INSTRUCTION

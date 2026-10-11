@@ -116,16 +116,15 @@ class FloorMetadataExport(unittest.TestCase):
                 check_export(raw)  # Same validator as live acceptance, no execution.
                 book = load_workbook(BytesIO(raw))
                 self.addCleanup(book.close)
-                headers = [c.value for c in book['结论明细'][1]]
-                self.assertEqual(headers, ['对象序号', '检查项', '结论', '理由', '依据', '依据核对',
-                                           '需人工原因', '被拒引用', '用户附加列'])
-                self.assertEqual(book['逐对象']['F2'].value, result['verdict'])
-                for row, finding in zip(book['结论明细'].iter_rows(min_row=2, values_only=True), result['findings']):
-                    self.assertEqual(row[2], finding['verdict'])
-                    self.assertEqual(row[3], finding['reason'])
-                    self.assertEqual(row[-1], '保留内容')
+                headers = [c.value for c in book['点评结果'][1]]
+                self.assertEqual(headers, ['序号','对象','原行','检查项','结论状态','结论','原因','建议动作','依据核对','缺口','药师审核'])
+                self.assertEqual(book['逐对象汇总']['C2'].value, result['verdict'])
+                self.assertIn('保留内容', ''.join(str(c.value) for row in book['技术明细'] for c in row))
+                for row, finding in zip(book['点评结果'].iter_rows(min_row=2, values_only=True), result['findings']):
+                    self.assertEqual(row[4], finding['verdict'])
+                    self.assertEqual(row[6], finding['reason'])
                     if finding['verdict'] == '需人工':
-                        self.assertTrue(row[6])
+                        self.assertTrue(row[9])
                 self.assertEqual(data, before)  # Persisted floor metadata stays intact.
 
 

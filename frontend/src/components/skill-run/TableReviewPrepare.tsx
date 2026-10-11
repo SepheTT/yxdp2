@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { uploadFiles, inspectTableReview, previewTableReview, startTableReview, reuseTableReviewMapping } from '@/lib/api';
 import type { TableInspection, TableMapping, TablePreview } from './table-review-types';
+import { calculationFields, groupingSuggestion, matchCalculationColumns } from './table-review-preparation';
 
 export function TableReviewPrepare({ skillId, versionId, canRun = true, generic = false, onPrepared }: { skillId: string; versionId: string; canRun?: boolean; generic?: boolean; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string } | null) => void }) {
   const router = useRouter();
@@ -17,6 +18,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, generic 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const identity = { skill_id: skillId, skill_version_id: versionId, file_id: fileId };
+  const suggestion = generic && inspection && mapping ? groupingSuggestion(inspection, mapping) : null;
   function edit(value: TableMapping) { setMapping(value); setPreview(null); setConfirmed(false); onPrepared?.(null); }
   async function action(fn: () => Promise<void>) {
     setBusy(true); setError('');
@@ -31,12 +33,12 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, generic 
       onChange={(event) => { const file = event.target.files?.[0]; if (!file) return;
         onPrepared?.(null); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false);
         void action(async () => { const [id] = await uploadFiles([file]); setFileId(id);
-          const result = await inspectTableReview({ ...identity, file_id: id }); setInspection(result); edit(result.mapping); }); }} /></label>
+          const result = await inspectTableReview({ ...identity, file_id: id }); setInspection(result); edit(generic ? matchCalculationColumns(result) : result.mapping); }); }} /></label>
     {inspection && mapping ? <>
       <div className="grid gap-3 md:grid-cols-3">
         <label>工作表<select className="block w-full rounded-md border p-2" aria-label="工作表" value={mapping.sheet} disabled={busy}
           onChange={(e) => { const sheet = e.target.value; onPrepared?.(null); setPreview(null); setConfirmed(false); void action(async () => {
-            const result = await inspectTableReview({ ...identity, sheet }); setInspection(result); edit(result.mapping); }); }}>
+            const result = await inspectTableReview({ ...identity, sheet }); setInspection(result); edit(generic ? matchCalculationColumns(result) : result.mapping); }); }}>
           {inspection.sheets.map((s) => <option key={s}>{s}</option>)}</select></label>
         <label>表头行（逗号分隔）<Input aria-label="表头行" value={mapping.header_rows.join(',')} disabled={busy}
           onChange={(e) => edit({ ...mapping, header_rows: e.target.value.split(',').map(Number) })} /></label>
@@ -45,11 +47,12 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, generic 
       </div>
       <p className="text-sm">{generic ? "列对应使用表头字段名；相同分组键归为一个审核对象，不选分组键时逐行审核。空分组键单独列为需人工。" : "自动对应须核对；处方号和药名必填。CSV须每行有处方号，同号连续药品行归为一张处方。"}</p>
       {generic ? <label>分组键列<select aria-label="分组键列" className="block w-full rounded-md border p-2" value={mapping.group_key_field || ''} disabled={busy} onChange={e => edit({...mapping,group_key_field:e.target.value || null})}><option value="">不分组，逐行审核</option>{Object.entries(inspection.fields).filter(([k])=>mapping.column_mapping[k]).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label> : null}
+      {suggestion && mapping.group_key_field !== suggestion.field ? <div className="space-y-2 text-sm" role="note"><p>「{suggestion.label}」列有重复值（例如 {suggestion.value} 出现 {suggestion.count} 行）。如果同一编号的多行属于同一个审核对象，请按它分组；否则每行会被单独审核。</p><Button variant="outline" disabled={busy} onClick={() => edit({...mapping, group_key_field: suggestion.field})}>按「{suggestion.label}」分组</Button></div> : null}
       <div className="grid gap-3 md:grid-cols-3">{Object.entries(inspection.fields).map(([key, label]) => <label key={key}>{label}{['prescription_id', 'medications.raw_name'].includes(key) ? ' *' : ''}
         <select className="block w-full rounded-md border p-2" aria-label={`列对应：${label}`} disabled={busy} value={mapping.column_mapping[key] || ''}
           onChange={(e) => { const columns = { ...mapping.column_mapping }; if (e.target.value) columns[key] = e.target.value; else delete columns[key]; edit({ ...mapping, column_mapping: columns }); }}>
           <option value="">未提供</option>{inspection.columns.map((c) => <option key={c.column} value={c.column}>{c.column} · {c.label || '无表头'}</option>)}</select></label>)}</div>
-      {generic ? <details><summary>可选：供药天数与每日剂量计算列对应</summary><p className="text-xs">仅按明确单位和固定频次计算，不判断业务合理性；输入缺失时保留计算缺口。</p><div className="grid gap-3 md:grid-cols-3">{Object.entries({specification:'规格',quantity:'数量',dose:'每次剂量',frequency:'频次',route:'途径',packaging:'包装单位',raw_name:'名称',dosage_form:'剂型'}).map(([k,label])=><label key={k}>{label}<select aria-label={`计算列：${label}`} className="block w-full rounded-md border p-2" disabled={busy} value={mapping.supply_days_mapping?.[k] || ''} onChange={e=>{const calc={...mapping.supply_days_mapping}; if(e.target.value) calc[k]=e.target.value; else delete calc[k]; edit({...mapping,supply_days_mapping:calc});}}><option value="">不提供</option>{Object.entries(inspection.fields).filter(([field])=>mapping.column_mapping[field]).map(([field,title])=><option key={field} value={field}>{title}</option>)}</select></label>)}</div></details> : null}
+      {generic ? <details><summary>可选：供药天数与每日剂量计算列对应</summary><p className="text-xs">仅按明确单位和固定频次计算，不判断业务合理性；输入缺失时保留计算缺口。</p><div className="grid gap-3 md:grid-cols-3">{Object.entries(calculationFields).map(([k,label])=><label key={k}>{label}<select aria-label={`计算列：${label}`} className="block w-full rounded-md border p-2" disabled={busy} value={mapping.supply_days_mapping?.[k] || ''} onChange={e=>{const calc={...mapping.supply_days_mapping}; if(e.target.value) calc[k]=e.target.value; else delete calc[k]; edit({...mapping,supply_days_mapping:calc});}}><option value="">不提供</option>{Object.entries(inspection.fields).filter(([field])=>mapping.column_mapping[field]).map(([field,title])=><option key={field} value={field}>{title}</option>)}</select></label>)}</div></details> : null}
       <div className="flex flex-wrap items-end gap-2"><label>复用我之前运行的列对应<Input aria-label="之前的运行ID" value={priorRun} disabled={busy} onChange={(e) => setPriorRun(e.target.value)} /></label>
         <Button variant="outline" disabled={busy || !priorRun} onClick={() => void action(async () => edit(await reuseTableReviewMapping(priorRun)))}>复用列对应</Button>
         <Button disabled={busy} onClick={() => void action(async () => { onPrepared?.(null); setConfirmed(false); setPreview(await previewTableReview({ ...identity, mapping })); })}>{generic ? "预览审核对象" : "预览还原处方"}</Button></div>

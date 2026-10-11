@@ -1015,10 +1015,17 @@ def reuse_table_review_mapping_endpoint(run_id: str, conn=Depends(get_db),
 @router.get("/{run_id}/table-review/export")
 def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role('viewer'))):
-    from app.services.table_review_export_service import export_table
+    from app.services.table_review_export_service import workbook_bytes
+    from app.services.table_review_service import summary
     from app.services.batch_export_presentation import register_export
-    path = register_export(conn, run_id, export_table(conn, run_id, user_id=current_user.user_id),
-                           user_id=current_user.user_id, role=current_user.role)
+    projection = summary(conn, run_id, user_id=current_user.user_id)
+    path = register_export(conn, run_id, workbook_bytes(projection),
+                            user_id=current_user.user_id, role=current_user.role)
+    filename = 'ppi-review.xlsx'
+    if projection.get('kind') == 'user_table_review/v1':
+        from datetime import datetime
+        filename = f"表格审核结果-{datetime.now():%Y%m%d-%H%M}.xlsx"
     return FileResponse(path,
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('ppi-review.xlsx')})
+        headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition(filename),
+                 'Access-Control-Expose-Headers': 'Content-Disposition'})

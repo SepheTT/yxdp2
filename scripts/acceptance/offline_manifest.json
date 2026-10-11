@@ -496,6 +496,10 @@
   "内容发布表单配置默认值与真实目标安装": [
     "tests.unit.test_content_release_form_defaults"
   ],
+  "批量表格普通用户体验与旧PPI导出回归": [
+    "tests.unit.test_batch_review_ux",
+    "tests.unit.test_ppi_review_s5"
+  ],
   "title_selection_and_child_runs": [
       "tests.unit.test_selected_copy_title",
       "tests.unit.test_composable_review_fix_scope",

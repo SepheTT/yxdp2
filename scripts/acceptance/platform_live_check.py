@@ -137,6 +137,10 @@ def check_export(raw):
             require(sheet.max_row > 0, '导出包含空表')
             headers = next(sheet.iter_rows(values_only=True))
             require(all(not re.search(r'[A-Za-z]', str(h or '')) for h in headers), f'工作表 {sheet.title} 存在英文表头')
+            if sheet.title == '技术明细':
+                require(book.sheetnames[-1] == '技术明细', '技术明细应在末尾')
+                require(headers == ('对象', '类别', '运行编号', '明细'), '技术明细表头不符合合同')
+                continue
             for row in sheet.iter_rows(values_only=True):
                 for value in row:
                     if isinstance(value, str):

@@ -7,7 +7,8 @@ export function WorkflowCardDetail({ snapshot, definition }: { snapshot?: unknow
     const rows: Array<{ id: string; label: string; body: boolean }> = [];
     function visit(nodes: Array<Record<string, unknown>>, body = false) {
       for (const n of nodes) {
-        rows.push({ id: String(n.id), label: String(n.label || '流程步骤'), body });
+        const labels: Record<string, string> = { start_input:'开始输入', table_prepare:'读取表格', iteration:'逐对象审核', template_transform:'整理对象输入', skill:'调用审核能力', table_review_result:'核对审核结果', output:'汇总结果', llm:'生成审核结论', knowledge_retrieval:'检索依据' };
+        rows.push({ id: String(n.id), label: String(n.label || labels[String(n.type)] || '流程步骤'), body });
         const config = n.config as { body?: { nodes?: Array<Record<string, unknown>> } } | undefined;
         if (n.type === 'iteration' && Array.isArray(config?.body?.nodes)) visit(config.body.nodes, true);
       }

@@ -48,6 +48,7 @@ void(async()=>{
   assert.match(summary.container.textContent || '',/审核对象原文/);
   assert.match(summary.container.textContent || '',/search_skill_kb/);
   assert.doesNotMatch(summary.container.textContent || '',/PPI/);
+  fireEvent.click(summary.getByText('技术详情（排查用）'));
   assert.equal(summary.getByRole('link',{name:'child-run'}).getAttribute('href'),'/skill-runs/child-run');
   cleanup();failure=true;
   const failed=render(<UserTableReviewSummary runId="failed-run"/>);
