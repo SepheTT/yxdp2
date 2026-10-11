@@ -1113,6 +1113,18 @@ def _materialize_general_skill(conn: Any, *, deployment_id: str, item: Mapping[s
         # selectable new adapter in the catalog; do not introduce a new route.
         version["runtime_adapter"] = None
     meta = version["authoring_meta"]
+    # Source file IDs and operations are audit only. Rebuild target facts below.
+    has_bundle_assets = 'bundle_assets' in meta
+    meta.pop('bundle_assets', None)
+    nested_bundle = version.get('authoring_bundle')
+    nested_meta = nested_bundle.get('authoring_meta') if isinstance(nested_bundle, dict) else None
+    if isinstance(nested_meta, dict):
+        has_bundle_assets = has_bundle_assets or 'bundle_assets' in nested_meta
+        nested_meta.pop('bundle_assets', None)
+    from app.services.general_skill_release_codec import project_form_source
+    for target_meta in (meta, nested_meta):
+        if isinstance(target_meta, dict) and 'form_source' in target_meta:
+            target_meta['form_source'] = project_form_source(target_meta['form_source'])
     for key in ("table_batch_intent", "table_batch_entry"):
         meta.pop(key, None)
     release_meta = dict(schema_version="content_release_general_install/v1", deployment_id=deployment_id,
@@ -1142,6 +1154,18 @@ def _materialize_general_skill(conn: Any, *, deployment_id: str, item: Mapping[s
         raise ContentReleaseError("general_skill_version_create_failed", detail=dumps_json({
             "install_stage": "package_materialized", "package_id": version["package_id"],
             "bundle_root_path": version.get("bundle_root_path"), "cause": str(exc)})) from exc
+    if has_bundle_assets:
+        from app.services.authoring_bundle_asset_service import rebuild_imported_bundle_assets, verify_result_bundle
+        target_assets = rebuild_imported_bundle_assets(Path(version['bundle_root_path']).resolve(),
+            skill_id=skill_id, version_id=version_id)
+        verify_result_bundle(Path(version['bundle_root_path']).resolve(), target_assets)
+        meta['bundle_assets'] = target_assets
+        conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
+                     (dumps_json(meta), version_id))
+        if isinstance(nested_meta, dict):
+            nested_meta['bundle_assets'] = target_assets
+            conn.execute('UPDATE skill_versions SET authoring_bundle_json=%s WHERE skill_version_id=%s',
+                         (dumps_json(version['authoring_bundle']), version_id))
     return dict(skill_id=skill_id, skill_version_id=version_id, package_id=version["package_id"],
         source_identity=_general_source_identity(manifest, asset), source_payload=payload,
         document_map=document_map, release_metadata=release_meta, content_projection_hash=item["content_hash"],

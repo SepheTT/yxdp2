@@ -589,6 +589,48 @@ def verify_readback(root: Path, expected: ComposedBundle) -> None:
         raise BundleAssetError('asset_readback_mismatch', str(exc)) from exc
 
 
+def result_file_facts(metadata: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Validate persisted file facts, without consulting source file IDs."""
+    try:
+        if metadata['schema_version'] != SCHEMA_VERSION:
+            raise ValueError('schema')
+        entries = metadata['result_files']
+        validate_paths([f['path'] for f in entries])
+        facts = sorted([dict(path=f['path'], size_bytes=f['size_bytes'], sha256=f['sha256'])
+                        for f in entries], key=lambda f: f['path'])
+        for f in facts:
+            if (type(f['size_bytes']) is not int or f['size_bytes'] < 0
+                    or not isinstance(f['sha256'], str) or len(f['sha256']) != 64
+                    or any(c not in '0123456789abcdef' for c in f['sha256'])):
+                raise ValueError('facts')
+        if _digest(facts) != metadata['result_digest'] or 'SKILL.md' not in {f['path'] for f in facts}:
+            raise ValueError('digest')
+        return facts
+    except (KeyError, TypeError, ValueError) as exc:
+        raise BundleAssetError('asset_result_manifest_invalid') from exc
+
+
+def verify_result_bundle(root: Path, metadata: Mapping[str, Any]) -> None:
+    expected = result_file_facts(metadata)
+    files, _, _ = enumerate_bundle(root)
+    actual = [dict(path=p, size_bytes=len(b), sha256=hashlib.sha256(b).hexdigest())
+              for p, b in sorted(files.items())]
+    if actual != expected:
+        raise BundleAssetError('asset_readback_mismatch')
+
+
+def rebuild_imported_bundle_assets(root: Path, *, skill_id: str, version_id: str) -> dict[str, Any]:
+    """Target-local facts from imported bytes; source IDs confer no authorization."""
+    files, _, _ = enumerate_bundle(root)
+    entries = [_asset(p, b, 'content_release_bundle', ref=_digest([skill_id, version_id, p]),
+                      editable=_editable_text(p, b) is not None).summary() for p, b in sorted(files.items())]
+    facts = [dict(path=f['path'], size_bytes=f['size_bytes'], sha256=f['sha256']) for f in entries]
+    return dict(schema_version=SCHEMA_VERSION, asset_revision=0,
+                baseline=dict(skill_id=skill_id, version_id=version_id, source_kind='content_release_bundle',
+                              manifest_digest=_digest(facts)), operations=[], result_files=entries,
+                result_digest=_digest(facts))
+
+
 def empty_bundle(identity: str) -> FrozenBundle:
     """Form/create has no directory to inherit; identity is a host generation ID."""
     return FrozenBundle(None, (0, 0), '', identity, 'form_files', (), (), _digest(['form_files', identity]))

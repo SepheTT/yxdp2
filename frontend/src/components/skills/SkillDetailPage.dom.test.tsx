@@ -26,6 +26,7 @@ let calls: any[] = [];
 let resourceDelay: ((id: string) => Promise<any>) | null = null;
 let runDelay: ((query: any) => Promise<any>) | null = null;
 let noFiles = false;
+let fileMetadata = false;
 let trialFailure = false;
 let trialVersion = "v1";
 let failure: Error | null = null;
@@ -39,7 +40,8 @@ mock("@/components/skill-run/RunResultRenderer", { RunResultRenderer: ({ detail,
 const original = require("@/lib/api");
 const resource = (id: string) => ({ skill_id: "s", version: { skill_version_id: id }, groups: [{ kind: "package_file", items: noFiles ? [] : [
   { resource_id: id + "-md", path: "SKILL.md", size_bytes: 20, content: role === "admin" ? "原文-" + id : null },
-  { resource_id: id + "-bin", path: "assets/example.docx", size_bytes: 80, content: null },
+  { resource_id: id + "-bin", path: "assets/example.docx", size_bytes: 80, content: null,
+    ...(fileMetadata ? { sha256: (id === "v1" ? "a" : "b").repeat(64), source_kind: "library_file", source_file_id: "archived-source" } : {}) },
 ] }] });
 const runs = (query: any) => ({ items: [{ run_id: "r-" + query.skill_version_id + "-" + query.page, display_title: "正式-" + query.skill_version_id + "-" + query.page, status: query.page === 1 ? "success" : "failed", created_at: "2026-10-09", case_name: "运行" }], total: 11, page: query.page, page_size: 10 });
 mock("@/lib/api", { ...original,
@@ -60,7 +62,7 @@ const { SkillDetailPage } = require("./SkillDetailPage");
 const EditEntry = require("@/app/skills/[skillId]/edit/page").default;
 const Studio = require("@/app/(admin)/skill-studio/page").default;
 function reset() {
-  params = new URLSearchParams(); role = "admin"; enabled = true; calls = []; redirects = []; resourceDelay = null; runDelay = null; noFiles = false; trialFailure = false; trialVersion = "v1"; failure = null;
+  params = new URLSearchParams(); role = "admin"; enabled = true; calls = []; redirects = []; resourceDelay = null; runDelay = null; noFiles = false; fileMetadata = false; trialFailure = false; trialVersion = "v1"; failure = null;
   detail = { skill_id: "s", skill_name: "能力名称", skill_category: "prompt", owner_user_id: "owner", domain_engine: "general", execution_profile: "general_flexible", runnable_version_id: "v1" };
   versions = ["v1", "v2"].map(id => ({ skill_version_id: id, skill_id: "s", version_label: id, is_published: id === "v1", snapshot_digest: id, created_at: "2026-10-09", authoring_meta: { form_source: { form_draft_id: "draft" } } }));
   window.history.replaceState({}, "", "/skills/s");
@@ -74,6 +76,15 @@ test("three primary tabs, readonly text and manifest-only binary", async () => {
   reset(); await mount(); for (const name of ["能力文件", "版本", "运行记录"]) assert.ok(screen.getByRole("tab", { name }));
   assert.ok(screen.getByText("assets/example.docx")); assert.ok(screen.getByText("仅文件信息"));
   fireEvent.click(screen.getByRole("button", { name: "查看" })); await waitFor(() => assert.ok(screen.queryByText("原文-v1")));
+});
+test("copied binary displays exact-version hash and origin without a source-file preview", async () => {
+  reset(); fileMetadata = true; await mount();
+  assert.ok(screen.getByText("已从上传资料复制到能力目录"));
+  assert.ok(screen.getByText("SHA-256: " + "a".repeat(64)));
+  assert.equal(screen.getAllByRole("button", { name: "查看" }).length, 1);
+  select("v2"); await waitFor(() => assert.ok(screen.queryByText("SHA-256: " + "b".repeat(64))));
+  assert.equal(screen.queryByText("SHA-256: " + "a".repeat(64)), null);
+  assert.equal(screen.queryByText("archived-source"), null);
 });
 test("same-name version options include distinct times and publication states in both selectors", async () => {
   reset();
