@@ -29,3 +29,11 @@ const excluded:CheckItemsReportValue={...report,overall_verdict:'本技能无范
 const scopeHtml=renderToStaticMarkup(<CheckItemsReport report={excluded}/>);
 assert.match(scopeHtml,/范围外对象清单/);assert.match(scopeHtml,/本技能无范围内对象/);assert.match(scopeHtml,/范围已核对 1 项/);assert.match(scopeHtml,/检查已执行 0 项/);assert.match(scopeHtml,/用户范围条款：明确排除家具/);assert.match(scopeHtml,/覆盖检查项：c/);assert.doesNotMatch(scopeHtml,/总体结论：合理/);
 console.log('Scope-first exclusion list, separate counters and all-excluded label passed');
+
+const ruleReport:CheckItemsReportValue={...report,coverage_snapshot:{local_rule_snapshot:{}},items:[{...report.items[0],basis_status:{object_original:'verified',reference_original:'not_found',local_rule_original:'verified'},basis:[...report.items[0].basis,{source_ref:'rule-r',excerpt:'测试用本院规定',quote:'测试用本院规定',role:'local_rule_original',rule_id:'TEST-R1',skill_version_id:'rule-version'},{source_ref:'guide-r',excerpt:'合成指南',quote:'合成指南',role:'reference_original',page_no:4}]}]};
+const ruleHtml=renderToStaticMarkup(<CheckItemsReport report={ruleReport}/>);
+assert.match(ruleHtml,/本院规则原文/);assert.match(ruleHtml,/指南·说明书原文/);assert.match(ruleHtml,/对象原文/);
+assert.match(ruleHtml,/TEST-R1 · 技能版本 rule-version/);assert.match(ruleHtml,/本院规则依据：已核实/);
+const ruleBlock=ruleHtml.slice(ruleHtml.indexOf('本院规则原文'),ruleHtml.indexOf('</div>',ruleHtml.indexOf('本院规则原文')));
+assert.doesNotMatch(ruleBlock,/第.*页|page=|查看补充原文|下载原文件/);
+console.log('Local rule roles, version, rule id and no fabricated PDF location passed');

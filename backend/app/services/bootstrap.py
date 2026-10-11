@@ -488,7 +488,11 @@ def _ensure_sample_skill(
     assert_child_completion_contract(None, {"input_schema_json": dumps_json(input_schema)},
                                      caller="bootstrap_seed_skill")
     skill_config = _compile_seed_pipeline_config(skill_config, capability_type)
-    skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
+    skill = fetch_one(conn, "SELECT skill_id, status, archived_by FROM skills WHERE skill_code = %s FOR UPDATE", (skill_code,))
+    # An administrator's lifecycle decision survives deployment. Hold the row
+    # lock through the seed update so concurrent archiving cannot be overwritten.
+    if skill and skill["status"] == "archived" and skill.get("archived_by") != "system":
+        return str(skill["skill_id"])
     if not skill:
         skill_id = str(uuid.uuid4())
         execute(

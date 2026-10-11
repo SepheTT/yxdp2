@@ -1,0 +1,9 @@
+{
+  "backend/tests/unit/test_agent_runtime_contract_inventory.py": true,
+  "backend/tests/unit/test_composable_review_fix_scope.py": true,
+  "backend/tests/unit/test_selected_copy_title.py": true,
+  "backend/tests/unit/test_deep_agent_runtime.py": true,
+  "backend/app/services/agent_composable_delivery_service.py": true,
+  "backend/app/services/general_agent_runtime_service.py": true,
+  "backend/app/services/deep_agent_tool_runtime_service.py": true
+}

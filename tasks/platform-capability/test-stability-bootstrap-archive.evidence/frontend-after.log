@@ -1,0 +1,31 @@
+✔ three primary tabs, readonly text and manifest-only binary (73.397125ms)
+✔ copied binary displays exact-version hash and origin without a source-file preview (22.602709ms)
+✔ same-name version options include distinct times and publication states in both selectors (46.975459ms)
+✔ same-name versions saved within one minute remain distinguishable in both selectors (15.474375ms)
+✔ version switching ignores late resource and run responses, resets page and preview (42.8785ms)
+✔ exact selected version is downloaded; unpublished directory has no false download (17.288375ms)
+✔ professional edit is exact-version and route/role/flag aware (28.169ms)
+✔ nonowner summary has no text preview or export; runs retain permission error (10.543708ms)
+✔ versions use table, switch files, and compare the two exact published snapshots (16.239292ms)
+✔ production requests filter exact IDs with pagination and result links preserve return (12.762959ms)
+✔ trial is separate, exact, owner-bound and renders the persisted failure (18.45475ms)
+✔ trial permission failure and missing files are explicit empty states (12.643667ms)
+✔ invalid version and detail load failure never substitute a different version (6.227042ms)
+✔ legacy edit forwards only version, supported tab and safe return for general/clinical/workflow (213.183041ms)
+✔ studio has one default ability card, separate professional mode and unchanged workflow deep link (19.17275ms)
+✔ empty production records are explicit and do not offer fabricated results (17.058833ms)
+✔ real frontend clients serialize both exact resource and run filters (0.628209ms)
+✔ workflow detail uses fixed display, exact trial and unchanged exact formal history (30.292583ms)
+✔ workflow public reader gets minimal fixed dependency display without private trials (9.968875ms)
+✔ workflow trial wrong version is refused without borrowing another result (16.106375ms)
+✔ real general-category workflow defaults to readonly steps and reads durable trial without form pointer (19.928458ms)
+✔ general-category workflow public reader sees steps but never private studio history (8.441125ms)
+✔ workflow trial access failure is explicit without borrowing a result (18.884458ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 681.051875

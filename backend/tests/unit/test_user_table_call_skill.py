@@ -476,14 +476,36 @@ class CallSkillPG(TestCase):
         import app.services.general_workflow_v2_runtime as runtime
         real_timeout=runtime._node_timeout
         original=self.fake_child
+        release = threading.Event()
+        settled = threading.Event()
+        entered = threading.Event()
         def slow(conn,**kw):
-            if '第 2 行' in kw['input_text']: time.sleep(.8)
+            if '第 2 行' in kw['input_text']:
+                entered.set()
+                release.wait()
+                try:
+                    return original(conn,**kw)
+                finally:
+                    settled.set()
             return original(conn,**kw)
+        def timeout(state,kind,node_id=None):
+            item = state.ctx.user_table_item
+            if kind == 'skill' and item is not None and item['item_index'] == 0:
+                # The worker is blocked, so it cannot win the completion race.
+                # Only this object's slot expires; the peer uses its real budget.
+                self.assertTrue(entered.wait(10), 'blocked child never entered')
+                return -1
+            return real_timeout(state,kind,node_id)
         self.fake_child=slow
-        with patch.object(runtime,'_node_timeout',side_effect=lambda state,kind,node_id=None:.10 if kind=='skill' else real_timeout(state,kind,node_id)):
-            result,_=self.coordinator(self.graph())
+        try:
+            with patch.object(runtime,'_node_timeout',side_effect=timeout):
+                result,_=self.coordinator(self.graph())
+        finally:
+            release.set()
+            if entered.is_set():
+                self.assertTrue(settled.wait(10), 'late child did not settle before teardown')
         self.assertIsNone(result['error'],result)
         items=result['output_object']['reports']; self.assertEqual(items[0]['status'],'failed'); self.assertEqual(items[1]['status'],'success')
         self.assertEqual(items[0]['error_code'],'workflow_node_timeout')
-        # Let the read-only mock settle so fixture teardown cannot race its insert.
-        time.sleep(.9)
+        self.assertEqual(len(items[1]['tool_calls']), 2)
+        self.assertTrue(items[1]['child_run']['source_refs'])

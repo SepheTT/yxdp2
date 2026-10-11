@@ -21,6 +21,7 @@ CORRECTABLE_ITEM_GAPS = frozenset({
     'conclusion_reason_inconsistent', 'reference_original_basis_missing',
     'object_original_basis_missing', 'citation_rejected',
     'object_original_not_for_object', 'literal_claim_unverified',
+    'normative_original_basis_missing',
 })
 
 CITATION_CORRECTION_REASONS = {
@@ -61,6 +62,8 @@ def item_prompt(contract):
     # Stored packet content is pending metadata. The legacy v1 loop must not
     # consume a new policy/instruction merely because its DTO can preserve it.
     legacy_checks = [{k: v for k, v in c.items() if k not in CHECK_FIELDS} for c in contract['checks']]
+    if contract.get('local_rules'):
+        return local_rule_item_prompt(contract, legacy_checks)
     return ('\n[逐项检查合同] 每个对象ID×检查项ID必须交代。使用append_table_rows分批提交，columns固定为'
         + json.dumps(COLUMNS, ensure_ascii=False) + '；cells全部字符串，basis与cells并列。'
         '每项basis必须附本项对象原文的source_ref+quote：source_ref原样复制读原文工具返回编号，'
@@ -163,7 +166,10 @@ def declaration(version):
             raise ValueError('mismatched_check_items_contract')
         if cfg.get('record_reading_contract') in ITEM_MARKERS or contract.get('kind') != 'table_review_report':
             raise ValueError('mismatched_check_items_domain')
-        return validate_declaration(contract)
+        if 'packet_execution' in cfg:
+            return validate_declaration(contract)
+        from app.services.skill_rule_basis_service import bind_rule_checks
+        return bind_rule_checks(validate_declaration(contract), cfg.get('local_rules', []))
     marker = cfg.get('record_reading_contract')
     if marker not in (None, 'legacy', 'skill_loop_v1', 'bound_document_v1', *ITEM_MARKERS):
         raise ValueError('unsupported_record_reading_contract')
@@ -173,7 +179,10 @@ def declaration(version):
         raise ValueError('mismatched_check_items_contract')
     if contract.get('kind') != 'patient_record_report':
         raise ValueError('mismatched_check_items_domain')
-    return validate_declaration(contract)
+    if 'packet_execution' in cfg:
+        return validate_declaration(contract)
+    from app.services.skill_rule_basis_service import bind_rule_checks
+    return bind_rule_checks(validate_declaration(contract), cfg.get('local_rules', []))
 
 
 def validate_declaration(contract):
@@ -191,6 +200,8 @@ def validate_declaration(contract):
                 or any(not isinstance(check.get(k), str) or not check[k].strip() for k in ('label', 'instruction'))):
             raise ValueError('check_items_check_invalid')
         ids.add(check['check_id'])
+        if 'no_concern_allows_local_rule' in check and type(check['no_concern_allows_local_rule']) is not bool:
+            raise ValueError('no_concern_allows_local_rule_invalid')
         from app.services.per_check_packet_contract import validate_check_content
         validate_check_content(check)
         for key in ('assessed_basis_roles', 'scope_basis_roles'):
@@ -207,6 +218,7 @@ def validate_declaration(contract):
     normalized = deepcopy(contract)
     from app.services.per_check_packet_contract import CHECK_FIELDS, validate_check_content
     for check in normalized['checks']:
+        check.pop('_local_rule_ids', None)
         content = validate_check_content(check)
         for key in CHECK_FIELDS:
             check.pop(key, None)
@@ -226,6 +238,8 @@ def freeze(contract, objects, *, complete, generation, context, version_id):
         **({'table_ref':deepcopy(context['table_ref'])} if contract['object_collection'] == 'table_objects' else
            {'encounter_ref':{k:context[k] for k in ('encounter_id', 'version_id')}}),
         run_id=context['general_run_id'], skill_version_id=version_id)
+    if contract.get('local_rules'):
+        snapshot['local_rule_snapshot'] = dict(skill_version_id=version_id,rules=deepcopy(contract['local_rules']))
     snapshot['snapshot_hash'] = digest(snapshot)
     return snapshot
 
@@ -235,7 +249,7 @@ def validate_snapshot(snapshot):
         raise ItemIdentityError('check_items_snapshot_invalid')
 
 
-def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, source_ranges=None, packet_scope=False):
+def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, source_ranges=None, packet_scope=False, check_id=None):
     """Resolve sent intervals, optionally narrowed by host-owned original rows.
 
     Row boundaries must survive adjacent-send merging: typography normalization
@@ -268,10 +282,12 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, sou
                     raise ItemIdentityError('check_items_window_hash_invalid')
                 if source.get('general_run_id', source.get('origin_run_id')) != run_id:
                     raise ItemIdentityError('check_items_source_run_invalid')
-                role = {'object':'object_original', 'reference':'reference_original'}.get(source.get('source_role'))
+                role = {'object':'object_original', 'reference':'reference_original', 'local_rule':'local_rule_original'}.get(source.get('source_role'))
                 if role is None:
                     raise ItemIdentityError('check_items_source_role_invalid')
                 reason = authorize_source(source, ref, registry=registry,run_id=run_id,context=context,conn=conn,delivery=delivery)
+                if role == 'local_rule_original' and check_id not in source.get('check_ids', []):
+                    reason = 'local_rule_not_for_check'
                 if reason:
                     pass
                 elif not packet_scope and 'page_no' in claim and (type(claim['page_no']) is not int or claim['page_no'] != source.get('page_no')):
@@ -284,18 +300,18 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, sou
                                   for lo,hi in ranges if max(lo,a)<min(hi,b)]
                     for lo,hi in ranges:
                         resolved, error = registry.resolve_window(ref,start=lo,end=hi)
-                        if resolved and (quote in resolved['excerpt'] if packet_scope else item_quote_supported(quote,resolved['excerpt'])):
+                        if resolved and (quote in resolved['excerpt'] if packet_scope or role == 'local_rule_original' else item_quote_supported(quote,resolved['excerpt'])):
                             # The matched physical window, not invented model offsets.
                             position=resolved['excerpt'].find(quote)
                             if position >= 0:
                                 resolved.update(start=lo+position,end=lo+position+len(quote))
                             selected = dict(resolved, quote=quote, role=role,
-                                kind=('table_object' if source.get('source_kind') == 'table_object' else 'record') if role == 'object_original' else 'kb', origin_run_id=run_id)
+                                kind=('table_object' if source.get('source_kind') == 'table_object' else 'record') if role == 'object_original' else 'skill_rule' if role == 'local_rule_original' else 'kb', origin_run_id=run_id)
                             break
                     if selected is None:
                         reason = 'quote_not_actually_sent'
         if reason:
-            rejected.append(dict(index=index, code=reason, claim=deepcopy(claim), role=({'object':'object_original','reference':'reference_original'}.get(
+            rejected.append(dict(index=index, code=reason, claim=deepcopy(claim), role=({'object':'object_original','reference':'reference_original','local_rule':'local_rule_original'}.get(
                 registry.delivery_windows.get(claim.get('source_ref'),{}).get('source',{}).get('source_role')) if isinstance(claim,dict) and isinstance(claim.get('source_ref'),str) else None)))
         else:
             accepted.append(selected)
@@ -311,6 +327,20 @@ def literal_gaps(draft, basis, computed=()):
     matcher, names = _drug_matcher(facts)
     issue = dict(problem=draft['conclusion'], trigger='', reasoning=draft['reason'], recommendation=draft['recommendation'])
     refs = [dict(excerpt=b['quote']) for b in basis if b['role'] == 'reference_original']
+    # Rule words authorize standards only. Literal attributed rule originals
+    # may carry thresholds; residual patient assertions still need object facts.
+    local = [b.get('excerpt', b['quote']) for b in basis if b['role'] == 'local_rule_original']
+    if local:
+        issue = {k:v for k,v in issue.items()}
+        for key in issue:
+            for quote in sorted(local, key=len, reverse=True):
+                for match in reversed(list(re.finditer(re.escape(quote), issue[key]))):
+                    # A short rule like '3天' is also a possible patient claim.
+                    # Only explicit normative attribution exempts its threshold.
+                    attributed = re.match(r'^(?:本院(?:规则|规定)|规则原文)', quote.lstrip()) or re.search(
+                        r'(?:本院(?:规则|规定)|规则原文)[:：\s]*$', issue[key][:match.start()])
+                    if attributed:
+                        issue[key] = issue[key][:match.start()] + issue[key][match.end():]
     _, gaps = _check_prose(issue, facts, refs, matcher, names, computed)
     return gaps
 
@@ -339,6 +369,13 @@ def render(report):
         if item.get('proposed_conclusion'):
             lines.append('待核原判断：'+item['proposed_conclusion'])
         for b in item['basis']:
+            if b['role'] == 'local_rule_original':
+                lines.append(f"本院规则原文：{b['rule_id']} · 技能版本 {b['skill_version_id']} · {b.get('document_name','')}\n{b['quote']}")
+                continue
+            if report['coverage_snapshot'].get('local_rule_snapshot'):
+                label = '对象原文' if b['role'] == 'object_original' else '指南·说明书原文'
+                lines.append(f"{label}：{b.get('document_name','')} {__import__('app.services.patient_record_runtime_source',fromlist=['location_text']).location_text(b)}\n{b['quote']}")
+                continue
             lines.append(f"{('表格对象原文' if table else '病历对象原文') if b['role']=='object_original' else '规范资料原文'}：{b.get('document_name','')} {__import__('app.services.patient_record_runtime_source',fromlist=['location_text']).location_text(b)}\n{b['quote']}")
     return '\n'.join(lines)
 
@@ -392,6 +429,9 @@ def validate_saved(report, *, snapshot=None):
 def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
     from app.services.patient_record_result_contract import _record_ref
     kind=source.get('source_kind')
+    if kind == 'skill_rule':
+        from app.services.skill_rule_basis_service import authorize_rule_source
+        return authorize_rule_source(source, ref, registry=registry, run_id=run_id)
     if kind == 'table_object':
         if not context.get('table_ref') or source.get('table_ref') != context['table_ref'] or source.get('source_role') != 'object':
             return 'table_object_identity_invalid'
@@ -707,3 +747,15 @@ def build_check_items_report(snapshot, qualified_items, qualified_findings, miss
         coverage_snapshot=deepcopy(snapshot),
         items=items,completion=completion,clinical_review_status='pending_pharmacist_review',evidence_floor=deepcopy(floor))
     return report, floor
+
+
+def local_rule_item_prompt(contract, checks):
+    # Keep the complete ordinary-loop instructions, replacing only role policy.
+    legacy = deepcopy(contract)
+    legacy.pop('local_rules', None)
+    for c in legacy['checks']:
+        c.pop('_local_rule_ids', None)
+    prompt = item_prompt(legacy)
+    old = ('表格有问题须对象原文与规范原文；未见问题按该项no_concern_basis_roles要求，默认仅对象原文，声明reference_original时还须资料原文。' if contract['object_collection'] == 'table_objects' else
+           '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。')
+    return prompt.replace(old, '依据角色由宿主确定。各项必须有对象原文；有关联本院规则的项，有问题须规范原文或本院规则原文至少一类。未见可疑保留该项原依据要求，仅no_concern_allows_local_rule=true的项可用关联本院规则替代规范。范围外/不适用仍按scope_basis_roles。未关联规则的项仍按原要求。本院规则仅证明判断标准，不能证明患者事实。')

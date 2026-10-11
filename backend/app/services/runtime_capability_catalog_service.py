@@ -40,6 +40,9 @@ def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
             raise ValueError('table_items_requires_evidence_tool_runtime')
         if any(f.get('type')=='encounter' for f in input_schema.get('fields', [])):
             raise ValueError('check_items_domain_binding_mismatch')
+    from app.services.skill_rule_basis_service import validate_rule_declaration
+    validate_rule_declaration(dict(input_schema=input_schema, output_schema=output_schema,
+        skill_config=skill_config or {}, logic_notes=logic_notes, bundle_files=bundle_files, bundle_root_path=bundle_root_path))
     from app.services.patient_record_skill_input import validate_declaration
     validate_declaration(input_schema, output_schema)
     inputs = input_schema.get('fields', [])

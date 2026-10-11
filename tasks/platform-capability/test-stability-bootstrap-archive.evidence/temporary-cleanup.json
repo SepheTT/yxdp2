@@ -1,0 +1,14 @@
+{
+  "removed_task_resources": [
+    "frontend/node_modules",
+    "agent-runtime/node_modules",
+    "/tmp/yxdp2-teststab-node20",
+    "/tmp/yxdp2-teststab-npm-cache",
+    "/tmp/teststab-pycache",
+    "/tmp/yxdp2-teststab-empty-npmrc",
+    "/tmp/yxdp2-test-stability-bootstrap-archive.lock"
+  ],
+  "frontend_link_exists": false,
+  "runtime_link_exists": false,
+  "original_codex_out_preserved": true
+}

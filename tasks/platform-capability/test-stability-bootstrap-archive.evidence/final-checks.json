@@ -1,0 +1,21 @@
+{
+  "source_drift": [],
+  "task_databases_created": 8,
+  "remaining_task_databases": [],
+  "all_database_cleanup_results_true": true,
+  "connection_uri_in_logs": 0,
+  "platform": {
+    "label": "platform",
+    "exit_code": 0,
+    "seconds": 725.391,
+    "database": "teststab_ebb154c4ebd9_test",
+    "database_deleted": true
+  },
+  "test_all": {
+    "label": "test-all",
+    "exit_code": 1,
+    "seconds": 1184.024,
+    "database": "teststab_70272ff0e62a_test",
+    "database_deleted": true
+  }
+}

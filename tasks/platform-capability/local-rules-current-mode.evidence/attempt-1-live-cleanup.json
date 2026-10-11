@@ -1,0 +1,6 @@
+{
+  "private_bodies_removed": true,
+  "app_schema_removed": true,
+  "agent_schema_removed": true,
+  "redis_server_stopped": true
+}
