@@ -1,0 +1,11 @@
+{
+  "exit_code": 0,
+  "seconds": 8.846997959073633,
+  "tests": 90,
+  "test_seconds": 6.339,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "summary_hash": "350d23b82ea31c965a7511f5593b3a3bc5bd96d26af8a0e6b8d1e6935fd3ad80",
+  "test_details_hash": "d816b0ed015c57f78004002247f4751f63c8cb0926b3e3af0828137dd82141aa"
+}

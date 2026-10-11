@@ -1,0 +1,107 @@
+{
+  "baseline_batches": [
+    {
+      "parent_hash": "1b5109ed23c378c5b31dfd3bae5f7fce2c0673ab0ece372f3dc3f1f8c20dadc9",
+      "configured_iterations": [
+        {
+          "max_concurrency": 3,
+          "node_hash": "ef2d69f23a2f671414bb5ed21fc2b5bb7e915b049aa38bc92cb3e3fe73141958",
+          "child_skill_count": 1
+        }
+      ],
+      "child_count": 60,
+      "peak_child_intervals": 3,
+      "parent_seconds": 3168.981,
+      "sum_child_seconds": 9335.527,
+      "http_count": 781,
+      "http_status_counts": {
+        "200": 781
+      },
+      "error_code_counts": {
+        "ToolCallProtocolError": 1
+      }
+    }
+  ],
+  "published_current_reviewer_batches": [
+    {
+      "version_hash": "c6cd860edd49012ce89df1bc9026c9acd083ac8b05d8da727f759b99eda25005",
+      "iterations": [
+        {
+          "max_concurrency": 3,
+          "node_hash": "ef2d69f23a2f671414bb5ed21fc2b5bb7e915b049aa38bc92cb3e3fe73141958",
+          "child_skill_count": 1
+        }
+      ]
+    },
+    {
+      "version_hash": "5136904c51d523d8f9708a070c4628edfdf364ed56d86994ebfeca7b504b89ee",
+      "iterations": [
+        {
+          "max_concurrency": 3,
+          "node_hash": "ef2d69f23a2f671414bb5ed21fc2b5bb7e915b049aa38bc92cb3e3fe73141958",
+          "child_skill_count": 1
+        }
+      ]
+    },
+    {
+      "version_hash": "073f199b06b726196990fffa9b41421b221f6f4ccf3feb79158142ba9627f1c8",
+      "iterations": [
+        {
+          "max_concurrency": 3,
+          "node_hash": "ef2d69f23a2f671414bb5ed21fc2b5bb7e915b049aa38bc92cb3e3fe73141958",
+          "child_skill_count": 1
+        }
+      ]
+    },
+    {
+      "version_hash": "5d6d1586649f0cfafce43462e37d8bd1dad4b6fe671ece465633402b3daecfa0",
+      "iterations": [
+        {
+          "max_concurrency": 3,
+          "node_hash": "ef2d69f23a2f671414bb5ed21fc2b5bb7e915b049aa38bc92cb3e3fe73141958",
+          "child_skill_count": 1
+        }
+      ]
+    },
+    {
+      "version_hash": "1725b17a90aaabca1bc57a33afa3bc9a05d6251799b28bc0b91c91a6fef9cabd",
+      "iterations": [
+        {
+          "max_concurrency": 3,
+          "node_hash": "ef2d69f23a2f671414bb5ed21fc2b5bb7e915b049aa38bc92cb3e3fe73141958",
+          "child_skill_count": 1
+        }
+      ]
+    },
+    {
+      "version_hash": "5a720fa611195e65ee2fc2b7880e1296c38314721f23e46cd8a586f631fda765",
+      "iterations": [
+        {
+          "max_concurrency": 3,
+          "node_hash": "ef2d69f23a2f671414bb5ed21fc2b5bb7e915b049aa38bc92cb3e3fe73141958",
+          "child_skill_count": 1
+        }
+      ]
+    },
+    {
+      "version_hash": "a1cd0bb47242475fb79134a3f94301fc3114949a4b774e62a43ecf952f4447bd",
+      "iterations": [
+        {
+          "max_concurrency": 3,
+          "node_hash": "ef2d69f23a2f671414bb5ed21fc2b5bb7e915b049aa38bc92cb3e3fe73141958",
+          "child_skill_count": 1
+        }
+      ]
+    },
+    {
+      "version_hash": "a5f045175a673aec7a18d5b22d1de5a697ea411e01b117dc51c114ac62422841",
+      "iterations": [
+        {
+          "max_concurrency": 3,
+          "node_hash": "ef2d69f23a2f671414bb5ed21fc2b5bb7e915b049aa38bc92cb3e3fe73141958",
+          "child_skill_count": 1
+        }
+      ]
+    }
+  ]
+}

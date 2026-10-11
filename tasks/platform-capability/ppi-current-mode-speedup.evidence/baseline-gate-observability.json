@@ -1,0 +1,47 @@
+{
+  "truncated_receipts": [
+    {
+      "prescription_no": 15,
+      "round": 13,
+      "receipt_hash": "5a30387951547bc11d8145b9dce6acbf125024ccd3ddf8717765a30adbd1fcf8",
+      "receipt_ok": true,
+      "gap_codes_present": [
+        "citation_rejected"
+      ],
+      "correction_marker_present": true
+    },
+    {
+      "prescription_no": 17,
+      "round": 9,
+      "receipt_hash": "ef8406f91c0dfb97fd9d9e349fdb08480ea13bac3fa880bddd40801031f25fcb",
+      "receipt_ok": true,
+      "gap_codes_present": [
+        "citation_rejected"
+      ],
+      "correction_marker_present": true
+    },
+    {
+      "prescription_no": 18,
+      "round": 9,
+      "receipt_hash": "91ed1762dfed0bdecb941ff4e6b52c3d453571b053de510f170e4a49576942a4",
+      "receipt_ok": true,
+      "gap_codes_present": [
+        "citation_rejected"
+      ],
+      "correction_marker_present": true
+    },
+    {
+      "prescription_no": 22,
+      "round": 8,
+      "receipt_hash": "bf276fd9f29ef55f487dd8306ecd0702b172c26e039f10e294d39fc4556c7d24",
+      "receipt_ok": true,
+      "gap_codes_present": [
+        "citation_rejected"
+      ],
+      "correction_marker_present": true
+    }
+  ],
+  "counts": {
+    "saved_correction_items": 4
+  }
+}

@@ -212,7 +212,7 @@ class TableItems(unittest.TestCase):
         messages = []
         self.acc.compact_history(messages, [{'function': {'name': 'append_table_rows'}}], {})
         reminders = [m['content'] for m in messages]
-        self.assertTrue(any('{"complete":true}' in m for m in reminders), reminders)
+        self.assertTrue(any('无需额外确认' in m for m in reminders), reminders)
         self.assertFalse(any('提交已读资料中整理出的行' in m for m in reminders))
 
 from tests.unit import test_user_table_review as pg_fixture
@@ -306,7 +306,12 @@ class TableItemsRuntimePG(unittest.TestCase):
                 if label_mode in ('missing','mismatch'): self.assertIn('conclusion_reason_inconsistent',r['items'][0]['gap_reasons'])
                 if label_mode=='correct': self.assertEqual(r['items'][0]['reason_correction']['attempts'],1)
                 self.assertTrue(result['artifacts'])
-                self.assertEqual(len(calls),(4 if label_mode=='correct' or basis_correction else 3) if (label_mode or strict or basis_correction) and not finalize else 2)
+                expected_calls = ((4 if label_mode=='correct' or basis_correction else 3)
+                                  if (label_mode or strict or basis_correction) and not finalize
+                                  else 2 if omit or finalize else 1)
+                self.assertEqual(len(calls), expected_calls)
+                if expected_calls == 1:
+                    self.assertTrue(any(s.get('tool') == 'table_items_host_finish' for s in result['trace']['steps']))
                 if basis_correction:
                     self.assertEqual(r['completion']['correction_counts']['object_original_basis_missing'],dict(offered=1,attempts=1,successes=1))
                     self.assertTrue(any(s.get('tool')=='check_item_correction' and s.get('success') for s in result['trace']['steps']))
@@ -357,7 +362,7 @@ class TableItemsRuntimePG(unittest.TestCase):
         self.run_items(saved_input={'input_text':'input: 合成药：10mg','input_files':[], 'options':{}})
     def test_single_omitted_check_is_host_missing(self):self.run_items(omit=True)
     def test_successful_item_submission_history_keeps_valid_rows(self):
-        self.run_items(check_history=True)
+        self.run_items(check_history=True, omit=True)
     def test_submit_only_item_history_keeps_valid_rows(self):
         self.run_items(check_history=True, finalize=True)
     def test_batch_frozen_objects_actual_tool_loop_capture_and_projection(self):

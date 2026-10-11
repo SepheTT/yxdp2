@@ -473,5 +473,8 @@
   ],
   "packet-table-headers-context-query": [
     "tests.unit.test_per_check_packet_table_headers_context_query"
+  ],
+  "PPI现行循环宿主结束回归": [
+    "tests.unit.test_table_items_host_finish"
   ]
 }

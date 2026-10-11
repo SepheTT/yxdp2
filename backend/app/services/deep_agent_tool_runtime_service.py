@@ -4812,6 +4812,7 @@ def run_tool_runtime_agent(
                 if _general_run_cancel_requested(host_conn, run_id):
                     return _cancelled_result()
                 tool_calls = response.get("tool_calls") or []
+                items_submission_ready = False
                 content = str(response.get("content") or "").strip()
                 if section_active and not tool_calls and str(response.get('finish_reason') or '').lower() != 'length':
                     try: direct = json.loads(content)
@@ -5510,6 +5511,9 @@ def run_tool_runtime_agent(
                     if discovery_refinable:
                         trace_step["capability_discovery_refinement_pending"] = True
                     trace_steps.append(trace_step)
+                    if items_contract is not None and tool_name == 'append_table_rows':
+                        items_submission_ready = bool(tool_payload.get('ok')
+                            and not tool_payload.get('rejected_rows') and table_rows.can_finish_items())
                     if section_active:
                         from app.services.document_section_organize import submission_trace
                         section_call['results'].append(submission_trace(tool_name,tool_payload))
@@ -5751,6 +5755,15 @@ def run_tool_runtime_agent(
                                 partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                             )
                 if section_active and output_text=='{"complete":true}' and not table_rows.pending_rejection:
+                    break
+                if items_submission_ready and table_rows.can_finish_items():
+                    if _general_run_cancel_requested(host_conn, run_id):
+                        return _cancelled_result()
+                    # All tool calls in this response have returned. The same final
+                    # input/source/evidence/seal path runs below; no model judgement
+                    # is inferred from this host-owned frozen denominator.
+                    output_text = '{"complete":true}'
+                    trace_steps.append(dict(tool='table_items_host_finish', saved_pairs=len(table_rows.item_rows)))
                     break
             else:
                 if not patient_report_bound or record_skill_loop:

@@ -1,0 +1,10 @@
+{
+  "status": "PARTIAL",
+  "numeric_quality_pass": false,
+  "speed_pass": true,
+  "miss_count_not_increased": true,
+  "new_missed_prescription_nos": [
+    17
+  ],
+  "offline_pass": true
+}

@@ -32,7 +32,7 @@ class ReminderPrefixTests(unittest.TestCase):
         a.compact_history(messages,[{'function':{'name':'append_table_rows'}}],{})
         self.assertEqual(messages[:len(second)],second)
         self.assertIn('已保存2项，尚余0项',messages[-1]['content'])
-        self.assertIn('最后只输出{"complete":true}',messages[-1]['content'])
+        self.assertIn('无需额外确认',messages[-1]['content'])
 
     def test_unchanged_reminder_is_not_duplicated(self):
         a=self.accumulator(items=True);messages=[];tools=[{}]

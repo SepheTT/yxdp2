@@ -1,0 +1,9 @@
+{
+  "backend/app/services/deep_agent_tool_runtime_service.py": "8a0e7a6327148bdf60ac17a17b515a73f24b335810cbe479dce3d2dff43b9db3",
+  "backend/app/services/structured_table_result_service.py": "aa350d68cad07dbc4b7bbba61407e31106e1d6fb243c306f029a7ad95d20be51",
+  "backend/app/services/tool_runtime/table_rows_tool.py": "356cb47879c53ce4491813b451168cd4b62f25f1bf40dccb49452cedec29bac3",
+  "backend/tests/unit/test_llm_prefix_cache_stability.py": "cb8478032b427766c48fbae251ce6b7a69a45a926ab440bd97e46cc92bf6edf7",
+  "backend/tests/unit/test_table_check_items.py": "571ac52513560d9a1fb95476c212260543b12495eb10ac20920cb68cf6c0c526",
+  "scripts/acceptance/offline_manifest.json": "3d7ae28c91fd31bdd8a2686fa32f797b09ff5e5f4cb8fa23dd80796e77bc2235",
+  "backend/tests/unit/test_table_items_host_finish.py": "b9f2fc1237dcba407c6e26ba8d80a87f56faaaed68e3ecf27ce595f1f6dc14b4"
+}

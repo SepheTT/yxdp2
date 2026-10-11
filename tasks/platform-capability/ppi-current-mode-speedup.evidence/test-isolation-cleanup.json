@@ -1,0 +1,37 @@
+[
+  {
+    "stage_code": "acceptance-final",
+    "file_count": 2,
+    "bytes": 237000,
+    "content_hash": "bb7c08b92ab75ba5b88964b8f66ab33a21094eea71fc7e4e944453028082f97f",
+    "raw_logs_removed": true
+  },
+  {
+    "stage_code": "acceptance",
+    "file_count": 2,
+    "bytes": 237050,
+    "content_hash": "1cd5f2b9c7c17890e9273a442a9472d255752cf57ea41dfa163e6329ad5d7934",
+    "raw_logs_removed": true
+  },
+  {
+    "stage_code": "baseline",
+    "file_count": 2,
+    "bytes": 25,
+    "content_hash": "d8195f8f8fbafa7d7c22c4b3e0c7b24c8037f3adcd40a25b67ce4cab42bd189b",
+    "raw_logs_removed": true
+  },
+  {
+    "stage_code": "targeted-final",
+    "file_count": 2,
+    "bytes": 1000,
+    "content_hash": "57f0278a30de8d40a83d873d546c7a7514ae03a98203adc4e0c7aa032cf394fb",
+    "raw_logs_removed": true
+  },
+  {
+    "stage_code": "targeted",
+    "file_count": 2,
+    "bytes": 2000,
+    "content_hash": "ee8fa4189643e52d2b4dd245882f5e53982eb0d7dd206341a4e7f3dec0b7b9d8",
+    "raw_logs_removed": true
+  }
+]

@@ -1,0 +1,1 @@
+{"private_schemas_removed": true, "private_redis_stopped": true, "public_write_counts": 0, "shadow_write_counts": {"general_runs": 909, "llm_call_audit": 208}}

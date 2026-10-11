@@ -344,8 +344,8 @@ class TableRowAccumulator:
                 content = (
                     f'[宿主逐项审核提醒] 已保存{len(self.item_rows)}项，尚余{remaining}项。'
                     + ('请按以下具体原因纠正一次依据或标签失败项，可补读对应原文或改判需人工；start_row使用已保存项数；其他已保存项不可改写：'+json.dumps(self.item_correction_rows(),ensure_ascii=False) if self.item_correction_pending else
-                       '全部检查项已保存，请停止读取和提交行，最后只输出{"complete":true}。' if remaining == 0 else
-                       '先取得待检查项所需原文，再用append_table_rows提交尚未保存的检查项；'
+                       '全部检查项已保存，请停止读取和提交行；宿主将结束循环，无需额外确认。' if remaining == 0 else
+                       '先取得待检查项所需原文，再用append_table_rows合并提交当前依据已齐的尚未保存项；依据未齐先补读，不要提前定稿；'
                        '不要因读取次数提前定稿，不得重复或改写已保存项。无法判定的项明确提交需人工及缺口。'))
                 self._append_reminder(messages, content)
                 return
@@ -363,6 +363,19 @@ class TableRowAccumulator:
         if self.reminder is None or self.reminder['content'] != content:
             self.reminder = dict(role='system', content=content)
             messages.append(self.reminder)
+
+    def can_finish_items(self):
+        """Only a fully saved frozen table may omit the empty model acknowledgement.
+
+        This is loop termination, not evidence acceptance. finish() still revalidates
+        the input and source permissions and builds the original evidence floor.
+        """
+        if (self.item_contract is None or self.item_contract['object_collection'] != 'table_objects'
+                or self.item_snapshot is None or self.item_correction_pending or self.pending_rejection):
+            return False
+        expected = {(o, c) for o in self.item_snapshot['object_ids']
+                    for c in self.item_snapshot['check_ids']}
+        return bool(expected) and set(self.item_rows) == expected
 
     def append(self, args):
         if self.item_contract is not None:

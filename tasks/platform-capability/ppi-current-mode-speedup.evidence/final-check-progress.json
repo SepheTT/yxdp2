@@ -1,0 +1,8 @@
+{
+  "stage": "complete",
+  "suite_exit_codes": [
+    0,
+    0
+  ],
+  "test_database_cleanup_complete": true
+}
