@@ -959,7 +959,12 @@ function runStatusHints(
   ledger: ProtocolIncidentLedger,
   executionRecovery: ToolExecutionRecoveryLedger,
 ): ToolAnalysis["statusHints"] {
-  const status = cleanString(block.runProgress?.status).toLowerCase();
+  // A persisted compact receipt also owns failure status after history reload,
+  // where the live progress snapshot may no longer be present.
+  const compactStatus = isDefaultAgentCompactEnvelope(cleanString(block.invocation.toolName), parsed)
+    ? cleanString(asRecord(parsed).status).toLowerCase() : "";
+  const status = ["failed", "error", "blocked", "cancelled"].includes(compactStatus)
+    ? compactStatus : cleanString(block.runProgress?.status).toLowerCase();
   const events = (block.runProgress?.events ?? []).filter(
     (event) => (
       !isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(event), ledger)
@@ -1568,7 +1573,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
   const hasArtifactResult = resultUnits.length > 0;
   const reviewFailureSummary = consumedTools
     .filter((tool) => tool.isDefaultAgentCompactEnvelope && cleanString(asRecord(tool.parsed).status) === "failed")
-    .map((tool) => chatReviewFailureMessage(asRecord(tool.parsed).error_code)).find(Boolean);
+    .map((tool) => chatReviewFailureMessage(asRecord(tool.parsed).error_code, asRecord(tool.parsed).input_capacity_chars)).find(Boolean);
   const summary = hasArtifactGroup
     ? (summaryFromText || `已生成 ${resultUnits.length} 个结果，可在右侧查看。`)
     : hasArtifactResult

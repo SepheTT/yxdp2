@@ -1,0 +1,26 @@
+create_database pg_stat_activity 23
+lint pg_stat_activity 23
+START lint
+DONE {'suite': 'lint', 'exit_code': 0, 'seconds': 2.253}
+build pg_stat_activity 23
+START build
+DONE {'suite': 'build', 'exit_code': 0, 'seconds': 2.3}
+node pg_stat_activity 23
+START node
+DONE {'suite': 'node', 'exit_code': 0, 'seconds': 40.456}
+frontend-followups pg_stat_activity 23
+START frontend-followups
+DONE {'suite': 'frontend-followups', 'exit_code': 0, 'seconds': 0.249}
+frontend-view pg_stat_activity 23
+START frontend-view
+DONE {'suite': 'frontend-view', 'exit_code': 1, 'seconds': 0.257}
+frontend-typecheck pg_stat_activity 23
+START frontend-typecheck
+DONE {'suite': 'frontend-typecheck', 'exit_code': 0, 'seconds': 13.26}
+python-related pg_stat_activity 23
+START python-related
+DONE {'suite': 'python-related', 'exit_code': 0, 'seconds': 2.178}
+acceptance pg_stat_activity 23
+START acceptance
+DONE {'suite': 'acceptance', 'exit_code': 1, 'seconds': 697.319}
+database_deleted True

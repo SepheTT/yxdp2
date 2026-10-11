@@ -845,6 +845,7 @@ def _existing_terminal_projection(
         "run_id": str(stored_result.get("run_id") or runtime_run_id),
         "status": str(stored_result.get("status") or "failed"),
         "error_code": stored_result.get("error_code"),
+        **({"input_capacity_chars": stored_result["input_capacity_chars"]} if "input_capacity_chars" in stored_result else {}),
     }
     from app.services.chat_artifact_service import extract_knowledge_grounding
 
@@ -1070,6 +1071,13 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
             safe_result["answer_display"] = {"mode": "enhanced",
                 "execution": "generated" if qualified else "cancelled" if terminal_status == "cancelled" else "incomplete",
                 "verification": "performed" if actually_reviewed else "unknown" if qualified else "incomplete"}
+        if safe_result.get("error_code") == "agent_chat_input_too_large":
+            host = fetch_one(conn, "SELECT frozen_target_json FROM agent_host_runs WHERE runtime_run_id=%s", (runtime_run_id,))
+            capacity = ((host or {}).get("frozen_target_json") or {}).get("model_capacity") or {}
+            if type(capacity.get("S")) is int and capacity["S"] > 0:
+                # The existing estimator charges half a character plus overhead;
+                # this is a total-request estimate, never a new message limit.
+                safe_result["input_capacity_chars"] = capacity["S"] * 2
         result_json = json.dumps(safe_result, ensure_ascii=False, separators=(",", ":"))
         # The compact terminal receipt owns the only publishable assistant
         # text.  Persist it before that text so history has the same

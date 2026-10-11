@@ -1,0 +1,10 @@
+{
+  "old_groups": 117,
+  "new_groups": 118,
+  "prefix_keys_unchanged": true,
+  "old_group_values_unchanged": true,
+  "prefix_text_unchanged": true,
+  "new_group": [
+    "tests.unit.test_chat_pasted_content_followups"
+  ]
+}

@@ -1,0 +1,8 @@
+live pg_stat_activity 29
+isolated Node config preflight passed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pastefollow/tasks/platform-capability/chat-pasted-content-followups.evidence/run-live.py", line 99, in <module>
+    ready('http://127.0.0.1:8036/health')
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-pastefollow/tasks/platform-capability/chat-pasted-content-followups.evidence/run-live.py", line 73, in ready
+    raise RuntimeError('isolated service exited before readiness')
+RuntimeError: isolated service exited before readiness

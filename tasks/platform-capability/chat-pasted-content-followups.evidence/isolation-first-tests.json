@@ -1,0 +1,22 @@
+{
+  "pg_stat_activity": 35,
+  "task_test_databases": [
+    "pastefollow_45890_test"
+  ],
+  "ports_listening": {
+    "8000": true,
+    "3000": true,
+    "8036": false,
+    "8136": false,
+    "6436": false
+  },
+  "shared_listener_pids": {
+    "8000": [
+      63052,
+      63059
+    ],
+    "3000": [
+      63303
+    ]
+  }
+}

@@ -1563,6 +1563,20 @@ test("legacy round-counter copy never reaches Chat activity details", () => {
   );
 });
 
+
+test("capacity rejection renders actionable notice from live or reloaded compact receipt", () => {
+  const view = derive({
+    id: "capacity-failure", role: "assistant",
+    parts: [{type: "tool-invocation", toolInvocation: {
+      toolCallId: "capacity-call", toolName: "default_agent", state: "result",
+      result: compactTerminalResult({status: "failed", error_code: "agent_chat_input_too_large", input_capacity_chars: 200000}),
+    }}],
+  });
+  assert(view.status === "failed", `capacity status: ${view.status}`);
+  assert(view.bodies.length === 0);
+  for (const phrase of ["200,000", "拆分", "上传", "文件", "尚未生成回答"]) assert(Boolean(view.summary?.includes(phrase)), `missing ${phrase} in ${view.summary}`);
+});
+
 if (failed > 0) {
   console.error(`${failed} failed, ${passed} passed`);
   process.exit(1);

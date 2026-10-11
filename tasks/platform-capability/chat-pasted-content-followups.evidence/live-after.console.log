@@ -1,0 +1,6 @@
+live pg_stat_activity 24
+isolated Node config preflight passed
+{"case": "oversize-just-over", "chars": 156764, "utf8_bytes": 156776, "http_status": 200, "model_calls": 0, "seconds": 1.393}
+{"case": "long-tail", "chars": 60048, "utf8_bytes": 60100, "http_status": 200, "model_calls": 2, "seconds": 21.784}
+{"case": "05-policy", "chars": 6152, "utf8_bytes": 16452, "http_status": 200, "model_calls": 4, "seconds": 35.82}
+{"case": "05-meeting", "chars": 6176, "utf8_bytes": 16510, "http_status": 200, "model_calls": 4, "seconds": 40.426}

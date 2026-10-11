@@ -464,6 +464,13 @@ def _publication(
         if status not in _STATUS_TEXT or safe_excerpts:
             raise ValueError("document_source_excerpt_publication_invalid")
         body = _STATUS_TEXT[status]
+        if status == "clarification_required":
+            candidates = (context.get("delivery_requirement") or {}).get("title_candidates") or []
+            if candidates:
+                body += "\n匹配到多份资料，请选择具体文档：\n" + "\n".join(
+                    f"- {_inline_markdown(item['document_title'])}（文档 ID：{item['document_id']}）"
+                    for item in candidates
+                )
     sources = []
     for item in safe_excerpts:
         owner = item.get("document") or document or {}

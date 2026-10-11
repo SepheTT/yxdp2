@@ -246,6 +246,12 @@ function consumeGatewayStream(model, response, request, signal) {
         const toolArgs = new Map();
         try {
             if (!response.ok || response.body === null) {
+                if (response.status === 413) {
+                    const body = await response.json().catch(() => null);
+                    if (body?.detail?.code === "agent_chat_input_too_large") {
+                        throw new Error("agent_chat_input_too_large");
+                    }
+                }
                 throw new Error(`agent_runtime_gateway_http_${response.status}`);
             }
             const reader = response.body.getReader();

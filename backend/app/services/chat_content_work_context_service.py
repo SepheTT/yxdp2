@@ -418,7 +418,7 @@ def _combined_text(
     if len(value) > MAX_CONTENT_SOURCE_CHARS:
         raise ContentWorkContextError(
             "content_source_too_large",
-            f"当前指令和来源正文合计超过 {MAX_CONTENT_SOURCE_CHARS} 字符，请缩小范围。",
+            f"当前指令和来源正文合计超过 {MAX_CONTENT_SOURCE_CHARS} 字符。请拆分内容后分次处理，或上传为文件（资料库或聊天附件）后选择该文件作为来源。",
         )
     return value
 
@@ -456,7 +456,7 @@ def resolve_content_source(
         if len(original_request) > MAX_CONTENT_SOURCE_CHARS:
             raise ContentWorkContextError(
                 "content_source_too_large",
-                f"当前请求超过 {MAX_CONTENT_SOURCE_CHARS} 字符，请缩小范围。",
+                f"当前请求超过 {MAX_CONTENT_SOURCE_CHARS} 字符。请拆分内容后分次处理，或上传为文件（资料库或聊天附件）后选择该文件作为来源。",
             )
         return {
             "input_text": original_request,

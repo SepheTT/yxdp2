@@ -1,6 +1,12 @@
 /** Only Host/runtime-owned review failure codes; never inspect answer text. */
-export function chatReviewFailureMessage(code: unknown): string | undefined {
+export function chatReviewFailureMessage(code: unknown, inputCapacityChars?: unknown): string | undefined {
   if (typeof code !== "string") return undefined;
+  if (["agent_chat_input_too_large", "agent_composable_parent_single_model_input_exhausted", "agent_controlled_publication_single_model_input_exhausted", "agent_runtime_request_too_large"].includes(code)) {
+    const limit = typeof inputCapacityChars === "number" && Number.isSafeInteger(inputCapacityChars) && inputCapacityChars > 0
+      ? `当前完整请求的大致上限为 ${inputCapacityChars.toLocaleString("zh-CN")} 字符，包含历史、系统提示和工具定义，实际可发送正文更少。`
+      : "单条可发送长度取决于当前模型、对话历史和工具所占空间。";
+    return `本次内容超过单次输入容量，尚未生成回答。${limit}请拆分后分次发送，或上传为文件（资料库或聊天附件）后选择该文件。`;
+  }
   if (["retrieval_deadline_exceeded", "agent_tool_deadline_expired", "agent_tool_deadline_expired_after_dispatch"].includes(code)) {
     return "查资料超时，本次读取未完成，请稍后重试。这不表示资料中没有相关依据。";
   }

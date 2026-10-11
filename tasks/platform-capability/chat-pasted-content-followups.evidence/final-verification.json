@@ -1,0 +1,202 @@
+{
+  "state": "PARTIAL",
+  "platform": "NOT READY",
+  "node": {
+    "tests": 310,
+    "passed": 310,
+    "skipped": 0
+  },
+  "node_gateway_final": {
+    "tests": 37,
+    "passed": 37,
+    "skipped": 0
+  },
+  "python_related": {
+    "tests": 127,
+    "passed": 127,
+    "skipped": 0
+  },
+  "frontend_view": {
+    "tests": 40,
+    "passed": 40
+  },
+  "frontend_real_receipt_projection": "passed after fixing harness parameter only",
+  "node_tsc": "passed",
+  "frontend_tsc": "passed",
+  "dist_matches_frozen": true,
+  "platform_acceptance": {
+    "tests": 2714,
+    "passed": 2713,
+    "failures": 1,
+    "errors": 0,
+    "skipped": 0,
+    "unittest_seconds": 707.221,
+    "failure": "tests.unit.test_ability_details.AbilityDetailsFrontendTests.test_details_and_entry_dom / trial permission failure and missing files are explicit empty states",
+    "related_files_unchanged_from_head": true
+  },
+  "real_model_calls": 10,
+  "model_call_budget": 40,
+  "frozen_source_files": 17,
+  "source_drift": [],
+  "isolation_final": {
+    "pg_stat_activity": 23,
+    "task_test_databases": [],
+    "retained_private_runtime_schemas": [
+      "agent_runtime_pastefollow_after",
+      "agent_runtime_pastefollow_baseline2",
+      "agent_runtime_pastefollow_baseline3",
+      "agent_runtime_pastefollow_before"
+    ],
+    "ports_listening": {
+      "8000": true,
+      "3000": true,
+      "8036": false,
+      "8136": false,
+      "6436": false
+    },
+    "shared_listener_pids": {
+      "8000": [
+        63052,
+        63059
+      ],
+      "3000": [
+        63303
+      ]
+    }
+  },
+  "shared_listener_pids_match_observed_snapshot": true,
+  "serial_suite_results": {
+    "offline-final.console.log": {
+      "results": [
+        {
+          "suite": "lint",
+          "exit_code": 0,
+          "seconds": 2.253
+        },
+        {
+          "suite": "build",
+          "exit_code": 0,
+          "seconds": 2.3
+        },
+        {
+          "suite": "node",
+          "exit_code": 0,
+          "seconds": 40.456
+        },
+        {
+          "suite": "frontend-followups",
+          "exit_code": 0,
+          "seconds": 0.249
+        },
+        {
+          "suite": "frontend-view",
+          "exit_code": 1,
+          "seconds": 0.257
+        },
+        {
+          "suite": "frontend-typecheck",
+          "exit_code": 0,
+          "seconds": 13.26
+        },
+        {
+          "suite": "python-related",
+          "exit_code": 0,
+          "seconds": 2.178
+        },
+        {
+          "suite": "acceptance",
+          "exit_code": 1,
+          "seconds": 697.319
+        }
+      ],
+      "database_deleted": true,
+      "pg_counts": [
+        23,
+        23,
+        23,
+        23,
+        23,
+        23,
+        23,
+        23,
+        23
+      ]
+    },
+    "offline-frozen.console.log": {
+      "results": [
+        {
+          "suite": "frontend-followups",
+          "exit_code": 0,
+          "seconds": 0.444
+        },
+        {
+          "suite": "frontend-view",
+          "exit_code": 0,
+          "seconds": 0.372
+        },
+        {
+          "suite": "frontend-actual-length",
+          "exit_code": 1,
+          "seconds": 0.309
+        },
+        {
+          "suite": "frontend-typecheck",
+          "exit_code": 0,
+          "seconds": 13.694
+        },
+        {
+          "suite": "python-related",
+          "exit_code": 0,
+          "seconds": 2.959
+        },
+        {
+          "suite": "acceptance",
+          "exit_code": 1,
+          "seconds": 711.187
+        }
+      ],
+      "database_deleted": true,
+      "pg_counts": [
+        29,
+        29,
+        29,
+        29,
+        29,
+        24,
+        23
+      ]
+    },
+    "offline-final-projection.console.log": {
+      "results": [
+        {
+          "suite": "lint",
+          "exit_code": 0,
+          "seconds": 2.373
+        },
+        {
+          "suite": "build",
+          "exit_code": 0,
+          "seconds": 2.36
+        },
+        {
+          "suite": "node-followup",
+          "exit_code": 0,
+          "seconds": 0.364
+        },
+        {
+          "suite": "frontend-actual-length",
+          "exit_code": 0,
+          "seconds": 0.34
+        }
+      ],
+      "database_deleted": true,
+      "pg_counts": [
+        23,
+        23,
+        23,
+        23,
+        23
+      ]
+    }
+  }
+}
