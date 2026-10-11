@@ -129,9 +129,13 @@ class GenericTableTests(TestCase):
         result=self.validate(response(verdict='合理',用户列='=1+1'))
         data=workbook_bytes({'kind':table.PROFILE,'counts':{'total':1,'合理':1},'items':[dict(item_index=0,
             row_indices=[2],group_key='x',status='合理',result=result,tool_calls=[],deliveries=[])]})
-        wb=load_workbook(BytesIO(data)); ws=wb['结论明细']; headers=[c.value for c in ws[1]]
-        self.assertIn('用户列',headers); self.assertNotIn('PPI',str(headers))
-        self.assertEqual(ws.cell(2,headers.index('用户列')+1).data_type,'s'); wb.close()
+        wb=load_workbook(BytesIO(data)); ws=wb['点评结果']; headers=[c.value for c in ws[1]]
+        self.assertNotIn('PPI',str(headers))
+        self.assertIn('用户列', ''.join(str(c.value) for row in wb['技术明细'] for c in row))
+        for sheet in wb:
+            for row in sheet:
+                self.assertTrue(all(c.data_type != 'f' for c in row))
+        wb.close()
     def test_file_input_catalog_and_brief_route(self):
         from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
         from app.services.skill_brief import make_brief,options_from_catalog
@@ -190,8 +194,9 @@ class GenericTablePG(TestCase):
             self.assertEqual(len(summary['items']),2); self.assertGreater(len(workbook_bytes(summary)),100)
             self.assertEqual(summary['items'][0]['rows'], objects[0]['object']['rows'])
             wb = load_workbook(BytesIO(workbook_bytes(summary)))
-            self.assertIn('第2行\n组：x\n值：1', wb['逐对象']['D2'].value)
-            self.assertIn('第3行\n组：x\n值：2', wb['逐对象']['D2'].value)
+            audit = ''.join(str(c.value) for row in wb['技术明细'] for c in row)
+            self.assertIn('"组": "x", "值": "1"', audit)
+            self.assertIn('"组": "x", "值": "2"', audit)
             wb.close()
     def test_full_v2_coordinator_calls_per_object(self):
         from tests.support.workflow_v2_graphs import workflow_v2_harness,run

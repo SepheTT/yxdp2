@@ -1,6 +1,8 @@
 """Private table inspection and preview; execution stays on the public V2 path."""
 import csv
 import json
+import re
+from collections import defaultdict
 from itertools import islice
 from pathlib import Path
 from openpyxl import load_workbook
@@ -77,8 +79,8 @@ def inspect_table(path, sheet=None, *, generic=False, confirmed_header_rows=None
             anchors = {}
             for area in ws.merged_cells.ranges:
                 header_limit = max(confirmed_header_rows) if confirmed_header_rows else 20
-                if area.min_row > header_limit: continue
-                for r in range(area.min_row, min(area.max_row, header_limit) + 1):
+                if area.min_row > header_limit and not generic: continue
+                for r in range(area.min_row, (area.max_row if generic else min(area.max_row, header_limit)) + 1):
                     for c in range(area.min_col, area.max_col + 1): anchors[r, c] = (area.min_row, area.min_col)
             def value(r, c):
                 cell = ws.cell(*anchors.get((r, c), (r, c)))
@@ -159,8 +161,23 @@ def inspect_table(path, sheet=None, *, generic=False, confirmed_header_rows=None
         # Vertical merges distinguish the hospital's two-level header from a title.
         two_level = book and r > 1 and any(a.min_row == r-1 and a.max_row == r for a in ws.merged_cells.ranges)
         recommended_headers = header_rows if generic else [r-1, r] if two_level else [r]
+        duplicate_values = {}
+        if generic:
+            # User-owned values only, no persisted changes or automatic grouping.
+            for c, label in enumerate(values, 1):
+                if not re.search(r'(号|编号|ID|id)$', label):
+                    continue
+                occurrences = defaultdict(list)
+                for data_row in range(max(recommended_headers)+1, height+1):
+                    text = value(data_row, c)
+                    if text and not text.startswith('='):
+                        occurrences[text].append(data_row)
+                repeated = [dict(value=text, rows=rows) for text, rows in occurrences.items() if len(rows)>1]
+                if repeated:
+                    duplicate_values[get_column_letter(c)] = repeated
         return {'sheets': sheets, 'columns': [{'column': get_column_letter(c), 'label': v}
                 for c, v in enumerate(values, 1)], 'fields': fields if generic else FIELD_LABELS,
+            **({'duplicate_values': duplicate_values} if generic else {}),
             'mapping': {'sheet': sheet, 'header_rows': recommended_headers,
                 'data_start_row': max(recommended_headers)+1, 'column_mapping': mapping, 'mapping_version': 'user-table-coordinates/v1' if generic else 'coordinates/v1', **({'group_key_field':None} if generic else {})}}
     finally:

@@ -146,9 +146,13 @@ class TableItems(unittest.TestCase):
         batch=load_workbook(BytesIO(workbook_bytes(dict(kind=table.PROFILE,counts={'total':1,'需人工':1},items=[dict(
             item_index=0,item_key='one',group_key='one',row_indices=[2,3],rows=self.obj['rows'],status='需人工',result=value,
             child_run={},tool_calls=[],error_code=None)]))))
-        self.assertEqual(single['逐项明细'].max_row,batch['1-逐项明细'].max_row)
-        for a,b in zip(list(single['逐项明细'].values)[1:],list(batch['1-逐项明细'].values)[1:]):self.assertEqual(a[1:],b[1:])
-        self.assertEqual(batch['结论明细'].max_row,1)
+        self.assertEqual(single['逐项明细'].max_row,batch['点评结果'].max_row)
+        for a,b in zip(list(single['逐项明细'].values)[1:],list(batch['点评结果'].values)[1:]):
+            self.assertEqual(a[3:6],b[3:6])
+            self.assertEqual(a[7:9],b[6:8])
+            self.assertEqual(a[11],b[8])
+            self.assertEqual(a[12:14],b[9:11])
+        self.assertNotIn('结论明细',batch.sheetnames)
         self.assertTrue(verify_submission(sealed,run_id='run',version_id='sv',original_input={'input':'host'},check_input=True))
         adopted=adopt_child_result(sealed,run_id='run',version_id='sv',original_input={'input':'host'},check_input=True)
         self.assertEqual(adopted['output_object'],report)
@@ -373,7 +377,9 @@ class TableItemsRuntimePG(unittest.TestCase):
         self.assertEqual(summary['counts']['合理'],2)
         for item in summary['items']:self.assertEqual(item['result']['completion']['resolved_pairs'],2)
         book=load_workbook(BytesIO(workbook_bytes(summary)))
-        self.assertEqual(book['1-逐项明细'].max_row,3);self.assertEqual(book['2-逐项明细'].max_row,3)
+        self.assertEqual(book['点评结果'].max_row,5)
+        self.assertEqual(book['逐对象汇总'].max_row,3)
+        self.assertEqual(len({r[1] for r in book['点评结果'].iter_rows(min_row=2,values_only=True)}),2)
 
 from tests.unit import test_authoring_gaps_batch1 as creation_fixture
 

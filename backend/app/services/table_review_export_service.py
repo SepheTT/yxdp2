@@ -164,55 +164,8 @@ def _rejected_text(rejected):
 
 
 def user_workbook_bytes(projection):
-    book = Workbook()
-    records = book.active
-    records.title = '逐对象'
-    def append(sheet, values):
-        append_row(sheet, values)
-    append(records, ['序号', '分组键', '原行', '对象内容', '状态', '总体结论', '需人工原因',
-                     '结论条数', '技术错误', '子运行', '审核能力版本', '附注（不参与总体结论）'])
-    details = book.create_sheet('结论明细')
-    # Keep user-requested result fields; only platform contract keys are renamed.
-    fields = sorted({k for i in projection['items'] for f in (i.get('result') or {}).get('findings', [])
-                     for k in f if k not in FINDING_FIELDS})
-    append(details, ['对象序号', '检查项', '结论', '理由', '依据', '依据核对', '需人工原因', '被拒引用', *fields])
-    audit = book.create_sheet('工具与引用')
-    append(audit, ['对象序号', '工具', '查询内容', '返回条数', '返回的资料标题与页码'])
-    for item in projection['items']:
-        index = item['item_index'] + 1
-        child = item.get('child_run') or {}
-        result = item.get('result') or {}
-        findings = result.get('findings', [])
-        content = '\n'.join(f"第{row['row']}行\n{_readable_value(row['fields'])}" for row in item.get('rows', []))
-        manual = '\n'.join(dict.fromkeys(reason for f in findings for reason in _manual_reasons(f).splitlines()))
-        if result.get('verdict') == '需人工' and not manual:
-            manual = '审核结果要求人工确认。'
-        append(records, [index, item.get('group_key'), '、'.join(map(str, item['row_indices'])), content,
-                         USER_STATUS_LABELS.get(item['status'], item['status']), result.get('verdict'), manual,
-                         len(findings), item.get('error_code'), child.get('run_id'), child.get('skill_version_id'),
-                         '\n'.join(n.get('text', '') for n in result.get('summary_notes', []))])
-        for finding in ([] if result.get('check_items_report') else findings):
-            basis = finding.get('basis') or []
-            append(details, [index, finding.get('check_label'), finding.get('verdict'), finding.get('reason'),
-                             _basis_text(basis), _basis_check(basis), _manual_reasons(finding),
-                             _rejected_text(finding.get('rejected_citations') or []), *[finding.get(k) for k in fields]])
-        for call in item.get('tool_calls', []):
-            args = call.get('args') or {}
-            query = call.get('query') or args.get('query') or _readable_value(args)
-            count, sources = _tool_returns(call)
-            tool = call.get('tool') or '工具名称未记录'
-            append(audit, [index, USER_TOOL_LABELS.get(tool, tool), query, count, sources])
-    totals = book.create_sheet('统计')
-    append(totals, ['状态', '数量'])
-    for key, count in projection['counts'].items():
-        append(totals, [USER_STATUS_LABELS.get(key, key), count])
-    for item in projection['items']:
-        report = (item.get('result') or {}).get('check_items_report')
-        if report:
-            append_check_items_sheets(book, report, prefix=str(item['item_index']+1)+'-',record_label=str(item.get('group_key') or item['item_key']))
-    append_audit_scope(book, projection)
-    append_completion_sheet(book,projection)
-    return finish_workbook(book)
+    from app.services.user_table_review_export_service import render_workbook
+    return render_workbook(projection)
 
 
 def append_completion_sheet(book,projection):

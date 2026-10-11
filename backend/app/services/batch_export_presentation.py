@@ -109,7 +109,7 @@ def append_row(sheet, values):
             cell._value = value
 
 
-def finish_workbook(book):
+def finish_workbook(book, *, last_sheet=None):
     # Renderers append untruncated strings. Preserve the complete original in
     # linked chunks before applying Excel's limit. Formula-like text stays text.
     full = None
@@ -138,6 +138,8 @@ def finish_workbook(book):
                 cell.alignment = Alignment(wrap_text=True, vertical='top')
         for column in sheet.columns:
             sheet.column_dimensions[column[0].column_letter].width = 24
+    if last_sheet and last_sheet in book.sheetnames:
+        book.move_sheet(last_sheet, offset=len(book.sheetnames)-1-book.sheetnames.index(last_sheet))
     stream = BytesIO()
     book.save(stream)
     return stream.getvalue()

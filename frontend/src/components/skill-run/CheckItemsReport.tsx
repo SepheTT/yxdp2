@@ -45,7 +45,7 @@ function Supplement({ source }: { source: CheckItem['basis'][number] }) {
     <button type="button" className="text-primary underline" onClick={()=>void open(true)}>下载原文件</button>
     {text && <blockquote className="whitespace-pre-wrap">{text}</blockquote>}{error && <p role="alert">{error}</p>}</div>;
 }
-export function CheckItemsReport({ report }: { report: CheckItemsReportValue }) {
+export function CheckItemsReport({ report, showDiagnostics = true, inProgress = false }: { report: CheckItemsReportValue; showDiagnostics?: boolean; inProgress?: boolean }) {
   const c=report.completion;
   const reasons = [...new Set(report.items.filter(i=>i.conclusion_code==='manual_required'||i.conclusion_code==='not_checked').map(i=>i.reason||'尚未形成可核对结论'))];
   const table = report.table_review_contract === 'frozen_table_items_v1';
@@ -62,11 +62,11 @@ export function CheckItemsReport({ report }: { report: CheckItemsReportValue }) 
           <blockquote className="whitespace-pre-wrap">{b.quote}</blockquote></div>)}
       </article>)}
     </section>}
-    <p role="status">完成 {c.resolved_pairs}/{c.expected_pairs} 项，未完成原因：{reasons.join('；') || '无'}</p>
+    {!inProgress && <p role="status">完成 {c.resolved_pairs}/{c.expected_pairs} 项，未完成原因：{reasons.join('；') || '无'}</p>}
     <p className="font-medium">{table ? `表格对象 · ${report.table_ref?.sheet} · 原行 ${report.table_ref?.row_indices.join('、')}` : report.record_identity?.label || '病案号未确认'}</p>
     {table && <p>总体结论：{report.overall_verdict}</p>}
     <p>临床：待药师审核</p>
-    <p>检查{({ complete:'已完成',partial:'部分完成',not_completed:'未完成' }[c.status] || c.status)} · 已交代 {c.addressed_pairs}/{c.expected_pairs} 组合 · 已核对 {c.resolved_pairs} 组合 · 模型提交 {c.model_submitted_pairs} · 宿主补缺 {c.host_missing_pairs}</p>
+    {showDiagnostics && <p>检查{({ complete:'已完成',partial:'部分完成',not_completed:'未完成' }[c.status] || c.status)} · 已交代 {c.addressed_pairs}/{c.expected_pairs} 组合 · 已核对 {c.resolved_pairs} 组合 · 模型提交 {c.model_submitted_pairs} · 宿主补缺 {c.host_missing_pairs}</p>}
     <p>{Object.entries(labels).map(([code,label])=>`${label} ${c.counts[code] || 0} 项`).join(' · ')}</p>
     <ReportNotes notes={c.stop_reason ? [`停止原因：${({input_cap:'单次输入已达到模型的有效容量',cumulative_input_cap:'本次累计输入额度已用完',time_cap:'本次检查时间已用完'} as Record<string,string>)[c.stop_reason] || '本次已停止，请查看逐项未完成原因'}`] : []} />
     <section className="space-y-3" aria-label="逐项检查结果">
