@@ -1,0 +1,16 @@
+{
+  "error_type": "TypeError",
+  "error_hash": "147ddb83ff9c82c0c878b6d97b36d0df530d2f4eb14c30b8d20c81392521ed2e",
+  "frames": [
+    {
+      "file": "run_live.py",
+      "line": 248,
+      "function": "<module>"
+    },
+    {
+      "file": "run_live.py",
+      "line": 148,
+      "function": "main"
+    }
+  ]
+}

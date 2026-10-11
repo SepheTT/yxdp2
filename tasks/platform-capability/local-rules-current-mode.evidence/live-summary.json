@@ -1,0 +1,10 @@
+{
+  "samples": 4,
+  "counts": {
+    "total": 80,
+    "generation": 54,
+    "other_model": 26
+  },
+  "all_sealed": true,
+  "all_rule_pages_absent": true
+}

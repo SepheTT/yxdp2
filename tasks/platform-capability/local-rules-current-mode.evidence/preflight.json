@@ -1,0 +1,73 @@
+{
+  "base_published": true,
+  "runtime_mode": "deep_agent",
+  "execution_protocol": "tool_runtime_v1",
+  "schema_version": "check_items/v1",
+  "object_collection": "table_objects",
+  "checks": [
+    {
+      "check_id": "check_1",
+      "label": "适应证",
+      "no_concern_basis_roles": [
+        "object_original"
+      ]
+    },
+    {
+      "check_id": "check_2",
+      "label": "重复用药",
+      "no_concern_basis_roles": [
+        "object_original"
+      ]
+    },
+    {
+      "check_id": "check_3",
+      "label": "剂量和频次",
+      "no_concern_basis_roles": [
+        "object_original"
+      ]
+    },
+    {
+      "check_id": "check_4",
+      "label": "疗程与数量",
+      "no_concern_basis_roles": [
+        "object_original"
+      ]
+    },
+    {
+      "check_id": "check_5",
+      "label": "给药途径和剂型",
+      "no_concern_basis_roles": [
+        "object_original"
+      ]
+    },
+    {
+      "check_id": "check_6",
+      "label": "服用方法",
+      "no_concern_basis_roles": [
+        "object_original"
+      ]
+    },
+    {
+      "check_id": "check_7",
+      "label": "特殊人群和特殊病理状态",
+      "no_concern_basis_roles": [
+        "object_original"
+      ]
+    },
+    {
+      "check_id": "check_8",
+      "label": "禁忌和药物相互作用",
+      "no_concern_basis_roles": [
+        "object_original",
+        "reference_original"
+      ]
+    }
+  ],
+  "local_rules_declared": false,
+  "gold_available": true,
+  "gold_sha256": "cace090b557faa81ff5818c5a46b6e6d8766d50a494bf5576413263eed01e9fb",
+  "skills_count": 3881,
+  "skill_packages_count": 81,
+  "rule_collections_count": 7,
+  "reference_binding_count": 8
+}

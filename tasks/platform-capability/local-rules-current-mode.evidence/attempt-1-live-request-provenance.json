@@ -1,0 +1,101 @@
+[
+  {
+    "request_sha256": "26a76461ca51c4bc7215ed86e6cbdb9c87bc23b1ce8335eaa1c67e57178291f7",
+    "category": "generation",
+    "local_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "local_before_object": true
+  },
+  {
+    "request_sha256": "0f1a53413714458d562499a8e16f5103f0d4e085c9d3012a5d17c2a7c258767b",
+    "category": "generation",
+    "local_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "local_before_object": true
+  },
+  {
+    "request_sha256": "1b46a73c5203d64871b0e417aebbd7a8a54082440a88faede4e9fbb38fa81506",
+    "category": "generation",
+    "local_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "local_before_object": true
+  },
+  {
+    "request_sha256": "079311905b1f8b5aa461a50215e3d5b1fc165f61e8f384fe20aa9986bbaac2d5",
+    "category": "other_model",
+    "local_rule_ids": [],
+    "local_before_object": false
+  },
+  {
+    "request_sha256": "a344b5684c08ba9509f8b3ff2f4ecb92ad621040876729faf2f77ba1397db3ae",
+    "category": "generation",
+    "local_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "local_before_object": true
+  },
+  {
+    "request_sha256": "8a33eee57ae2e5a1c1d005e8174114fe357c16baf85d629bb2979f05eb9785dc",
+    "category": "other_model",
+    "local_rule_ids": [],
+    "local_before_object": false
+  },
+  {
+    "request_sha256": "c5261ae04ad898038f125c52151783c3e01ba6bb812f55673e157c5ef2a608ec",
+    "category": "generation",
+    "local_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "local_before_object": true
+  },
+  {
+    "request_sha256": "964caabdc93a9d00c38e45c7bdc961011cc2073ba7f6614374d4a5dae5ab66f6",
+    "category": "other_model",
+    "local_rule_ids": [],
+    "local_before_object": false
+  },
+  {
+    "request_sha256": "048ae8da0448bdfb7613924f16378232a6c62e963824fac2949ccd65f7875a50",
+    "category": "generation",
+    "local_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "local_before_object": true
+  },
+  {
+    "request_sha256": "f08ac6ebdebf1ec06061a8f0a1e7b0b5e8092e29cefa1bccdaf3b9f0249fc1f6",
+    "category": "generation",
+    "local_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "local_before_object": true
+  },
+  {
+    "request_sha256": "8c34be7dd69a681068883b13dd4bc788faaeec37952c75c7d6568e2b79c39a2e",
+    "category": "generation",
+    "local_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "local_before_object": true
+  },
+  {
+    "request_sha256": "7fa81230432ce0fb842e5f79372004ae044e892dc42e2a47f6ace212a9fdf9e9",
+    "category": "generation",
+    "local_rule_ids": [
+      "LR_TEST_QD",
+      "LR_TEST_ORAL"
+    ],
+    "local_before_object": true
+  }
+]

@@ -499,5 +499,22 @@
   "批量表格普通用户体验与旧PPI导出回归": [
     "tests.unit.test_batch_review_ux",
     "tests.unit.test_ppi_review_s5"
+  ],
+  "title_selection_and_child_runs": [
+      "tests.unit.test_selected_copy_title",
+      "tests.unit.test_composable_review_fix_scope",
+      "tests.unit.test_agent_runtime_contract_inventory",
+      "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_cancelled_terminates_parent_without_continuation",
+      "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_failure_is_observed_and_locks_native_side_effects",
+      "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_success_is_observed_and_parent_continues",
+      "tests.unit.test_title_selection_and_child_runs"
+  ],
+  "本院规则接现行逐项点评": [
+    "tests.unit.test_local_rules_current_mode"
+  ],
+  "测试稳定性与样板管理员归档保持": [
+    "tests.unit.test_sample_skill_bootstrap",
+    "tests.unit.test_skillmd_roundtrip",
+    "tests.unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests"
   ]
 }

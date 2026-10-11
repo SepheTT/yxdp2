@@ -1,0 +1,34 @@
+[
+  {
+    "label": "node20-linked",
+    "node": "v20.20.2",
+    "linked": true,
+    "timezone": "Asia/Shanghai",
+    "language": "zh_CN.UTF-8",
+    "exit_code": 0
+  },
+  {
+    "label": "node20-nodepath",
+    "node": "v20.20.2",
+    "linked": false,
+    "timezone": "UTC",
+    "language": "en_US.UTF-8",
+    "exit_code": 0
+  },
+  {
+    "label": "node25-linked",
+    "node": "v25.5.0",
+    "linked": true,
+    "timezone": "Asia/Shanghai",
+    "language": "zh_CN.UTF-8",
+    "exit_code": 0
+  },
+  {
+    "label": "node25-nodepath",
+    "node": "v25.5.0",
+    "linked": false,
+    "timezone": "UTC",
+    "language": "en_US.UTF-8",
+    "exit_code": 0
+  }
+]

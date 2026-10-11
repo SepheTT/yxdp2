@@ -4225,6 +4225,11 @@ def run_tool_runtime_agent(
                 {"role": "system", "content": prompt + ('' if items_contract is not None else evidence_prompt(version_meta))},
                 {"role": "user", "content": user_input},
             ]
+            if table_rows is not None and items_contract is not None and items_contract.get('local_rules'):
+                from app.services.skill_rule_basis_service import deliver_rule_windows
+                local_rule_message = deliver_rule_windows(table_rows, version_meta)
+                if local_rule_message is not None:
+                    messages.insert(1, local_rule_message)
             if table_original_message is not None:
                 messages.append(table_original_message)
             if record_input is not None:

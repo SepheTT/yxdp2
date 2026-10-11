@@ -1,0 +1,148 @@
+TAP version 13
+# Subtest: three primary tabs, readonly text and manifest-only binary
+ok 1 - three primary tabs, readonly text and manifest-only binary
+  ---
+  duration_ms: 90.5125
+  type: 'test'
+  ...
+# Subtest: copied binary displays exact-version hash and origin without a source-file preview
+ok 2 - copied binary displays exact-version hash and origin without a source-file preview
+  ---
+  duration_ms: 21.53625
+  type: 'test'
+  ...
+# Subtest: same-name version options include distinct times and publication states in both selectors
+ok 3 - same-name version options include distinct times and publication states in both selectors
+  ---
+  duration_ms: 53.111125
+  type: 'test'
+  ...
+# Subtest: same-name versions saved within one minute remain distinguishable in both selectors
+ok 4 - same-name versions saved within one minute remain distinguishable in both selectors
+  ---
+  duration_ms: 14.660084
+  type: 'test'
+  ...
+# Subtest: version switching ignores late resource and run responses, resets page and preview
+ok 5 - version switching ignores late resource and run responses, resets page and preview
+  ---
+  duration_ms: 51.400458
+  type: 'test'
+  ...
+# Subtest: exact selected version is downloaded; unpublished directory has no false download
+ok 6 - exact selected version is downloaded; unpublished directory has no false download
+  ---
+  duration_ms: 19.01275
+  type: 'test'
+  ...
+# Subtest: professional edit is exact-version and route/role/flag aware
+ok 7 - professional edit is exact-version and route/role/flag aware
+  ---
+  duration_ms: 32.577625
+  type: 'test'
+  ...
+# Subtest: nonowner summary has no text preview or export; runs retain permission error
+ok 8 - nonowner summary has no text preview or export; runs retain permission error
+  ---
+  duration_ms: 14.257125
+  type: 'test'
+  ...
+# Subtest: versions use table, switch files, and compare the two exact published snapshots
+ok 9 - versions use table, switch files, and compare the two exact published snapshots
+  ---
+  duration_ms: 19.085709
+  type: 'test'
+  ...
+# Subtest: production requests filter exact IDs with pagination and result links preserve return
+ok 10 - production requests filter exact IDs with pagination and result links preserve return
+  ---
+  duration_ms: 15.041375
+  type: 'test'
+  ...
+# Subtest: trial is separate, exact, owner-bound and renders the persisted failure
+ok 11 - trial is separate, exact, owner-bound and renders the persisted failure
+  ---
+  duration_ms: 18.65475
+  type: 'test'
+  ...
+# Subtest: trial permission failure and missing files are explicit empty states
+ok 12 - trial permission failure and missing files are explicit empty states
+  ---
+  duration_ms: 16.425708
+  type: 'test'
+  ...
+# Subtest: invalid version and detail load failure never substitute a different version
+ok 13 - invalid version and detail load failure never substitute a different version
+  ---
+  duration_ms: 6.778875
+  type: 'test'
+  ...
+# Subtest: legacy edit forwards only version, supported tab and safe return for general/clinical/workflow
+ok 14 - legacy edit forwards only version, supported tab and safe return for general/clinical/workflow
+  ---
+  duration_ms: 217.805875
+  type: 'test'
+  ...
+# Subtest: studio has one default ability card, separate professional mode and unchanged workflow deep link
+ok 15 - studio has one default ability card, separate professional mode and unchanged workflow deep link
+  ---
+  duration_ms: 18.183375
+  type: 'test'
+  ...
+# Subtest: empty production records are explicit and do not offer fabricated results
+ok 16 - empty production records are explicit and do not offer fabricated results
+  ---
+  duration_ms: 17.22775
+  type: 'test'
+  ...
+# Subtest: real frontend clients serialize both exact resource and run filters
+ok 17 - real frontend clients serialize both exact resource and run filters
+  ---
+  duration_ms: 0.496459
+  type: 'test'
+  ...
+# Subtest: workflow detail uses fixed display, exact trial and unchanged exact formal history
+ok 18 - workflow detail uses fixed display, exact trial and unchanged exact formal history
+  ---
+  duration_ms: 29.341417
+  type: 'test'
+  ...
+# Subtest: workflow public reader gets minimal fixed dependency display without private trials
+ok 19 - workflow public reader gets minimal fixed dependency display without private trials
+  ---
+  duration_ms: 13.33825
+  type: 'test'
+  ...
+# Subtest: workflow trial wrong version is refused without borrowing another result
+ok 20 - workflow trial wrong version is refused without borrowing another result
+  ---
+  duration_ms: 20.161542
+  type: 'test'
+  ...
+# Subtest: real general-category workflow defaults to readonly steps and reads durable trial without form pointer
+ok 21 - real general-category workflow defaults to readonly steps and reads durable trial without form pointer
+  ---
+  duration_ms: 21.078042
+  type: 'test'
+  ...
+# Subtest: general-category workflow public reader sees steps but never private studio history
+ok 22 - general-category workflow public reader sees steps but never private studio history
+  ---
+  duration_ms: 11.284916
+  type: 'test'
+  ...
+# Subtest: workflow trial access failure is explicit without borrowing a result
+ok 23 - workflow trial access failure is explicit without borrowing a result
+  ---
+  duration_ms: 17.649791
+  type: 'test'
+  ...
+1..23
+# tests 23
+# suites 0
+# pass 23
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 743.8785

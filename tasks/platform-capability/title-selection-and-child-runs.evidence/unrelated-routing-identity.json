@@ -1,0 +1,6 @@
+{
+  "file": "backend/tests/unit/test_skill_runs_routing_diagnostic.py",
+  "same_as_head": true,
+  "same_as_teststab": false,
+  "sha256": "4b44d624748bad689014614fd234019e42b5935127932e9d2507c0b10cfd6234"
+}

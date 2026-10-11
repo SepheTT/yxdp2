@@ -79,13 +79,12 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
         expected_counts = {
             "api/v1/chat.py": 1,
             "services/audit_service.py": 2,
-            "services/general_task_service.py": 1,
             "services/run_artifact_service.py": 1,
             "services/scheduled_task_service.py": 1,
             "api/v1/skill_test.py": 1,
             "services/skill_lifecycle_service.py": 1,
             "services/skill_normalizer/ops_scan.py": 1,
-            "services/skill_run_router_service.py": 5,
+            "services/skill_run_router_service.py": 4,
         }
         actual_counts: dict[str, int] = {}
         for path in APP_ROOT.rglob("*.py"):
@@ -105,7 +104,19 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
         self.assertNotIn("production_skill_runs_view", api_source)
         self.assertIn("from app.services.general_task_service import create_general_task, get_general_task", api_source)
         self.assertIn("APIRouter(prefix=\"/general-tasks\"", api_source)
-        self.assertIn("FROM production_skill_runs_view srv", service_source)
+        # Fixed-skill chat uses the shared view, with explicit purpose and
+        # internal-origin admission; the default remains production-only.
+        import ast
+        module = ast.parse(service_source)
+        function = next(node for node in module.body if isinstance(node, ast.FunctionDef) and node.name == 'get_general_task')
+        query = next(node.value for node in ast.walk(function) if isinstance(node, ast.Constant)
+                     and isinstance(node.value, str) and 'FROM skill_runs_view srv' in node.value)
+        self.assertEqual(function.args.kwonlyargs[0].arg, 'include_pinned_chat')
+        self.assertIs(function.args.kw_defaults[0].value, False)
+        self.assertIn("srv.runner_scope = 'general'", query)
+        self.assertIn("srv.run_purpose = 'production_review'", query)
+        self.assertIn("%s AND srv.run_purpose = 'pinned_skill_chat'", query)
+        self.assertIn("gr.runtime_origin = 'internal' AND gr.external_run_id IS NULL", query)
 
     def test_skill_run_artifacts_source_boundary_is_explicit(self):
         database_source = _source("app/core/database_pg.py")

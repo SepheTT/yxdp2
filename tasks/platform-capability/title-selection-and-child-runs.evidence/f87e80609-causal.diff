@@ -1,0 +1,102 @@
+commit f87e80609cec8b94e65d9c8ae01d920388d70bb0
+Author: Ryan <tangyupost@gmail.com>
+
+    fix(chat): Skill input for content_source=request binds the host-frozen user request
+
+diff --git a/backend/app/services/chat_content_work_context_service.py b/backend/app/services/chat_content_work_context_service.py
+index 169bae6ae..1aafc5fc9 100644
+--- a/backend/app/services/chat_content_work_context_service.py
++++ b/backend/app/services/chat_content_work_context_service.py
+@@ -434,25 +434,42 @@ def resolve_content_source(
+     role: str,
+     launch_contract: dict[str, Any] | None,
+     parent_run_id: str | None = None,
++    frozen_request: str | None = None,
+ ) -> dict[str, Any]:
+     """Resolve one declared source without trusting model-supplied content or paths."""
+ 
+     source = _content_source(content_source)
+     kind = source["kind"]
+     if kind == "request":
+-        if len(input_text) > MAX_CONTENT_SOURCE_CHARS:
++        # Only Host-owned snapshots may supply request content. A selection
++        # continuation passes its restored execution_request, never the current
++        # confirmation message or the model's tool argument.
++        original_request = (
++            frozen_request if frozen_request is not None
++            else (context or {}).get("original_request")
++        )
++        if not isinstance(original_request, str) or not original_request.strip():
++            raise ContentWorkContextError(
++                "content_source_missing",
++                "无法确认本轮原始请求，请重新发送完整内容后选择能力。",
++            )
++        if len(original_request) > MAX_CONTENT_SOURCE_CHARS:
+             raise ContentWorkContextError(
+                 "content_source_too_large",
+                 f"当前请求超过 {MAX_CONTENT_SOURCE_CHARS} 字符，请缩小范围。",
+             )
+         return {
+-            "input_text": input_text,
++            "input_text": original_request,
+             "runtime_file_ids_mode": "existing",
+             "host_artifact_input": None,
+             "persisted_context": {
+                 "schema_version": CONTENT_WORK_CONTEXT_SCHEMA_VERSION,
+                 "kind": "request",
+-                "original_request": input_text,
++                "original_request": original_request,
++                "input_source": "host_frozen_request",
++                "input_text_chars": len(original_request),
++                "input_text_sha256": _sha256_bytes(original_request.encode("utf-8")),
++                "model_input_text_mismatch": input_text != original_request,
+             },
+         }
+ 
+diff --git a/backend/app/services/tool_runtime/orchestration_tools.py b/backend/app/services/tool_runtime/orchestration_tools.py
+index e13c246c2..7c38bd713 100644
+--- a/backend/app/services/tool_runtime/orchestration_tools.py
++++ b/backend/app/services/tool_runtime/orchestration_tools.py
+@@ -1613,11 +1613,6 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
+                 return ToolDispatchResult(_error_payload("run_skill 需要 list_skills 返回的精确 skill_id", code="skill_target_required"))
+             if skill_id == DEFAULT_AGENT_SKILL_ID:
+                 return ToolDispatchResult(_error_payload("不能调用 Default Agent 自身", code="default_agent_self_call_forbidden"))
+-            try:
+-                input_text = _clean_text(args.get("input_text"), max_chars=_MAX_INPUT_CHARS, required=True)
+-            except ValueError:
+-                return ToolDispatchResult(_error_payload("input_text 不能为空", code="input_text_required"))
+-
+             child_run_id = ""
+             child_skill_id = ""
+             child_skill_name = ""
+@@ -1632,6 +1627,15 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
+                         ),
+                         reason="content_source_missing",
+                     )
++                if selection_content_source["kind"] == "request":
++                    # The resolver validates the frozen request's size/content;
++                    # the model argument is used only to record a mismatch.
++                    input_text = str(args.get("input_text") or "")
++                else:
++                    try:
++                        input_text = _clean_text(args.get("input_text"), max_chars=_MAX_INPUT_CHARS, required=True)
++                    except ValueError:
++                        return ToolDispatchResult(_error_payload("input_text 不能为空", code="input_text_required"))
+                 decision = dispatch_ctx.capability_decision_state
+                 target = decision.frozen_target or _structured_target_from_audit_context(run_ctx)
+                 if (
+@@ -1881,6 +1885,14 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
+                         role=run_ctx.effective_role,
+                         launch_contract=raw_contract if isinstance(raw_contract, dict) else None,
+                         parent_run_id=str(run_ctx.run_id or ""),
++                        frozen_request=(
++                            audit_context.get("execution_request")
++                            if "execution_request" in audit_context
++                            else audit_context.get("current_user_message")
++                            if "current_user_message" in audit_context
++                            and not audit_context.get("selection_source_turn_id")
++                            else None
++                        ),
+                     )
+                 except ContentWorkContextError as exc:
+                     return _terminal_result(

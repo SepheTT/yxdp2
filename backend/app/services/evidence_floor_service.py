@@ -580,6 +580,7 @@ ITEM_REASONS = {
     'object_original_not_for_object': '所引病历原文未定位到本药品对象，需人工核实。',
     'object_original_basis_missing':'缺少本项病历对象原文依据',
     'reference_original_basis_missing':'缺少本项规范资料原文依据',
+    'normative_original_basis_missing':'缺少本项指南或本院规则原文依据',
     'citation_rejected':'部分引用未通过本次交付原文核对',
     'literal_claim_unverified':'本项部分数值、日期、时间或药名字面未核实',
     'conclusion_reason_inconsistent':'结论与理由不一致：理由缺少对应结论标签或标签不匹配',
@@ -601,18 +602,27 @@ def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=(
     required = (check['no_concern_basis_roles'] if code == 'no_concern' and 'no_concern_basis_roles' in check else
                 check['scope_basis_roles'] if code in ('not_applicable','out_of_scope') else
                 check['assessed_basis_roles'] if code in ('issue','no_concern') else [])
+    local_policy = bool(check.get('_local_rule_ids'))
+    alternatives = []
+    if local_policy and (code == 'issue' or code == 'no_concern' and check.get('no_concern_allows_local_rule') is True):
+        required = [r for r in required if r != 'reference_original']
+        if code == 'issue' or 'reference_original' in (check.get('no_concern_basis_roles') or check['assessed_basis_roles']):
+            alternatives = ['reference_original','local_rule_original']
+    roles = (*ROLES, 'local_rule_original') if local_policy else ROLES
     statuses = {}
     gaps = list(extra_gaps)
     if not item['reason'].startswith('【'+LABELS[code]+'】'):
         gaps.append('conclusion_reason_inconsistent')
-    for role in ROLES:
+    for role in roles:
         good = any(b['role'] == role for b in basis)
         bad = any(r.get('role') == role for r in rejected)
         statuses[role] = ('partial' if bad else 'verified') if good else ('unverified' if bad else 'not_found')
-        if role not in required and not good and not bad:
+        if role not in required and role not in alternatives and not good and not bad:
             statuses[role] = 'not_required'
         if role in required and not good:
             gaps.append(role + '_basis_missing')
+    if alternatives and not any(b['role'] in alternatives for b in basis):
+        gaps.append('normative_original_basis_missing')
     if rejected:
         gaps.append('citation_rejected')
     if literal_gaps:
@@ -638,7 +648,9 @@ def qualify_item(draft, check, basis, rejected=(), literal_gaps=(), extra_gaps=(
         clinical_review_status='pending_pharmacist_review',review_reasons=[ITEM_REASONS.get(g,REASONS.get(g,g)) for g in gaps])
     finding = dict(object_id=item['object_id'], check_id=item['check_id'], conclusion=item['conclusion'],
         reason=item['reason'], verdict=item['evidence_floor_verdict'],
-        require='source_text' if 'reference_original' in required else 'record', require_roles=list(required),
+        require='source_text' if 'reference_original' in required or alternatives else 'record', require_roles=list(required),
         basis=deepcopy(basis), gap_reasons=gaps, review_reasons=[ITEM_REASONS.get(g,REASONS.get(g,g)) for g in gaps],
         rejected_citations=deepcopy(list(rejected)))
+    if local_policy:
+        finding['basis_policy'] = dict(all_of=list(required), any_of=alternatives)
     return item, finding

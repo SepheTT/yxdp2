@@ -1,0 +1,397 @@
+test_empty_none_and_collection_only_do_not_qualify_alias (tests.unit.test_selected_copy_title.BuilderAndFrozenTests.test_empty_none_and_collection_only_do_not_qualify_alias) ... FAIL
+test_explicit_scope_and_mixed_invalid_follow_original_builder (tests.unit.test_selected_copy_title.BuilderAndFrozenTests.test_explicit_scope_and_mixed_invalid_follow_original_builder) ... ok
+test_new_and_legacy_frozen_load_without_recomputing_and_tamper_rejected (tests.unit.test_selected_copy_title.BuilderAndFrozenTests.test_new_and_legacy_frozen_load_without_recomputing_and_tamper_rejected) ... ok
+test_pinned_scope_overrides_requested_docs_and_revalidates_acl (tests.unit.test_selected_copy_title.BuilderAndFrozenTests.test_pinned_scope_overrides_requested_docs_and_revalidates_acl) ... ok
+test_real_host_freeze_uses_resolved_scope_not_file_display_names (tests.unit.test_selected_copy_title.BuilderAndFrozenTests.test_real_host_freeze_uses_resolved_scope_not_file_display_names) ... FAIL
+test_duplicates_and_unknown_do_not_select_unique_identity (tests.unit.test_selected_copy_title.ExplicitScopeR2Tests.test_duplicates_and_unknown_do_not_select_unique_identity) ... ok
+test_explicit_update_does_not_select_title_prefix (tests.unit.test_selected_copy_title.ExplicitScopeR2Tests.test_explicit_update_does_not_select_title_prefix) ... ok
+test_mixed_quoted_names_and_unknown_unquoted_version (tests.unit.test_selected_copy_title.ExplicitScopeR2Tests.test_mixed_quoted_names_and_unknown_unquoted_version) ... FAIL
+test_old_exact_and_explicit_pair (tests.unit.test_selected_copy_title.ExplicitScopeR2Tests.test_old_exact_and_explicit_pair) ... FAIL
+test_reference_history_and_topic_change_remain_bounded (tests.unit.test_selected_copy_title.ExplicitScopeR2Tests.test_reference_history_and_topic_change_remain_bounded) ... ok
+test_unquoted_names_use_maximal_occurrences_and_keep_separate_mentions (tests.unit.test_selected_copy_title.ExplicitScopeR2Tests.test_unquoted_names_use_maximal_occurrences_and_keep_separate_mentions) ... ok
+test_counter_extensions_nfkc_and_exact (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_counter_extensions_nfkc_and_exact) ... ok
+test_exact_alias_and_multiple_copy_identity_collisions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_exact_alias_and_multiple_copy_identity_collisions) ... ok
+test_history_alias_does_not_cross_topic_change (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_history_alias_does_not_cross_topic_change) ... ok
+test_mixed_titles_missing_title_and_scope_conflict (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_mixed_titles_missing_title_and_scope_conflict) ... ok
+test_none_and_empty_are_distinct_no_global_alias (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_none_and_empty_are_distinct_no_global_alias) ... 
+  test_none_and_empty_are_distinct_no_global_alias (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_none_and_empty_are_distinct_no_global_alias) (selection=None) ... FAIL
+test_original_q1 (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_original_q1) ... ok
+test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) ... 
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(0).pdf') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(01).pdf') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(2020).pdf') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(1000).pdf') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(第二版).pdf') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(第1卷).pdf') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(儿童).pdf') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(1).txt') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(1) .pdf') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(1)(2).pdf') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (stem='制度卷') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (stem='制度册') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (stem='制度版') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (stem='制度vol') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (stem='制度volume') ... FAIL
+  test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (stem='制度version') ... FAIL
+test_strip_only_last_counter_and_preserve_year (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_strip_only_last_counter_and_preserve_year) ... ok
+test_unquoted_never_uses_copy_alias (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_unquoted_never_uses_copy_alias) ... ok
+test_duplicates_and_unknown_do_not_select_unique_identity (tests.unit.test_composable_review_fix_scope.ExactTitleScopeTests.test_duplicates_and_unknown_do_not_select_unique_identity) ... ok
+test_explicit_update_does_not_select_title_prefix (tests.unit.test_composable_review_fix_scope.ExactTitleScopeTests.test_explicit_update_does_not_select_title_prefix) ... ok
+test_mixed_quoted_names_and_unknown_unquoted_version (tests.unit.test_composable_review_fix_scope.ExactTitleScopeTests.test_mixed_quoted_names_and_unknown_unquoted_version) ... FAIL
+test_old_exact_and_explicit_pair (tests.unit.test_composable_review_fix_scope.ExactTitleScopeTests.test_old_exact_and_explicit_pair) ... FAIL
+test_reference_history_and_topic_change_remain_bounded (tests.unit.test_composable_review_fix_scope.ExactTitleScopeTests.test_reference_history_and_topic_change_remain_bounded) ... ok
+test_unquoted_names_use_maximal_occurrences_and_keep_separate_mentions (tests.unit.test_composable_review_fix_scope.ExactTitleScopeTests.test_unquoted_names_use_maximal_occurrences_and_keep_separate_mentions) ... ok
+test_approved_fragment_enters_candidate_without_query (tests.unit.test_composable_review_fix_scope.ParentEvidenceScopeTests.test_approved_fragment_enters_candidate_without_query) ... ok
+test_closed_goal_substring_cannot_refresh_budget (tests.unit.test_composable_review_fix_scope.ParentEvidenceScopeTests.test_closed_goal_substring_cannot_refresh_budget) ... ok
+test_complete_clause_still_enters_candidate (tests.unit.test_composable_review_fix_scope.ParentEvidenceScopeTests.test_complete_clause_still_enters_candidate) ... ok
+test_modified_original_request_rejected_at_parent_execute (tests.unit.test_composable_review_fix_scope.ParentEvidenceScopeTests.test_modified_original_request_rejected_at_parent_execute) ... ok
+test_persisted_decision_rechecks_identity_request_and_round (tests.unit.test_composable_review_fix_scope.ParentEvidenceScopeTests.test_persisted_decision_rechecks_identity_request_and_round) ... ok
+test_repeated_quote_is_not_resolved_with_first_index (tests.unit.test_composable_review_fix_scope.ParentEvidenceScopeTests.test_repeated_quote_is_not_resolved_with_first_index) ... ok
+test_unapproved_fragment_and_forged_marker_do_not_grant_scope (tests.unit.test_composable_review_fix_scope.ParentEvidenceScopeTests.test_unapproved_fragment_and_forged_marker_do_not_grant_scope) ... ok
+test_ambiguity_notice_lists_authorized_titles_and_ids_without_source_claims (tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_ambiguity_notice_lists_authorized_titles_and_ids_without_source_claims) ... ok
+test_bare_exact_title_competes_with_prefixed_short_title_candidates (tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_bare_exact_title_competes_with_prefixed_short_title_candidates) ... ok
+test_combined_source_cap_has_same_actionable_message (tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_combined_source_cap_has_same_actionable_message) ... ok
+test_explicit_readable_scope_excludes_other_users_candidate (tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_explicit_readable_scope_excludes_other_users_candidate) ... ok
+test_model_capacity_refusal_happens_before_stream_and_does_not_mutate_input (tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_model_capacity_refusal_happens_before_stream_and_does_not_mutate_input) ... ok
+test_multiple_matches_offer_candidates_without_binding (tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_multiple_matches_offer_candidates_without_binding) ... ok
+test_readable_scope_is_resolved_before_short_title_matching (tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_readable_scope_is_resolved_before_short_title_matching) ... ok
+test_request_cap_remains_24000_and_never_truncates (tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_request_cap_remains_24000_and_never_truncates) ... ok
+test_unique_short_title_normalizes_wrappers_extension_spacing_and_width (tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_unique_short_title_normalizes_wrappers_extension_spacing_and_width) ... ok
+test_versions_remain_ambiguous_until_named (tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_versions_remain_ambiguous_until_named) ... ok
+test_zero_match_preserves_clarification (tests.unit.test_chat_pasted_content_followups.PastedContentFollowupTests.test_zero_match_preserves_clarification) ... ok
+test_length_notice_and_persisted_failure_view (tests.unit.test_chat_pasted_content_followups.PastedContentFrontendFollowupTests.test_length_notice_and_persisted_failure_view) ... ok
+test_default_agent_child_failure_is_observed_and_locks_native_side_effects (tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_failure_is_observed_and_locks_native_side_effects) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+FAIL
+test_default_agent_child_cancelled_terminates_parent_without_continuation (tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_cancelled_terminates_parent_without_continuation)
+Cancellation is the user stopping the turn, never an observation. ... Tool runtime execution failed for run run-default-agent-child-cancelled
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/app/services/deep_agent_tool_runtime_service.py", line 4700, in run_tool_runtime_agent
+    response = _call_llm_with_tools(
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+AssertionError: a cancelled child must not start a parent round
+ERROR
+test_default_agent_child_success_is_observed_and_parent_continues (tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_success_is_observed_and_parent_continues) ... FAIL
+test_default_agent_system_prompt_matches_locked_sha256 (tests.unit.test_agent_runtime_contract_inventory.AgentRuntimeContractInventoryTests.test_default_agent_system_prompt_matches_locked_sha256) ... FAIL
+test_schema_directory_python_and_typescript_inventories_are_exact (tests.unit.test_agent_runtime_contract_inventory.AgentRuntimeContractInventoryTests.test_schema_directory_python_and_typescript_inventories_are_exact) ... ok
+
+======================================================================
+ERROR: test_default_agent_child_cancelled_terminates_parent_without_continuation (tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_cancelled_terminates_parent_without_continuation)
+Cancellation is the user stopping the turn, never an observation.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/app/services/deep_agent_tool_runtime_service.py", line 4700, in run_tool_runtime_agent
+    response = _call_llm_with_tools(
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+AssertionError: a cancelled child must not start a parent round
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1378, in patched
+    return func(*newargs, **newkeywargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_deep_agent_runtime.py", line 3369, in test_default_agent_child_cancelled_terminates_parent_without_continuation
+    result = run_tool_runtime_agent(
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/app/services/deep_agent_tool_runtime_service.py", line 6342, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: a cancelled child must not start a parent round
+
+======================================================================
+FAIL: test_empty_none_and_collection_only_do_not_qualify_alias (tests.unit.test_selected_copy_title.BuilderAndFrozenTests.test_empty_none_and_collection_only_do_not_qualify_alias)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 153, in test_empty_none_and_collection_only_do_not_qualify_alias
+    self.assertTrue(self.requirement(c)['needs_clarification'])
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_real_host_freeze_uses_resolved_scope_not_file_display_names (tests.unit.test_selected_copy_title.BuilderAndFrozenTests.test_real_host_freeze_uses_resolved_scope_not_file_display_names)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 198, in test_real_host_freeze_uses_resolved_scope_not_file_display_names
+    self.assertTrue(self.requirement(broad['frozen_target']['composable_qfo_contract'])['needs_clarification'])
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_mixed_quoted_names_and_unknown_unquoted_version (tests.unit.test_selected_copy_title.ExplicitScopeR2Tests.test_mixed_quoted_names_and_unknown_unquoted_version)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_composable_review_fix_scope.py", line 140, in test_mixed_quoted_names_and_unknown_unquoted_version
+    self.assertEqual(['old','2012'],result['target_document_ids'])
+AssertionError: Lists differ: ['old', '2012'] != ['2012']
+
+First differing element 0:
+'old'
+'2012'
+
+First list contains 1 additional elements.
+First extra element 1:
+'2012'
+
+- ['old', '2012']
++ ['2012']
+
+======================================================================
+FAIL: test_old_exact_and_explicit_pair (tests.unit.test_selected_copy_title.ExplicitScopeR2Tests.test_old_exact_and_explicit_pair)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_composable_review_fix_scope.py", line 113, in test_old_exact_and_explicit_pair
+    self.assertEqual(['old'],freeze_delivery_requirement('根据《'+self.old+'》回答',self.docs())['target_document_ids'])
+AssertionError: Lists differ: ['old'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'old'
+
+- ['old']
++ []
+
+======================================================================
+FAIL: test_none_and_empty_are_distinct_no_global_alias (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_none_and_empty_are_distinct_no_global_alias) (selection=None)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 57, in test_none_and_empty_are_distinct_no_global_alias
+    self.assertEqual([],r['target_document_ids']);self.assertTrue(r['needs_clarification'])
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ['d']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'d'
+
+- []
++ ['d']
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(0).pdf')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 44, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(suffix=suffix):self.assertTrue(self.resolve('制度','制度'+suffix)['needs_clarification'])
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(01).pdf')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 44, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(suffix=suffix):self.assertTrue(self.resolve('制度','制度'+suffix)['needs_clarification'])
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(2020).pdf')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 44, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(suffix=suffix):self.assertTrue(self.resolve('制度','制度'+suffix)['needs_clarification'])
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(1000).pdf')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 44, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(suffix=suffix):self.assertTrue(self.resolve('制度','制度'+suffix)['needs_clarification'])
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(第二版).pdf')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 44, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(suffix=suffix):self.assertTrue(self.resolve('制度','制度'+suffix)['needs_clarification'])
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(第1卷).pdf')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 44, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(suffix=suffix):self.assertTrue(self.resolve('制度','制度'+suffix)['needs_clarification'])
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(儿童).pdf')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 44, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(suffix=suffix):self.assertTrue(self.resolve('制度','制度'+suffix)['needs_clarification'])
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(1).txt')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 44, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(suffix=suffix):self.assertTrue(self.resolve('制度','制度'+suffix)['needs_clarification'])
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(1) .pdf')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 44, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(suffix=suffix):self.assertTrue(self.resolve('制度','制度'+suffix)['needs_clarification'])
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (suffix='(1)(2).pdf')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 44, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(suffix=suffix):self.assertTrue(self.resolve('制度','制度'+suffix)['needs_clarification'])
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (stem='制度卷')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 46, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(stem=stem):self.assertTrue(self.resolve(stem,stem+'(2).pdf')['needs_clarification'])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (stem='制度册')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 46, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(stem=stem):self.assertTrue(self.resolve(stem,stem+'(2).pdf')['needs_clarification'])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (stem='制度版')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 46, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(stem=stem):self.assertTrue(self.resolve(stem,stem+'(2).pdf')['needs_clarification'])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (stem='制度vol')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 46, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(stem=stem):self.assertTrue(self.resolve(stem,stem+'(2).pdf')['needs_clarification'])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (stem='制度volume')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 46, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(stem=stem):self.assertTrue(self.resolve(stem,stem+'(2).pdf')['needs_clarification'])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_rejected_counters_meaningful_parentheses_and_extensions (tests.unit.test_selected_copy_title.SelectedCopyTitleTests.test_rejected_counters_meaningful_parentheses_and_extensions) (stem='制度version')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_selected_copy_title.py", line 46, in test_rejected_counters_meaningful_parentheses_and_extensions
+    with self.subTest(stem=stem):self.assertTrue(self.resolve(stem,stem+'(2).pdf')['needs_clarification'])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not [redacted]
+
+======================================================================
+FAIL: test_mixed_quoted_names_and_unknown_unquoted_version (tests.unit.test_composable_review_fix_scope.ExactTitleScopeTests.test_mixed_quoted_names_and_unknown_unquoted_version)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_composable_review_fix_scope.py", line 140, in test_mixed_quoted_names_and_unknown_unquoted_version
+    self.assertEqual(['old','2012'],result['target_document_ids'])
+AssertionError: Lists differ: ['old', '2012'] != ['2012']
+
+First differing element 0:
+'old'
+'2012'
+
+First list contains 1 additional elements.
+First extra element 1:
+'2012'
+
+- ['old', '2012']
++ ['2012']
+
+======================================================================
+FAIL: test_old_exact_and_explicit_pair (tests.unit.test_composable_review_fix_scope.ExactTitleScopeTests.test_old_exact_and_explicit_pair)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_composable_review_fix_scope.py", line 113, in test_old_exact_and_explicit_pair
+    self.assertEqual(['old'],freeze_delivery_requirement('根据《'+self.old+'》回答',self.docs())['target_document_ids'])
+AssertionError: Lists differ: ['old'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'old'
+
+- ['old']
++ []
+
+======================================================================
+FAIL: test_default_agent_child_failure_is_observed_and_locks_native_side_effects (tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_failure_is_observed_and_locks_native_side_effects)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1378, in patched
+    return func(*newargs, **newkeywargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_deep_agent_runtime.py", line 3260, in test_default_agent_child_failure_is_observed_and_locks_native_side_effects
+    self.assertEqual(mock_call_llm.call_count, 4)
+AssertionError: 1 != 4
+
+======================================================================
+FAIL: test_default_agent_child_success_is_observed_and_parent_continues (tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_default_agent_child_success_is_observed_and_parent_continues)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1378, in patched
+    return func(*newargs, **newkeywargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_deep_agent_runtime.py", line 3586, in test_default_agent_child_success_is_observed_and_parent_continues
+    self.assertEqual(mock_call_llm.call_count, 4)
+AssertionError: 1 != 4
+
+======================================================================
+FAIL: test_default_agent_system_prompt_matches_locked_sha256 (tests.unit.test_agent_runtime_contract_inventory.AgentRuntimeContractInventoryTests.test_default_agent_system_prompt_matches_locked_sha256)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-titlefix/backend/tests/unit/test_agent_runtime_contract_inventory.py", line 28, in test_default_agent_system_prompt_matches_locked_sha256
+    self.assertEqual(
+AssertionError: 'baaa4eddb9ea6d81afb537b3ea4cdd6f139cf874c59fb9b91abc18ce7c3b0aa5' != 'e5fa137f97abdadb5916b3915be011a074d3dd09b962401467f89e2a9299235b'
+- baaa4eddb9ea6d81afb537b3ea4cdd6f139cf874c59fb9b91abc18ce7c3b0aa5
++ e5fa137f97abdadb5916b3915be011a074d3dd09b962401467f89e2a9299235b
+
+
+----------------------------------------------------------------------
+Ran 50 tests in 1.432s
+
+FAILED (failures=26, errors=1)

@@ -1,0 +1,73 @@
+{
+  "real_model_calls": 4,
+  "budget": 10,
+  "cases": [
+    {
+      "case": "05-policy",
+      "model_calls": 4,
+      "chars": 6152,
+      "persisted_input_complete": true,
+      "completion": [
+        {
+          "qualified": true,
+          "failure_codes": []
+        }
+      ],
+      "seconds": 34.018,
+      "generation_full_input_visible": true,
+      "material_quote_count": 6,
+      "material_checks_hit": 3,
+      "external_quote_count": 3,
+      "external_title_correct": true,
+      "units": [
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 8,
+          "source_type": "paragraph",
+          "text_sha256": "fd66098db3c1e2cfd6cd8be99b17bac99e2d0261a8ac1ee901a27bf893b47832",
+          "model_visible": true,
+          "article19": true
+        },
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 10,
+          "source_type": "paragraph",
+          "text_sha256": "9949f62249714532d185161441998ac8b6912264d81fecfe7e5b6877961a4339",
+          "model_visible": true,
+          "article19": false
+        },
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 4,
+          "source_type": "paragraph",
+          "text_sha256": "712c5af945bd4a983c3353738c4636765c3a28fab2c12faaeac71f4c149ab575",
+          "model_visible": true,
+          "article19": false
+        },
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 10,
+          "source_type": "paragraph",
+          "text_sha256": "ec53601e0934cbcbd0bb4b8cdf8b7eff10f4f9ead595c7c5bfaac1935439c12c",
+          "model_visible": true,
+          "article19": false
+        },
+        {
+          "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+          "document_title": "部门规章-处方管理办法.pdf",
+          "page_no": 10,
+          "source_type": "paragraph",
+          "text_sha256": "942715455a11336d2fc482c8f55aaf8f431ff56762f2977e0ac39671730b8f3c",
+          "model_visible": true,
+          "article19": false
+        }
+      ],
+      "final_code_resolves_same_documents": true,
+      "answer_sha256": "722e16b04cbe2b71c3242304d89ef0d1b1aae9430a94c563b41eb77fca088486"
+    }
+  ]
+}

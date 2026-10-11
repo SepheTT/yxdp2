@@ -1,0 +1,20 @@
+{
+  "backend/app/services/check_items_contract.py": "011ab698246b57cf73abe08e19fbb224e2369053274d9808c287863ad7ed19ec",
+  "backend/app/services/deep_agent_tool_runtime_service.py": "0bb20063df4e3b6dfaab5415dc87b0b90a4f4474d33df2e6aa0206a93ced433e",
+  "backend/app/services/evidence_floor_service.py": "a2da259c5eb90f42a5ea72f5e18e9daeab2bc3f9f7a99015d8b71e1484bda240",
+  "backend/app/services/general_authoring_session_service.py": "222718a190045cdb6fb208c2e70cc83b4d617659a29f6c969fc1b4e102d8572b",
+  "backend/app/services/general_task_service.py": "8fc8ad48892b3e70b04d63c6c88586a49ae1dc3183ff46e6a33cdb29d700cac7",
+  "backend/app/services/record_per_object_fanout.py": "1f1681931795a117b85132e76df196d6fb673561dcf1339a60ae1f9e000eb8e1",
+  "backend/app/services/runtime_capability_catalog_service.py": "886df84e107bf6eee65372081b6bdb60b0cb92d11a82b772d871a077599206a8",
+  "backend/app/services/skill_config_service.py": "c17b11eaef04f7a0b26150d08ee97b3341b8e5d221621c0e4bff27eb4e376599",
+  "backend/app/services/skill_normalizer/publish_gate.py": "4991dfd3cf3a1c3db3c7debcfb6020bc28d6dbad0bf41e142207835cd6bb5d8a",
+  "backend/app/services/skill_service.py": "20e30e79f799b82dec7dca62af6a6cb15373a5a3ae4286d5e4915c8ea5c2efa9",
+  "backend/app/services/structured_table_result_service.py": "3277ac1fc112a9c6cfda394e3ac3201c884c65b20a598fa068183e5c4d86f7a1",
+  "backend/app/services/table_review_export_service.py": "ef7d010f52aea1934fef047409ac5814ad7b651bf2442753ca7395a8b48467f5",
+  "backend/app/services/tool_runtime/table_rows_tool.py": "5e15f8606848ea2380da987c4df9b6583bb2139f477fc86fefc21af5dbe39391",
+  "frontend/src/components/skill-run/CheckItemsReport.dom.test.tsx": "725e58a1d71fd1ef5845b9023aaf2eb7d6c106276fbf4254c101dc8f174ddad3",
+  "frontend/src/components/skill-run/CheckItemsReport.tsx": "1caafcf640410ffdb22d2204faaec3640fc693855b45098bfcee1ca82c99a796",
+  "scripts/acceptance/offline_manifest.json": "4b923d39c922c6bd73f6055b368b79fba1559a1089d1a28d685c8afd0425b8cb",
+  "backend/app/services/skill_rule_basis_service.py": "a7a6269303dfa5730d447f0b2f1b814bd5b0f83d4a7c848b5df090a0f03032e2",
+  "backend/tests/unit/test_local_rules_current_mode.py": "9e7d28f1d603c9396dc27520318dbab4a0030b029d7c735feb6b9beeadfeea6e"
+}

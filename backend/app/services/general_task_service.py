@@ -5370,6 +5370,9 @@ def _execute_deep_agent(
         "evidence_convergence_json": version.get("evidence_convergence_json"),
         "completion_contract": completion_resolution.to_public_dict(),
     }
+    from app.services.material_blocks.skill_input import config as input_config
+    if input_config(version).get('local_rules'):
+        version_meta['logic_notes'] = version.get('logic_notes')
     if conn is not None:
         frozen_limits_row = fetch_one(conn, "SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
         version_meta["_runtime_limits"] = loads_json((frozen_limits_row or {}).get("skill_version_snapshot_json"), {}).get("_runtime_limits")

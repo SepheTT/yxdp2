@@ -165,15 +165,16 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         # Preserve selected upload-copy aliases; never infer a requested version.
         if not title:
             return []
-        exact = by_title.get(title, []) + aliases.get(title, [])
-        contained = [doc_id for name, doc_ids in by_title.items()
-                     if title in name for doc_id in doc_ids]
-        choices = list(dict.fromkeys(exact + contained))
-        if choices:
-            return choices
+        # A selected upload copy shares the exact identity tier: its content may
+        # differ from the original, so naming the shared title stays ambiguous.
+        exact = by_title.get(title, []) + (aliases.get(title, []) if selected_document_ids is not None else [])
+        if exact:
+            return list(dict.fromkeys(exact))
         subject = _title_subject(title)
+        # Strip category decoration only. A substring could silently choose a
+        # year, edition, population or volume that the user never requested.
         return list(dict.fromkeys(doc_id for name, doc_ids in by_title.items()
-                                  if subject and subject in name for doc_id in doc_ids))
+                                  if subject and _title_subject(name) == subject for doc_id in doc_ids))
 
     def matches(value: str) -> tuple[list[str], bool]:
         named = re.findall(r"《([^》]+)》", value)
@@ -206,7 +207,7 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
                 and re.search(r"(?:根据|依据|参照|比较|对比)\s*[^，。！？\n]*(?:共识|指南|文档|资料|文章)", name_probe)):
             return [], True
         # Unquoted mentions keep A's longest independent-occurrence rule.
-        # Exact and alias identities compete only for each complete quoted title.
+        # Each complete quoted title resolves by exact, selected alias, then subject.
         choices = named_choices + [by_title[title] for title in unquoted]
         ambiguous_ids.update(doc_id for values in choices if len(values) > 1 for doc_id in values)
         ids = [values[0] for values in choices if len(values) == 1]

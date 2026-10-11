@@ -1,0 +1,11 @@
+✔ deduplicated table_row review binds the single global policy without losing recognition status (9.889417ms)
+✔ deduplicated paragraph review binds the single global policy without losing recognition status (4.807333ms)
+✔ deduplicated heading review binds the single global policy without losing recognition status (4.228709ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 256.200834

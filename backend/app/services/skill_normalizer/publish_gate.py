@@ -96,7 +96,15 @@ def assert_child_completion_contract(
     )
 
     from app.services.patient_record_publish_service import assert_encounter_publish_ready
+    from app.services.skill_rule_basis_service import validate_rule_declaration
+    rule_version = dict(version or {})
+    # Imported/rollback callers may prefetch a subset. Never infer absent config.
+    if 'skill_config_json' not in rule_version and 'skill_config' not in rule_version and conn is not None and rule_version.get('skill_version_id'):
+        row = fetch_one(conn, 'SELECT skill_config_json,output_schema_json,logic_notes,bundle_root_path FROM skill_versions WHERE skill_version_id=%s',
+            (rule_version['skill_version_id'],))
+        rule_version.update(row or {})
     try:
+        validate_rule_declaration(rule_version)
         assert_encounter_publish_ready(conn, version or {})
     except ValueError as exc:
         raise PublishGateError(str(exc), {"caller": caller}) from exc
