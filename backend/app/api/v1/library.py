@@ -1922,15 +1922,27 @@ def file_reprocess(
 @router.get("/folders")
 def get_folders(
     scope: Optional[str] = Query(default=None),
+    count_for_picker: bool = Query(default=False),
+    category: Optional[str] = Query(default=None),
+    reference_documents_only: bool = Query(default=False),
+    q: Optional[str] = Query(default=None),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
 ):
     effective_scope = scope
-    if _is_system_kb_scope(scope):
+    if _is_system_kb_scope(scope) or _is_system_kb_category(category):
         _ensure_system_kb_enabled()
         effective_scope = "system"
-    folders = list_folders(conn, user_id=user_id, is_admin=is_admin, scope=effective_scope)
+    kwargs = {}
+    if count_for_picker:
+        kwargs['file_filters'] = dict(
+            scope=effective_scope, category=category, q=q,
+            reference_documents_only=reference_documents_only,
+            lifecycle_status="active", storage_status="usable",
+            hide_system_kb=not _system_kb_enabled(),
+        )
+    folders = list_folders(conn, user_id=user_id, is_admin=is_admin, scope=effective_scope, **kwargs)
     return ok({"folders": folders})
 
 

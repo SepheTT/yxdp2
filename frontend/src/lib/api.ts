@@ -10198,10 +10198,17 @@ export async function saveArtifactToLibrary(payload: {
 }
 
 export async function listLibraryFolders(
-  scope?: "system" | "user" | "system_kb"
+  scope?: "system" | "user" | "system_kb",
+  pickerFilters?: Pick<LibraryFileQuery, "category" | "reference_documents_only" | "q">
 ): Promise<{ folders: LibraryFolder[] }> {
   return requestJson<{ folders: LibraryFolder[] }>(
-    withQuery("/library/folders", { scope }),
+    withQuery("/library/folders", {
+      scope,
+      count_for_picker: pickerFilters ? "true" : undefined,
+      category: pickerFilters?.category,
+      reference_documents_only: pickerFilters?.reference_documents_only ? "true" : undefined,
+      q: pickerFilters?.q,
+    }),
     { headers: libraryHeaders() }
   );
 }

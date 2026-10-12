@@ -1,0 +1,44 @@
+✔ workflow name is a placeholder for new and legacy unnamed drafts, typing replaces it (114.870166ms)
+✔ each and all keep legal input binding and child delivery and clear only removed final port (167.339875ms)
+✔ published version choices display supplied publication times and exclude drafts (70.889958ms)
+✔ workflow cards restore exact raw design after refresh without an authoring session (52.567084ms)
+✔ mode switch saves two separate drafts and restores both raw texts (43.739792ms)
+✔ failed mode save keeps current text and does not open another draft (11.33625ms)
+✔ add delete and keyboard-operable reorder preserve identities and dependent sources (100.656792ms)
+✔ incomplete design saves but missing capability cannot generate executable draft (70.738917ms)
+✔ fixed version selector uses business name publication time and excludes unpublished versions (30.858125ms)
+✔ changing exact version clears previous mapping and delivery and reads new requirements (67.220125ms)
+✔ required input source encoding and actual delivery are explicit choices (91.796917ms)
+✔ switching to all clears the obsolete object list and explains the change at this step (77.966709ms)
+✔ shared reference picker samples and role dialog remain in workflow form (99.223667ms)
+✔ prepare response edited in flight cannot certify the newer revision (43.353584ms)
+✔ revision conflict blocks writes without replacing the workflow raw design (52.143416ms)
+✔ expired generation retains saved design and allows prepare again (92.978791ms)
+✔ restored saved workflow offers exact version without another generate or ability publication (24.646334ms)
+✔ stale restored prepared draft is not executable and still restores text (26.266ms)
+✔ create child saves parent first and uses durable server seed context for navigation (42.531417ms)
+✔ cancel child after refresh returns without assigning or publishing an ability (50.859667ms)
+✔ Apply result alone cannot fill original workflow without publication (50.429333ms)
+✔ published child restores exact version returns and duplicate callback does not overwrite another step (57.519625ms)
+✔ actual publish callback fills exact version and failed return leaves successful publication recoverable (86.263875ms)
+✔ deleted card and parent changes refuse callback without losing newly published child (49.746959ms)
+✔ capability catalog failures preserve editing and retry reads available versions (59.189542ms)
+✔ two upstream source picker and final output preserve explicit delivery refs (88.160833ms)
+✔ late contract for previous version is discarded after a pin change (42.162875ms)
+✔ saved exact graph cards are authoritative and writes use both host hashes without historical form writes (30.156208ms)
+✔ unreversible graph displays all nodes read-only and cannot be simplified or overwritten (3.057542ms)
+✔ published exact version is read-only in card editing surface (1.571542ms)
+✔ saved graph conflict retains local text and requires reload with current graph (36.45125ms)
+✔ pure version selection retains four raw fields and discards old typed choices (0.101083ms)
+✔ pure field source choices contain only upstream results and current object for each handling (0.069042ms)
+✔ field paths accept intermediate typing and persist only explicit complete choices (63.272708ms)
+✔ server ability defaults and field ordering do not leave saved raw text dirty (30.326458ms)
+✔ server workflow options and null transform defaults do not prevent generation after save (76.149416ms)
+ℹ tests 36
+ℹ suites 0
+ℹ pass 36
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2011.245791

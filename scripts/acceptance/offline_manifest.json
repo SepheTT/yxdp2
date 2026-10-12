@@ -525,5 +525,8 @@
   ],
   "selected_skill_deterministic_run": [
     "tests.unit.test_selected_skill_deterministic_run"
+  ],
+  "library_file_picker_folder_list": [
+    "tests.unit.test_library_file_picker_folder_list"
   ]
 }
