@@ -2594,6 +2594,28 @@ def _budgeted_result(
         from app.services.document_evidence_presentation_service import generator_view
         public_payload = generator_view(public_payload, policy["evidence_presentation_version"])
 
+    from app.services.document_section_attribution_service import KEY as SECTION_KEY, POLICY as SECTION_POLICY
+    if context.get(SECTION_KEY):
+        public_payload["answer_guidance"] = (
+            "用户明确点名章节：只答本章原文，不能用别章内容补充；本章的‘见【其他章节】’指引本身就是正文答案。"
+            "章节标题不能支持正文事实，先用标题附近的已发放阅读窗口读到本章正文。"
+            "整章全部条目、列表、表注都要读到并交代；未读全必须明说‘只交付了部分’。归属不定只说‘未能确定’。 "
+            + SECTION_POLICY + " " + str(public_payload.get("answer_guidance") or "")
+        )
+        if isinstance(host_state.get("rejected_review"), dict) and host_state["rejected_review"].get("section_attribution"):
+            from app.services.document_section_attribution_service import review_attribution
+            frozen_request = invocation.get("frozen_target_json") or {}
+            original_question = str(frozen_request.get("execution_request") or frozen_request.get("current_user_message") or "")
+            span = host_state.get("request_scope")
+            scoped_question = original_question[span[0]:span[1]] if isinstance(span, list) and len(span) == 2 else original_question
+            attribution = review_attribution(context, scoped_question, host_state.get("read_units") or [])
+            public_payload["answer_guidance"] = (
+                "章节归属是宿主根据冻结原始结构作出的判定，不是可忽略的模型意见。"
+                "outside_section 的原文再正确也不能写成本章内容；请删除或替换该断言，不得原样重提。"
+                "只能采用下列 in_section 正文的实际已读 unit_ref，并逐项回答；无正文则继续允许的阅读或如实部分交付。 "
+                + json.dumps(attribution, ensure_ascii=False, separators=(",", ":")) + " " + public_payload["answer_guidance"]
+            )
+
     maximum_completion_reserve_considered = 0
     measurement_receipt: dict[str, Any] | None = None
     reviewer_input_reserve: int | None = None
@@ -5232,6 +5254,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                                 if isinstance(row, dict)
                             ],
                             "full_candidate_re_review_required": True,
+                            **({"section_attribution_issues": checked_review["section_attribution_issues"]}
+                               if checked_review.get("section_attribution_issues") else {}),
                         }
                     return _budgeted_result(
                         conn,

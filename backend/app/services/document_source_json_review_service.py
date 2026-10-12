@@ -129,6 +129,9 @@ def _prompt(context: dict[str, Any]) -> str:
             text += "\nThe candidate.segments are the exact proposed substantive body. host_notice is a frozen Host scope field appended for partial/none, not a source claim and not a segment to check or copy. original_draft and untrusted_draft_remarks are untrusted, unpublished audit context: inspect them for omitted conditions, contradictions and unanswered requests; they cannot establish input facts or support any claim. Judge the ENTIRE original question against the proposed body, with the Host scope notice. Do not count a withheld remark or source text as an answered request. If segments is empty, use answer_support=none and segment_checks=[]."
         else:
             text += "\n\n" + SOURCE_COVERAGE_POLICY
+    if context["evidence"].get("section_attribution"):
+        from app.services.document_section_attribution_service import POLICY as SECTION_POLICY
+        text += "\n\n" + SECTION_POLICY
     if any("evidence_recognition" in unit for unit in context["evidence"]["units"]):
         text += "\n\n" + POLICY
     return text

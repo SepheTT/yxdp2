@@ -171,6 +171,9 @@ _ALLOWED_DIRECT_SQL = {
     # delivered exclusively through the authorized canonical gateway.
     ("app/services/tool_runtime/read_skill_kb_section_tool.py", "ordered_children", "kb_chunks"),
     ("app/services/tool_runtime/read_skill_kb_section_tool.py", "execute", "retrieval_chunks"),
+    # Named-section review freezes only the authorized current projection inventory;
+    # unread text is not delivered and this is not a query/ranking entry point.
+    ("app/services/document_section_attribution_service.py", "freeze_requirements", "kb_chunks"),
     # Deterministic identity metadata preparation; exact active pair only, no ranking.
     ("app/services/document_identity_extractor.py", "generate_candidate", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "discover_canonical_documents_literal", "kb_chunks"),
@@ -232,6 +235,11 @@ _CASE_ONLY_QUERY_OWNERS = {
 # that exact enclosing function.  This makes adding an allowlist exception an
 # explicit semantic choice instead of a comment beside a broad path rule.
 _EXACT_BROWSE_REQUIREMENTS = {
+    ("app/services/document_section_attribution_service.py", "freeze_requirements", "kb_chunks"): frozenset({
+        "requested_sections", "doc['source_document_id']", "doc['parse_run_id']", "doc['retrieval_projection_id']",
+        "doc_id=%s and parse_run_id=%s and projection_id=%s", "retrieval_tier='canonical'",
+        "load_document_ir_view", "load_structure_annotation", "source_ref_json",
+    }),
     # The chapter locator only browses the already-authorized canonical triples;
     # text still goes through fetch_evidence and the ordinary source reader.
     ("app/services/document_retrieval_gateway.py", "_named_document_topic_hits", "kb_chunks"): frozenset({
